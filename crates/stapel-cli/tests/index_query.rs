@@ -7,6 +7,20 @@ mod common;
 use common::{git_config, git_repo, stapel};
 use std::path::{Path, PathBuf};
 
+/// The record of the pinned grammar version in `folder`: the one file `rust-<version>.json` (STP-47).
+fn record_file(folder: &Path) -> PathBuf {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            n.starts_with("rust-") && n.ends_with(".json")
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "records in {}: {found:?}", folder.display());
+    found.remove(0)
+}
+
 /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
 /// target folder of the build; returns the `PATH` that has it first.
 fn fake_cargo_path(bin: &Path) -> String {
@@ -333,7 +347,7 @@ fn refuses_a_changed_library() {
             .path()
             .canonicalize()
             .unwrap();
-        let record_path = folder.join("rust.json");
+        let record_path = record_file(&folder);
         let mut record: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
         let library = folder.join(record["file"].as_str().unwrap());
@@ -529,7 +543,7 @@ fn symbol_not_found() {
         .success();
     let mut records = 0;
     for folder in std::fs::read_dir(dir.join(".git/stapel/grammars")).unwrap() {
-        let record = folder.unwrap().path().join("rust.json");
+        let record = record_file(&folder.unwrap().path());
         std::fs::remove_file(record).unwrap();
         records += 1;
     }
@@ -842,7 +856,7 @@ fn check_order_takes_the_first_fault() {
         .path()
         .canonicalize()
         .unwrap();
-    let record_path = folder.join("rust.json");
+    let record_path = record_file(&folder);
     let mut record: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
     let library = folder.join(record["file"].as_str().unwrap());
@@ -893,7 +907,7 @@ fn no_index_line_after_a_missing_library() {
     // The record removed: the stored Rust definitions are dropped, and no index: line tells of it.
     let mut records = 0;
     for folder in std::fs::read_dir(dir.join(".git/stapel/grammars")).unwrap() {
-        std::fs::remove_file(folder.unwrap().path().join("rust.json")).unwrap();
+        std::fs::remove_file(record_file(&folder.unwrap().path())).unwrap();
         records += 1;
     }
     assert_eq!(records, 1);
@@ -928,7 +942,7 @@ fn unreadable_record_is_missing() {
         .map(|e| e.unwrap().path())
         .collect();
     assert_eq!(folders.len(), 1);
-    let record = folders[0].join("rust.json");
+    let record = record_file(&folders[0]);
     let good = std::fs::read_to_string(&record).unwrap();
     let value: serde_json::Value = serde_json::from_str(&good).unwrap();
 

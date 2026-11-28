@@ -102,7 +102,8 @@ fn builds_into_the_common_folder() {
     assert_eq!(std::fs::read(&library).unwrap(), b"fake library bytes");
 
     // The record names the version, the file and the hash.
-    let record = std::fs::read_to_string(folder.join("rust.json")).unwrap();
+    let record_name = format!("rust-{pinned}.json");
+    let record = std::fs::read_to_string(folder.join(&record_name)).unwrap();
     assert!(record.contains(&pinned), "record {record}");
     assert!(record.contains(&name), "record {record}");
     assert!(record.contains(&hex), "record {record}");
@@ -113,7 +114,7 @@ fn builds_into_the_common_folder() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    let mut want = vec![name.clone(), "rust.json".to_string()];
+    let mut want = vec![name.clone(), record_name.clone()];
     want.sort();
     assert_eq!(names, want);
     let others: Vec<String> = std::fs::read_dir(&grammars)
@@ -154,6 +155,95 @@ fn builds_into_the_common_folder() {
     run().success();
     assert_eq!(std::fs::metadata(&library).unwrap().ino(), inode);
     assert_eq!(std::fs::read(&library).unwrap(), b"fake library bytes");
+}
+
+#[test]
+fn record_keyed_by_pin() {
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = scratch.path().join("bin");
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         printf 'fake library bytes' > \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         exit 0\n"
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let pinned = locked_version(
+        &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"))
+            .unwrap(),
+        "tree-sitter-rust",
+    );
+
+    // Records of other versions are in the folder before the build.
+    let folder = repo
+        .path()
+        .join(".git/stapel/grammars")
+        .join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("rust.json"), b"old record\n").unwrap();
+    std::fs::write(folder.join("rust-0.0.1.json"), b"{\"version\":\"0.0.1\"}\n").unwrap();
+
+    stapel(repo.path())
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let record = folder.join(format!("rust-{pinned}.json"));
+    let text = std::fs::read_to_string(&record).unwrap();
+    assert!(text.contains(&pinned), "record {text}");
+    assert_eq!(std::fs::read(folder.join("rust.json")).unwrap(), b"old record\n");
+    assert_eq!(
+        std::fs::read(folder.join("rust-0.0.1.json")).unwrap(),
+        b"{\"version\":\"0.0.1\"}\n"
+    );
+
+    // A folder with only a record of another version: a query prints the missing line.
+    let other = git_repo();
+    std::fs::write(other.path().join("a.rs"), "fn a() {}\n").unwrap();
+    let only = other
+        .path()
+        .join(".git/stapel/grammars")
+        .join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&only).unwrap();
+    std::fs::copy(folder.join(format!("rust-{pinned}.json")), only.join("rust-0.0.1.json")).unwrap();
+    for entry in std::fs::read_dir(&folder).unwrap() {
+        let p = entry.unwrap().path();
+        if p.extension().is_some_and(|e| e == ext) {
+            std::fs::copy(&p, only.join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    let out = stapel(other.path())
+        .args(["q", "symbol", "a"])
+        .env("HOME", &home)
+        .assert()
+        .code(2);
+    let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(
+        err.contains("stapel: no grammar library for rust: run stapel grammar build"),
+        "stderr: {err}"
+    );
 }
 
 #[test]
