@@ -346,6 +346,119 @@ fn a_failed_build_leaves_the_folder() {
 }
 
 #[test]
+fn blocked_grammar_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::process::Command::new("id").arg("-u").output().unwrap();
+    if String::from_utf8_lossy(&root.stdout).trim() == "0" {
+        return;
+    }
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = scratch.path().join("bin");
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         printf 'fake library bytes' > \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         exit 0\n"
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let pinned = locked_version(
+        &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"))
+            .unwrap(),
+        "tree-sitter-rust",
+    );
+    let hint = "; run stapel grammar build outside the sandbox (! stapel grammar build)";
+    let run = |repo: &Path| {
+        let out = stapel(repo)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(1);
+        String::from_utf8_lossy(&out.get_output().stderr).into_owned()
+    };
+    let no_build_folder = |grammars: &Path| {
+        for entry in std::fs::read_dir(grammars).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            assert!(!name.starts_with("build-"), "a build folder is left: {name}");
+        }
+    };
+    let line_with = |err: &str, start: &str| -> String {
+        let line = err
+            .lines()
+            .find(|l| l.starts_with(start))
+            .unwrap_or_else(|| panic!("no line starting {start:?} in {err:?}"));
+        assert!(line.ends_with(hint), "line {line:?}");
+        line.to_string()
+    };
+
+    // The grammar folder cannot be written: the build folder cannot be made.
+    let repo = git_repo();
+    let top = repo.path().canonicalize().unwrap();
+    let grammars = top.join(".git/stapel/grammars");
+    std::fs::create_dir_all(&grammars).unwrap();
+    std::fs::set_permissions(&grammars, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let err = run(&top);
+    std::fs::set_permissions(&grammars, std::fs::Permissions::from_mode(0o755)).unwrap();
+    line_with(&err, &format!("stapel: cannot make {}/", grammars.display()));
+    no_build_folder(&grammars);
+
+    // The version folder cannot be written: the library cannot be written.
+    let repo = git_repo();
+    let top = repo.path().canonicalize().unwrap();
+    let grammars = top.join(".git/stapel/grammars");
+    let folder = grammars.join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let err = run(&top);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    line_with(&err, &format!("stapel: cannot write {}/", folder.display()));
+    no_build_folder(&grammars);
+
+    // The record path is a folder: the record cannot be replaced.
+    let repo = git_repo();
+    let top = repo.path().canonicalize().unwrap();
+    let grammars = top.join(".git/stapel/grammars");
+    let folder = grammars.join(env!("CARGO_PKG_VERSION"));
+    let record = folder.join(format!("rust-{pinned}.json"));
+    std::fs::create_dir_all(&record).unwrap();
+    let err = run(&top);
+    line_with(&err, &format!("stapel: cannot replace {}:", record.display()));
+    no_build_folder(&grammars);
+
+    // A write failure of `stapel index` keeps its message with no hint.
+    let repo = git_repo();
+    let top = repo.path().canonicalize().unwrap();
+    std::fs::write(top.join("a.rs"), "fn a() {}\n").unwrap();
+    let index = top.join(".stapel/index");
+    std::fs::create_dir_all(&index).unwrap();
+    std::fs::set_permissions(&index, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let out = stapel(&top).arg("index").env("HOME", &home).output().unwrap();
+    std::fs::set_permissions(&index, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        err.contains("cannot write") && !err.contains("outside the sandbox"),
+        "stderr: {err}"
+    );
+}
+
+#[test]
 fn wrapper_lock_matches_the_workspace() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let workspace = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
