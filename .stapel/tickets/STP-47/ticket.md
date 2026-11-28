@@ -30,10 +30,12 @@ and XR2-6; a fallback folder for a blocked grammar folder; removal of old record
    the name of a definition of STP-44. None found: exit 1. The freshness, library and file rules of
    `stapel q symbol` (STP-44 items 3 to 5) apply.
 2. Import graph: the index stores, for each Rust file, the indexed Rust files it uses: the module file of
-   each `mod name;`, and the module file that each path starting with `crate`, `self`, `super` or the
-   library name of a workspace package resolves to, in a `use` declaration or in code. The module tree
-   follows the file layout of Cargo (`src/lib.rs`, `src/main.rs`, `src/bin/`, `tests/`, `benches/`,
-   `examples/`, `build.rs`; `name.rs` and `name/mod.rs`). The graph is true for the working tree at each
+   each `mod name;`, and the module file that each path starting with `crate`, `self`, `super`, the
+   library name of a workspace package (also after `::`) or the name of a child module resolves to, in a
+   `use` declaration or in code outside a macro's token tree. The module tree follows the file layout of
+   Cargo (`src/lib.rs`, `src/main.rs`, `src/bin/`, `tests/`, `benches/`, `examples/`, each with
+   `<n>.rs` and `<n>/main.rs` where Cargo finds them, `build.rs`; `name.rs` and `name/mod.rs`) and ends
+   at a module that names its own file again. The graph is true for the working tree at each
    query, also when only another file or a `Cargo.toml` changed.
 3. Query once: the built-in query compiles once per run; a query that does not compile against the loaded
    library refuses the library with the refused line of STP-44, naming the reason (DR2-3, XR2-2, CR2-3).
@@ -49,13 +51,15 @@ and XR2-6; a fallback folder for a blocked grammar folder; removal of old record
 Not promised: what STP-44 did not promise; `#[path]` attributes and modules made by macros; `extern crate`
 renames and the `package` key of a dependency; a path through a re-export (`pub use`) or a glob beyond the
 module it names; a name made by a macro (`concat_idents!`, `paste!`); raw identifiers (`r#name`) matched
-by their bare name; packages outside the git working tree.
+by their bare name; packages outside the git working tree; paths inside a macro's token tree
+(`assert_eq!(crate::a::f(), 1)`: no edge); a size or time bound of the index (measured at the stand, as
+the feature draft decided).
 
 **Prior art.** STP-44 (index, loader, `stapel q symbol`, `crates/stapel-cli/src/index.rs`,
 `crates/stapel-index/src/lib.rs`); the `tags.scm` reference captures of tree-sitter grammars; the module
 resolution of `rust-analyzer` (file layout only).
 
-**Size.** About 700 source and 900 test lines; about 14 Plan steps, over 12 by the person's choice.
+**Size.** About 700 source and 900 test lines; about 15 Plan steps, over 12 by the person's choice.
 Route: full, auto (risk tags).
 
 ### Decisions
@@ -78,6 +82,13 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
   the draft's open question.
 - 2026-11-28: Decision (graph output, agent): the graph has no query of its own in this ticket; its tests
   read the `imports` of `.stapel/index/index.json`, the store that ticket 3 reads.
+- 2026-11-28, Decision (spec review round 1, agent): a child module wins over a library name of the same
+  name, and a library name of two packages gives no start, because rustc resolves the module first and a
+  guess between two packages would change with the file order (SR1-7).
+- 2026-11-28, Decision (spec review round 1, agent): the text of a reference line is cut after 200
+  characters, so a one-line generated file does not flood the answer (SR1-10).
+- 2026-11-28, Decision (spec review round 1, agent): paths inside macro token trees stay outside the
+  promise; widening it is listed in the Summary for the person (SR1-11, deferred).
 
 ## Spec
 
@@ -89,28 +100,34 @@ path order, index stamp, grammar folder, record):
   `shorthand_field_identifier` in the parse of an indexed Rust file, also inside a macro's token tree, that
   is not the name node of a definition (STP-44 AC-13). Comments and string literals hold no such node.
 - **Reference line**: `<path>:<line> <text>`, where `<text>` is that source line of the file without its
-  leading and trailing spaces, tabs and `\r`, with bytes that are not UTF-8 replaced by `�`.
+  leading and trailing spaces, tabs and `\r`, with bytes that are not UTF-8 replaced by `�`, cut after
+  200 characters with `…` added; a stored line past the end of the file as it is read gives no line.
 - **Record**: `rust-<pinned version>.json` in the grammar folder (was `rust.json`), with the same fields.
 - **Package**: a `Cargo.toml` of the file list, read as TOML, with a `[package]` table whose `name` is a
   string; its **library name** is the string `[lib] name`, else the package name with `-` as `_`; its
   folder is the folder of the `Cargo.toml`.
 - **Crate root**: an indexed file at one of these places of a package folder: `src/lib.rs` (the **library
-  root**), `src/main.rs`, `src/bin/<n>.rs`, `src/bin/<n>/main.rs`, `tests/<n>.rs`, `benches/<n>.rs`,
-  `examples/<n>.rs`, `build.rs`.
+  root**), `src/main.rs`, `build.rs`, and `<n>.rs` and `<n>/main.rs` in each of `src/bin/`, `tests/`,
+  `benches/` and `examples/`.
 - **Module**: a crate root, a module file, or an inline module (`mod x { … }`) inside one; a module has a
   **file** and a chain of inline module names in that file. The **module folder** of a file is its folder
   when it is a crate root or is named `mod.rs`, else its folder joined with its name without `.rs`.
 - **Module file** of `mod x;` in a file at inline chain `m1::…::mk`: `<module folder>/m1/…/mk/x.rs` when it is
   an indexed file, else `<module folder>/m1/…/mk/x/mod.rs` when that is one, else none.
 - **Module tree**: the modules reached from every crate root through `mod` declarations; a file reached
-  from several roots, or twice, has a module for each way.
+  from several roots, or twice, has a module for each way. A `mod` declaration whose module file is
+  already a file on the way from the root to it is not entered (`mod main;` in `src/main.rs`, `mod lib;` in
+  `src/main.rs` with `mod main;` in `src/lib.rs`, `mod mod;` in a `mod.rs`), so the walk ends.
 - **Path**: a leaf of a `use` declaration (each leaf of a use tree with its prefix; `self` in a list names
   the prefix; `*` and `as` keep their prefix), or the outermost `scoped_identifier` or
-  `scoped_type_identifier` in code outside a `use` declaration, as its segments.
-- **Start** of a path in a module: `crate` gives the crate root; `self` the module; each `super` the parent
-  module (none above a crate root); the library name of a package gives its library root; a leading `::`
-  is skipped; else the name of a child module of the module (a `mod` declaration in it) gives that child.
-  Any other first segment gives no start.
+  `scoped_type_identifier` in code outside a `use` declaration and outside a visibility (`pub(in a::b)`),
+  as its segments.
+- **Start** of a path in a module, the first rule that fits: `crate` gives the crate root; `self` the
+  module; each `super` the parent module (none above a crate root); a leading `::` followed by a library
+  name gives that library root, followed by anything else no start; the name of a child module of the
+  module (a `mod` declaration in it) gives that child; a library name that exactly one package has gives
+  its library root; a library name of two or more packages gives no start. Any other first segment gives
+  no start.
 - **Target** of a path: from its start, each next segment that names a child module moves to it; the target
   is the file of the last module reached.
 - **Imports** of a file: the module files of its `mod` declarations and the targets of its paths, for every
@@ -120,43 +137,49 @@ path order, index stamp, grammar folder, record):
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `stapel q refs NAME` runs THE it prints one reference line for each source line that holds a reference named exactly NAME, in path order (STP-44) then line order, with the path relative to the top of the tree; a line with only the name of a definition prints nothing, a line `fn f() { f() }` prints once. | `refs_query::refs_text` |
+| AC-1 | WHEN `stapel q refs NAME` runs THE it prints one reference line for each source line that holds a reference named exactly NAME, in path order (STP-44) then line order, with the path relative to the top of the tree; a line with only the name of a definition prints nothing, a line `fn f() { f() }` prints once; a line of 300 characters prints its first 200 and `…`. | `refs_query::refs_text` |
 | AC-2 | WHEN a Rust file names NAME as a call, a path segment, a type, a field access, a struct field shorthand, a `use` leaf or a token of a macro's arguments (`say!("{}", NAME)`) THE that line is a reference line; IF NAME stands only in a line comment, a block or doc comment or a string literal THEN that line is not one. | `grammar_load::reference_kinds` |
 | AC-3 | WHEN `stapel q refs NAME --json` runs THE it prints one JSON array of objects `{"path","line","text"}` with the data and order of AC-1; `[]` after a library line with nothing found. | `refs_query::refs_json` |
-| AC-4 | IF no reference has the name and no library line was printed THEN `stapel q refs` prints `stapel: no reference to <NAME>` on standard error and exits 1, with no standard output (`--json` too); after a library line it prints no such message and exits 2, as `stapel q symbol` does (STP-44 AC-4, AC-15). | `refs_query::refs_not_found` |
+| AC-4 | IF no reference has the name and no library line was printed THEN `stapel q refs` prints `stapel: no reference to <NAME>` on standard error and exits 1, with no standard output (`--json` too); after a library line it prints no such message and exits 2, as `stapel q symbol` does (STP-44 AC-4, AC-15); `stapel q refs -- -x` looks for `-x`. | `refs_query::refs_not_found` |
 | AC-5 | WHEN a file of the list was changed, added or removed since the last query THE `stapel q refs` re-parses and prints the `index:` line as `stapel q symbol` does (STP-44 AC-9), and answers with the lines and texts of the files as they are now. | `refs_query::refs_see_edits` |
-| AC-6 | WHEN a file declares `mod x;`, at its top or inside an inline module THE its imports hold the module file of `x` (`x.rs` before `x/mod.rs`), for a crate root, a `mod.rs` and another file; `mod x { … }` and a `mod x;` with no module file add nothing. | `import_graph::mod_declarations` |
+| AC-6 | WHEN a file declares `mod x;`, at its top or inside an inline module THE its imports hold the module file of `x` (`x.rs` before `x/mod.rs`), for a crate root (also `tests/<n>/main.rs`), a `mod.rs` and another file; `mod x { … }`, a `mod x;` with no module file and a `mod` that names a file already on its way (Terms) add nothing, and the query ends. | `import_graph::mod_declarations` |
 | AC-7 | WHEN a path of a file starts with `crate`, `self`, `super` or `::` THE its imports hold the path's target: `crate::a::b::f` gives `a/b.rs`, `crate::Foo` the crate root, `super::x` in `a/b.rs` gives `a/x.rs` or `a.rs`; `use super::*` in `mod tests { }` of `a.rs` gives no edge; a path in code counts as one in `use`. | `import_graph::crate_paths` |
 | AC-8 | WHEN a path starts with the name of a child module of the file's module (`use fail::Fail` in `main.rs` after `mod fail;`, `cli::run()` in code) THE its imports hold the path's target; a first segment that names no child module, package or keyword (`std::fs`, `String::from`) adds nothing. | `import_graph::relative_paths` |
-| AC-9 | WHEN a path starts with the library name of a package of the file list THE its imports hold the target in that package, from its `src/lib.rs`: `stapel_core::config::load` gives `crates/stapel-core/src/config.rs`; the name from `[lib] name` wins over the package name; a test file of the package reaches its own library; a package with no `src/lib.rs`, a `Cargo.toml` that is not TOML or has no `[package]` gives no start. | `import_graph::workspace_paths` |
+| AC-9 | WHEN a path starts with the library name of a package of the file list THE its imports hold the target in that package, from its `src/lib.rs`: `stapel_core::config::load` gives `crates/stapel-core/src/config.rs`; the name from `[lib] name` wins over the package name; a test file of the package reaches its own library; a package with no `src/lib.rs`, a `Cargo.toml` that is not TOML or has no `[package]`, and a library name of two packages give no start; a child module of the same name wins. | `import_graph::workspace_paths` |
 | AC-10 | WHEN a `use` declaration holds a tree (`use crate::{a::{b, c as d}, e::*, f::{self}}`) THE the parse gives one path per leaf with its prefix: `crate::a::b`, `crate::a::c`, `crate::e`, `crate::f`; the paths of a file come with their inline module chain. | `grammar_load::use_trees` |
-| AC-11 | WHEN, with a file unchanged, another file is added or removed, or a `Cargo.toml` changes its package or library name THE the next query stores the imports of the tree as it is now; with nothing changed, a second query stores the same imports. | `import_graph::graph_follows_the_tree` |
-| AC-12 | WHEN a file is reached from two crate roots (`tests/common/mod.rs` from `tests/a.rs` and `tests/b.rs`) THE its imports join the targets of both modules; WHEN a file is outside the module tree THE its imports hold only the module files of its `mod` declarations. | `import_graph::shared_and_unreached_files` |
-| AC-13 | WHEN a query loads the library THE it compiles the built-in query once and parses every file with that compiled query; IF the query does not compile against the library THEN the library is refused with the reason `query does not compile: <error>` (STP-44 AC-5 order: after the ABI check), shown by the library API. | `grammar_load::query_compiles_once` |
+| AC-11 | WHEN, with a file unchanged, another file is added or removed THE the next query stores the imports of the tree as it is now; with nothing changed, a second query stores the same imports. | `import_graph::graph_follows_the_tree` |
+| AC-12 | WHEN a file is reached from two crate roots (`tests/common/mod.rs` from `tests/a.rs` and `tests/b.rs`) THE its imports join the targets of both modules. | `import_graph::shared_files` |
+| AC-13 | IF the built-in query does not compile against a loaded library THEN `Grammar::new` of `stapel-index` gives the reason `query does not compile: <error>`, which a query prints as the refused library line of STP-44 AC-5 (checked after the ABI). | `grammar_load::query_refusal_reason` |
 | AC-14 | WHEN `stapel grammar build` runs THE it writes the record `rust-<pinned>.json` and leaves a record of another version (`rust-0.0.1.json`, `rust.json`) as it is; a query reads only the record of the pinned version, so a folder with only another record gives the missing line. | `grammar_build::record_keyed_by_pin` |
-| AC-15 | IF `stapel grammar build` cannot make the grammar folder or its build folder, or cannot write the library or the record THEN it prints `stapel: cannot write <path>: <error>; run stapel grammar build outside the sandbox (! stapel grammar build)` and exits 1, with no build folder left. | `grammar_build::blocked_grammar_folder` |
+| AC-15 | IF `stapel grammar build` fails to make, write or rename a path under `<common folder>/stapel/grammars/` THEN it prints `stapel: cannot <verb> <path>: <error>; run stapel grammar build outside the sandbox (! stapel grammar build)`, `<verb>` being `make`, `write` or `replace`, exits 1 and leaves no build folder; a write failure of `stapel index` keeps its message with no hint. | `grammar_build::blocked_grammar_folder` |
 | AC-16 | IF `stapel grammar build`, `stapel index`, `stapel q symbol` or `stapel q refs` runs in a bare repository or inside the `.git` folder of a working tree THEN it prints `stapel: not a git working tree` and exits 1, and writes nothing into the common folder. | `index_query::bare_and_git_folder_refused` |
 | AC-17 | WHEN the index stamp differs from that of the running `stapel` and files left the list since the last query THE the `index:` line counts those files in `<r>` (STP-44 AC-9, AC-10). | `index_query::removed_after_a_stamp_rebuild` |
 | AC-18 | WHEN the library of the pinned version parses `crates/stapel-cli/tests/data/grammar/sample.rs` THE the references found equal `sample.refs.expected` and the `mod` declarations, inline modules and paths found equal `sample.paths.expected`. | `grammar_load::sample_refs`, `grammar_load::sample_paths` |
+| AC-19 | WHEN a file is outside the module tree THE its imports hold only the module files of its `mod` declarations. | `import_graph::unreached_files` |
+| AC-20 | WHEN, with a file unchanged, a `Cargo.toml` changes its package or library name THE the next query stores the imports that the new names give. | `import_graph::graph_follows_cargo_toml` |
 
 ### Guarantees
 
-- **Promised:** the Frame's promise items: item 1 by AC-1 to AC-5; item 2 by AC-6 to AC-12; item 3 by
+- **Promised:** the Frame's promise items: item 1 by AC-1 to AC-5; item 2 by AC-6 to AC-12, AC-19 and AC-20; item 3 by
   AC-13; item 4 by AC-14; item 5 by AC-15; item 6 by AC-16; item 7 by AC-17; the sample of STP-44 item 10
   by AC-18. Unchanged: the lines and exit codes of `stapel index`, `stapel q symbol` and `stapel grammar
   build` of STP-44 other than the record name; `stapel check`, `stapel next` and the hook do not read the
   index.
-- **Not promised:** the Frame's list; paths inside a macro's token tree (no edge; their names are
-  references); a path whose first segment is a type or an enum (`Self::new`, `Kind::A`): no edge unless it
+- **Not promised:** the Frame's list (a path in a macro's token tree gives no edge, its names are still
+  references; no size or time bound); a file of the list that is not indexed (over 1 MB, a symlink,
+  unreadable) holds no `mod` declarations, so the modules below it fall out of the tree; a module file
+  whose name differs from the `mod` name only in letter case (found on macOS, not on Linux); a path whose first segment is a type or an enum (`Self::new`, `Kind::A`): no edge unless it
   names a child module; Cargo targets with an explicit `path`, `autobins = false` and the like; edition 2015
   paths; a `Cargo.toml` outside the file list; two references of NAME on one line in no further order; the
   text of a line that changes between the hash and the read of one query.
 
 **Author self-check (item 7).** Done on 2026-11-28: each promise item maps to a criterion; the node kinds
 of AC-2 and the use tree kinds of AC-10 come from `node-types.json` of `tree-sitter-rust` 0.24.2 (F-6);
-AC-15 is reached by a grammar folder of mode 555, which a test can make; AC-13 has no CLI test, because no
-library of another grammar exists in the tests (Review Focus); the old tests that read `rust.json` change
-in the RED of step 2 with a `history:` line.
+AC-15 is reached by a grammar folder of mode 555, which a test can make (the test returns early, passing,
+when it runs as root, where the mode does not stop a write); AC-13 has no CLI test, because no library of
+another grammar exists in the tests (Review Focus); the old tests that read `rust.json` change in the RED
+of step 2, and `sample.expected` and `sample.refs.expected` in the RED of step 9, each with a `history:`
+line; the module tree walk ends (AC-6).
 
 ## Test plan
 
@@ -170,21 +193,23 @@ ticket_drift` and `--test fixtures` (the private-data test).
 
 | Category | Cases | Tests |
 |---|---|---|
-| Refs text | `B.rs` and `a.rs` (byte order), a nested folder, a definition line alone, `fn f() { f() }`, two refs on one line, a name that is a prefix of another, an indented line with a trailing space | `refs_query::refs_text` |
+| Refs text | `B.rs` and `a.rs` (byte order), a nested folder, a definition line alone, `fn f() { f() }`, two refs on one line, a name that is a prefix of another, an indented line with a trailing space, a line of 300 characters | `refs_query::refs_text` |
 | Reference kinds | a call, `a::NAME`, a type, `x.NAME`, `S { NAME }`, `use a::NAME`, `say!("{}", NAME)`; `// NAME`, `/* NAME */`, `/// NAME`, `"NAME"`, `r"NAME"` | `grammar_load::reference_kinds` |
 | Refs JSON | the Refs text fixture: the array equals the text lines field by field; after a missing library: `[]`, exit 2 | `refs_query::refs_json` |
-| Refs not found | a name with no reference, a name that is only defined: the message, exit 1, no output, also with `--json`; the record removed: no message, exit 2 | `refs_query::refs_not_found` |
+| Refs not found | a name with no reference, a name that is only defined: the message, exit 1, no output, also with `--json`; the record removed: no message, exit 2; `-- -x` with a file naming `x` only: exit 1 | `refs_query::refs_not_found` |
 | Refs freshness | change a line, add a file, remove a file outside stapel: the next `q refs` shows each and prints the `index:` line | `refs_query::refs_see_edits` |
-| Mod | `mod x;` in `src/lib.rs`, in `src/a/mod.rs`, in `src/b.rs` (`src/b/x.rs`), in `mod inner { mod y; }` (`src/inner/y.rs`); `x.rs` and `x/mod.rs` both present; an inline `mod z { }`; `mod gone;` | `import_graph::mod_declarations` |
-| Crate paths | `crate::a::b::f`, `crate::Foo`, `self::c`, `super::x` from `a/b.rs`, `super::super` above a root, `::std::fs`, `use super::*` in an inline `mod tests`, a path in code and in a struct expression | `import_graph::crate_paths` |
+| Mod | `mod x;` in `src/lib.rs`, in `src/a/mod.rs`, in `src/b.rs` (`src/b/x.rs`), in `mod inner { mod y; }` (`src/inner/y.rs`); `x.rs` and `x/mod.rs` both present; an inline `mod z { }`; `mod gone;`; `tests/it/main.rs` with `mod helpers;`; `mod main;` in `src/main.rs`; `mod lib;` in `src/main.rs` with `mod main;` in `src/lib.rs`; `mod mod;` in a `mod.rs`: the query exits 0 | `import_graph::mod_declarations` |
+| Crate paths | `crate::a::b::f`, `crate::Foo`, `self::c`, `super::x` from `a/b.rs`, `super::super` above a root, `::std::fs`, `::a::f` with a child module `a` (no edge), `pub(in crate::a) fn`, `use super::*` in an inline `mod tests`, a path in code and in a struct expression | `import_graph::crate_paths` |
 | Child paths | `use fail::Fail` and `cli::run()` after `mod fail; mod cli;`; `std::fs::read`, `String::from`, `Self::new` | `import_graph::relative_paths` |
-| Workspace | two packages `pkg-a` (with `src/lib.rs`) and `pkg-b` using `pkg_a::m::f`; a `[lib] name = "other"`; `pkg-a/tests/t.rs` using `pkg_a::m`; a virtual root `Cargo.toml`; a package with only `src/main.rs`; a `Cargo.toml` that is not TOML | `import_graph::workspace_paths` |
+| Workspace | two packages `pkg-a` (with `src/lib.rs`) and `pkg-b` using `pkg_a::m::f`; a `[lib] name = "other"`; `pkg-a/tests/t.rs` using `pkg_a::m`; a virtual root `Cargo.toml`; a package with only `src/main.rs`; a `Cargo.toml` that is not TOML; a copy of `pkg-a`'s `Cargo.toml` under `fixtures/` (two packages, one library name: no edge); `mod pkg_a;` next to the package `pkg-a` (the child module wins) | `import_graph::workspace_paths` |
 | Use trees | the tree of AC-10, `use a as b;`, `use crate::{self as c};`, nested lists three deep | `grammar_load::use_trees` |
-| Graph freshness | add `src/x.rs` for an existing `mod x;`; remove it; rename a package's `[lib] name`; a second query with no change | `import_graph::graph_follows_the_tree` |
-| Shared and unreached | `tests/common/mod.rs` used by `tests/a.rs` and `tests/b.rs` with `super::` paths; a file `src/loose.rs` that no `mod` names, with `mod q;` and `crate::x` | `import_graph::shared_and_unreached_files` |
-| Query once | `Grammar::new` with the built-in query compiles; with a query naming a node the grammar has not: the reason `query does not compile: …`; `extract` takes the compiled grammar | `grammar_load::query_compiles_once` |
+| Graph freshness | add `src/x.rs` for an existing `mod x;`; remove it; a second query with no change | `import_graph::graph_follows_the_tree` |
+| Cargo.toml change | rename a package; set its `[lib] name`; the importing file unchanged | `import_graph::graph_follows_cargo_toml` |
+| Shared | `tests/common/mod.rs` used by `tests/a.rs` and `tests/b.rs` with `super::` paths | `import_graph::shared_files` |
+| Unreached | a file `src/loose.rs` that no `mod` names, with `mod q;` and `crate::x` | `import_graph::unreached_files` |
+| Query refusal | `Grammar::new` with the built-in query gives a grammar; `Grammar::with_query` naming a node the grammar has not: the reason `query does not compile: …` | `grammar_load::query_refusal_reason` |
 | Record | a build writes `rust-<pinned>.json`; `rust.json` and `rust-0.0.1.json` stay byte for byte; with only `rust-0.0.1.json`, a query prints the missing line, exit 2 | `grammar_build::record_keyed_by_pin` |
-| Blocked write | `<common>/stapel/grammars` of mode 555: the message names it, exit 1, no build folder; the record of mode 444 in a folder of mode 555 | `grammar_build::blocked_grammar_folder` |
+| Blocked write | `<common>/stapel/grammars` of mode 555: the message names it, exit 1, no build folder; the version folder of mode 555 (`cannot write` the library); `.stapel/index` of mode 555 for `stapel index`: no hint; as root: returns early | `grammar_build::blocked_grammar_folder` |
 | Bare and `.git` | the four commands in a bare clone and in `.git` of a working tree: the message, exit 1, no `stapel/` folder made in the common folder | `index_query::bare_and_git_folder_refused` |
 | Removed after rebuild | an index of another stapel version, one file removed: `index: <n> parsed, 1 removed` | `index_query::removed_after_a_stamp_rebuild` |
 | Sample | `sample.rs` with new lines for refs, `mod`, inline modules and paths, against both expected files | `grammar_load::sample_refs`, `grammar_load::sample_paths` |
@@ -193,7 +218,7 @@ ticket_drift` and `--test fixtures` (the private-data test).
 
 | Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
 |---|---|---|---|---|---|---|
-| `NAME` of `stapel q refs` | string | one character / any | no reference: exit 1 | a name starting with `-` is read as an option unless after `--` | exact, case-sensitive | `refs_query::refs_not_found` |
+| `NAME` of `stapel q refs` | string | one character / any | no reference: exit 1 | a name starting with `-` is a usage error (exit 2) unless after `--` | exact, case-sensitive | `refs_query::refs_not_found` |
 | `--json` of `stapel q refs` | flag | — | absent: text | — | — | `refs_query::refs_json` |
 | a Rust file's references, `mod` declarations and paths | bytes | 0 bytes / 1,048,576 bytes | no reference, no import | syntax errors: what the parse finds | exact names | `grammar_load::reference_kinds`, `grammar_load::use_trees` |
 | a `Cargo.toml` of the file list | TOML | — | no `[package]`: not a package | not TOML or unreadable: not a package | exact names, `-` as `_` | `import_graph::workspace_paths` |
@@ -210,13 +235,15 @@ ticket_drift` and `--test fixtures` (the private-data test).
 | cargo | `[lib] name`; a package name with `-` | handled | `import_graph::workspace_paths` |
 | cargo | explicit target paths (`[lib] path`, `[[bin]] path`, `[[test]] path`), `autobins = false`, renamed dependencies, `extern crate … as` | not promised | — |
 | rustc | edition 2015 paths; `#[path]`; modules made by macros; `include!` | not promised | — |
+| os | a symlinked module file | skipped (STP-44), so its `mod` gives no edge | `import_graph::mod_declarations` |
+| os | case-insensitive file systems | not promised | — |
+| os | tests run as root (mode 555 does not stop writes) | the blocked-write test returns early | `grammar_build::blocked_grammar_folder` |
 | os | a grammar folder that is not writable | the message of AC-15, exit 1 | `grammar_build::blocked_grammar_folder` |
 | claude-code | a sandbox that blocks writes into the common git folder from a worktree | the message of AC-15; the person runs `! stapel grammar build` | `grammar_build::blocked_grammar_folder` |
 
 **Review Focus:** the CLI path of the query refusal of AC-13 (no library of another grammar exists in the
 tests; the library test gives the reason and the code review checks that `load` maps it to the refused
-line); one file named by two `mod` declarations of one root (a module for each way, AC-12 covers two
-roots); the size of `index.json` on this repository with references stored, and the query time (the stand
+line); a `mod` cycle longer than two files (the Terms rule ends it, tests have two); one file named by two `mod` declarations of one root (a module for each way, AC-12 covers two roots); the size of `index.json` on this repository with references stored, and the query time (the stand
 records both); a reference that is a raw identifier (`r#type`, not promised as its bare name); a path
 segment that is both a child module and a type of the same name (the module wins, no test).
 
@@ -260,9 +287,12 @@ segment that is both a child module and a type of the same name (the module wins
   of the file list with `toml` (a new dependency of `stapel-index`), computes the imports at every query
   and stores them per file; `previous` returns the old file list apart from the reusable entries, so
   `removed` counts against it after a stamp rebuild; a new `refs(name, json)` next to `symbol`.
-- The index stamp gains `"format": 2`, so an index of STP-44 is rebuilt by the first query.
-- `stapel-cli/src/grammar.rs`: `build` first calls the same `toplevel` as `stapel index`; every make and
-  write under the grammar folder goes through one error with the hint of AC-15; the record name is
+- The query is compiled once: `load` makes one `Grammar` per run and `build` passes it to every `extract`;
+  `extract` has no query text to compile (CR2-3).
+- `stapel-cli/src/grammar.rs`: `build` first calls the same `toplevel` as `stapel index`; every make,
+  write and rename under the grammar folder goes through one error with the hint of AC-15, at the call
+  sites in `grammar.rs`, not inside the shared `write_replacing`, so `stapel index` keeps its message;
+  the record name is
   `rust-<pinned>.json`, and `index.rs` reads that name.
 - `stapel-cli/src/main.rs`: `q refs NAME [--json]` next to `q symbol`.
 
@@ -299,19 +329,21 @@ None yet.
 | AC-9 | `import_graph::workspace_paths` |
 | AC-10 | `grammar_load::use_trees` |
 | AC-11 | `import_graph::graph_follows_the_tree` |
-| AC-12 | `import_graph::shared_and_unreached_files` |
-| AC-13 | `grammar_load::query_compiles_once` |
+| AC-12 | `import_graph::shared_files` |
+| AC-13 | `grammar_load::query_refusal_reason` |
 | AC-14 | `grammar_build::record_keyed_by_pin` |
 | AC-15 | `grammar_build::blocked_grammar_folder` |
 | AC-16 | `index_query::bare_and_git_folder_refused` |
 | AC-17 | `index_query::removed_after_a_stamp_rebuild` |
 | AC-18 | `grammar_load::sample_refs`, `grammar_load::sample_paths` |
+| AC-19 | `import_graph::unreached_files` |
+| AC-20 | `import_graph::graph_follows_cargo_toml` |
 
 ## Plan
 
 Route: full (tags `interface`, `data`), auto.
 
-1. Query once (AC-13; test `grammar_load::query_compiles_once`): the RED adds the test and moves
+1. Query once (AC-13; test `grammar_load::query_refusal_reason`): the RED adds the test and moves
    `grammar_load::sample_symbols` and `grammar_load::all_kinds` to the `Grammar` API (a `history:` line);
    the GREEN adds `Grammar`, makes `extract` take it, and makes `load` refuse with its reason.
 2. Record (AC-14; test `grammar_build::record_keyed_by_pin`): the RED adds the test and changes the
@@ -324,16 +356,19 @@ Route: full (tags `interface`, `data`), auto.
 5. Removed after a rebuild (AC-17; test `index_query::removed_after_a_stamp_rebuild`): the RED adds the
    test; the GREEN counts `removed` against the old file list.
 6. References in the parse (AC-2, AC-18; tests `grammar_load::reference_kinds`,
-   `grammar_load::sample_refs`): the RED adds the tests, the new lines of `sample.rs` and
-   `sample.refs.expected`; the GREEN adds the `@ref` captures and `Extract::references`.
+   `grammar_load::sample_refs`): the RED adds the tests, the reference lines of `sample.rs` (no `mod` or
+   path lines) and `sample.refs.expected`; the GREEN adds the `@ref` captures and `Extract::references`.
 7. Refs text (AC-1, AC-4; tests `refs_query::refs_text`, `refs_query::refs_not_found`): the RED adds the
    tests and `bare_and_git_folder_refused` gains `q refs` (a `history:` line); the GREEN stores the
-   references, adds `stapel q refs` and the format number of the stamp.
+   references and adds `stapel q refs`.
 8. Refs JSON and freshness (AC-3, AC-5; tests `refs_query::refs_json`, `refs_query::refs_see_edits`): the
    RED adds the tests; the GREEN adds `--json`; `refs_see_edits` is a coverage commit if step 7 already
    meets AC-5.
 9. Module items in the parse (AC-10, AC-18; tests `grammar_load::use_trees`, `grammar_load::sample_paths`):
-   the RED adds the tests and `sample.paths.expected`; the GREEN adds the tree walk and `Extract::modules`.
+   the RED adds the tests, the `mod`, inline module and path lines of `sample.rs`, `sample.paths.expected`,
+   and the new lines of `sample.expected` (`grammar_load::sample_symbols`) and `sample.refs.expected`
+   (`grammar_load::sample_refs`) that they give (a `history:` line); the GREEN adds the tree walk and
+   `Extract::modules`.
 10. Mod declarations (AC-6; test `import_graph::mod_declarations`): the RED adds the test; the GREEN adds
     `graph::imports` with crate roots, packages from `Cargo.toml` and module files, and stores the imports.
 11. Crate paths (AC-7; test `import_graph::crate_paths`): the RED adds the test; the GREEN resolves
@@ -342,13 +377,28 @@ Route: full (tags `interface`, `data`), auto.
     resolves a first segment that names a child module.
 13. Workspace paths (AC-9; test `import_graph::workspace_paths`): the RED adds the test; the GREEN resolves
     library names of packages.
-14. Shared files and freshness (AC-11, AC-12; tests `import_graph::graph_follows_the_tree`,
-    `import_graph::shared_and_unreached_files`): the RED adds the tests; the GREEN joins the modules of a
-    file reached from several roots; a test that passes at RED goes into a coverage commit.
+14. Shared and unreached files (AC-12, AC-19; tests `import_graph::shared_files`,
+    `import_graph::unreached_files`): the RED adds the tests; the GREEN joins the modules of a file
+    reached from several roots; a test that passes at RED goes into a coverage commit.
+15. Freshness of the graph (AC-11, AC-20; tests `import_graph::graph_follows_the_tree`,
+    `import_graph::graph_follows_cargo_toml`): a coverage commit, or a RED and GREEN when the imports are
+    not computed at every query.
 
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | reviewer | 1 | 6 | 6 | 0 | defer 1, patch 12 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
