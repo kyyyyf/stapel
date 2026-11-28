@@ -144,8 +144,9 @@ pub fn imports(
         .map(|k| (k.clone(), BTreeSet::new()))
         .collect();
     for root in crate_roots(&files, &packages) {
-        let mut entered: BTreeSet<String> = BTreeSet::new();
-        entered.insert(root.clone());
+        // The files entered from this root, each with the module that declared it.
+        let mut entered: BTreeMap<String, Option<Module>> = BTreeMap::new();
+        entered.insert(root.clone(), None);
         let mut stack = vec![root.clone()];
         while let Some(file) = stack.pop() {
             let Some(list) = items.get(&file) else {
@@ -158,11 +159,129 @@ pub fn imports(
                     continue;
                 };
                 graph.entry(file.clone()).or_default().insert(target.clone());
-                if entered.insert(target.clone()) {
+                if !entered.contains_key(&target) {
+                    entered.insert(
+                        target.clone(),
+                        Some(Module {
+                            file: file.clone(),
+                            chain: item.chain.clone(),
+                        }),
+                    );
                     stack.push(target);
+                }
+            }
+        }
+        let tree = Tree {
+            files: &files,
+            items,
+            root: &root,
+            entered: &entered,
+        };
+        for file in entered.keys() {
+            for item in items[file].iter().filter(|i| i.kind == "use" || i.kind == "path") {
+                let at = Module {
+                    file: file.clone(),
+                    chain: item.chain.clone(),
+                };
+                if let Some(target) = tree.target(&at, &item.path) {
+                    if target != *file {
+                        graph.entry(file.clone()).or_default().insert(target);
+                    }
                 }
             }
         }
     }
     graph
+}
+
+/// A module: a file and the chain of inline modules in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Module {
+    file: String,
+    chain: Vec<String>,
+}
+
+/// The module tree of one crate root.
+struct Tree<'a> {
+    files: &'a BTreeSet<&'a str>,
+    items: &'a BTreeMap<String, Vec<ModuleItem>>,
+    root: &'a str,
+    /// Each entered file with the module that declared it; the root has none.
+    entered: &'a BTreeMap<String, Option<Module>>,
+}
+
+impl Tree<'_> {
+    fn parent(&self, module: &Module) -> Option<Module> {
+        if let Some((_, rest)) = module.chain.split_last() {
+            return Some(Module {
+                file: module.file.clone(),
+                chain: rest.to_vec(),
+            });
+        }
+        self.entered.get(&module.file).cloned().flatten()
+    }
+
+    /// The child module named `name` of `module`: an inline module or the module file of a `mod x;`.
+    fn child(&self, module: &Module, name: &str) -> Option<Module> {
+        let list = self.items.get(&module.file)?;
+        for item in list
+            .iter()
+            .filter(|i| i.chain == module.chain && i.path == name)
+        {
+            match item.kind {
+                "inline" => {
+                    let mut chain = module.chain.clone();
+                    chain.push(name.to_string());
+                    return Some(Module {
+                        file: module.file.clone(),
+                        chain,
+                    });
+                }
+                "mod" => {
+                    if let Some(file) = module_file(
+                        self.files,
+                        &module.file,
+                        module.file == self.root,
+                        &module.chain,
+                        name,
+                    ) {
+                        return Some(Module {
+                            file,
+                            chain: Vec::new(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The file a path written in `at` leads to, when its start is `crate`, `self` or `super`.
+    fn target(&self, at: &Module, path: &str) -> Option<String> {
+        let mut segments = path.split("::");
+        let mut current = match segments.next()? {
+            "crate" => Module {
+                file: self.root.to_string(),
+                chain: Vec::new(),
+            },
+            "self" => at.clone(),
+            "super" => self.parent(at)?,
+            _ => return None,
+        };
+        let mut rest = segments.peekable();
+        if path.starts_with("self") || path.starts_with("super") {
+            while rest.peek() == Some(&"super") {
+                rest.next();
+                current = self.parent(&current)?;
+            }
+        }
+        for segment in rest {
+            match self.child(&current, segment) {
+                Some(next) => current = next,
+                None => break,
+            }
+        }
+        Some(current.file)
+    }
 }
