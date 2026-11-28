@@ -20,7 +20,7 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 2;
+pub const EXTRACTOR: u32 = 3;
 
 /// The adapter table: a language is one entry here.
 pub fn adapters() -> &'static [Adapter] {
@@ -62,8 +62,22 @@ pub struct Definition {
     pub name: String,
 }
 
+/// A module item found in a file, in source order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleItem {
+    pub line: usize,
+    /// `mod` for `mod name;`, `inline` for `mod name { }`, `use` for the leaf of a `use` declaration and
+    /// `path` for a path of two or more segments in code outside a macro's token tree.
+    pub kind: &'static str,
+    /// The names of the inline modules that enclose the item.
+    pub chain: Vec<String>,
+    /// The module name for `mod` and `inline`, else the path with `::` between segments.
+    pub path: String,
+}
+
 /// What one parse found.
 pub struct Extract {
+    pub modules: Vec<ModuleItem>,
     pub definitions: Vec<Definition>,
     /// The references as `(line, name)`, in source order; a definition's own name is none.
     pub references: Vec<(usize, String)>,
@@ -161,9 +175,154 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
             )
         })
         .collect();
+    let mut modules = Vec::new();
+    walk_modules(tree.root_node(), source, &mut Vec::new(), &mut modules);
     Ok(Extract {
+        modules,
         definitions,
         references,
         has_errors: tree.root_node().has_error(),
     })
+}
+
+fn text(node: tree_sitter::Node, source: &[u8]) -> String {
+    String::from_utf8_lossy(&source[node.byte_range()]).into_owned()
+}
+
+/// The segments of a plain path, or none when a segment is not a plain name (a generic or a bracket).
+fn segments(node: tree_sitter::Node, source: &[u8]) -> Option<Vec<String>> {
+    match node.kind() {
+        "identifier" | "type_identifier" | "crate" | "self" | "super" => {
+            Some(vec![text(node, source)])
+        }
+        "scoped_identifier" | "scoped_type_identifier" => {
+            let mut all = match node.child_by_field_name("path") {
+                Some(path) => segments(path, source)?,
+                None => Vec::new(),
+            };
+            all.extend(segments(node.child_by_field_name("name")?, source)?);
+            Some(all)
+        }
+        _ => None,
+    }
+}
+
+/// One path per leaf of a `use` tree, each with the prefix of the lists that hold it.
+fn use_leaves(node: tree_sitter::Node, source: &[u8], prefix: &[String], out: &mut Vec<String>) {
+    let with = |extra: Vec<String>| -> String {
+        let mut all = prefix.to_vec();
+        all.extend(extra);
+        all.join("::")
+    };
+    match node.kind() {
+        "identifier" | "crate" | "super" | "scoped_identifier" => {
+            if let Some(all) = segments(node, source) {
+                out.push(with(all));
+            }
+        }
+        "self" => {
+            if !prefix.is_empty() {
+                out.push(prefix.join("::"));
+            }
+        }
+        "use_as_clause" => {
+            if let Some(path) = node.child_by_field_name("path") {
+                use_leaves(path, source, prefix, out);
+            }
+        }
+        "use_wildcard" => match node.named_child(0) {
+            Some(path) => {
+                if let Some(all) = segments(path, source) {
+                    out.push(with(all));
+                }
+            }
+            None => {
+                if !prefix.is_empty() {
+                    out.push(prefix.join("::"));
+                }
+            }
+        },
+        "scoped_use_list" => {
+            let mut base = prefix.to_vec();
+            if let Some(path) = node.child_by_field_name("path") {
+                match segments(path, source) {
+                    Some(all) => base.extend(all),
+                    None => return,
+                }
+            }
+            if let Some(list) = node.child_by_field_name("list") {
+                use_leaves(list, source, &base, out);
+            }
+        }
+        "use_list" => {
+            let mut cursor = node.walk();
+            for child in node.named_children(&mut cursor) {
+                use_leaves(child, source, prefix, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Walks the tree for module declarations, `use` leaves and paths in code; a macro's token tree is
+/// not entered.
+fn walk_modules(
+    node: tree_sitter::Node,
+    source: &[u8],
+    chain: &mut Vec<String>,
+    out: &mut Vec<ModuleItem>,
+) {
+    let line = node.start_position().row + 1;
+    match node.kind() {
+        "token_tree" | "visibility_modifier" => return,
+        "use_declaration" => {
+            if let Some(argument) = node.child_by_field_name("argument") {
+                let mut leaves = Vec::new();
+                use_leaves(argument, source, &[], &mut leaves);
+                for path in leaves {
+                    out.push(ModuleItem {
+                        line,
+                        kind: "use",
+                        chain: chain.clone(),
+                        path,
+                    });
+                }
+            }
+            return;
+        }
+        "mod_item" => {
+            if let Some(name) = node.child_by_field_name("name") {
+                let name = text(name, source);
+                let body = node.child_by_field_name("body");
+                out.push(ModuleItem {
+                    line,
+                    kind: if body.is_some() { "inline" } else { "mod" },
+                    chain: chain.clone(),
+                    path: name.clone(),
+                });
+                if let Some(body) = body {
+                    chain.push(name);
+                    walk_modules(body, source, chain, out);
+                    chain.pop();
+                }
+            }
+            return;
+        }
+        "scoped_identifier" | "scoped_type_identifier" => {
+            if let Some(all) = segments(node, source).filter(|all| all.len() >= 2) {
+                out.push(ModuleItem {
+                    line,
+                    kind: "path",
+                    chain: chain.clone(),
+                    path: all.join("::"),
+                });
+                return;
+            }
+        }
+        _ => {}
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        walk_modules(child, source, chain, out);
+    }
 }

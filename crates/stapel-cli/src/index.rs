@@ -261,6 +261,12 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 lines.push(*line);
             }
         }
+        // The module items as `[line, kind, chain, path]`, for the import graph.
+        let modules: Vec<serde_json::Value> = found
+            .modules
+            .iter()
+            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path]))
+            .collect();
         stored.insert(
             file.clone(),
             serde_json::json!({
@@ -268,6 +274,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "errors": found.has_errors,
                 "definitions": definitions,
                 "references": references,
+                "modules": modules,
             }),
         );
     }
