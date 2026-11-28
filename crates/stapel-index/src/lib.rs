@@ -18,6 +18,10 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
     query: include_str!("../queries/rust.scm"),
 }];
 
+/// The number of the extraction: raised when what is stored for a file changes, so that an old index
+/// is parsed again.
+pub const EXTRACTOR: u32 = 2;
+
 /// The adapter table: a language is one entry here.
 pub fn adapters() -> &'static [Adapter] {
     &ADAPTERS

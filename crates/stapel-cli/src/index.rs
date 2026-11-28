@@ -121,9 +121,7 @@ impl Built {
     }
 }
 
-/// The number of the extraction: raised when what is stored for a file changes, so that an old index
-/// is parsed again.
-const EXTRACTOR: u32 = 1;
+use stapel_index::EXTRACTOR;
 
 /// The SHA-256 of the built-in query file of the adapter.
 fn query_hash(adapter: &stapel_index::Adapter) -> String {
@@ -255,12 +253,21 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             .iter()
             .map(|d| serde_json::json!({"line": d.line, "kind": d.kind, "name": d.name}))
             .collect();
+        // Name to the sorted lines that hold it; the text of a line is read at the answer.
+        let mut references: std::collections::BTreeMap<&str, Vec<usize>> = Default::default();
+        for (line, name) in &found.references {
+            let lines = references.entry(name.as_str()).or_default();
+            if lines.last() != Some(line) {
+                lines.push(*line);
+            }
+        }
         stored.insert(
             file.clone(),
             serde_json::json!({
                 "sha256": sha,
                 "errors": found.has_errors,
                 "definitions": definitions,
+                "references": references,
             }),
         );
     }
@@ -347,6 +354,65 @@ pub fn symbol(name: &str, json: bool) -> Result<(), Fail> {
     built.library_failure()?;
     if found == 0 {
         return Err(Fail::failed(format!("no definition of {name}")));
+    }
+    Ok(())
+}
+
+/// A source line as printed: without its white space at both ends, cut to 200 characters and `…`.
+fn shown(line: &[u8]) -> String {
+    let text = String::from_utf8_lossy(line);
+    let text = text.trim();
+    if text.chars().count() > 200 {
+        let cut: String = text.chars().take(200).collect();
+        format!("{cut}…")
+    } else {
+        text.to_string()
+    }
+}
+
+/// `stapel q refs NAME`: one line `path:line text` per source line that holds a reference named NAME.
+pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
+    let top = toplevel()?;
+    let built = build(&top, true)?;
+    if built.parsed > 0 || built.removed > 0 {
+        warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    let mut found = 0usize;
+    let mut objects: Vec<serde_json::Value> = Vec::new();
+    // The map keeps the paths in byte order.
+    for (path, entry) in &built.stored {
+        let Some(lines) = entry["references"][name].as_array() else {
+            continue;
+        };
+        let mut lines: Vec<usize> = lines
+            .iter()
+            .filter_map(|l| l.as_u64().map(|l| l as usize))
+            .collect();
+        lines.sort();
+        lines.dedup();
+        let Ok(source) = std::fs::read(top.join(path)) else {
+            continue;
+        };
+        let rows: Vec<&[u8]> = source.split(|b| *b == b'\n').collect();
+        for line in lines {
+            let Some(row) = line.checked_sub(1).and_then(|i| rows.get(i)) else {
+                continue;
+            };
+            let text = shown(row);
+            if json {
+                objects.push(serde_json::json!({"path": path, "line": line, "text": text}));
+            } else {
+                say!("{path}:{line} {text}");
+            }
+            found += 1;
+        }
+    }
+    if json && (found > 0 || built.library_failure().is_err()) {
+        say!("{}", serde_json::to_string(&objects).unwrap());
+    }
+    built.library_failure()?;
+    if found == 0 {
+        return Err(Fail::failed(format!("no reference to {name}")));
     }
     Ok(())
 }

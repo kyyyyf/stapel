@@ -53,6 +53,14 @@ enum QueryCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Print `path:line text` for each source line that holds a reference named exactly NAME.
+    Refs {
+        /// The name; after `--` it may start with a dash.
+        name: String,
+        /// Print one JSON array of {path, line, text} instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -468,6 +476,9 @@ fn main() -> ExitCode {
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))
         },
+        Command::Q(QueryCommand::Refs { name, json }) => {
+            return fail::finish(index::refs(&name, json))
+        }
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),
         Command::Brief { key, step } => return fail::finish(brief::run(&key, &step)),
         Command::Depends { key } => return fail::finish(depends::run(key.as_deref())),
