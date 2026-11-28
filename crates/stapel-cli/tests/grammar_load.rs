@@ -33,7 +33,8 @@ fn sample_symbols() {
     let expected = std::fs::read_to_string(data("sample.expected")).unwrap();
     let adapter = &stapel_index::adapters()[0];
     let library = stapel_index::Library::open(&built_library()).expect("the library loads");
-    let parsed = stapel_index::extract(adapter, &library, &source).expect("the sample parses");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, &source).expect("the sample parses");
     assert!(!parsed.has_errors, "the sample has no syntax errors");
     let found: String = parsed
         .definitions
@@ -49,7 +50,8 @@ fn all_kinds() {
     let expected = std::fs::read_to_string(data("kinds.expected")).unwrap();
     let adapter = &stapel_index::adapters()[0];
     let library = stapel_index::Library::open(&built_library()).expect("the library loads");
-    let parsed = stapel_index::extract(adapter, &library, &source).expect("the sample parses");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, &source).expect("the sample parses");
     assert!(!parsed.has_errors, "the sample has no syntax errors");
     let found: String = parsed
         .definitions
@@ -57,6 +59,21 @@ fn all_kinds() {
         .map(|d| format!("{} {} {}\n", d.line, d.kind, d.name))
         .collect();
     assert_eq!(found, expected);
+}
+
+#[test]
+fn query_refusal_reason() {
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    assert!(stapel_index::Grammar::new(adapter, &library).is_ok());
+    let reason = match stapel_index::Grammar::with_query(&library, "(no_such_node_kind) @name") {
+        Ok(_) => panic!("a query naming a node the grammar has not must be refused"),
+        Err(reason) => reason,
+    };
+    assert!(
+        reason.starts_with("query does not compile: "),
+        "reason: {reason}"
+    );
 }
 
 #[test]
