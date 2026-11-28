@@ -733,6 +733,74 @@ fn rebuilds_on_version_change() {
 }
 
 #[test]
+fn removed_after_a_stamp_rebuild() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    std::fs::write(dir.join("a.rs"), "fn one() {}\n").unwrap();
+    std::fs::write(dir.join("b.rs"), "fn two() {}\n").unwrap();
+    build_grammar(dir, &path, &home);
+    let query = || {
+        let out = stapel(dir)
+            .args(["q", "symbol", "one"])
+            .env("HOME", &home)
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+    query();
+
+    // Another stapel version made the index, and a file left the list since.
+    let index_path = dir.join(".stapel/index/index.json");
+    let mut index: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&index_path).unwrap()).unwrap();
+    index["stapel"] = serde_json::json!("0.0.0-old");
+    std::fs::write(&index_path, index.to_string()).unwrap();
+    std::fs::remove_file(dir.join("b.rs")).unwrap();
+
+    let err = query();
+    assert!(err.contains("index: 1 parsed, 1 removed\n"), "stderr: {err}");
+    assert!(!query().contains("index:"));
+}
+
+#[test]
+fn rebuilds_on_extractor_change() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    std::fs::write(dir.join("a.rs"), "fn one() {}\n").unwrap();
+    std::fs::write(dir.join("b.rs"), "fn two() {}\n").unwrap();
+    build_grammar(dir, &path, &home);
+    let query = || {
+        let out = stapel(dir)
+            .args(["q", "symbol", "one"])
+            .env("HOME", &home)
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+    query();
+    assert!(!query().contains("index:"));
+
+    // The stored index has another extractor number than the running stapel.
+    let index_path = dir.join(".stapel/index/index.json");
+    let mut index: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&index_path).unwrap()).unwrap();
+    index["extractor"] = serde_json::json!(0);
+    std::fs::write(&index_path, index.to_string()).unwrap();
+
+    let err = query();
+    assert!(err.contains("index: 2 parsed, 0 removed\n"), "stderr: {err}");
+    assert!(!query().contains("index:"));
+}
+
+#[test]
 fn reparses_on_grammar_change() {
     let repo = git_repo();
     let scratch = tempfile::tempdir().unwrap();
