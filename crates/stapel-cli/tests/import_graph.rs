@@ -425,3 +425,41 @@ fn shared_files() {
     assert_eq!(imports_of(dir, "tests/a.rs"), ["tests/common/mod.rs"]);
     assert_eq!(imports_of(dir, "tests/b.rs"), ["tests/common/mod.rs"]);
 }
+
+#[test]
+fn unreached_files() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "mod x;\n");
+    write(dir, "src/x.rs", "");
+    // No `mod loose;` anywhere: the file is outside the module tree.
+    write(dir, "src/loose.rs", "mod q;\nfn t() { crate::x::f(); }\n");
+    write(dir, "src/loose/q.rs", "");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+
+    assert_eq!(imports_of(dir, "src/loose.rs"), ["src/loose/q.rs"]);
+    assert_eq!(imports_of(dir, "src/lib.rs"), ["src/x.rs"]);
+}
