@@ -21,7 +21,7 @@ fn load(adapter: &stapel_index::Adapter) -> Result<Library, Fail> {
     let folder = common_dir()?
         .join("stapel/grammars")
         .join(env!("CARGO_PKG_VERSION"));
-    let record_path = folder.join(format!("{}.json", adapter.library));
+    let record_path = folder.join(format!("{}-{}.json", adapter.library, pinned_version()));
     let Ok(text) = std::fs::read_to_string(&record_path) else {
         return Ok(Library::Missing);
     };

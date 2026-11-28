@@ -178,7 +178,7 @@ pub fn build() -> Result<(), Fail> {
     });
     let mut text = serde_json::to_string_pretty(&record).unwrap();
     text.push('\n');
-    write_replacing(&folder.join("rust.json"), text.as_bytes())?;
+    write_replacing(&folder.join(format!("rust-{pinned}.json")), text.as_bytes())?;
     drop(work);
     say!("built: rust {pinned} {}", library.display());
     Ok(())
