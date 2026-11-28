@@ -61,6 +61,66 @@ fn sample_refs() {
 }
 
 #[test]
+fn sample_paths() {
+    let source = std::fs::read(data("paths.rs")).unwrap();
+    let expected = std::fs::read_to_string(data("paths.expected")).unwrap();
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, &source).expect("the sample parses");
+    assert!(!parsed.has_errors, "the sample has no syntax errors");
+    let found: String = parsed
+        .modules
+        .iter()
+        .map(|m| {
+            let chain = if m.chain.is_empty() {
+                "-".to_string()
+            } else {
+                m.chain.join("::")
+            };
+            format!("{} {} {} {}\n", m.line, m.kind, chain, m.path)
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn use_trees() {
+    let source = "\
+use crate::{a::{b, c as d}, e::*, f::{self}};
+use a as b;
+use crate::{self as c};
+use p::{q::{r::{s, t}, u}, v};
+";
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, source.as_bytes()).expect("the source parses");
+    assert!(!parsed.has_errors, "the source has no syntax errors");
+    let found: Vec<(usize, &str)> = parsed
+        .modules
+        .iter()
+        .filter(|m| m.kind == "use")
+        .map(|m| (m.line, m.path.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (1, "crate::a::b"),
+            (1, "crate::a::c"),
+            (1, "crate::e"),
+            (1, "crate::f"),
+            (2, "a"),
+            (3, "crate"),
+            (4, "p::q::r::s"),
+            (4, "p::q::r::t"),
+            (4, "p::q::u"),
+            (4, "p::v"),
+        ]
+    );
+}
+
+#[test]
 fn reference_kinds() {
     let source = "\
 fn a() { NAME(); }
