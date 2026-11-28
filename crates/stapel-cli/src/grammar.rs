@@ -81,18 +81,34 @@ impl Drop for BuildFolder {
     }
 }
 
+/// What a person does when the sandbox blocks a write under the grammar folder (STP-47).
+const SANDBOX_HINT: &str = "; run stapel grammar build outside the sandbox (! stapel grammar build)";
+
 fn io_fail(what: &str, path: &Path, e: std::io::Error) -> Fail {
     Fail::failed(format!("{what} {}: {e}", path.display()))
 }
 
+/// The same, with the hint of a write under the grammar folder.
+fn hinted_fail(what: &str, path: &Path, e: std::io::Error) -> Fail {
+    Fail::failed(format!("{what} {}: {e}{SANDBOX_HINT}", path.display()))
+}
+
 /// Writes `bytes` to `path` through a temporary file next to it and a rename.
 pub fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), Fail> {
+    write_replacing_with(path, bytes, io_fail)
+}
+
+fn write_replacing_with(
+    path: &Path,
+    bytes: &[u8],
+    fail: fn(&str, &Path, std::io::Error) -> Fail,
+) -> Result<(), Fail> {
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
     let temporary = path.with_file_name(format!(".{name}.tmp-{}-{}", std::process::id(), random_part()));
     let result = std::fs::write(&temporary, bytes)
-        .map_err(|e| io_fail("cannot write", &temporary, e))
+        .map_err(|e| fail("cannot write", &temporary, e))
         .and_then(|()| {
-            std::fs::rename(&temporary, path).map_err(|e| io_fail("cannot replace", path, e))
+            std::fs::rename(&temporary, path).map_err(|e| fail("cannot replace", path, e))
         });
     if result.is_err() {
         let _ = std::fs::remove_file(&temporary);
@@ -105,7 +121,7 @@ pub fn build() -> Result<(), Fail> {
     let common = common_dir()?;
     let grammars = common.join("stapel/grammars");
     let folder = grammars.join(env!("CARGO_PKG_VERSION"));
-    std::fs::create_dir_all(&grammars).map_err(|e| io_fail("cannot make", &grammars, e))?;
+    std::fs::create_dir_all(&grammars).map_err(|e| hinted_fail("cannot make", &grammars, e))?;
     let pinned = pinned_version();
 
     let lock = crate::cargo::take("stapel grammar build").map_err(Fail::failed)?;
@@ -114,18 +130,18 @@ pub fn build() -> Result<(), Fail> {
         match std::fs::create_dir(&path) {
             Ok(()) => break BuildFolder(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(io_fail("cannot make", &path, e)),
+            Err(e) => return Err(hinted_fail("cannot make", &path, e)),
         }
     };
     let dir = &work.0;
-    std::fs::create_dir(dir.join("src")).map_err(|e| io_fail("cannot make", dir, e))?;
+    std::fs::create_dir(dir.join("src")).map_err(|e| hinted_fail("cannot make", dir, e))?;
     for (rel, text) in [
         ("Cargo.toml", STANDALONE_MANIFEST),
         ("Cargo.lock", GRAMMAR_LOCK),
         ("src/lib.rs", WRAPPER_SOURCE),
     ] {
         let path = dir.join(rel);
-        std::fs::write(&path, text).map_err(|e| io_fail("cannot write", &path, e))?;
+        std::fs::write(&path, text).map_err(|e| hinted_fail("cannot write", &path, e))?;
     }
 
     let target = dir.join("target");
@@ -163,13 +179,13 @@ pub fn build() -> Result<(), Fail> {
 
     let digest = hex(&Sha256::digest(&bytes));
     let file_name = format!("rust-{}.{LIBRARY_EXTENSION}", &digest[..16]);
-    std::fs::create_dir_all(&folder).map_err(|e| io_fail("cannot make", &folder, e))?;
+    std::fs::create_dir_all(&folder).map_err(|e| hinted_fail("cannot make", &folder, e))?;
     let library = folder.join(&file_name);
     let kept = std::fs::read(&library)
         .map(|old| hex(&Sha256::digest(&old)) == digest)
         .unwrap_or(false);
     if !kept {
-        write_replacing(&library, &bytes)?;
+        write_replacing_with(&library, &bytes, hinted_fail)?;
     }
     let record = serde_json::json!({
         "version": pinned,
@@ -178,7 +194,11 @@ pub fn build() -> Result<(), Fail> {
     });
     let mut text = serde_json::to_string_pretty(&record).unwrap();
     text.push('\n');
-    write_replacing(&folder.join(format!("rust-{pinned}.json")), text.as_bytes())?;
+    write_replacing_with(
+        &folder.join(format!("rust-{pinned}.json")),
+        text.as_bytes(),
+        hinted_fail,
+    )?;
     drop(work);
     say!("built: rust {pinned} {}", library.display());
     Ok(())
