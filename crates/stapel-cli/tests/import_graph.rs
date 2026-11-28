@@ -235,3 +235,57 @@ fn crate_paths() {
     assert!(imports_of(dir, "src/g.rs").is_empty());
     assert_eq!(imports_of(dir, "src/i.rs"), ["src/m.rs"]);
 }
+
+#[test]
+fn relative_paths() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/main.rs",
+        "mod fail;\nmod cli;\nmod gone;\nmod lead;\nuse fail::Fail;\n\
+         struct S;\nimpl S {\n    fn new() -> S { S }\n    fn m() -> S { Self::new() }\n}\n\
+         fn main() {\n    cli::sub::run();\n    std::fs::read(\"\");\n    let _ = String::from(\"\");\n\
+         \x20   let _ = fail::Kind::A;\n    gone::f();\n}\n",
+    );
+    write(dir, "src/fail.rs", "pub struct Fail;\npub enum Kind { A }\n");
+    write(dir, "src/cli.rs", "mod sub;\n");
+    write(dir, "src/cli/sub.rs", "pub fn run() {}\n");
+    write(
+        dir,
+        "src/lead.rs",
+        "mod deep;\nfn t() { ::deep::inner::f(); }\n",
+    );
+    write(dir, "src/lead/deep.rs", "mod inner;\n");
+    write(dir, "src/lead/deep/inner.rs", "");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+
+    assert_eq!(
+        imports_of(dir, "src/main.rs"),
+        ["src/cli.rs", "src/cli/sub.rs", "src/fail.rs", "src/lead.rs"]
+    );
+    assert_eq!(imports_of(dir, "src/lead.rs"), ["src/lead/deep.rs"]);
+}
