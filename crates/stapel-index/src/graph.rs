@@ -1,0 +1,168 @@
+//! The import graph of the Rust files of a working tree: which indexed file uses which.
+
+use crate::ModuleItem;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A package of a `Cargo.toml` with a `[package]` table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Package {
+    /// The folder of the manifest, `""` for the top folder, else without a trailing slash.
+    pub dir: String,
+    pub name: String,
+    /// The `[lib] name`, when set.
+    pub lib_name: Option<String>,
+    /// The `[lib] path` and the `path` of each `[[bin]]`, relative to the folder.
+    pub extra_roots: Vec<String>,
+}
+
+/// The packages of the manifests (path of `Cargo.toml` to its text); a manifest that is not TOML or
+/// has no `[package]` table gives none.
+pub fn packages(manifests: &BTreeMap<String, String>) -> Vec<Package> {
+    let mut out = Vec::new();
+    for (path, text) in manifests {
+        let Ok(value) = text.parse::<toml::Table>() else {
+            continue;
+        };
+        let Some(package) = value.get("package").and_then(|p| p.as_table()) else {
+            continue;
+        };
+        let Some(name) = package.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        let dir = path
+            .strip_suffix("Cargo.toml")
+            .unwrap_or("")
+            .trim_end_matches('/')
+            .to_string();
+        let lib = value.get("lib").and_then(|l| l.as_table());
+        let mut extra_roots: Vec<String> = Vec::new();
+        if let Some(p) = lib.and_then(|l| l.get("path")).and_then(|p| p.as_str()) {
+            extra_roots.push(p.to_string());
+        }
+        if let Some(bins) = value.get("bin").and_then(|b| b.as_array()) {
+            for bin in bins {
+                if let Some(p) = bin.get("path").and_then(|p| p.as_str()) {
+                    extra_roots.push(p.to_string());
+                }
+            }
+        }
+        out.push(Package {
+            dir,
+            name: name.to_string(),
+            lib_name: lib
+                .and_then(|l| l.get("name"))
+                .and_then(|n| n.as_str())
+                .map(str::to_string),
+            extra_roots,
+        });
+    }
+    out
+}
+
+fn join(dir: &str, rel: &str) -> String {
+    if dir.is_empty() {
+        rel.to_string()
+    } else {
+        format!("{dir}/{rel}")
+    }
+}
+
+/// Whether `rel` (relative to a package folder) is a crate root by the layout of Cargo.
+fn is_layout_root(rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    match parts.as_slice() {
+        ["src", "lib.rs"] | ["src", "main.rs"] | ["build.rs"] => true,
+        ["src", "bin", f] | ["tests", f] | ["benches", f] | ["examples", f] => f.ends_with(".rs"),
+        ["src", "bin", _, "main.rs"]
+        | ["tests", _, "main.rs"]
+        | ["benches", _, "main.rs"]
+        | ["examples", _, "main.rs"] => true,
+        _ => false,
+    }
+}
+
+/// The crate root files among `files`, in path order.
+pub fn crate_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> {
+    let mut roots = BTreeSet::new();
+    for package in packages {
+        let prefix = if package.dir.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", package.dir)
+        };
+        for file in files {
+            if let Some(rel) = file.strip_prefix(&prefix) {
+                if is_layout_root(rel) {
+                    roots.insert(file.to_string());
+                }
+            }
+        }
+        for extra in &package.extra_roots {
+            let full = join(&package.dir, extra.trim_start_matches("./"));
+            if files.contains(full.as_str()) {
+                roots.insert(full);
+            }
+        }
+    }
+    roots.into_iter().collect()
+}
+
+/// The module file of `name` declared in `file` inside the inline modules `chain`: `name.rs` before
+/// `name/mod.rs`, in the folder of the module that holds the declaration.
+fn module_file(
+    files: &BTreeSet<&str>,
+    file: &str,
+    is_root: bool,
+    chain: &[String],
+    name: &str,
+) -> Option<String> {
+    let (parent, base) = file.rsplit_once('/').unwrap_or(("", file));
+    let stem = base.strip_suffix(".rs").unwrap_or(base);
+    let mut dir = if is_root || base == "mod.rs" {
+        parent.to_string()
+    } else {
+        join(parent, stem)
+    };
+    for inline in chain {
+        dir = join(&dir, inline);
+    }
+    [format!("{}.rs", join(&dir, name)), join(&join(&dir, name), "mod.rs")]
+        .into_iter()
+        .find(|c| files.contains(c.as_str()))
+}
+
+/// The files each file uses. `items` holds the module items of every indexed file, `manifests` the
+/// text of the `Cargo.toml` files of the tree. The walk of each crate root enters a file at most once.
+pub fn imports(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    manifests: &BTreeMap<String, String>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
+    let packages = packages(manifests);
+    let mut graph: BTreeMap<String, BTreeSet<String>> = items
+        .keys()
+        .map(|k| (k.clone(), BTreeSet::new()))
+        .collect();
+    for root in crate_roots(&files, &packages) {
+        let mut entered: BTreeSet<String> = BTreeSet::new();
+        entered.insert(root.clone());
+        let mut stack = vec![root.clone()];
+        while let Some(file) = stack.pop() {
+            let Some(list) = items.get(&file) else {
+                continue;
+            };
+            for item in list.iter().filter(|i| i.kind == "mod") {
+                let Some(target) =
+                    module_file(&files, &file, file == root, &item.chain, &item.path)
+                else {
+                    continue;
+                };
+                graph.entry(file.clone()).or_default().insert(target.clone());
+                if entered.insert(target.clone()) {
+                    stack.push(target);
+                }
+            }
+        }
+    }
+    graph
+}

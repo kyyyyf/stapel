@@ -93,6 +93,27 @@ fn file_list(top: &Path) -> Result<Vec<String>, Fail> {
     Ok(files)
 }
 
+/// A stored module item `[line, kind, chain, path]` read back.
+fn module_item(row: &serde_json::Value) -> Option<stapel_index::ModuleItem> {
+    let kind = match row[1].as_str()? {
+        "mod" => "mod",
+        "inline" => "inline",
+        "use" => "use",
+        "path" => "path",
+        _ => return None,
+    };
+    Some(stapel_index::ModuleItem {
+        line: row[0].as_u64()? as usize,
+        kind,
+        chain: row[2]
+            .as_array()?
+            .iter()
+            .filter_map(|c| c.as_str().map(str::to_string))
+            .collect(),
+        path: row[3].as_str()?.to_string(),
+    })
+}
+
 /// The result of one rebuild of the index.
 struct Built {
     rust_line: Option<(usize, usize)>,
@@ -277,6 +298,35 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "modules": modules,
             }),
         );
+    }
+
+    // The import graph is computed at every run, from the stored module items and the manifests as
+    // they are now, so that a change of another file or of a `Cargo.toml` shows.
+    let items: std::collections::BTreeMap<String, Vec<stapel_index::ModuleItem>> = stored
+        .iter()
+        .map(|(path, entry)| {
+            let list = entry["modules"]
+                .as_array()
+                .map(|rows| rows.iter().filter_map(module_item).collect())
+                .unwrap_or_default();
+            (path.clone(), list)
+        })
+        .collect();
+    let manifests: std::collections::BTreeMap<String, String> = files
+        .iter()
+        .filter(|f| *f == "Cargo.toml" || f.ends_with("/Cargo.toml"))
+        .filter_map(|f| {
+            let full = top.join(f);
+            let regular = full.symlink_metadata().ok()?.file_type().is_file();
+            let text = regular.then(|| std::fs::read_to_string(&full).ok()).flatten()?;
+            Some((f.clone(), text))
+        })
+        .collect();
+    let graph = stapel_index::graph::imports(&items, &manifests);
+    for (path, targets) in graph {
+        if let Some(entry) = stored.get_mut(&path) {
+            entry["imports"] = serde_json::json!(targets);
+        }
     }
 
     let folder = top.join(".stapel/index");

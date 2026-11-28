@@ -777,6 +777,7 @@ name = "stapel-index"
 version = "0.1.0"
 dependencies = [
  "libloading",
+ "toml",
  "tree-sitter",
  "tree-sitter-language",
 ]
