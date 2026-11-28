@@ -596,6 +596,49 @@ fn outside_git() {
 }
 
 #[test]
+fn bare_and_git_folder_refused() {
+    let work = git_repo();
+    std::fs::write(work.path().join("a.rs"), "fn alpha() {}\n").unwrap();
+    git(work.path(), &["add", "a.rs"]);
+    git(
+        work.path(),
+        &["-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one"],
+    );
+    let holder = common::bare_dir();
+    let bare = holder.path().join("bare.git");
+    git(
+        holder.path(),
+        &["clone", "-q", "--bare", work.path().to_str().unwrap(), "bare.git"],
+    );
+    let home = holder.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let git_dir = work.path().join(".git");
+    for (folder, common_folder) in [(&bare, &bare), (&git_dir, &git_dir)] {
+        for args in [
+            vec!["grammar", "build"],
+            vec!["index"],
+            vec!["q", "symbol", "x"],
+        ] {
+            let out = stapel(folder)
+                .args(&args)
+                .env("HOME", &home)
+                .assert()
+                .code(1);
+            let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+            assert!(
+                err.contains("stapel: not a git working tree\n"),
+                "{folder:?} {args:?}, stderr: {err}"
+            );
+            assert_eq!(stdout_of(out), "", "{folder:?} {args:?}");
+            assert!(
+                !common_folder.join("stapel").exists(),
+                "{folder:?} {args:?}: stapel/ made"
+            );
+        }
+    }
+}
+
+#[test]
 fn sees_edits_outside_stapel() {
     let repo = git_repo();
     let scratch = tempfile::tempdir().unwrap();
