@@ -378,3 +378,50 @@ fn workspace_paths() {
     assert_eq!(imports_of(dir, "pkg-a/tests/t.rs"), ["pkg-a/src/m.rs"]);
     assert_eq!(imports_of(dir, "pkg-w/src/lib.rs"), ["pkg-w/src/pkg_a.rs"]);
 }
+
+#[test]
+fn shared_files() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "");
+    // One file under two crate roots: `super` is `tests/a.rs` for one root, `tests/b.rs` for the other.
+    write(dir, "tests/a.rs", "mod common;\n");
+    write(dir, "tests/b.rs", "mod common;\n");
+    write(
+        dir,
+        "tests/common/mod.rs",
+        "mod helper;\nfn g() { super::x(); }\n",
+    );
+    write(dir, "tests/common/helper.rs", "");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+
+    assert_eq!(
+        imports_of(dir, "tests/common/mod.rs"),
+        ["tests/a.rs", "tests/b.rs", "tests/common/helper.rs"]
+    );
+    assert_eq!(imports_of(dir, "tests/a.rs"), ["tests/common/mod.rs"]);
+    assert_eq!(imports_of(dir, "tests/b.rs"), ["tests/common/mod.rs"]);
+}
