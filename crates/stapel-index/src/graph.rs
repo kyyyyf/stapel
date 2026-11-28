@@ -204,6 +204,17 @@ pub fn imports(
         }
         all_entered.insert(root, entered);
     }
+    // A file outside every module tree keeps only the module files of its `mod` declarations.
+    for (file, list) in items {
+        if all_entered.values().any(|entered| entered.contains_key(file)) {
+            continue;
+        }
+        for item in list.iter().filter(|i| i.kind == "mod") {
+            if let Some(target) = module_file(&files, file, false, &item.chain, &item.path) {
+                graph.entry(file.clone()).or_default().insert(target);
+            }
+        }
+    }
     for (root, entered) in &all_entered {
         let tree = Tree {
             files: &files,
