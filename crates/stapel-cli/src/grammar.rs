@@ -118,6 +118,7 @@ fn write_replacing_with(
 
 /// `stapel grammar build`.
 pub fn build() -> Result<(), Fail> {
+    crate::index::toplevel()?;
     let common = common_dir()?;
     let grammars = common.join("stapel/grammars");
     let folder = grammars.join(env!("CARGO_PKG_VERSION"));

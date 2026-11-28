@@ -57,7 +57,7 @@ fn load(adapter: &stapel_index::Adapter) -> Result<Library, Fail> {
 }
 
 /// The top folder of the working tree.
-fn toplevel() -> Result<PathBuf, Fail> {
+pub(crate) fn toplevel()-> Result<PathBuf, Fail> {
     let out = Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
         .output()
