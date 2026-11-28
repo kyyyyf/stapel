@@ -267,7 +267,12 @@ impl Tree<'_> {
             },
             "self" => at.clone(),
             "super" => self.parent(at)?,
-            _ => return None,
+            // A leading `::` starts from a library name, not from a child module.
+            "" => return None,
+            first => {
+                let child = self.child(at, first)?;
+                return Some(self.descend(child, segments));
+            }
         };
         let mut rest = segments.peekable();
         if path.starts_with("self") || path.starts_with("super") {
@@ -276,12 +281,17 @@ impl Tree<'_> {
                 current = self.parent(&current)?;
             }
         }
-        for segment in rest {
+        Some(self.descend(current, rest))
+    }
+
+    /// The file of the deepest child module that the segments name in turn.
+    fn descend<'s>(&self, mut current: Module, segments: impl Iterator<Item = &'s str>) -> String {
+        for segment in segments {
             match self.child(&current, segment) {
                 Some(next) => current = next,
                 None => break,
             }
         }
-        Some(current.file)
+        current.file
     }
 }

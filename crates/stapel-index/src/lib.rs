@@ -22,7 +22,7 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 3;
+pub const EXTRACTOR: u32 = 4;
 
 /// The adapter table: a language is one entry here.
 pub fn adapters() -> &'static [Adapter] {
@@ -200,7 +200,8 @@ fn segments(node: tree_sitter::Node, source: &[u8]) -> Option<Vec<String>> {
         "scoped_identifier" | "scoped_type_identifier" => {
             let mut all = match node.child_by_field_name("path") {
                 Some(path) => segments(path, source)?,
-                None => Vec::new(),
+                // A leading `::` stays as an empty first segment.
+                None => vec![String::new()],
             };
             all.extend(segments(node.child_by_field_name("name")?, source)?);
             Some(all)
