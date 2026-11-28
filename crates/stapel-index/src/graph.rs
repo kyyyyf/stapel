@@ -143,7 +143,38 @@ pub fn imports(
         .keys()
         .map(|k| (k.clone(), BTreeSet::new()))
         .collect();
-    for root in crate_roots(&files, &packages) {
+    let roots = crate_roots(&files, &packages);
+    // The library roots by library name; a name of two libraries gives no start.
+    let mut libs: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for package in &packages {
+        let root = join(&package.dir, "src/lib.rs");
+        if !files.contains(root.as_str()) {
+            continue;
+        }
+        let name = package
+            .lib_name
+            .as_deref()
+            .unwrap_or(&package.name)
+            .replace('-', "_");
+        match libs.entry(name) {
+            std::collections::btree_map::Entry::Vacant(v) => {
+                v.insert(Some(root));
+            }
+            std::collections::btree_map::Entry::Occupied(mut o) => {
+                if o.get().as_ref() != Some(&root) {
+                    o.insert(None);
+                }
+            }
+        }
+    }
+    let libs: BTreeMap<String, String> = libs
+        .into_iter()
+        .filter_map(|(name, root)| root.map(|r| (name, r)))
+        .collect();
+    // The entered files of every crate root.
+    let mut all_entered: BTreeMap<String, BTreeMap<String, Option<Module>>> = BTreeMap::new();
+    for root in &roots {
+        let root = root.clone();
         // The files entered from this root, each with the module that declared it.
         let mut entered: BTreeMap<String, Option<Module>> = BTreeMap::new();
         entered.insert(root.clone(), None);
@@ -171,11 +202,16 @@ pub fn imports(
                 }
             }
         }
+        all_entered.insert(root, entered);
+    }
+    for (root, entered) in &all_entered {
         let tree = Tree {
             files: &files,
             items,
-            root: &root,
-            entered: &entered,
+            root,
+            entered,
+            libs: &libs,
+            all_entered: &all_entered,
         };
         for file in entered.keys() {
             for item in items[file].iter().filter(|i| i.kind == "use" || i.kind == "path") {
@@ -208,6 +244,10 @@ struct Tree<'a> {
     root: &'a str,
     /// Each entered file with the module that declared it; the root has none.
     entered: &'a BTreeMap<String, Option<Module>>,
+    /// The library root of each library name that one package has.
+    libs: &'a BTreeMap<String, String>,
+    /// The entered files of every crate root, by root.
+    all_entered: &'a BTreeMap<String, BTreeMap<String, Option<Module>>>,
 }
 
 impl Tree<'_> {
@@ -268,10 +308,15 @@ impl Tree<'_> {
             "self" => at.clone(),
             "super" => self.parent(at)?,
             // A leading `::` starts from a library name, not from a child module.
-            "" => return None,
+            "" => {
+                let name = segments.next()?;
+                return self.library(name, segments);
+            }
             first => {
-                let child = self.child(at, first)?;
-                return Some(self.descend(child, segments));
+                if let Some(child) = self.child(at, first) {
+                    return Some(self.descend(child, segments));
+                }
+                return self.library(first, segments);
             }
         };
         let mut rest = segments.peekable();
@@ -282,6 +327,24 @@ impl Tree<'_> {
             }
         }
         Some(self.descend(current, rest))
+    }
+
+    /// The file a path leads to that starts at the library `name` of a package.
+    fn library<'s>(&self, name: &str, segments: impl Iterator<Item = &'s str>) -> Option<String> {
+        let root = self.libs.get(name)?;
+        let tree = Tree {
+            files: self.files,
+            items: self.items,
+            root,
+            entered: self.all_entered.get(root)?,
+            libs: self.libs,
+            all_entered: self.all_entered,
+        };
+        let start = Module {
+            file: root.clone(),
+            chain: Vec::new(),
+        };
+        Some(tree.descend(start, segments))
     }
 
     /// The file of the deepest child module that the segments name in turn.
