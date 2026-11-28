@@ -463,3 +463,109 @@ fn unreached_files() {
     assert_eq!(imports_of(dir, "src/loose.rs"), ["src/loose/q.rs"]);
     assert_eq!(imports_of(dir, "src/lib.rs"), ["src/x.rs"]);
 }
+
+#[test]
+fn graph_follows_the_tree() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    let index = |dir: &Path| {
+        stapel(dir)
+            .arg("index")
+            .env("HOME", &home)
+            .timeout(std::time::Duration::from_secs(60))
+            .assert()
+            .success();
+    };
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "mod x;\n");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    index(dir);
+    // No `src/x.rs` yet: no edge.
+    assert!(imports_of(dir, "src/lib.rs").is_empty());
+
+    // Add the file; `src/lib.rs` is unchanged.
+    write(dir, "src/x.rs", "");
+    index(dir);
+    assert_eq!(imports_of(dir, "src/lib.rs"), ["src/x.rs"]);
+
+    // A second query with no change stores the same imports.
+    index(dir);
+    assert_eq!(imports_of(dir, "src/lib.rs"), ["src/x.rs"]);
+
+    // Remove the file.
+    std::fs::remove_file(dir.join("src/x.rs")).unwrap();
+    index(dir);
+    assert!(imports_of(dir, "src/lib.rs").is_empty());
+}
+
+#[test]
+fn graph_follows_cargo_toml() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    let index = |dir: &Path| {
+        stapel(dir)
+            .arg("index")
+            .env("HOME", &home)
+            .timeout(std::time::Duration::from_secs(60))
+            .assert()
+            .success();
+    };
+    let manifest = |name: &str, extra: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}")
+    };
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"pkg-a\", \"pkg-b\"]\n",
+    );
+    write(dir, "pkg-a/Cargo.toml", &manifest("pkg-a", ""));
+    write(dir, "pkg-a/src/lib.rs", "pub mod m;\n");
+    write(dir, "pkg-a/src/m.rs", "");
+    write(dir, "pkg-b/Cargo.toml", &manifest("pkg-b", ""));
+    write(dir, "pkg-b/src/lib.rs", "fn t() {\n    pkg_a::m::f();\n}\n");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    index(dir);
+    assert_eq!(imports_of(dir, "pkg-b/src/lib.rs"), ["pkg-a/src/m.rs"]);
+
+    // Rename the package: `pkg_a` names no library any more.
+    write(dir, "pkg-a/Cargo.toml", &manifest("pkg-z", ""));
+    index(dir);
+    assert!(imports_of(dir, "pkg-b/src/lib.rs").is_empty());
+
+    // Set the library name back through `[lib] name`.
+    write(
+        dir,
+        "pkg-a/Cargo.toml",
+        &manifest("pkg-z", "\n[lib]\nname = \"pkg_a\"\n"),
+    );
+    index(dir);
+    assert_eq!(imports_of(dir, "pkg-b/src/lib.rs"), ["pkg-a/src/m.rs"]);
+}
