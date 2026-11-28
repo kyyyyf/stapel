@@ -289,3 +289,92 @@ fn relative_paths() {
     );
     assert_eq!(imports_of(dir, "src/lead.rs"), ["src/lead/deep.rs"]);
 }
+
+#[test]
+fn workspace_paths() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+
+    let manifest = |name: &str, extra: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}")
+    };
+    // A virtual root manifest has no `[package]`.
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"pkg-a\", \"pkg-b\"]\n",
+    );
+    write(dir, "pkg-a/Cargo.toml", &manifest("pkg-a", ""));
+    write(dir, "pkg-a/src/lib.rs", "pub mod m;\n");
+    write(dir, "pkg-a/src/m.rs", "");
+    write(dir, "pkg-a/tests/t.rs", "use pkg_a::m;\n");
+    write(dir, "pkg-b/Cargo.toml", &manifest("pkg-b", ""));
+    write(
+        dir,
+        "pkg-b/src/lib.rs",
+        "fn t() {\n    pkg_a::m::f();\n    other::o::g();\n    pkg_g::o::g();\n    pkg_h::x();\n\
+         \x20   bad::x();\n    pkg_c::k::f();\n    dup::x::f();\n    ::pkg_a::m::f();\n}\n",
+    );
+    // `[lib] name` wins over the package name.
+    write(
+        dir,
+        "pkg-g/Cargo.toml",
+        &manifest("pkg-g", "\n[lib]\nname = \"other\"\n"),
+    );
+    write(dir, "pkg-g/src/lib.rs", "pub mod o;\n");
+    write(dir, "pkg-g/src/o.rs", "");
+    // A package with only `src/main.rs` has no library.
+    write(dir, "pkg-h/Cargo.toml", &manifest("pkg-h", ""));
+    write(dir, "pkg-h/src/main.rs", "mod x;\nfn main() {}\n");
+    write(dir, "pkg-h/src/x.rs", "");
+    // A manifest that is not TOML is no package.
+    write(dir, "bad/Cargo.toml", "not = [toml\n");
+    write(dir, "bad/src/lib.rs", "pub mod x;\n");
+    write(dir, "bad/src/x.rs", "");
+    // A bin-only package and one library of the same library name: one library.
+    write(dir, "pkg-c/Cargo.toml", &manifest("pkg-c", ""));
+    write(dir, "pkg-c/src/main.rs", "fn main() {}\n");
+    write(
+        dir,
+        "pkg-d/Cargo.toml",
+        &manifest("pkg-d", "\n[lib]\nname = \"pkg_c\"\n"),
+    );
+    write(dir, "pkg-d/src/lib.rs", "pub mod k;\n");
+    write(dir, "pkg-d/src/k.rs", "");
+    // Two libraries of one name: no start.
+    write(dir, "dup/Cargo.toml", &manifest("dup", ""));
+    write(dir, "dup/src/lib.rs", "pub mod x;\n");
+    write(dir, "dup/src/x.rs", "");
+    write(dir, "fixtures/dup/Cargo.toml", &manifest("dup", ""));
+    write(dir, "fixtures/dup/src/lib.rs", "pub mod x;\n");
+    write(dir, "fixtures/dup/src/x.rs", "");
+    // A child module of the library name wins.
+    write(dir, "pkg-w/Cargo.toml", &manifest("pkg-w", ""));
+    write(dir, "pkg-w/src/lib.rs", "mod pkg_a;\nfn t() { pkg_a::z(); }\n");
+    write(dir, "pkg-w/src/pkg_a.rs", "");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+
+    assert_eq!(
+        imports_of(dir, "pkg-b/src/lib.rs"),
+        ["pkg-a/src/m.rs", "pkg-d/src/k.rs", "pkg-g/src/o.rs"]
+    );
+    assert_eq!(imports_of(dir, "pkg-a/tests/t.rs"), ["pkg-a/src/m.rs"]);
+    assert_eq!(imports_of(dir, "pkg-w/src/lib.rs"), ["pkg-w/src/pkg_a.rs"]);
+}
