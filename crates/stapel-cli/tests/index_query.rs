@@ -618,6 +618,7 @@ fn bare_and_git_folder_refused() {
             vec!["grammar", "build"],
             vec!["index"],
             vec!["q", "symbol", "x"],
+            vec!["q", "refs", "x"],
         ] {
             let out = stapel(folder)
                 .args(&args)
