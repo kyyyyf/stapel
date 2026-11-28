@@ -1,0 +1,149 @@
+//! STP-47: the import graph the index stores as `files.<path>.imports`. The library comes from the
+//! dev-dependency `stapel-grammar-rust`; a fake `cargo` on `PATH` copies it where `stapel grammar build`
+//! looks, so no test runs a nested cargo build (STP-4).
+
+mod common;
+
+use common::{git_repo, stapel};
+use std::path::{Path, PathBuf};
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+/// target folder of the build; returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{lib}' \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         exit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The stored imports of `file`, as a list of paths.
+fn imports_of(dir: &Path, file: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(dir.join(".stapel/index/index.json")).unwrap();
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let entry = &document["files"][file];
+    assert!(entry.is_object(), "no entry for {file}");
+    entry["imports"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no imports stored for {file}"))
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn mod_declarations() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "mod x;\nmod main;\nmod inner {\n    mod y;\n}\nmod z {}\nmod gone;\nmod s;\nmod a;\nmod b;\n",
+    );
+    write(dir, "src/main.rs", "mod lib;\nmod main;\nfn main() {}\n");
+    // `x.rs` wins over `x/mod.rs`.
+    write(dir, "src/x.rs", "");
+    write(dir, "src/x/mod.rs", "");
+    write(dir, "src/inner/y.rs", "");
+    write(dir, "src/a/mod.rs", "mod c;\nmod mod;\n");
+    write(dir, "src/a/c.rs", "");
+    write(dir, "src/b.rs", "mod x;\n");
+    write(dir, "src/b/x.rs", "");
+    write(dir, "tests/it/main.rs", "mod helpers;\n");
+    write(dir, "tests/it/helpers.rs", "");
+    // A symlinked module file is skipped, so `mod s;` gives no edge.
+    write(dir, "src/real.rs", "");
+    std::os::unix::fs::symlink("real.rs", dir.join("src/s.rs")).unwrap();
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+
+    assert_eq!(
+        imports_of(dir, "src/lib.rs"),
+        [
+            "src/a/mod.rs",
+            "src/b.rs",
+            "src/inner/y.rs",
+            "src/main.rs",
+            "src/x.rs"
+        ]
+    );
+    assert_eq!(
+        imports_of(dir, "src/main.rs"),
+        ["src/lib.rs", "src/main.rs"]
+    );
+    assert_eq!(
+        imports_of(dir, "src/a/mod.rs"),
+        ["src/a/c.rs", "src/a/mod.rs"]
+    );
+    assert_eq!(imports_of(dir, "src/b.rs"), ["src/b/x.rs"]);
+    assert_eq!(
+        imports_of(dir, "tests/it/main.rs"),
+        ["tests/it/helpers.rs"]
+    );
+    assert!(imports_of(dir, "src/x.rs").is_empty());
+
+    // The query refreshes the same graph and ends.
+    stapel(dir)
+        .args(["q", "symbol", "main"])
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+    assert_eq!(
+        imports_of(dir, "src/main.rs"),
+        ["src/lib.rs", "src/main.rs"]
+    );
+}
