@@ -147,3 +147,91 @@ fn mod_declarations() {
         ["src/lib.rs", "src/main.rs"]
     );
 }
+
+#[test]
+fn crate_paths() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "mod a;\nmod d;\nmod e;\nmod f;\nmod g;\nmod h;\nmod i;\nmod m;\npub struct Foo;\n\
+         fn t() { crate::a::b::f(); }\n",
+    );
+    write(
+        dir,
+        "src/a.rs",
+        "mod b;\nmod x;\nmod tests {\n    use super::*;\n}\n",
+    );
+    write(
+        dir,
+        "src/a/b.rs",
+        "use crate::Foo;\nfn g() { super::x::h(); super::y(); }\n",
+    );
+    write(dir, "src/a/x.rs", "");
+    write(dir, "src/d.rs", "fn g() { super::super::z(); }\n");
+    write(dir, "src/e.rs", "fn t() { self::super::w(); }\n");
+    write(
+        dir,
+        "src/f.rs",
+        "mod a;\nfn t() { ::a::f(); ::std::fs::read(\"\"); }\n",
+    );
+    write(dir, "src/f/a.rs", "");
+    write(dir, "src/g.rs", "pub(in crate::h) fn v() {}\n");
+    write(dir, "src/h.rs", "");
+    write(
+        dir,
+        "src/i.rs",
+        "fn k() { let _ = crate::m::S { v: 1 }; }\n",
+    );
+    write(dir, "src/m.rs", "pub struct S { pub v: u8 }\n");
+
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .timeout(std::time::Duration::from_secs(60))
+        .assert()
+        .success();
+
+    assert_eq!(
+        imports_of(dir, "src/lib.rs"),
+        [
+            "src/a.rs",
+            "src/a/b.rs",
+            "src/d.rs",
+            "src/e.rs",
+            "src/f.rs",
+            "src/g.rs",
+            "src/h.rs",
+            "src/i.rs",
+            "src/m.rs"
+        ]
+    );
+    assert_eq!(imports_of(dir, "src/a.rs"), ["src/a/b.rs", "src/a/x.rs"]);
+    assert_eq!(
+        imports_of(dir, "src/a/b.rs"),
+        ["src/a.rs", "src/a/x.rs", "src/lib.rs"]
+    );
+    assert!(imports_of(dir, "src/d.rs").is_empty());
+    assert_eq!(imports_of(dir, "src/e.rs"), ["src/lib.rs"]);
+    assert_eq!(imports_of(dir, "src/f.rs"), ["src/f/a.rs"]);
+    assert!(imports_of(dir, "src/g.rs").is_empty());
+    assert_eq!(imports_of(dir, "src/i.rs"), ["src/m.rs"]);
+}
