@@ -121,35 +121,42 @@ impl Built {
     }
 }
 
+/// The number of the extraction: raised when what is stored for a file changes, so that an old index
+/// is parsed again.
+const EXTRACTOR: u32 = 1;
+
 /// The SHA-256 of the built-in query file of the adapter.
 fn query_hash(adapter: &stapel_index::Adapter) -> String {
     hex(&Sha256::digest(adapter.query.as_bytes()))
 }
 
 /// The files of the stored index of `top` and the library hash it used, when it is readable and its
-/// stamp (stapel version and query file hash) is that of the running `stapel`.
+/// stamp (stapel version, extractor number and query file hash) is that of the running `stapel`.
 fn previous(
     top: &Path,
     adapter: &stapel_index::Adapter,
-) -> (serde_json::Map<String, serde_json::Value>, Option<String>) {
+) -> (
+    serde_json::Map<String, serde_json::Value>,
+    Option<String>,
+    bool,
+) {
     let Ok(text) = std::fs::read_to_string(top.join(".stapel/index/index.json")) else {
         return Default::default();
     };
     let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
         return Default::default();
     };
+    let files = document["files"].as_object().cloned().unwrap_or_default();
     if document["stapel"] != env!("CARGO_PKG_VERSION")
         || document["queries"][adapter.library] != query_hash(adapter).as_str()
+        || document["extractor"] != EXTRACTOR
     {
-        return Default::default();
+        return (files, None, false);
     }
     let library = document["libraries"][adapter.library]
         .as_str()
         .map(str::to_string);
-    (
-        document["files"].as_object().cloned().unwrap_or_default(),
-        library,
-    )
+    (files, library, true)
 }
 
 /// Brings the index of the tree at `top` up to date and stores it; with `incremental` a file whose
@@ -158,7 +165,7 @@ fn previous(
 fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     let files = file_list(top)?;
     let adapter = &stapel_index::adapters()[0];
-    let (mut old, old_library) = if incremental {
+    let (mut old, old_library, current) = if incremental {
         previous(top, adapter)
     } else {
         Default::default()
@@ -167,6 +174,9 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         .keys()
         .filter(|k| files.binary_search(k).is_err())
         .count();
+    if !current {
+        old.clear();
+    }
     let mut parsed_now = 0usize;
     let owns = |path: &str| {
         Path::new(path)
@@ -264,6 +274,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     }
     let document = serde_json::json!({
         "stapel": env!("CARGO_PKG_VERSION"),
+        "extractor": EXTRACTOR,
         "queries": {(adapter.library): query_hash(adapter)},
         "libraries": library_hash
             .map(|sha| serde_json::json!({(adapter.library): sha}))
