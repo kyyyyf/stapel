@@ -26,7 +26,7 @@ pub fn adapters() -> &'static [Adapter] {
 /// A grammar library loaded from a file; it keeps the file mapped while the language is in use.
 pub struct Library {
     language: Language,
-    _handle: libloading::Library,
+    _handle: std::sync::Arc<libloading::Library>,
 }
 
 impl Library {
@@ -45,7 +45,7 @@ impl Library {
         let language = Language::from(unsafe { tree_sitter_language::LanguageFn::from_raw(function) });
         Ok(Library {
             language,
-            _handle: handle,
+            _handle: std::sync::Arc::new(handle),
         })
     }
 }
@@ -64,19 +64,49 @@ pub struct Extract {
     pub has_errors: bool,
 }
 
-/// Parses `source` with the library and runs the adapter's query over the tree.
-pub fn extract(adapter: &Adapter, library: &Library, source: &[u8]) -> Result<Extract, String> {
+/// The library's language and a query compiled against it, made once per run.
+pub struct Grammar {
+    language: Language,
+    query: Query,
+    /// Keeps the library file mapped while the language is in use.
+    _handle: std::sync::Arc<libloading::Library>,
+}
+
+impl Grammar {
+    /// The grammar of the adapter's built-in query.
+    pub fn new(adapter: &Adapter, library: &Library) -> Result<Grammar, String> {
+        Grammar::with_query(library, adapter.query)
+    }
+
+    /// A grammar with the given query text: the ABI is checked first, then the query.
+    pub fn with_query(library: &Library, query: &str) -> Result<Grammar, String> {
+        let mut parser = Parser::new();
+        parser
+            .set_language(&library.language)
+            .map_err(|_| "tree-sitter refused its ABI version".to_string())?;
+        let query = Query::new(&library.language, query)
+            .map_err(|e| format!("query does not compile: {e}"))?;
+        Ok(Grammar {
+            language: library.language.clone(),
+            query,
+            _handle: library._handle.clone(),
+        })
+    }
+}
+
+/// Parses `source` with the grammar and runs its query over the tree.
+pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
     let mut parser = Parser::new();
     parser
-        .set_language(&library.language)
+        .set_language(&grammar.language)
         .map_err(|_| "tree-sitter refused its ABI version".to_string())?;
     let tree = parser
         .parse(source, None)
         .ok_or_else(|| "the parse gave no tree".to_string())?;
-    let query = Query::new(&library.language, adapter.query).map_err(|e| e.to_string())?;
+    let query = &grammar.query;
     let names = query.capture_names();
     let mut cursor = QueryCursor::new();
-    let mut matches = cursor.matches(&query, tree.root_node(), source);
+    let mut matches = cursor.matches(query, tree.root_node(), source);
     let mut definitions: Vec<Definition> = Vec::new();
     let mut seen = std::collections::HashMap::<usize, usize>::new();
     while let Some(m) = matches.next() {

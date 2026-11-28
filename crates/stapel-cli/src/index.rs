@@ -9,8 +9,8 @@ use std::process::Command;
 
 /// The first library line that a query prints: the reason the Rust files are skipped.
 enum Library {
-    /// The library and its SHA-256.
-    Loaded(stapel_index::Library, String),
+    /// The grammar (library and compiled query) and the library's SHA-256.
+    Loaded(stapel_index::Grammar, String),
     Missing,
     Refused(PathBuf, String),
 }
@@ -49,12 +49,11 @@ fn load(adapter: &stapel_index::Adapter) -> Result<Library, Fail> {
         Ok(l) => l,
         Err(reason) => return refuse(reason),
     };
-    if let Err(reason) = stapel_index::extract(adapter, &library, b"") {
-        if reason == "tree-sitter refused its ABI version" {
-            return refuse(reason);
-        }
-    }
-    Ok(Library::Loaded(library, sha))
+    let grammar = match stapel_index::Grammar::new(adapter, &library) {
+        Ok(g) => g,
+        Err(reason) => return refuse(reason),
+    };
+    Ok(Library::Loaded(grammar, sha))
 }
 
 /// The top folder of the working tree.
@@ -231,7 +230,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             stored.insert(file.clone(), entry.clone());
             continue;
         }
-        let Ok(found) = stapel_index::extract(adapter, library, &source) else {
+        let Ok(found) = stapel_index::extract(library, &source) else {
             skipped += 1;
             continue;
         };
