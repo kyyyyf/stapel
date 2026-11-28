@@ -105,7 +105,8 @@ path order, index stamp, grammar folder, record):
 - **Query**: `stapel index`, `stapel q symbol` or `stapel q refs`.
 - **Reference**: a node of kind `identifier`, `type_identifier`, `field_identifier` or
   `shorthand_field_identifier` in the parse of an indexed Rust file, also inside a macro's token tree, that
-  is not the name node of a definition (STP-44 AC-13). Comments and string literals hold no such node.
+  is not the name node of a definition (STP-44 AC-13) and not the name of a lifetime or a label (`'static`,
+  `'outer`). Comments and string literals hold no such node.
 - **Reference line**: `<path>:<line> <text>`, where `<text>` is that source line of the file with bytes
   that are not UTF-8 replaced by `�`, then without its leading and trailing spaces, tabs and `\r`, then,
   when it is longer than 200 characters, its first 200 characters and `…` (a text of exactly 200 is
@@ -218,7 +219,7 @@ ticket_drift` and `--test fixtures` (the private-data test).
 | Mod | `mod x;` in `src/lib.rs`, in `src/a/mod.rs`, in `src/b.rs` (`src/b/x.rs`), in `mod inner { mod y; }` (`src/inner/y.rs`); `x.rs` and `x/mod.rs` both present; an inline `mod z { }`; `mod gone;`; `tests/it/main.rs` with `mod helpers;`; `mod main;` in `src/main.rs`; `mod lib;` in `src/main.rs` with `mod main;` in `src/lib.rs`; `mod mod;` in a `mod.rs`: the query exits 0, the imports of `src/lib.rs` hold `src/main.rs` and those of `src/main.rs` hold `src/lib.rs`; a symlink `src/s.rs` for `mod s;`: no edge, exit 0 | `import_graph::mod_declarations` |
 | Crate paths | `crate::a::b::f`, `crate::Foo`, `self::c`, `super::x` from `a/b.rs`, `super::super` above a root, `self::super::x`, `::std::fs`, `::a::f` with a child module `a` (no edge), `pub(in crate::a) fn`, `use super::*` in an inline `mod tests`, a path in code and in a struct expression | `import_graph::crate_paths` |
 | Child paths | `use fail::Fail` and `cli::run()` after `mod fail; mod cli;`; `std::fs::read`, `String::from`, `Self::new`; `gone::f` after `mod gone;` with no file (no edge); `fail::Kind::A` (target `fail.rs`) | `import_graph::relative_paths` |
-| Workspace | two packages `pkg-a` (with `src/lib.rs`) and `pkg-b` using `pkg_a::m::f`; a `[lib] name = "other"`; `pkg-a/tests/t.rs` using `pkg_a::m`; a virtual root `Cargo.toml`; a package with only `src/main.rs`; a `Cargo.toml` that is not TOML; a copy of `pkg-a`'s `Cargo.toml` under `fixtures/` (two packages, one library name: no edge); `mod pkg_a;` next to the package `pkg-a` (the child module wins); a bin-only package `pkg-c` and a lib package with the library name `pkg_c` (one library: an edge) | `import_graph::workspace_paths` |
+| Workspace | two packages `pkg-a` (with `src/lib.rs`) and `pkg-b` using `pkg_a::m::f`; a `[lib] name = "other"`; `pkg-a/tests/t.rs` using `pkg_a::m`; a virtual root `Cargo.toml`; a package with only `src/main.rs`; a `Cargo.toml` that is not TOML; two packages `dup` under `dup/` and `fixtures/dup/` (one library name: no edge); `mod pkg_a;` next to the package `pkg-a` (the child module wins); a bin-only package `pkg-c` and a lib package with the library name `pkg_c` (one library: an edge) | `import_graph::workspace_paths` |
 | Use trees | the tree of AC-10, `use a as b;`, `use crate::{self as c};`, nested lists three deep | `grammar_load::use_trees` |
 | Graph freshness | add `src/x.rs` for an existing `mod x;`; remove it; a second query with no change stores the same imports | `import_graph::graph_follows_the_tree` |
 | Cargo.toml change | rename a package; set its `[lib] name`; the importing file unchanged | `import_graph::graph_follows_cargo_toml` |
@@ -332,7 +333,38 @@ segment that is both a child module and a type of the same name (the module wins
 
 ### Decisions (as built)
 
-None yet.
+- Step 1 (8b1642c, 94c30b5): `Grammar::new` and `Grammar::with_query` check the ABI, then compile the
+  query; `Library` holds its handle in an `Arc`, so a `Grammar` keeps the library mapped;
+  `Library::Loaded` in `index.rs` holds the `Grammar`.
+- Step 2 (7af5d35, 027b304): the tests find the record through a helper `record_file()` that takes the
+  one `rust-*.json` of the folder.
+- Step 3 (14d6297, 0e64d1a): `hinted_fail` adds the hint; a private `write_replacing_with` takes the error
+  constructor; the public `write_replacing` is unchanged for `stapel index`.
+- Step 4 (6f4dcdd, b761d54): `index::toplevel` is `pub(crate)`; `grammar build` calls it first.
+- Step 5 (3a591b7, 9a768ba): `previous()` returns the old file list and a stamp-match flag; `removed`
+  counts against the old list before a stamp mismatch clears it.
+- Step 6 (1a5760b, 13957a6): `Extract::references` is a list of `(line, name)`. 2026-11-28, agent: an
+  `identifier` inside a `lifetime` or a `label` is not a reference, because `'static` gave a reference
+  `static`; the Terms say so.
+- Step 7 (b76b925, 6ae42a3): `stapel_index::EXTRACTOR` (moved from the CLI, raised to 2); the index stores
+  per file `references` as name to sorted distinct lines; the GREEN also added `--json`.
+- Step 8 (acbe27a): a coverage commit; the Plan step says so.
+- Step 9 (5e25180, 8d67717): `ModuleItem { line, kind, chain, path }` with kind `mod`, `inline`, `use` or
+  `path`; the walk skips `token_tree` and `visibility_modifier`; the index stores `modules` per file;
+  `EXTRACTOR` 3.
+- Step 10 (1a29690, 6df125c): `crates/stapel-index/src/graph.rs` with `packages`, `crate_roots`,
+  `lib_name` and `imports`; `toml` 0.9 in `stapel-index`; the imports are computed at every query and
+  are not part of the cached entries.
+- Step 11 (fea9659, d8a9f52): per crate root the module that declared each entered file; Start and Target
+  as the Terms.
+- Step 12 (3f10012, dd4d5f0): a leading `::` is stored as an empty first segment; `EXTRACTOR` 4.
+- Step 13 (cbe465e, 584f966): `imports` walks every crate root first and resolves the paths in a second
+  pass, so a library's module tree is known from every crate.
+- Step 14 (280d479; 95b8e3f, 2488daf): 2026-11-28, agent: the Plan said coverage only; `unreached_files`
+  failed, so a RED and a GREEN were added; the Plan step says so now.
+- Step 15 (047d603): a coverage commit.
+- 2026-11-28, agent: the builders of steps 1 and 2 edited test files with a Python script instead of the
+  Edit tool; the content is the same; later briefs asked for Edit and Write only.
 
 ## Proof
 
@@ -384,8 +416,7 @@ Route: full (tags `interface`, `data`), auto.
    tests and `bare_and_git_folder_refused` gains `q refs` (a `history:` line); the GREEN stores the
    references, adds `stapel q refs` and raises `extractor`.
 8. Refs JSON and freshness (AC-3, AC-5; tests `refs_query::refs_json`, `refs_query::refs_see_edits`): the
-   RED adds the tests; the GREEN adds `--json`; `refs_see_edits` is a coverage commit if step 7 already
-   meets AC-5.
+   a coverage commit only, because the GREEN of step 7 already added `--json` and the re-parse.
 9. Module items in the parse (AC-10, AC-18; tests `grammar_load::use_trees`, `grammar_load::sample_paths`):
    the RED adds the tests, `paths.rs` and `paths.expected`; the GREEN adds the tree walk,
    `Extract::modules` and raises `extractor`.
@@ -399,7 +430,9 @@ Route: full (tags `interface`, `data`), auto.
 13. Workspace paths (AC-9; test `import_graph::workspace_paths`): the RED adds the test; the GREEN resolves
     library names of packages.
 14. Shared and unreached files (AC-12, AC-19; tests `import_graph::shared_files`,
-    `import_graph::unreached_files`): a coverage commit only, because step 10 walks per root.
+    `import_graph::unreached_files`): a coverage commit for `shared_files`, because step 10 walks per
+    root; a RED and a GREEN for `unreached_files`, because step 10 gave a file no root reaches no imports;
+    the GREEN adds the module files of its `mod` declarations.
 15. Freshness of the graph (AC-11, AC-20; tests `import_graph::graph_follows_the_tree`,
     `import_graph::graph_follows_cargo_toml`): a coverage commit only, because step 10 computes the imports
     at every query.
