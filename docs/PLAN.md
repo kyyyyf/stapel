@@ -208,7 +208,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   - 5.2b-2 a newline in a multi-line guard command separates commands like `;`, so the word after it is a
     command start for the reach warning (STP-43 XR2-8).
 - 5.2d the test pyramid and the test suites, for any project that stapel runs in (ledger 2026-11-26; taken
-  after 5.2b and before 5.3; its requirements and tickets come from `stapel-elaborate` after STP-45):
+  after the rest of 5.2 and before 5.3, ledger 2026-11-28; its requirements and tickets come from `stapel-elaborate` after STP-45):
   each test of the project is given a kind (unit, library API, system through the program, golden, e2e
   with real tools, property-based) by rules kept as data per language and runner, cargo and junit first;
   a report prints the count and the run time of each kind; the project's target pyramid lives in its
