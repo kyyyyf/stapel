@@ -45,6 +45,53 @@ fn sample_symbols() {
 }
 
 #[test]
+fn sample_refs() {
+    let source = std::fs::read(data("sample.rs")).unwrap();
+    let expected = std::fs::read_to_string(data("sample.refs.expected")).unwrap();
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, &source).expect("the sample parses");
+    let found: String = parsed
+        .references
+        .iter()
+        .map(|(line, name)| format!("{line} {name}\n"))
+        .collect();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn reference_kinds() {
+    let source = "\
+fn a() { NAME(); }
+fn b() { a::NAME; }
+fn c(x: NAME) {}
+fn d() { x.NAME; }
+fn e() { S { NAME }; }
+use a::NAME;
+fn f() { say!(\"{}\", NAME); }
+// NAME
+/* NAME */
+/// NAME
+fn g() { \"NAME\"; }
+fn h() { r\"NAME\"; }
+";
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, source.as_bytes()).expect("the source parses");
+    assert!(!parsed.has_errors, "the source has no syntax errors");
+    let mut lines: Vec<usize> = parsed
+        .references
+        .iter()
+        .filter(|(_, name)| name == "NAME")
+        .map(|(line, _)| *line)
+        .collect();
+    lines.dedup();
+    assert_eq!(lines, [1, 2, 3, 4, 5, 6, 7]);
+}
+
+#[test]
 fn all_kinds() {
     let source = std::fs::read(data("kinds.rs")).unwrap();
     let expected = std::fs::read_to_string(data("kinds.expected")).unwrap();
