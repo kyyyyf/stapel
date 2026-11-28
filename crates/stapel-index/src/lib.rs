@@ -61,6 +61,8 @@ pub struct Definition {
 /// What one parse found.
 pub struct Extract {
     pub definitions: Vec<Definition>,
+    /// The references as `(line, name)`, in source order; a definition's own name is none.
+    pub references: Vec<(usize, String)>,
     pub has_errors: bool,
 }
 
@@ -109,12 +111,15 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
     let mut matches = cursor.matches(query, tree.root_node(), source);
     let mut definitions: Vec<Definition> = Vec::new();
     let mut seen = std::collections::HashMap::<usize, usize>::new();
+    let mut candidates: Vec<tree_sitter::Node> = Vec::new();
     while let Some(m) = matches.next() {
         let mut name = None;
         let mut kind = None;
         for capture in m.captures {
             let label = names[capture.index as usize];
-            if label == "name" {
+            if label == "ref" {
+                candidates.push(capture.node);
+            } else if label == "name" {
                 name = Some(capture.node);
             } else {
                 kind = Some(label);
@@ -139,8 +144,22 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
         }
     }
     definitions.sort_by(|a, b| a.line.cmp(&b.line));
+    candidates.sort_by_key(|n| n.start_byte());
+    let references = candidates
+        .into_iter()
+        .filter(|n| !seen.contains_key(&n.start_byte()))
+        // The name of a lifetime or a loop label is no reference.
+        .filter(|n| !matches!(n.parent().map(|p| p.kind()), Some("lifetime" | "label")))
+        .map(|n| {
+            (
+                n.start_position().row + 1,
+                String::from_utf8_lossy(&source[n.byte_range()]).into_owned(),
+            )
+        })
+        .collect();
     Ok(Extract {
         definitions,
+        references,
         has_errors: tree.root_node().has_error(),
     })
 }

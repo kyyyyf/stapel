@@ -13,3 +13,7 @@
 (impl_item body: (declaration_list (function_item name: (identifier) @name) @method))
 (trait_item body: (declaration_list (function_item name: (identifier) @name) @method))
 (trait_item body: (declaration_list (function_signature_item name: (identifier) @name) @method))
+(identifier) @ref
+(type_identifier) @ref
+(field_identifier) @ref
+(shorthand_field_identifier) @ref
