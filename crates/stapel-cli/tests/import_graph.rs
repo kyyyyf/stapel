@@ -85,6 +85,8 @@ fn mod_declarations() {
     // `x.rs` wins over `x/mod.rs`.
     write(dir, "src/x.rs", "");
     write(dir, "src/x/mod.rs", "");
+    // `src/lib.rs` is a crate root: its module folder is `src/`, also when `src/main.rs` enters it.
+    write(dir, "src/lib/x.rs", "");
     write(dir, "src/inner/y.rs", "");
     write(dir, "src/a/mod.rs", "mod c;\nmod mod;\n");
     write(dir, "src/a/c.rs", "");
