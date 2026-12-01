@@ -84,7 +84,7 @@ fn refs_text() {
     // Lines 5 and 6: names that only start with NAME.
     std::fs::write(
         dir.join("a.rs"),
-        "fn target() {}\nfn run() {\n    target(); \n    let _ = (target, target);\n    targets();\n    let target_two = 1;\n}\n",
+        "fn target() {}\nfn run() {\n    target(); \n    let _ = (target, target);\n    targets();\n    let target_two = 1;\n\u{a0}target();\n}\n",
     )
     .unwrap();
     std::fs::create_dir_all(dir.join("sub/deep")).unwrap();
@@ -108,6 +108,7 @@ fn refs_text() {
         "B.rs:1 fn target() {{ target() }}\n\
          a.rs:3 target();\n\
          a.rs:4 let _ = (target, target);\n\
+         a.rs:7 \u{a0}target();\n\
          sub/deep/c.rs:1 fn deep() {{ x::target(); }}\n\
          sub/deep/c.rs:2 {cut}…\n"
     );
