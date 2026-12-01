@@ -156,7 +156,7 @@ path order, index stamp, grammar folder, record):
 | AC-3 | WHEN `stapel q refs NAME --json` runs THE it prints one JSON array of objects `{"path","line","text"}` with the data and order of AC-1; `[]` after a library line with nothing found. | `refs_query::refs_json` |
 | AC-4 | IF no reference has the name and no library line was printed THEN `stapel q refs` prints `stapel: no reference to <NAME>` on standard error and exits 1, with no standard output (`--json` too); after a library line it prints no such message and exits 2, as `stapel q symbol` does (STP-44 AC-4, AC-15); `stapel q refs -- -x` looks for `-x`. | `refs_query::refs_not_found` |
 | AC-5 | WHEN a file of the list was changed, added or removed since the last query THE `stapel q refs` re-parses and prints the `index:` line as `stapel q symbol` does (STP-44 AC-9), and answers with the lines and texts of the files as they are now. | `refs_query::refs_see_edits` |
-| AC-6 | WHEN a file declares `mod x;`, at its top or inside an inline module THE its imports hold the module file of `x` (`x.rs` before `x/mod.rs`), for a crate root (also `tests/<n>/main.rs`), a `mod.rs` and another file; `mod x { … }` and a `mod x;` with no module file add nothing; a `mod` whose module file the walk already entered still adds that file, is not walked again, and the query ends. | `import_graph::mod_declarations` |
+| AC-6 | WHEN a file declares `mod x;`, at its top or inside an inline module THE its imports hold the module file of `x` (`x.rs` before `x/mod.rs`), for a crate root (also `tests/<n>/main.rs`), a `mod.rs` and another file; `mod x { … }` and a `mod x;` with no module file add nothing; a `mod` whose module file the walk already entered still adds that file unless it is the file itself, is not walked again, and the query ends. | `import_graph::mod_declarations` |
 | AC-7 | WHEN a path of a file starts with `crate`, `self`, `super` or `::` THE its imports hold the path's target: `crate::a::b::f` gives `a/b.rs`, `crate::Foo` the crate root, `super::x` in `a/b.rs` gives `a/x.rs` or `a.rs`; `use super::*` in `mod tests { }` of `a.rs` gives no edge; a path in code counts as one in `use`. | `import_graph::crate_paths` |
 | AC-8 | WHEN a path starts with the name of a child module of the file's module (`use fail::Fail` in `main.rs` after `mod fail;`, `cli::run()` in code) THE its imports hold the path's target; a first segment that names no child module, package or keyword (`std::fs`, `String::from`) adds nothing. | `import_graph::relative_paths` |
 | AC-9 | WHEN a path starts with the library name of a package of the file list THE its imports hold the target in that package, from its `src/lib.rs`: `stapel_core::config::load` gives `crates/stapel-core/src/config.rs`; the name from `[lib] name` wins over the package name; a test file of the package reaches its own library; a package with no `src/lib.rs`, a `Cargo.toml` that is not TOML or has no `[package]`, and a library name of two packages give no start; a child module of the same name wins. | `import_graph::workspace_paths` |
@@ -216,7 +216,7 @@ ticket_drift` and `--test fixtures` (the private-data test).
 | Refs JSON | the Refs text fixture: the array equals the text lines field by field; after a missing library: `[]`, exit 2 | `refs_query::refs_json` |
 | Refs not found | a name with no reference, a name that is only defined: the message, exit 1, no output, also with `--json`; the record removed: no message, exit 2; `-- -x` with a file naming `x` only: exit 1; an empty NAME `""`: `stapel: no reference to `, exit 1 | `refs_query::refs_not_found` |
 | Refs freshness | change a line, add a file, remove a file outside stapel: the next `q refs` shows each and prints the `index:` line | `refs_query::refs_see_edits` |
-| Mod | `mod x;` in `src/lib.rs`, in `src/a/mod.rs`, in `src/b.rs` (`src/b/x.rs`), in `mod inner { mod y; }` (`src/inner/y.rs`); `x.rs` and `x/mod.rs` both present; an inline `mod z { }`; `mod gone;`; `tests/it/main.rs` with `mod helpers;`; `mod main;` in `src/main.rs`; `mod lib;` in `src/main.rs` with `mod main;` in `src/lib.rs`; `mod mod;` in a `mod.rs`: the query exits 0, the imports of `src/lib.rs` hold `src/main.rs` and those of `src/main.rs` hold `src/lib.rs`; a symlink `src/s.rs` for `mod s;`: no edge, exit 0 | `import_graph::mod_declarations` |
+| Mod | `mod x;` in `src/lib.rs`, in `src/a/mod.rs`, in `src/b.rs` (`src/b/x.rs`), in `mod inner { mod y; }` (`src/inner/y.rs`); `x.rs` and `x/mod.rs` both present; an inline `mod z { }`; `mod gone;`; `tests/it/main.rs` with `mod helpers;`; `mod main;` in `src/main.rs`; `mod lib;` in `src/main.rs` with `mod main;` in `src/lib.rs`; `mod mod;` in a `mod.rs`: the query exits 0, the imports of `src/lib.rs` hold `src/main.rs` and those of `src/main.rs` hold `src/lib.rs`, no file holds itself; `mod lib;` in `src/main.rs` with `mod x;` in `src/lib.rs` and both `src/x.rs` and `src/lib/x.rs`: only `src/x.rs`; `[[bin]] path = "src/cli.rs"` with `mod args;` in `src/cli.rs`: `src/cli/args.rs`, not `src/args.rs`; a symlink `src/s.rs` for `mod s;`: no edge, exit 0 | `import_graph::mod_declarations` |
 | Crate paths | `crate::a::b::f`, `crate::Foo`, `self::c`, `super::x` from `a/b.rs`, `super::super` above a root, `self::super::x`, `::std::fs`, `::a::f` with a child module `a` (no edge), `pub(in crate::a) fn`, `use super::*` in an inline `mod tests`, a path in code and in a struct expression | `import_graph::crate_paths` |
 | Child paths | `use fail::Fail` and `cli::run()` after `mod fail; mod cli;`; `std::fs::read`, `String::from`, `Self::new`; `gone::f` after `mod gone;` with no file (no edge); `fail::Kind::A` (target `fail.rs`) | `import_graph::relative_paths` |
 | Workspace | two packages `pkg-a` (with `src/lib.rs`) and `pkg-b` using `pkg_a::m::f`; a `[lib] name = "other"`; `pkg-a/tests/t.rs` using `pkg_a::m`; a virtual root `Cargo.toml`; a package with only `src/main.rs`; a `Cargo.toml` that is not TOML; two packages `dup` under `dup/` and `fixtures/dup/` (one library name: no edge); `mod pkg_a;` next to the package `pkg-a` (the child module wins); a bin-only package `pkg-c` and a lib package with the library name `pkg_c` (one library: an edge) | `import_graph::workspace_paths` |
@@ -363,6 +363,17 @@ segment that is both a child module and a type of the same name (the module wins
 - Step 14 (280d479; 95b8e3f, 2488daf): 2026-11-28, agent: the Plan said coverage only; `unreached_files`
   failed, so a RED and a GREEN were added; the Plan step says so now.
 - Step 15 (047d603): a coverage commit.
+- Step 16 (166e533, d50c23b): the `mod` walk and the loop of files outside the tree skip a module file
+  equal to the file itself (cr1-4, XR1-1); AC-6 says so.
+- Step 17 (23f7615, 6ca3144): a file is a crate root for its module folder when it is any crate root of
+  the package: `roots.contains` in the walk, `all_entered.contains_key` in `Tree::child`, whose keys are the
+  crate roots (cr1-1). `super` in such a file still goes to the module that declared it in that walk
+  (XR3-1, open LOW).
+- Step 18 (1aca43f, 89f439d): `shown` trims only spaces, tabs and `\r` (cr1-5).
+- Step 19 (9087fcf, a1a2da2): `packages` no longer reads `[lib] path` and `[[bin]] path`; only the layout
+  places of the Terms are crate roots (XR2-1). 2026-12-01, agent: round 1 kept them as harmless
+  (XR1-2, no-change); round 2 showed that after step 17 they changed the module tree of a promised root,
+  so they were removed.
 - 2026-11-28, agent: the builders of steps 1 and 2 edited test files with a Python script instead of the
   Edit tool; the content is the same; later briefs asked for Edit and Write only.
 
@@ -476,8 +487,9 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 6 | 6 | 0 | defer 1, patch 12 |
 | spec-review | 2 | reviewer | 0 | 6 | 6 | 0 | defer 1, patch 11 |
-| code-review | 1 | drift, external, reviewer | 0 | 6 | 13 | 0 | defer 1, open 13, patch 5 |
-| code-review | 2 | external, reviewer | 0 | 2 | 8 | 0 | open 8, patch 2 |
+| code-review | 1 | drift, external, reviewer | 0 | 6 | 13 | 0 | defer 2, open 11, patch 6 |
+| code-review | 2 | external, reviewer | 0 | 2 | 8 | 0 | open 7, patch 3 |
+| code-review | 3 | external, reviewer | 0 | 0 | 6 | 0 | defer 1, open 5 |
 
 Check runs:
 
@@ -489,4 +501,37 @@ Check runs:
 
 ## Summary
 
-TODO
+The ticket adds `stapel q refs NAME [--json]`, the import graph stored as `files.<path>.imports` in the
+index, and the six STP-44 findings (Grammar compiled once, `rust-<pinned>.json`, the sandbox hint, the bare
+repository refusal, the removed count after a stamp rebuild, the `extractor` stamp). 19 steps; 1292 tests
+passed in the head check before the fix steps.
+
+Code review: three rounds with stapel-reviewer and the external reviewer (opus), and stapel-drift once
+before round 1. Round 1: 6 MEDIUM inside the promise, fixed by steps 16 to 18 (self edge, module folder of
+an entered crate root, trim of a reference line). Round 2: 2 MEDIUM, fixed by step 19 (no crate roots
+from explicit Cargo target paths). Round 3: LOW only.
+
+For the person to decide (deferred, outside the promise):
+
+- SR1-11: resolve paths inside macro token trees (`assert_eq!(crate::a::f(), 1)`).
+- SR2-12: whether attribute tokens, enum variants, fields and locals count as references.
+- drift-1: crate roots from `[lib] path`, `[[bin]] path`, `[[test]]`, `[[bench]]` and `[[example]]`.
+- drift-4: an explicit `[lib] name` with `-` is matched as `_` (Cargo refuses such a name).
+- cr3-4: no size or time bound for `crate_roots`; a nested package folder can claim files by prefix.
+
+Agent decisions to overrule:
+
+- 2026-11-28: a lifetime or label name is not a reference (step 6; Terms).
+- 2026-11-28: step 14 got a RED and a GREEN for `unreached_files` instead of coverage only.
+- 2026-12-01: XR1-2 first kept the extra crate roots (no-change); after XR2-1 step 19 removed them.
+
+LOW findings left open (no fix in this ticket): drift-2/XR2-5 (wording, now fixed in AC-6), drift-3/XR1-3
+(fixed by step 17), cr1-3, cr1-6/XR1-7 (inner paths of generic paths, attribute and macro paths), cr1-7
+(format), XR1-5 (one AC-15 message names the parent folder; no hint for a cargo write failure), XR1-6
+(no test of the AC-13 refusal mapping), XR1-8/XR2-6/XR2-7 (Summary, Design, doc comment: done), cr2-1
+(walk order with two declarations of one file), cr2-3 (one `�` per invalid sequence), XR2-3 (covered by
+step 19), XR2-4 (no tab or `\r` in the trim test), XR3-1 (`super` in a crate root entered from another
+root), XR3-2 (no `[lib] path` case), cr3-1, cr3-2 (a stored line past the end), cr3-3 (`use ::{a, b};`).
+
+Check time: the suite inside `stapel check` took 6191 s (CK2-1 of STP-45); two head checks ran out of the
+9000 s limit before a check at the level `steps` cached the steps. Proposal: take CK2-1 next.
