@@ -445,6 +445,11 @@ Route: full (tags `interface`, `data`), auto.
     the GREEN takes the module folder of any crate root of the package as its own folder.
 18. Fix: the trim of a reference line (cr1-5; AC-1; test `refs_query::refs_text`): the RED adds a
     line that starts with a no-break space and wants it kept; the GREEN trims only spaces, tabs and `\r`.
+19. Fix: only the layout places are crate roots (XR2-1; AC-6; test `import_graph::mod_declarations`): the
+    RED adds a package with `[[bin]] name = "cli"`, `path = "src/cli.rs"`, `mod cli;` in `src/main.rs`,
+    `mod args;` in `src/cli.rs`, and `src/cli/args.rs` and `src/args.rs`, and wants only the edge to
+    `src/cli/args.rs`; it also adds a path `x::g()` in `src/lib.rs`, the crate root entered by `mod lib;`; the
+    GREEN stops reading `[lib] path` and `[[bin]] path` as crate roots and fixes the doc comment of `shown`.
 
 ## Review
 
@@ -471,7 +476,8 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 6 | 6 | 0 | defer 1, patch 12 |
 | spec-review | 2 | reviewer | 0 | 6 | 6 | 0 | defer 1, patch 11 |
-| code-review | 1 | drift, external, reviewer | 0 | 6 | 13 | 0 | defer 1, no-change 1, open 13, patch 4 |
+| code-review | 1 | drift, external, reviewer | 0 | 6 | 13 | 0 | defer 1, open 13, patch 5 |
+| code-review | 2 | external, reviewer | 0 | 2 | 8 | 0 | open 8, patch 2 |
 
 Check runs:
 
