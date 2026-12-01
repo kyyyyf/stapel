@@ -189,6 +189,9 @@ pub fn imports(
                 else {
                     continue;
                 };
+                if target == file {
+                    continue;
+                }
                 graph.entry(file.clone()).or_default().insert(target.clone());
                 if !entered.contains_key(&target) {
                     entered.insert(
@@ -210,7 +213,9 @@ pub fn imports(
             continue;
         }
         for item in list.iter().filter(|i| i.kind == "mod") {
-            if let Some(target) = module_file(&files, file, false, &item.chain, &item.path) {
+            if let Some(target) = module_file(&files, file, false, &item.chain, &item.path)
+                .filter(|target| target != file)
+            {
                 graph.entry(file.clone()).or_default().insert(target);
             }
         }
