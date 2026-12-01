@@ -120,14 +120,9 @@ fn mod_declarations() {
             "src/x.rs"
         ]
     );
-    assert_eq!(
-        imports_of(dir, "src/main.rs"),
-        ["src/lib.rs", "src/main.rs"]
-    );
-    assert_eq!(
-        imports_of(dir, "src/a/mod.rs"),
-        ["src/a/c.rs", "src/a/mod.rs"]
-    );
+    // `mod main;` in `src/main.rs` and `mod mod;` in `src/a/mod.rs` add no edge to the file itself.
+    assert_eq!(imports_of(dir, "src/main.rs"), ["src/lib.rs"]);
+    assert_eq!(imports_of(dir, "src/a/mod.rs"), ["src/a/c.rs"]);
     assert_eq!(imports_of(dir, "src/b.rs"), ["src/b/x.rs"]);
     assert_eq!(
         imports_of(dir, "tests/it/main.rs"),
@@ -142,10 +137,7 @@ fn mod_declarations() {
         .timeout(std::time::Duration::from_secs(60))
         .assert()
         .success();
-    assert_eq!(
-        imports_of(dir, "src/main.rs"),
-        ["src/lib.rs", "src/main.rs"]
-    );
+    assert_eq!(imports_of(dir, "src/main.rs"), ["src/lib.rs"]);
 }
 
 #[test]
