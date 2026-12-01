@@ -74,14 +74,24 @@ fn mod_declarations() {
     write(
         dir,
         "Cargo.toml",
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+         [[bin]]\nname = \"cli\"\npath = \"src/cli.rs\"\n",
     );
     write(
         dir,
         "src/lib.rs",
-        "mod x;\nmod main;\nmod inner {\n    mod y;\n}\nmod z {}\nmod gone;\nmod s;\nmod a;\nmod b;\n",
+        "mod x;\nmod main;\nmod inner {\n    mod y;\n}\nmod z {}\nmod gone;\nmod s;\nmod a;\nmod b;\n\
+         fn t() { x::g(); }\n",
     );
-    write(dir, "src/main.rs", "mod lib;\nmod main;\nfn main() {}\n");
+    write(
+        dir,
+        "src/main.rs",
+        "mod lib;\nmod main;\nmod cli;\nfn main() {}\n",
+    );
+    // An explicit target path is no crate root: `src/cli.rs` is a plain module of `src/main.rs`.
+    write(dir, "src/cli.rs", "mod args;\n");
+    write(dir, "src/cli/args.rs", "");
+    write(dir, "src/args.rs", "");
     // `x.rs` wins over `x/mod.rs`.
     write(dir, "src/x.rs", "");
     write(dir, "src/x/mod.rs", "");
@@ -123,7 +133,8 @@ fn mod_declarations() {
         ]
     );
     // `mod main;` in `src/main.rs` and `mod mod;` in `src/a/mod.rs` add no edge to the file itself.
-    assert_eq!(imports_of(dir, "src/main.rs"), ["src/lib.rs"]);
+    assert_eq!(imports_of(dir, "src/main.rs"), ["src/cli.rs", "src/lib.rs"]);
+    assert_eq!(imports_of(dir, "src/cli.rs"), ["src/cli/args.rs"]);
     assert_eq!(imports_of(dir, "src/a/mod.rs"), ["src/a/c.rs"]);
     assert_eq!(imports_of(dir, "src/b.rs"), ["src/b/x.rs"]);
     assert_eq!(
@@ -139,7 +150,7 @@ fn mod_declarations() {
         .timeout(std::time::Duration::from_secs(60))
         .assert()
         .success();
-    assert_eq!(imports_of(dir, "src/main.rs"), ["src/lib.rs"]);
+    assert_eq!(imports_of(dir, "src/main.rs"), ["src/cli.rs", "src/lib.rs"]);
 }
 
 #[test]
