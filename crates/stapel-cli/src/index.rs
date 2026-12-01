@@ -418,7 +418,7 @@ pub fn symbol(name: &str, json: bool) -> Result<(), Fail> {
 /// A source line as printed: without its white space at both ends, cut to 200 characters and `…`.
 fn shown(line: &[u8]) -> String {
     let text = String::from_utf8_lossy(line);
-    let text = text.trim();
+    let text = text.trim_matches(|c| c == ' ' || c == '\t' || c == '\r');
     if text.chars().count() > 200 {
         let cut: String = text.chars().take(200).collect();
         format!("{cut}…")
