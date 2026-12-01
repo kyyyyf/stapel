@@ -11,8 +11,6 @@ pub struct Package {
     pub name: String,
     /// The `[lib] name`, when set.
     pub lib_name: Option<String>,
-    /// The `[lib] path` and the `path` of each `[[bin]]`, relative to the folder.
-    pub extra_roots: Vec<String>,
 }
 
 /// The packages of the manifests (path of `Cargo.toml` to its text); a manifest that is not TOML or
@@ -35,17 +33,6 @@ pub fn packages(manifests: &BTreeMap<String, String>) -> Vec<Package> {
             .trim_end_matches('/')
             .to_string();
         let lib = value.get("lib").and_then(|l| l.as_table());
-        let mut extra_roots: Vec<String> = Vec::new();
-        if let Some(p) = lib.and_then(|l| l.get("path")).and_then(|p| p.as_str()) {
-            extra_roots.push(p.to_string());
-        }
-        if let Some(bins) = value.get("bin").and_then(|b| b.as_array()) {
-            for bin in bins {
-                if let Some(p) = bin.get("path").and_then(|p| p.as_str()) {
-                    extra_roots.push(p.to_string());
-                }
-            }
-        }
         out.push(Package {
             dir,
             name: name.to_string(),
@@ -53,7 +40,6 @@ pub fn packages(manifests: &BTreeMap<String, String>) -> Vec<Package> {
                 .and_then(|l| l.get("name"))
                 .and_then(|n| n.as_str())
                 .map(str::to_string),
-            extra_roots,
         });
     }
     out
@@ -95,12 +81,6 @@ pub fn crate_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> 
                 if is_layout_root(rel) {
                     roots.insert(file.to_string());
                 }
-            }
-        }
-        for extra in &package.extra_roots {
-            let full = join(&package.dir, extra.trim_start_matches("./"));
-            if files.contains(full.as_str()) {
-                roots.insert(full);
             }
         }
     }

@@ -415,7 +415,8 @@ pub fn symbol(name: &str, json: bool) -> Result<(), Fail> {
     Ok(())
 }
 
-/// A source line as printed: without its white space at both ends, cut to 200 characters and `…`.
+/// A source line as printed: without its spaces, tabs and carriage returns at both ends, cut to 200
+/// characters and `…`.
 fn shown(line: &[u8]) -> String {
     let text = String::from_utf8_lossy(line);
     let text = text.trim_matches(|c| c == ' ' || c == '\t' || c == '\r');
