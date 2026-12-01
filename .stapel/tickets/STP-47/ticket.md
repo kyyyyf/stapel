@@ -363,10 +363,6 @@ segment that is both a child module and a type of the same name (the module wins
 - Step 14 (280d479; 95b8e3f, 2488daf): 2026-11-28, agent: the Plan said coverage only; `unreached_files`
   failed, so a RED and a GREEN were added; the Plan step says so now.
 - Step 15 (047d603): a coverage commit.
-- Step 10, found at code review round 1 (XR1-2, drift-1): `packages` also reads `[lib] path` and each
-  `[[bin]] path` as crate roots; 2026-12-01, agent: kept, because they only add edges for targets the
-  promise leaves out; they are not promised and no test covers them; such a `[lib] path` gives no library
-  name.
 - 2026-11-28, agent: the builders of steps 1 and 2 edited test files with a Python script instead of the
   Edit tool; the content is the same; later briefs asked for Edit and Write only.
 
