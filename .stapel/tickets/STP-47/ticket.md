@@ -363,6 +363,10 @@ segment that is both a child module and a type of the same name (the module wins
 - Step 14 (280d479; 95b8e3f, 2488daf): 2026-11-28, agent: the Plan said coverage only; `unreached_files`
   failed, so a RED and a GREEN were added; the Plan step says so now.
 - Step 15 (047d603): a coverage commit.
+- Step 10, found at code review round 1 (XR1-2, drift-1): `packages` also reads `[lib] path` and each
+  `[[bin]] path` as crate roots; 2026-12-01, agent: kept, because they only add edges for targets the
+  promise leaves out; they are not promised and no test covers them; such a `[lib] path` gives no library
+  name.
 - 2026-11-28, agent: the builders of steps 1 and 2 edited test files with a Python script instead of the
   Edit tool; the content is the same; later briefs asked for Edit and Write only.
 
@@ -415,7 +419,7 @@ Route: full (tags `interface`, `data`), auto.
 7. Refs text (AC-1, AC-4; tests `refs_query::refs_text`, `refs_query::refs_not_found`): the RED adds the
    tests and `bare_and_git_folder_refused` gains `q refs` (a `history:` line); the GREEN stores the
    references, adds `stapel q refs` and raises `extractor`.
-8. Refs JSON and freshness (AC-3, AC-5; tests `refs_query::refs_json`, `refs_query::refs_see_edits`): the
+8. Refs JSON and freshness (AC-3, AC-5; tests `refs_query::refs_json`, `refs_query::refs_see_edits`):
    a coverage commit only, because the GREEN of step 7 already added `--json` and the re-parse.
 9. Module items in the parse (AC-10, AC-18; tests `grammar_load::use_trees`, `grammar_load::sample_paths`):
    the RED adds the tests, `paths.rs` and `paths.expected`; the GREEN adds the tree walk,
@@ -436,6 +440,15 @@ Route: full (tags `interface`, `data`), auto.
 15. Freshness of the graph (AC-11, AC-20; tests `import_graph::graph_follows_the_tree`,
     `import_graph::graph_follows_cargo_toml`): a coverage commit only, because step 10 computes the imports
     at every query.
+16. Fix: no self edge (cr1-4; AC-6; test `import_graph::mod_declarations`): the RED changes the
+    test so that `mod main;` in `src/main.rs` and `mod mod;` in `src/a/mod.rs` add no edge to the file
+    itself; the GREEN skips the file itself in the `mod` walk and in the loop of files outside the tree.
+17. Fix: module folder of an entered crate root (cr1-1; AC-6; test
+    `import_graph::mod_declarations`): the RED adds a package whose `src/main.rs` has `mod lib;` and whose
+    `src/lib.rs` has `mod x;`, with `src/x.rs` and `src/lib/x.rs`, and wants only the edge to `src/x.rs`;
+    the GREEN takes the module folder of any crate root of the package as its own folder.
+18. Fix: the trim of a reference line (cr1-5; AC-1; test `refs_query::refs_text`): the RED adds a
+    line that starts with a no-break space and wants it kept; the GREEN trims only spaces, tabs and `\r`.
 
 ## Review
 
@@ -462,6 +475,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 6 | 6 | 0 | defer 1, patch 12 |
 | spec-review | 2 | reviewer | 0 | 6 | 6 | 0 | defer 1, patch 11 |
+| code-review | 1 | drift, external, reviewer | 0 | 6 | 13 | 0 | defer 1, no-change 1, open 13, patch 4 |
 
 Check runs:
 
