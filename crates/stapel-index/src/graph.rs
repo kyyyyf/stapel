@@ -185,7 +185,7 @@ pub fn imports(
             };
             for item in list.iter().filter(|i| i.kind == "mod") {
                 let Some(target) =
-                    module_file(&files, &file, file == root, &item.chain, &item.path)
+                    module_file(&files, &file, roots.contains(&file), &item.chain, &item.path)
                 else {
                     continue;
                 };
@@ -297,7 +297,7 @@ impl Tree<'_> {
                     if let Some(file) = module_file(
                         self.files,
                         &module.file,
-                        module.file == self.root,
+                        self.all_entered.contains_key(&module.file),
                         &module.chain,
                         name,
                     ) {
