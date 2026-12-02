@@ -16,3 +16,4 @@
 {"v":1,"id":"d-b54a82afe708","at":"2026-12-02T11:07:11Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:5f25d21fda7692fa7c67761c23dd8adf918288a7c40b6fd50a85438609771584","via":"grant"}
 {"v":1,"id":"d-35f11ec940b1","at":"2026-12-02T11:07:11Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:6abe69d818e0773fcd205b173596292491d6178ab8c3e849b22f0a8e5fa33fef","via":"grant"}
 {"v":1,"id":"d-e6a9aee1f00e","at":"2026-12-02T11:07:11Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:19690e30cf100888b9f476587279c52cbb28f60a337a047441fb9e3ec2b21fb7","via":"grant"}
+{"v":1,"id":"d-b164f88b41fe","at":"2026-12-02T13:29:15Z","by":"kyyyyf","action":"close","reason":"stapel q refs and the import graph are built and reviewed in three rounds, every inside finding of MEDIUM or higher is fixed, and the full check passes."}
