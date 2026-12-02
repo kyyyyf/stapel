@@ -15,6 +15,23 @@ pub const MACHINE_FILES: [&str; 6] = [
     "tokens.jsonl",
 ];
 
+/// Removes the target folder of a check (STP-48): a folder with its content, a link or a file as such;
+/// a missing path is done. A link is never followed.
+pub fn clean_target(path: &Path) -> Result<(), String> {
+    let fail = |e: std::io::Error| {
+        format!(
+            "check target folder not removed: {}: {e}",
+            path.display()
+        )
+    };
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(fail(e)),
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(path).map_err(fail),
+        Ok(_) => std::fs::remove_file(path).map_err(fail),
+    }
+}
+
 pub fn is_machine_file(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     matches!(parts.as_slice(), [".stapel", "process-ledger.jsonl"])

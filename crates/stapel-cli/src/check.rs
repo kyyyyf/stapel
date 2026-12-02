@@ -599,10 +599,8 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
     // A cargo check starts from an empty target folder (STP-48 AC-1).
     if !junit {
         let folder = dir.join("check-target");
-        match std::fs::remove_dir_all(&folder) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return refuse(e.to_string()),
+        if let Err(e) = stapel_core::worktree::clean_target(&folder) {
+            return refuse(e);
         }
     }
     // One cargo run at a time on the machine; the lock lives until the check ends (STP-27 AC-11).
