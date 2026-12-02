@@ -1141,6 +1141,158 @@ fn limit_names_the_stage() {
     assert!(log.contains("out line 30") && log.contains("err line 30"), "{log}");
 }
 
+// STP-48 AC-1, AC-2: the clean of the target folder.
+
+/// A `[check] cargo` stand-in: at every run, `--version` included, it appends the run's arguments and
+/// the files under `$CARGO_TARGET_DIR` (none when missing) to `dump`, then makes the folder and adds a
+/// file `run-<n>` to it, then runs the fake cargo.
+fn target_fake(scripts: &Path, dump: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(scripts.join("real")).unwrap();
+    let real = common::fake_cargo(&scripts.join("real"));
+    let path = scripts.join("cargo");
+    let counter = scripts.join("counter");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n\
+             echo x >> {counter}\n\
+             n=$(wc -l < {counter} | tr -d ' ')\n\
+             echo \"run: $@\" >> {dump}\n\
+             (cd \"$CARGO_TARGET_DIR\" 2>/dev/null && find . -type f | sort) >> {dump}\n\
+             mkdir -p \"$CARGO_TARGET_DIR\"\n\
+             echo x > \"$CARGO_TARGET_DIR/run-$n\"\n\
+             exec {real} \"$@\"\n",
+            counter = counter.display(),
+            dump = dump.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// The runs in a dump of `target_fake`: the arguments and the listed files of each.
+fn dumped_runs(dump: &Path) -> Vec<(String, Vec<String>)> {
+    let text = std::fs::read_to_string(dump).unwrap_or_default();
+    let mut runs: Vec<(String, Vec<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(args) = line.strip_prefix("run: ") {
+            runs.push((args.to_string(), Vec::new()));
+        } else if let Some(last) = runs.last_mut() {
+            last.1.push(line.to_string());
+        }
+    }
+    runs
+}
+
+/// A marker file and a nested folder with a file in the target folder of the repository at `dir`.
+fn seed_target(dir: &Path) -> std::path::PathBuf {
+    let target = dir.join(".git/stapel/check-target");
+    std::fs::create_dir_all(target.join("debug/deps")).unwrap();
+    std::fs::write(target.join("marker"), "x").unwrap();
+    std::fs::write(target.join("debug/deps/old.o"), "x").unwrap();
+    target
+}
+
+// AC-1: the marker and the nested folder are gone at the first run, `cargo --version`; each run adds a
+// file and the last run sees the files of all earlier runs; a second check sees no file of the first;
+// a linked worktree on a detached HEAD cleans the same folder; a caller's `CARGO_TARGET_DIR` keeps its
+// content.
+#[test]
+fn clean_empties_the_target() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let dump = scripts.path().join("dump");
+    configure(dir, &target_fake(scripts.path(), &dump), "");
+    let target = seed_target(dir);
+    let caller = tempfile::tempdir().unwrap();
+    std::fs::write(caller.path().join("keep"), "x").unwrap();
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("CARGO_TARGET_DIR", caller.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(caller.path().join("keep").exists());
+    let runs = dumped_runs(&dump);
+    assert!(runs.len() >= 3, "{runs:?}");
+    assert_eq!(runs[0].0, "--version");
+    assert!(runs[0].1.is_empty(), "first run: {:?}", runs[0].1);
+    for (i, (args, files)) in runs.iter().enumerate() {
+        let want: Vec<String> = (1..=i).map(|n| format!("./run-{n}")).collect();
+        assert_eq!(files, &want, "run {i} `{args}`");
+    }
+    assert!(!target.join("marker").exists());
+    assert!(!target.join("debug").exists());
+
+    // A second check: nothing of the first.
+    std::fs::remove_file(&dump).unwrap();
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "{out}{err}");
+    let runs = dumped_runs(&dump);
+    assert!(runs[0].1.is_empty(), "second check: {:?}", runs[0].1);
+
+    // A linked worktree on a detached HEAD cleans the same folder.
+    let linked = tempfile::tempdir().unwrap();
+    let linked_dir = linked.path().join("wt");
+    git(
+        dir,
+        &["worktree", "add", "--detach", linked_dir.to_str().unwrap()],
+    );
+    seed_target(dir);
+    std::fs::remove_file(&dump).unwrap();
+    let (code, out, err) = run_check(&linked_dir, "head");
+    assert_eq!(code, 0, "{out}{err}");
+    let runs = dumped_runs(&dump);
+    assert!(runs[0].1.is_empty(), "linked worktree: {:?}", runs[0].1);
+    assert!(!target.join("marker").exists());
+}
+
+// AC-2: no test run needs the folder, and the check cleans all the same: every step cached at the
+// level `steps`, and a `rust-toolchain.toml` in `TMPDIR`.
+#[test]
+fn clean_without_a_test_run() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let dump = scripts.path().join("dump");
+    configure(dir, &target_fake(scripts.path(), &dump), "");
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "{out}{err}");
+
+    // Every step is cached now: the level `steps` runs no cargo.
+    let target = seed_target(dir);
+    std::fs::remove_file(&dump).unwrap();
+    let (code, out, err) = run_check(dir, "steps");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("cached"), "{out}");
+    assert!(
+        dumped_runs(&dump).iter().all(|(args, _)| args == "--version"),
+        "{:?}",
+        dumped_runs(&dump)
+    );
+    assert!(!target.join("marker").exists(), "steps, cached: {out}");
+    assert!(!target.join("debug").exists());
+
+    // A build input above the worktree.
+    seed_target(dir);
+    let tmp = tempfile::tempdir().unwrap();
+    write(tmp.path(), "rust-toolchain.toml", "");
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("TMPDIR", tmp.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("build-input-outside"), "{text}");
+    assert!(!target.join("marker").exists(), "toolchain: {text}");
+    assert!(!target.join("debug").exists());
+}
+
 // AC-13: this repository's own config sets the run settings of the check.
 #[test]
 fn this_repository_sets_four() {
