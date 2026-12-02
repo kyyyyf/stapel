@@ -89,3 +89,4 @@ points = ["review", "close"]
 # STP-45: the suite took about 60 min without these and about 11 min with them (STP-44).
 jobs = 4
 test_threads = 4
+progress_secs = 10
