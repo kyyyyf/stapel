@@ -597,12 +597,14 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         }
     }
     // A cargo check starts from an empty target folder (STP-48 AC-1).
+    let clean_started = std::time::Instant::now();
     if !junit {
         let folder = dir.join("check-target");
         if let Err(e) = stapel_core::worktree::clean_target(&folder) {
             return refuse(e);
         }
     }
+    let clean_secs = clean_started.elapsed().as_secs();
     // One cargo run at a time on the machine; the lock lives until the check ends (STP-27 AC-11).
     let slot_started = std::time::Instant::now();
     let _cargo_lock = match crate::cargo::take("stapel check") {
@@ -684,6 +686,7 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
     };
     if !junit {
         say!("copy: {copy_secs} s");
+        say!("clean: {clean_secs} s");
         say!("cargo slot: waited {slot_wait} s");
     }
     if end.is_some() {
