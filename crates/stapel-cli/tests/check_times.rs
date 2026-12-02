@@ -1383,6 +1383,52 @@ fn unremovable_target_is_refused() {
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
 }
 
+// STP-48 AC-5: the line `clean: <n> s` sits between `copy:` and `cargo slot:`, `0` without a folder;
+// a `[check] cargo` that exits 1 on `--version`: exit 2, no `clean:` line, the folder stays removed.
+#[test]
+fn clean_time_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let (repo, _scripts) = repo_with_fake_cargo();
+    let dir = repo.path();
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "{out}{err}");
+    let lines: Vec<&str> = out.lines().collect();
+    let at = |prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no `{prefix}` line: {out}"))
+    };
+    let (copy, clean, slot) = (at("copy: "), at("clean: "), at("cargo slot: "));
+    assert!(copy < clean && clean < slot, "{out}");
+    assert_eq!(lines[clean], "clean: 0 s", "{out}");
+
+    // A folder with a file: whole seconds.
+    seed_target(dir);
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "{out}{err}");
+    let line = out
+        .lines()
+        .find(|l| l.starts_with("clean: "))
+        .unwrap_or_else(|| panic!("no `clean:` line: {out}"));
+    let secs = line.strip_prefix("clean: ").and_then(|r| r.strip_suffix(" s"));
+    assert!(secs.and_then(|n| n.parse::<u64>().ok()).is_some(), "{line}");
+
+    // A cargo that fails `--version`: refused, no `clean:` line, the marker is gone.
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let bad = scripts.path().join("cargo");
+    std::fs::write(&bad, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o755)).unwrap();
+    configure(dir, &bad.to_string_lossy(), "");
+    let target = seed_target(dir);
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(!out.contains("clean: ") && !err.contains("clean: "), "{out}{err}");
+    assert!(!target.join("marker").exists());
+}
+
 // AC-13: this repository's own config sets the run settings of the check.
 #[test]
 fn this_repository_sets_four() {
