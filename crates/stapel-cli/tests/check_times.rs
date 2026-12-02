@@ -1429,6 +1429,77 @@ fn clean_time_line() {
     assert!(!target.join("marker").exists());
 }
 
+// STP-48 AC-6: a refused check, `--list`, `--history` and the runner `junit` leave the target folder
+// as it was and print no `clean:` line.
+#[test]
+fn no_clean_without_a_cargo_check() {
+    let stays = |dir: &Path, args: &[&str], want: Option<i32>, what: &str| {
+        let target = seed_target(dir);
+        let out = stapel(dir).args(args).output().unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if let Some(code) = want {
+            assert_eq!(out.status.code(), Some(code), "{what}: {text}");
+        }
+        assert!(target.join("marker").exists(), "{what}: {text}");
+        assert!(target.join("debug/deps/old.o").exists(), "{what}: {text}");
+        assert!(!text.contains("clean: "), "{what}: {text}");
+    };
+    let head = ["check", "ABC-1", "--level", "head"];
+
+    // A dirty tree: staged, unstaged, untracked.
+    let (repo, _scripts) = repo_with_fake_cargo();
+    let dir = repo.path();
+    write(dir, "untracked.txt", "x");
+    stays(dir, &head, Some(2), "untracked file");
+    git(dir, &["add", "untracked.txt"]);
+    stays(dir, &head, Some(2), "staged file");
+    commit(dir, "ABC-1: a file");
+    write(dir, "untracked.txt", "changed");
+    stays(dir, &head, Some(2), "unstaged change");
+    git(dir, &["checkout", "--", "untracked.txt"]);
+
+    // `--list` and `--history`.
+    stays(dir, &["check", "ABC-1", "--list"], None, "--list");
+    stays(dir, &["check", "ABC-1", "--history"], None, "--history");
+
+    // A ticket without steps.
+    stapel(dir).args(["new", "Second"]).assert().success();
+    commit(dir, "ABC-2: a ticket");
+    stays(dir, &["check", "ABC-2", "--level", "head"], Some(2), "no steps");
+
+    // A held check lock.
+    let lock_path = dir.join(".git/stapel/check.lock");
+    std::fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    held.try_lock().unwrap();
+    stays(dir, &head, Some(2), "lock held");
+    held.unlock().unwrap();
+
+    // A `[check] cargo` that does not exist.
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    configure(dir, "/nonexistent/stapel-test-cargo", "");
+    stays(dir, &head, Some(2), "missing cargo");
+
+    // The runner `junit`.
+    let junit = common::junit_repo();
+    stays(
+        junit.dir(),
+        &["check", "ABC-1", "--level", "head"],
+        None,
+        "junit",
+    );
+}
+
 // AC-13: this repository's own config sets the run settings of the check.
 #[test]
 fn this_repository_sets_four() {
