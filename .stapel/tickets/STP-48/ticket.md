@@ -60,6 +60,9 @@ shared by worktrees), STP-35 (the step cache and the time limit), STP-45 (the ti
   (recommended): empty it only above a number of files; also rejected: only print a warning.
 - 2026-12-02: Decision (threshold key, the human): a `[check]` key with a default, asked for the case of a
   threshold; it does not apply, because the folder is emptied before every check.
+- 2026-12-02: Decision (order, agent): a check refused after its clean prints no times, as it prints no `copy:` line
+  now (SR1-1). A link at the path is removed, as the Frame says; a person who linked the folder to another disk
+  loses the link (SR1-7, deferred).
 - 2026-12-02: Assumption: the cold build costs each check some minutes; the stand measures it.
 
 ## Spec
@@ -76,9 +79,9 @@ Terms:
 | AC-1 | WHEN a cargo check has the check lock and has validated its cargo program THE check removes what is at the path of the target folder, with all content, before it waits for the cargo slot and before its first cargo run (`cargo --version` included), in the main worktree and in a linked one; a missing folder is no error; the runs of that check, steps and suite, share the folder that its first run makes. | `check_times::clean_empties_the_target` |
 | AC-2 | WHEN no test run of the check needs the folder (every step `cached` at the level `steps`, or a build input above the worktree) THE check cleans all the same. | `check_times::clean_without_a_test_run` |
 | AC-3 | IF the path of the target folder is a symbolic link (to a folder, or dangling) or a file THEN the check removes the link or the file only; a symbolic link inside the folder is removed as a link; what a link points to keeps its content. | `check_times::clean_follows_no_link` |
-| AC-4 | IF the target folder cannot be removed THEN the check exits 2 with `check target folder not removed: <path>: <error>` on stderr; no cargo runs, no record is written and the check's copy is removed. | `check_times::unremovable_target_is_refused` |
-| AC-5 | WHEN a cargo check has cleaned THE check prints `clean: <n> s` (whole seconds of the removal; `0` when nothing was there) between the `copy:` line and the `cargo slot:` line. | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
-| AC-6 | IF a cargo check is refused before the clean (dirty tree, no steps, a held check lock, an unusable `[check] cargo`), or the call is `--list` or `--history`, or the runner is `junit`, THEN the target folder stays as it was and no `clean:` line is printed. | `check_times::no_clean_without_a_cargo_check` |
+| AC-4 | IF the target folder cannot be removed THEN the check exits 2 and stderr holds `stapel: check target folder not removed: <path>: <error>`; no cargo runs, no record is written and the check's copy is removed. | `check_times::unremovable_target_is_refused` |
+| AC-5 | WHEN a cargo check that has cleaned prints its `copy:` line THE check prints `clean: <n> s` (whole seconds of the removal; `0` when nothing was there) between it and the `cargo slot:` line; IF the check is refused after the clean (the cargo slot, a failing `cargo --version`) THEN it prints none of these lines, as now, and the folder stays removed. | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
+| AC-6 | IF a cargo check is refused at or before the validation of its cargo program (dirty tree, no steps, a held check lock, a `[check] cargo` that does not exist, and the other refusals there), or the call is `--list` or `--history`, or the runner is `junit`, THEN the target folder stays as it was and no `clean:` line is printed. | `check_times::no_clean_without_a_cargo_check` |
 
 ### Guarantees
 
@@ -101,6 +104,9 @@ wrong `[check] cargo` deletes nothing; the folder is made again by cargo itself.
 
 Integration tests in `crates/stapel-cli/tests/`: `check_times.rs` (fixtures `repo_with_fake_cargo`,
 `recording_fake`, `configure`, `run_check`) and `check.rs` (the two goldens, the masks of `without_cargo_line`).
+A new stand-in `target_fake` (in `check_times.rs`) runs the fake cargo and, at every run, `--version` included,
+first lists `$CARGO_TARGET_DIR` (empty when missing) into a dump file outside the repository, then makes the folder and
+adds a file of its own to it.
 Light tests: `stapel cargo test -j 4 -p stapel-cli --test check_times -- --test-threads=4` and `--test check`;
 before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test).
 
@@ -109,8 +115,8 @@ before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtu
 | Clean | a marker file and a nested folder in the target folder before the check: gone at the first run, `cargo --version`; each run adds a file: the last run sees the files of all earlier runs of its check; a second check sees no file of the first; a check in a linked worktree on a detached HEAD cleans the same folder; a `CARGO_TARGET_DIR` of the caller keeps its content | `check_times::clean_empties_the_target` |
 | No test run | every step `cached` at `--level steps`; a `rust-toolchain.toml` in `TMPDIR`: the marker is gone in both | `check_times::clean_without_a_test_run` |
 | Links | the path is a link to a folder with a file, a dangling link, a file; a link inside the folder to a folder with a file: the files behind the links stay, the check passes and the path is then a folder of its own | `check_times::clean_follows_no_link` |
-| Refusal | a folder of mode 0555 with a file in it: exit 2, the message names the path, the recording cargo ran nothing, no record, `TMPDIR` is empty (skipped where the mode does not stop the user, as in `unwritable_log_folder`) | `check_times::unremovable_target_is_refused` |
-| Line | the line between `copy:` and `cargo slot:`, whole seconds, `clean: 0 s` without a folder; both goldens | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
+| Refusal | a folder of mode 0555 with a file in it: exit 2, the message names the path, the recording cargo ran nothing, no record, `TMPDIR` is empty (skipped where the mode does not stop the user, and the mode set back before the asserts, as in `unwritable_log_folder`) | `check_times::unremovable_target_is_refused` |
+| Line | the line between `copy:` and `cargo slot:`, whole seconds, `clean: 0 s` without a folder; both goldens; a `[check] cargo` that exits 1 on `--version`: exit 2, no `clean:` line, the marker is gone | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
 | No clean | a dirty tree, a ticket without steps, a held lock, a `[check] cargo` that does not exist, `--list`, `--history`, the runner `junit`: the marker stays, no `clean:` line | `check_times::no_clean_without_a_cargo_check` |
 
 ### Inputs
@@ -118,7 +124,7 @@ before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtu
 | Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
 |---|---|---|---|---|---|---|
 | target folder | path in the git common dir | missing / about a million files (measured at the stand) | removed; `clean: 0 s` | a link or a file: removed as such | exact path | `check_times::clean_follows_no_link` |
-| seconds of `clean:` | whole number | 0 / no bound | `0` for a missing folder | none | whole seconds, cut | `check_times::clean_time_line` |
+| seconds of `clean:` | whole number | 0 / no bound | `0` for a missing folder | none | whole seconds, cut; that the number is the removal's own time is shown by the stand, not by a test | `check_times::clean_time_line` |
 
 ### External states
 
@@ -199,11 +205,24 @@ Route: full (tags `data`, `interface`), auto.
    `check::config_toolchain_build_script_and_links_are_unverified`,
    `check::closed_ticket_is_checked_at_its_last_commit`): the RED adds the first test, the line in both goldens and
    its mask in `without_cargo_line`, and the line in the other tests; the GREEN prints the line.
-4. No clean (AC-6; test `check_times::no_clean_without_a_cargo_check`): one coverage commit.
+4. No clean (AC-6; test `check_times::no_clean_without_a_cargo_check`): one coverage commit; the asserts are negative
+   and hold before the code too.
 
 ## Review
 
-TODO
+Spec review: round 1 by stapel-spec-reviewer; no HIGH finding.
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | reviewer | 0 | 2 | 6 | 0 | defer 2, patch 6 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
