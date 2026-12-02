@@ -1293,6 +1293,96 @@ fn clean_without_a_test_run() {
     assert!(!target.join("debug").exists());
 }
 
+// AC-3: a link (to a folder, dangling) or a file at the path is removed as such; a link inside the
+// folder goes as a link; what the links point to keeps its content; the path is a folder after.
+#[test]
+fn clean_follows_no_link() {
+    use std::os::unix::fs::symlink;
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let dump = scripts.path().join("dump");
+    configure(dir, &target_fake(scripts.path(), &dump), "");
+    let target = dir.join(".git/stapel/check-target");
+    let outside = tempfile::tempdir().unwrap();
+    let behind = outside.path().join("behind");
+    std::fs::create_dir_all(&behind).unwrap();
+    std::fs::write(behind.join("keep"), "x").unwrap();
+    let is_folder = |p: &Path| std::fs::symlink_metadata(p).unwrap().is_dir();
+
+    // A link to a folder with a file.
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    symlink(&behind, &target).unwrap();
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "link to a folder: {out}{err}");
+    assert!(behind.join("keep").exists());
+    assert!(!behind.join("run-1").exists());
+    assert!(is_folder(&target));
+
+    // A dangling link.
+    std::fs::remove_dir_all(&target).unwrap();
+    symlink(outside.path().join("missing"), &target).unwrap();
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "dangling link: {out}{err}");
+    assert!(!outside.path().join("missing").exists());
+    assert!(is_folder(&target));
+
+    // A file.
+    std::fs::remove_dir_all(&target).unwrap();
+    std::fs::write(&target, "not a folder").unwrap();
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "file: {out}{err}");
+    assert!(is_folder(&target));
+
+    // A link inside the folder to a folder with a file.
+    symlink(&behind, target.join("inner")).unwrap();
+    let (code, out, err) = run_check(dir, "head");
+    assert_eq!(code, 0, "inner link: {out}{err}");
+    assert!(behind.join("keep").exists());
+    assert!(!target.join("inner").exists());
+    assert!(is_folder(&target));
+}
+
+// AC-4: a target folder that cannot be removed: exit 2, the message names the path, no cargo run but
+// `--version`, no record, `TMPDIR` empty. Skipped where the mode does not stop the user.
+#[test]
+fn unremovable_target_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let log = scripts.path().join("runs");
+    configure(dir, &recording_fake(scripts.path(), &log), "");
+    let target = dir.join(".git/stapel/check-target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("file"), "x").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(target.join("probe"), "").is_ok() {
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("TMPDIR", tmp.path())
+        .output()
+        .unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains(&format!(
+            "stapel: check target folder not removed: {}: ",
+            target.canonicalize().unwrap().display()
+        )),
+        "{err}"
+    );
+    let runs = std::fs::read_to_string(&log).unwrap_or_default();
+    assert_eq!(runs, "", "cargo ran");
+    assert!(!dir.join(".stapel/tickets/ABC-1/runs.jsonl").exists());
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
 // AC-13: this repository's own config sets the run settings of the check.
 #[test]
 fn this_repository_sets_four() {
