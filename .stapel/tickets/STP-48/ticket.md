@@ -64,19 +64,142 @@ shared by worktrees), STP-35 (the step cache and the time limit), STP-45 (the ti
 
 ## Spec
 
-TODO
+Terms:
+
+- **Target folder**: `<git common dir>/stapel/check-target`, the `CARGO_TARGET_DIR` of every cargo run, project
+  command and guard of a check with `runner = "cargo"`.
+- **Cargo check**: a `stapel check KEY` with `runner = "cargo"`, at any level, without `--list` and `--history`.
+- **Clean**: the removal of the target folder by a cargo check.
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN a cargo check has the check lock and has validated its cargo program THE check removes what is at the path of the target folder, with all content, before it waits for the cargo slot and before its first cargo run (`cargo --version` included), in the main worktree and in a linked one; a missing folder is no error; the runs of that check, steps and suite, share the folder that its first run makes. | `check_times::clean_empties_the_target` |
+| AC-2 | WHEN no test run of the check needs the folder (every step `cached` at the level `steps`, or a build input above the worktree) THE check cleans all the same. | `check_times::clean_without_a_test_run` |
+| AC-3 | IF the path of the target folder is a symbolic link (to a folder, or dangling) or a file THEN the check removes the link or the file only; a symbolic link inside the folder is removed as a link; what a link points to keeps its content. | `check_times::clean_follows_no_link` |
+| AC-4 | IF the target folder cannot be removed THEN the check exits 2 with `check target folder not removed: <path>: <error>` on stderr; no cargo runs, no record is written and the check's copy is removed. | `check_times::unremovable_target_is_refused` |
+| AC-5 | WHEN a cargo check has cleaned THE check prints `clean: <n> s` (whole seconds of the removal; `0` when nothing was there) between the `copy:` line and the `cargo slot:` line. | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
+| AC-6 | IF a cargo check is refused before the clean (dirty tree, no steps, a held check lock, an unusable `[check] cargo`), or the call is `--list` or `--history`, or the runner is `junit`, THEN the target folder stays as it was and no `clean:` line is printed. | `check_times::no_clean_without_a_cargo_check` |
+
+### Guarantees
+
+- **Promised:** Frame item 1 by AC-1, AC-2 and AC-6; item 2 by AC-3; item 3 by AC-5; item 4 by AC-4. Unchanged: the
+  order copy, slot, ticket of STP-45 AC-4 (`check_times::copy_and_slot_times`); the folder is the one of the
+  project commands (`check_project::cargo_commands_share_the_target`); the record of the check; the step cache,
+  which reads records and never the folder. Changed on purpose: every cargo check builds cold.
+- **Not promised:** the Frame's list; a time for the removal (the first one takes away about a million files); a
+  trace of the clean in `runs.jsonl`; the state of the folder after a removal that failed or was stopped half
+  way (the next check removes the rest); that a folder of another name under `.git/stapel/` is cleaned.
+
+The clean, as the copy, comes before the start of the time limit `[check] timeout_secs`.
+
+**Author self-check (item 7).** Done on 2026-12-02: each promise item maps to a criterion; `Lock::take` is held
+for the whole check and lies in the git common dir, so two checks of one repository never clean at once; only
+`check.rs` names the folder, so no other command reads it; the cargo program is validated before the clean, so a
+wrong `[check] cargo` deletes nothing; the folder is made again by cargo itself.
+
+## Test plan
+
+Integration tests in `crates/stapel-cli/tests/`: `check_times.rs` (fixtures `repo_with_fake_cargo`,
+`recording_fake`, `configure`, `run_check`) and `check.rs` (the two goldens, the masks of `without_cargo_line`).
+Light tests: `stapel cargo test -j 4 -p stapel-cli --test check_times -- --test-threads=4` and `--test check`;
+before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test).
+
+| Category | Cases | Tests |
+|---|---|---|
+| Clean | a marker file and a nested folder in the target folder before the check: gone at the first run, `cargo --version`; each run adds a file: the last run sees the files of all earlier runs of its check; a second check sees no file of the first; a check in a linked worktree on a detached HEAD cleans the same folder; a `CARGO_TARGET_DIR` of the caller keeps its content | `check_times::clean_empties_the_target` |
+| No test run | every step `cached` at `--level steps`; a `rust-toolchain.toml` in `TMPDIR`: the marker is gone in both | `check_times::clean_without_a_test_run` |
+| Links | the path is a link to a folder with a file, a dangling link, a file; a link inside the folder to a folder with a file: the files behind the links stay, the check passes and the path is then a folder of its own | `check_times::clean_follows_no_link` |
+| Refusal | a folder of mode 0555 with a file in it: exit 2, the message names the path, the recording cargo ran nothing, no record, `TMPDIR` is empty (skipped where the mode does not stop the user, as in `unwritable_log_folder`) | `check_times::unremovable_target_is_refused` |
+| Line | the line between `copy:` and `cargo slot:`, whole seconds, `clean: 0 s` without a folder; both goldens | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
+| No clean | a dirty tree, a ticket without steps, a held lock, a `[check] cargo` that does not exist, `--list`, `--history`, the runner `junit`: the marker stays, no `clean:` line | `check_times::no_clean_without_a_cargo_check` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| target folder | path in the git common dir | missing / about a million files (measured at the stand) | removed; `clean: 0 s` | a link or a file: removed as such | exact path | `check_times::clean_follows_no_link` |
+| seconds of `clean:` | whole number | 0 / no bound | `0` for a missing folder | none | whole seconds, cut | `check_times::clean_time_line` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| git | detached HEAD; linked worktrees, including ones whose folder is gone | the folder lies in the git common dir, as before; cleaned from a linked worktree on a detached HEAD; a worktree whose folder is gone plays no part | `check_times::clean_empties_the_target` |
+| git | dirty tree: staged, unstaged, untracked, ignored files | refused before the clean, exit 2 | `check_times::no_clean_without_a_cargo_check` |
+| git | history shape, shallow clone, object format, submodules, commit messages, paths, configuration | not read by the clean; not promised | — |
+| cargo | workspace, custom targets, configuration, build scripts, lock file, offline, output format | not read by the clean: cargo builds cold in an empty folder; not promised | — |
+| cargo | environment: CARGO_*, RUSTC*, RUSTFLAGS, PATH choosing another cargo | a `CARGO_TARGET_DIR` of the caller is not read; the cleaned path is the one the check sets | `check_times::clean_empties_the_target` |
+| os | case-insensitive file systems; symlinks; file permissions | links: handled; permissions: refused, exit 2; the one fixed name plays no part in case rules | `check_times::clean_follows_no_link`, `check_times::unremovable_target_is_refused` |
+| os | processes: signals, process groups, children that leave the group, pid reuse | a process outside the check that writes during the removal: not promised; the check lock keeps a second check out | `check_times::no_clean_without_a_cargo_check` |
+| os | time: clock skew, time zones | the seconds come from a monotonic clock | `check_times::clean_time_line` |
+| os | WSL: Windows binaries on PATH, memory limits of the VM | not promised | — |
+
+**Review Focus:** a mount point at the path (the removal fails: refused by AC-4); a kill during the removal (the
+next check removes the rest, not promised further); a link inside the folder
+(`check_times::clean_follows_no_link`); a process that writes during the removal (not promised); the caller's
+`CARGO_TARGET_DIR` (`check_times::clean_empties_the_target`).
 
 ## Design
 
-TODO
+### Facts
+
+- F-1: the check in `crates/stapel-cli/src/check.rs` takes `Lock::take(&dir)` on `check.lock` in the git common
+  dir, makes the copy, validates the cargo program, waits for the cargo slot (`crate::cargo::take`), then sets
+  `target = dir.join("check-target")` and runs `cargo_version`.
+- F-2: the time limit starts after the slot; the `copy:` and `cargo slot:` lines are printed after
+  `cargo --version`, only for the runner `cargo`.
+- F-3: on Unix, `std::fs::remove_dir_all` removes a symbolic link at the path as a link and follows no link inside;
+  a file at the path is an error.
+- F-4: a refusal after `Worktree::create` drops the copy, which removes it.
+
+### Shape
+
+- `crates/stapel-core/src/worktree.rs`: a function `clean_target(path)`: `symlink_metadata`; not found: done; a folder:
+  `remove_dir_all`; anything else: `remove_file`; the error text of AC-4.
+- `check.rs`: after the validation of the cargo program and before the slot, for the runner `cargo`: time the
+  call; an error is a refusal; print the line between the two lines of STP-45.
+
+### Decisions (before the build)
+
+- 2026-12-02, agent: the clean comes before the wait for the cargo slot, so a long removal holds no slot, and
+  before the start of the time limit, as the copy does.
+
+### Decisions (as built)
+
+None yet.
 
 ## Proof
 
-TODO
+| Criterion | Test |
+|---|---|
+| AC-1 | `check_times::clean_empties_the_target` |
+| AC-2 | `check_times::clean_without_a_test_run` |
+| AC-3 | `check_times::clean_follows_no_link` |
+| AC-4 | `check_times::unremovable_target_is_refused` |
+| AC-5 | `check_times::clean_time_line`, `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified`, `check::closed_ticket_is_checked_at_its_last_commit` |
+| AC-6 | `check_times::no_clean_without_a_cargo_check` |
+
+Changed by this ticket: `check::report_matches_golden`, `check::config_toolchain_build_script_and_links_are_unverified` and
+`check::closed_ticket_is_checked_at_its_last_commit` get the new line.
+
+Stand (Review): the wall time of the first clean, of the suite build and of the suite run in this ticket's own
+check, against 6191 s and 7680 s of STP-47; the number of files in `debug/deps` after that check.
 
 ## Plan
 
-TODO
+Route: full (tags `data`, `interface`), auto.
+
+1. Clean (AC-1, AC-2; tests `check_times::clean_empties_the_target`, `check_times::clean_without_a_test_run`): the
+   RED adds the two tests; the GREEN removes the folder in `check.rs` before the cargo slot (`remove_dir_all`; a
+   missing folder is no error; another error refuses the check with its plain text).
+2. Links and refusal (AC-3, AC-4; tests `check_times::clean_follows_no_link`,
+   `check_times::unremovable_target_is_refused`): the RED adds the two tests (they fail by the file at the path and
+   by the message); the GREEN adds `clean_target` in `worktree.rs` with the AC-4 text.
+3. Line (AC-5; tests `check_times::clean_time_line`, `check::report_matches_golden`,
+   `check::config_toolchain_build_script_and_links_are_unverified`,
+   `check::closed_ticket_is_checked_at_its_last_commit`): the RED adds the first test, the line in both goldens and
+   its mask in `without_cargo_line`, and the line in the other tests; the GREEN prints the line.
+4. No clean (AC-6; test `check_times::no_clean_without_a_cargo_check`): one coverage commit.
 
 ## Review
 
