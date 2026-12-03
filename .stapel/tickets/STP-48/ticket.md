@@ -214,6 +214,8 @@ Route: full (tags `data`, `interface`), auto.
    its mask in `without_cargo_line`, and the line in the other tests; the GREEN prints the line.
 4. No clean (AC-6; test `check_times::no_clean_without_a_cargo_check`): one coverage commit; the asserts are negative
    and hold before the code too.
+5. Fix after code review round 1 (drift-1, CR1-1, XR1-1; test `cargo_lock::check_cleans_before_the_slot`): one
+   coverage commit; while another holder has every cargo slot, the check waits and the target folder is already gone.
 
 ## Review
 
@@ -236,6 +238,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 2 | 6 | 0 | defer 2, patch 6 |
+| code-review | 1 | drift, external, reviewer | 0 | 3 | 11 | 0 | defer 1, no-change 9, patch 4 |
 
 Check runs:
 
