@@ -512,11 +512,14 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
 }
 
 /// `stapel q tests PATH`: the unit tests of PATH, one line `unit <path>:<line>` or `unit <path>`.
-pub fn tests(given: &str) -> Result<(), Fail> {
+pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
     let built = build(&top, true)?;
     if built.parsed > 0 || built.removed > 0 {
         warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    if json && built.library_failure().is_err() {
+        say!("[]");
     }
     built.library_failure()?;
     let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
@@ -535,6 +538,14 @@ pub fn tests(given: &str) -> Result<(), Fail> {
     lines.dedup();
     if lines.is_empty() {
         return Err(Fail::failed(format!("no tests of {given}")));
+    }
+    if json {
+        let objects: Vec<serde_json::Value> = lines
+            .iter()
+            .map(|(path, line)| serde_json::json!({"kind": "unit", "path": path, "line": line}))
+            .collect();
+        say!("{}", serde_json::to_string(&objects).unwrap());
+        return Ok(());
     }
     for (path, line) in lines {
         match line {
