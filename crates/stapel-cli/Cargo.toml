@@ -19,6 +19,7 @@ libc = "0.2"
 
 [dev-dependencies]
 stapel-grammar-rust = { path = "../stapel-grammar-rust" }
+stapel-grammar-typescript = { path = "../stapel-grammar-typescript" }
 proptest = "1"
 toml = "0.9"
 serde_json = "1"

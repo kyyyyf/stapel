@@ -744,6 +744,7 @@ dependencies = [
  "sha2",
  "stapel-core",
  "stapel-grammar-rust",
+ "stapel-grammar-typescript",
  "stapel-index",
  "stapel-lsp",
  "tempfile",

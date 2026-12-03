@@ -10,15 +10,34 @@ pub struct Adapter {
     pub language: &'static str,
     pub extensions: &'static [&'static str],
     pub library: &'static str,
+    /// The function of the library that gives this language.
+    pub symbol: &'static str,
     pub query: &'static str,
 }
 
-static ADAPTERS: [Adapter; 1] = [Adapter {
-    language: "rust",
-    extensions: &["rs"],
-    library: "rust",
-    query: include_str!("../queries/rust.scm"),
-}];
+static ADAPTERS: [Adapter; 3] = [
+    Adapter {
+        language: "rust",
+        extensions: &["rs"],
+        library: "rust",
+        symbol: "stapel_grammar_language",
+        query: include_str!("../queries/rust.scm"),
+    },
+    Adapter {
+        language: "typescript",
+        extensions: &["ts", "mts", "cts"],
+        library: "typescript",
+        symbol: "stapel_grammar_typescript",
+        query: include_str!("../queries/typescript.scm"),
+    },
+    Adapter {
+        language: "tsx",
+        extensions: &["tsx", "js", "jsx", "mjs", "cjs"],
+        library: "typescript",
+        symbol: "stapel_grammar_tsx",
+        query: include_str!("../queries/typescript.scm"),
+    },
+];
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
@@ -116,14 +135,20 @@ pub struct Library {
 impl Library {
     /// Loads the library file and takes the language of its `stapel_grammar_language` function.
     pub fn open(path: &Path) -> Result<Library, String> {
+        Library::open_symbol(path, "stapel_grammar_language")
+    }
+
+    /// The same with the language of the function `symbol`, for a library that holds several.
+    pub fn open_symbol(path: &Path, symbol: &str) -> Result<Library, String> {
         // SAFETY: loading a library runs its initialisers; the file is one that `stapel grammar build`
         // made.
         let handle = unsafe { libloading::Library::new(path) }
             .map_err(|e| format!("cannot load: {e}"))?;
+        let name = format!("{symbol}\0");
         // SAFETY: the symbol has the signature of the function the grammar crate exports.
         let make: libloading::Symbol<unsafe extern "C" fn() -> *const ()> =
-            unsafe { handle.get(b"stapel_grammar_language\0") }
-                .map_err(|_| "no symbol stapel_grammar_language".to_string())?;
+            unsafe { handle.get(name.as_bytes()) }
+                .map_err(|_| format!("no symbol {symbol}"))?;
         let function: unsafe extern "C" fn() -> *const () = *make;
         // SAFETY: the function returns the pointer of a `TSLanguage` that lives as long as the library.
         let language = Language::from(unsafe { tree_sitter_language::LanguageFn::from_raw(function) });
