@@ -506,16 +506,19 @@ fn techniques_of_cargo_rules() {
         ("g_raw", "let p = r\"golden/c\";"),
         ("g_bytes", "let p = b\"golden/f\";"),
     ];
-    let example: [(&str, &str); 4] = [
+    let example: [(&str, &str); 5] = [
         ("e_other", "not_golden();"),
         ("e_path", "golden::f();"),
         ("e_macro", "golden!();"),
         ("e_comment", "// golden(\n"),
+        ("e_char", "let c = '\"'; let _ = c;"),
     ];
     let mut text = String::new();
     for (name, body) in golden.iter().chain(example.iter()) {
         text.push_str(&format!("#[test]\nfn {name}() {{ {body} }}\n"));
     }
+    // The name and the attributes of a test are no call of its body.
+    text.push_str("#[test]\n#[golden_case(1)]\nfn golden_report_matches() {}\n");
     text.push_str(
         "proptest! {\n    #[test]\n    fn p_plain(x in 0..3u8) {}\n    #[test]\n    fn p_golden(x in 0..3u8) { golden(\"d\"); }\n}\n",
     );
@@ -545,8 +548,13 @@ fn techniques_of_cargo_rules() {
             "{name}: {lines:?}"
         );
     }
+    assert_eq!(
+        technique_of(&lines, "golden_report_matches"),
+        "example",
+        "{lines:?}"
+    );
     for want in [
-        "technique example 4",
+        "technique example 6",
         "technique golden 9",
         "technique property-based 2",
     ] {
@@ -560,6 +568,14 @@ fn techniques_of_cargo_rules() {
     let lines = report(dir, &home, &["--list"]);
     assert_eq!(technique_of(&lines, "e_other"), "golden", "{lines:?}");
     assert_eq!(technique_of(&lines, "g_call"), "example", "{lines:?}");
+
+    // A string literal token holds the quote; a char literal `'"'` is no string literal.
+    let quoted = shipped_rules().replace("string_contains = \"golden/\"", "string_contains = \"\\\"\"");
+    assert_ne!(quoted, shipped_rules());
+    write_rules(dir, &quoted);
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(technique_of(&lines, "g_string"), "golden", "{lines:?}");
+    assert_eq!(technique_of(&lines, "e_char"), "example", "{lines:?}");
 }
 
 #[test]
