@@ -269,3 +269,88 @@ fn no_grammar_library() {
         "stderr: {stderr}"
     );
 }
+
+#[test]
+fn tests_found() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "pub mod cli;\n\
+         #[test]\nfn a() {}\n\
+         fn helper() {}\n\
+         #[cfg(test)]\nmod tests {\n    #[test]\n    fn b() {}\n    mod deep {\n        #[test]\n        fn c() {}\n    }\n}\n\
+         #[cfg(test)]\nmod t;\n\
+         struct S;\nimpl S {\n    #[test]\n    fn m() {}\n}\n\
+         #[tokio::test]\nasync fn t() {}\n",
+    );
+    write(
+        dir,
+        "src/t.rs",
+        "#[cfg(test)]\nmod inner {\n    #[test]\n    fn d() {}\n}\n",
+    );
+    write(dir, "src/main.rs", "mod cli;\nfn main() {}\n");
+    write(dir, "src/cli.rs", "#[test]\nfn y() {}\n");
+    write(
+        dir,
+        "tests/p.rs",
+        "proptest! {\n    #[test]\n    fn p(x in 0..3u8) {}\n}\n",
+    );
+    write(dir, "tests/data/x.rs", "#[test]\nfn x() {}\n");
+    write(dir, "examples/e.rs", "#[test]\nfn x() {}\n");
+    let mut big = String::from("#[test]\nfn big() {}\n");
+    while big.len() <= 1_048_576 {
+        big.push_str("// padding padding padding padding padding padding\n");
+    }
+    write(dir, "tests/big.rs", &big);
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let out = stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    // One line per test ends with its path:line and its name; the count lines come after.
+    let listed: Vec<(String, String)> = stdout
+        .lines()
+        .filter(|l| {
+            !l.starts_with("level ") && !l.starts_with("technique ") && !l.starts_with("no-")
+        })
+        .map(|l| {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            (
+                words[words.len() - 2].to_string(),
+                words[words.len() - 1].to_string(),
+            )
+        })
+        .collect();
+    let want: Vec<(String, String)> = [
+        ("src/cli.rs:2", "y"),
+        ("src/lib.rs:3", "a"),
+        ("src/lib.rs:8", "b"),
+        ("src/lib.rs:11", "c"),
+        ("src/t.rs:4", "d"),
+        ("tests/p.rs:3", "p"),
+    ]
+    .iter()
+    .map(|(p, n)| (p.to_string(), n.to_string()))
+    .collect();
+    assert_eq!(listed, want, "stdout: {stdout}");
+    assert!(
+        stderr.contains("warning: 1 file skipped by the index; its tests are not counted"),
+        "stderr: {stderr}"
+    );
+}
