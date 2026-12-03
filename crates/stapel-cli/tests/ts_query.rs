@@ -57,7 +57,9 @@ impl Tree {
         std::fs::create_dir_all(&home).unwrap();
         let path = fake_cargo_path(&scratch.path().join("bin"));
         for (name, text) in files {
-            std::fs::write(repo.path().join(name), text).unwrap();
+            let full = repo.path().join(name);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            std::fs::write(full, text).unwrap();
         }
         stapel(repo.path())
             .args(["grammar", "build"])
@@ -202,4 +204,175 @@ const mix = `${k}`;\n";
     let (out, code) = tree.ask(&["refs", "j"]);
     assert_eq!(out, "a.ts:1 import { k as j } from \"./m\";\n");
     assert_eq!(code, 0);
+}
+
+/// The files of AC-13.
+fn jest_files() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/a.test.ts", "import { a } from \"./a\";\n"),
+        ("__tests__/b.ts", "import { b } from \"../src/b\";\n"),
+        ("src/b.ts", "import { a } from \"./a\";\nexport const b = a;\n"),
+        ("src/c.spec.tsx", "export const c = 1;\n"),
+        ("src/d.ts", "import { a } from \"./a\";\n"),
+    ]
+}
+
+#[test]
+fn tests_of_file() {
+    let tree = Tree::new(&jest_files());
+    let (out, code) = tree.ask(&["tests", "src/a.ts"]);
+    assert_eq!(out, "test __tests__/b.ts\ntest src/a.test.ts\n");
+    assert_eq!(code, 0);
+
+    let (out, code) = tree.ask(&["tests", "src/a.ts", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!([
+            {"kind": "test", "path": "__tests__/b.ts", "line": null},
+            {"kind": "test", "path": "src/a.test.ts", "line": null},
+        ])
+    );
+    assert_eq!(code, 0);
+
+    // The default testMatch of jest: `x.spec.js`, a file under `__tests__`, `test.ts` count; `a.test.mts`
+    // and the plain `d.ts` do not.
+    let mut files = jest_files();
+    files.extend([
+        ("src/x.spec.js", "import \"./a\";\n"),
+        ("__tests__/deep/y.tsx", "import \"../../src/a\";\n"),
+        ("src/test.ts", "import \"./a\";\n"),
+        ("src/a.test.mts", "import \"./a\";\n"),
+    ]);
+    let tree = Tree::new(&files);
+    let (out, code) = tree.ask(&["tests", "src/a.ts"]);
+    assert_eq!(
+        out,
+        "test __tests__/b.ts\n\
+         test __tests__/deep/y.tsx\n\
+         test src/a.test.ts\n\
+         test src/test.ts\n\
+         test src/x.spec.js\n"
+    );
+    assert_eq!(code, 0);
+
+    // A test file has no line of itself, and no test file imports it.
+    let (out, code) = tree.ask(&["tests", "src/a.test.ts"]);
+    assert_eq!((out.as_str(), code), ("", 1));
+    // `src/b.ts` is reached by `__tests__/b.ts` only.
+    let (out, code) = tree.ask(&["tests", "src/b.ts"]);
+    assert_eq!((out.as_str(), code), ("test __tests__/b.ts\n", 0));
+    // A file nothing imports has no test.
+    let (out, code) = tree.ask(&["tests", "src/d.ts"]);
+    assert_eq!((out.as_str(), code), ("", 1));
+}
+
+#[test]
+fn impact_of_files() {
+    let tree = Tree::new(&jest_files());
+    let (out, code) = tree.ask(&["impact", "src/a.ts"]);
+    assert_eq!(
+        out,
+        "dependent src/b.ts\n\
+         dependent src/d.ts\n\
+         test __tests__/b.ts\n\
+         test src/a.test.ts\n"
+    );
+    assert_eq!(code, 0);
+
+    let (out, code) = tree.ask(&["impact", "src/a.ts", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!([
+            {"kind": "dependent", "path": "src/b.ts", "line": null},
+            {"kind": "dependent", "path": "src/d.ts", "line": null},
+            {"kind": "test", "path": "__tests__/b.ts", "line": null},
+            {"kind": "test", "path": "src/a.test.ts", "line": null},
+        ])
+    );
+    assert_eq!(code, 0);
+
+    let out = stapel(tree.repo.path())
+        .args(["q", "impact", "src/c.spec.tsx"])
+        .env("HOME", &tree.home)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(
+        stderr.trim().lines().last().unwrap(),
+        "stapel: nothing depends on src/c.spec.tsx"
+    );
+
+    // A set of two files: the files of the set are no dependents of each other.
+    let (out, code) = tree.ask(&["impact", "src/a.ts", "src/d.ts"]);
+    assert_eq!(
+        out,
+        "dependent src/b.ts\ntest __tests__/b.ts\ntest src/a.test.ts\n"
+    );
+    assert_eq!(code, 0);
+
+    // A cycle: each file reaches the others.
+    let tree = Tree::new(&[
+        ("src/p.ts", "import \"./q\";\n"),
+        ("src/q.ts", "import \"./r\";\n"),
+        ("src/r.ts", "import \"./p\";\n"),
+    ]);
+    let (out, code) = tree.ask(&["impact", "src/p.ts"]);
+    assert_eq!(out, "dependent src/q.ts\ndependent src/r.ts\n");
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn not_indexed() {
+    let tree = Tree::new(&jest_files());
+    for (command, path, line) in [
+        (
+            "tests",
+            "src/gone.ts",
+            "stapel: not an indexed TypeScript or JavaScript file: src/gone.ts",
+        ),
+        (
+            "tests",
+            "lib/gone.js",
+            "stapel: not an indexed TypeScript or JavaScript file: lib/gone.js",
+        ),
+        (
+            "impact",
+            "src/gone.ts",
+            "stapel: not an indexed TypeScript or JavaScript file: src/gone.ts",
+        ),
+        (
+            "impact",
+            "lib/gone.js",
+            "stapel: not an indexed TypeScript or JavaScript file: lib/gone.js",
+        ),
+        (
+            "tests",
+            "src/gone.rs",
+            "stapel: not an indexed Rust file: src/gone.rs",
+        ),
+        (
+            "impact",
+            "src/gone.rs",
+            "stapel: not an indexed Rust file: src/gone.rs",
+        ),
+    ] {
+        let out = stapel(tree.repo.path())
+            .args(["q", command, path])
+            .env("HOME", &tree.home)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "q {command} {path}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), "", "q {command} {path}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(
+            stderr.trim().lines().last().unwrap(),
+            line,
+            "q {command} {path}"
+        );
+    }
 }
