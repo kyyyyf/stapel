@@ -263,3 +263,50 @@ fn refused_library_stops_its_language() {
     let (out, _) = run(dir, &home, &["q", "symbol", "a"], 2);
     assert_eq!(out, "a.rs:1 fn a\n");
 }
+
+#[test]
+fn new_hash_reparses_its_language() {
+    let (repo, scratch) = tree(&[
+        ("a.rs", RUST_A),
+        ("b.rs", "fn b() {}\n"),
+        ("c.rs", "fn c2() {}\n"),
+        ("d.ts", "function f() {}\n"),
+        ("e.tsx", "function g() { return <div />; }\n"),
+    ]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    build_both(dir, scratch.path());
+    let (_, err) = run(dir, &home, &["index"], 0);
+    assert!(!err.contains("parsed"), "stderr: {err}");
+    let stored = dir.join(".stapel/index/index.json");
+    let fresh = std::fs::read_to_string(&stored).unwrap();
+    let other = "0".repeat(64);
+
+    // Each case changes the stored stamps, runs a query and counts the files parsed again.
+    let cases: [(&str, &str, Option<&str>, &str); 5] = [
+        ("libraries", "typescript", Some(&other), "2"),
+        ("queries", "typescript", Some(&other), "2"),
+        ("queries", "typescript", None, "2"),
+        ("libraries", "rust", Some(&other), "3"),
+        ("queries", "rust", Some(&other), "3"),
+    ];
+    for (group, language, value, count) in cases {
+        let mut document: serde_json::Value = serde_json::from_str(&fresh).unwrap();
+        match value {
+            Some(v) => document[group][language] = serde_json::json!(v),
+            None => {
+                document[group].as_object_mut().unwrap().remove(language);
+            }
+        }
+        std::fs::write(&stored, serde_json::to_string(&document).unwrap()).unwrap();
+        let (out, err) = run(dir, &home, &["q", "symbol", "a"], 0);
+        assert_eq!(out, "a.rs:1 fn a\n", "{group} {language}");
+        assert!(
+            err.contains(&format!("index: {count} parsed, 0 removed")),
+            "{group} {language}, stderr: {err}"
+        );
+        // The query stored the index again: a second query parses nothing.
+        let (_, err) = run(dir, &home, &["q", "symbol", "a"], 0);
+        assert!(!err.contains("parsed"), "{group} {language}, stderr: {err}");
+    }
+}
