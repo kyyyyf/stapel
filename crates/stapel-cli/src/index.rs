@@ -145,7 +145,9 @@ struct Built {
 
 impl Built {
     /// Whether the test root `root` is a system test of `file`: a binary of the package of `root` has
-    /// `file` in its reach, and a file in the reach of `root` holds a binary mention of that binary.
+    /// `file` in its reach, and a file in the module tree or the reach of `root` holds a binary mention of
+    /// that binary. The `$package` token of a module tree file is the package of `root`, since cargo
+    /// compiles that file into the test; that of a file only in the reach is the package of that file.
     fn is_system_test(&self, root: &str, file: &str) -> bool {
         let Some(dir) = stapel_index::graph::package_dir(root, &self.package_dirs) else {
             return false;
@@ -156,16 +158,25 @@ impl Built {
                 continue;
             }
             let tokens = mentioned.get_or_insert_with(|| {
-                let mut files = self.module_tree(root);
-                files.extend(self.reach(root).iter().cloned());
+                let tree = self.module_tree(root);
+                let mut files: Vec<(String, bool)> = tree.iter().map(|f| (f.clone(), true)).collect();
+                files.extend(
+                    self.reach(root)
+                        .iter()
+                        .filter(|f| !tree.contains(*f))
+                        .map(|f| (f.clone(), false)),
+                );
+                let root_package = self.package_name(root);
                 let mut tokens = std::collections::BTreeSet::new();
-                for f in &files {
+                for (f, in_tree) in &files {
                     let Some(entry) = self.stored.get(f) else {
                         continue;
                     };
-                    let own = stapel_index::graph::package_dir(f, &self.package_dirs)
-                        .and_then(|d| self.package_dirs.iter().find(|p| p.dir == d))
-                        .map(|p| p.name.clone());
+                    let own = if *in_tree {
+                        root_package.clone()
+                    } else {
+                        self.package_name(f)
+                    };
                     for token in entry["mentions"].as_array().into_iter().flatten() {
                         match token.as_str() {
                             Some(stapel_index::PACKAGE_TOKEN) => tokens.extend(own.clone()),
@@ -183,6 +194,13 @@ impl Built {
             }
         }
         false
+    }
+
+    /// The name of the package that holds `file`.
+    fn package_name(&self, file: &str) -> Option<String> {
+        stapel_index::graph::package_dir(file, &self.package_dirs)
+            .and_then(|d| self.package_dirs.iter().find(|p| p.dir == d))
+            .map(|p| p.name.clone())
     }
 
     /// The files of the module tree of `file`: the module files that its `mod` items declare, transitively.
