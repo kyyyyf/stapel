@@ -664,7 +664,7 @@ fn path_test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     }
     for modules in built.test_modules.values() {
         for module in modules {
-            if built.module_tree(module).contains(rel) {
+            if built.test_code_files.contains(module) && built.module_tree(module).contains(rel) {
                 lines.push((module.clone(), None, 0));
             }
         }
@@ -677,7 +677,9 @@ fn path_test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
 fn test_code_reaches(built: &Built, file: &str, set: &std::collections::BTreeSet<String>) -> bool {
     let mut sources = vec![file.to_string()];
     for module in built.test_modules.get(file).into_iter().flatten() {
-        sources.extend(built.module_tree(module));
+        if built.test_code_files.contains(module) {
+            sources.extend(built.module_tree(module));
+        }
     }
     sources.iter().any(|source| {
         built
@@ -796,8 +798,10 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
 }
 
 /// `stapel q tests PATH`: the tests of PATH in path and line order, one line each: `unit <path>:<line>`
-/// or `unit <path>` for a test module, `test <path>` for a test root that reaches PATH and
-/// `system <path>` for a test root that runs a binary whose reach holds PATH.
+/// or `unit <path>` for a test module of PATH (an inline one, a module file, or for a file of test code the
+/// test module file above it; no `unit` line for another file that reaches PATH through test code),
+/// `test <path>` for a test root that reaches PATH and `system <path>` for a test root that runs a binary
+/// whose reach holds PATH.
 pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
     let built = build(&top, true)?;
