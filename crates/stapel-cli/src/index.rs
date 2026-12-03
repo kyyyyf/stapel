@@ -297,12 +297,13 @@ fn query_hash(adapter: &stapel_index::Adapter) -> String {
 }
 
 /// The files of the stored index of `top` and the library hashes it used by library, when it is
-/// readable and its stamp (stapel version, extractor number and the query file hash of each language) is
+/// readable and its stamp (stapel version and extractor number) is
 /// that of the running `stapel`.
 fn previous(
     top: &Path,
 ) -> (
     serde_json::Map<String, serde_json::Value>,
+    std::collections::BTreeMap<String, String>,
     std::collections::BTreeMap<String, String>,
     bool,
 ) {
@@ -314,20 +315,19 @@ fn previous(
     };
     let files = document["files"].as_object().cloned().unwrap_or_default();
     if document["stapel"] != env!("CARGO_PKG_VERSION")
-        || stapel_index::adapters()
-            .iter()
-            .any(|a| document["queries"][a.language] != query_hash(a).as_str())
         || document["extractor"] != EXTRACTOR
     {
-        return (files, Default::default(), false);
+        return (files, Default::default(), Default::default(), false);
     }
-    let libraries = document["libraries"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, sha)| Some((name.clone(), sha.as_str()?.to_string())))
-        .collect();
-    (files, libraries, true)
+    let stamps = |key: &str| {
+        document[key]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(name, sha)| Some((name.clone(), sha.as_str()?.to_string())))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    (files, stamps("libraries"), stamps("queries"), true)
 }
 
 /// Brings the index of the tree at `top` up to date and stores it; with `incremental` a file whose
@@ -336,7 +336,7 @@ fn previous(
 fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     let files = file_list(top)?;
     let table = stapel_index::adapters();
-    let (mut old, old_libraries, current) = if incremental {
+    let (mut old, old_libraries, old_queries, current) = if incremental {
         previous(top)
     } else {
         Default::default()
@@ -389,10 +389,19 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             }
         }
     }
-    // Another library than the ones the index used: every file is parsed again.
-    if hashes != old_libraries {
-        old.clear();
-    }
+    // Another library hash, or another query hash of a language of the library: the stored files of
+    // the languages of that library are parsed again; the others keep their entries.
+    let stale: Vec<bool> = table
+        .iter()
+        .map(|a| {
+            old_libraries.get(a.library) != hashes.get(a.library)
+                || table.iter().filter(|b| b.library == a.library).any(|b| {
+                    old_queries.get(b.language).map(String::as_str)
+                        != Some(query_hash(b).as_str())
+                })
+        })
+        .collect();
+    old.retain(|file, _| owner(file).is_some_and(|i| !stale[i]));
 
     let mut parsed_files = vec![0usize; table.len()];
     let mut symbols = vec![0usize; table.len()];
