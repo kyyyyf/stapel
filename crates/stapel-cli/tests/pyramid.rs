@@ -4,9 +4,82 @@
 mod common;
 
 use common::{git_repo, stapel};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+
+/// The shipped rule file, as `stapel init` installs it. Read at run time, so that the asset is no
+/// build input of this test (STP-6 AC-4).
+fn shipped_rules() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+/// target folder of the build; returns the `PATH` that has it first. No test runs a nested build (STP-4).
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{lib}' \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         exit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn build_grammar(dir: &Path, path: &str, home: &Path) {
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", path)
+        .env("HOME", home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The standard output lines of `stapel pyramid ARGS` that succeeds.
+fn report(dir: &Path, home: &Path, args: &[&str]) -> Vec<String> {
+    let out = stapel(dir)
+        .arg("pyramid")
+        .args(args)
+        .env("HOME", home)
+        .assert()
+        .success();
+    String::from_utf8(out.get_output().stdout.clone())
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
 
 fn write_rules(dir: &Path, text: &str) {
     let path = dir.join(RULE_FILE);
@@ -102,4 +175,97 @@ fn rule_file_refusals() {
     let repo = git_repo();
     std::fs::create_dir_all(repo.path().join(RULE_FILE)).unwrap();
     assert_refused(repo.path(), "folder");
+}
+
+#[test]
+fn rules_are_data() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub fn f() {}\n#[test]\nfn u() {}\n");
+    write(dir, "tests/l.rs", "#[test]\nfn a() {}\n#[test]\nfn b() {}\n");
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    // The shipped rules: the test of `src/` is `unit`, those of `tests/` are `library-api`.
+    let lines = report(dir, &home, &[]);
+    for want in [
+        "level unit 1",
+        "level component 0",
+        "level library-api 2",
+        "level system 0",
+        "level e2e 0",
+    ] {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    }
+
+    // The rule file edited, no code change: the place `tests` gives `component`.
+    let edited = shipped_rules().replace("name = \"library-api\"", "name = \"component\"");
+    assert_ne!(edited, shipped_rules());
+    write_rules(dir, &edited);
+    let lines = report(dir, &home, &[]);
+    for want in [
+        "level unit 1",
+        "level component 2",
+        "level library-api 0",
+        "level system 0",
+        "level e2e 0",
+    ] {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    }
+
+    // `--list` names each test with its level first; the technique between varies with later steps.
+    let lines = report(dir, &home, &["--list"]);
+    for want in [" tests/l.rs:2 a", " tests/l.rs:4 b"] {
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("component ") && l.ends_with(want)),
+            "{want}: {lines:?}"
+        );
+    }
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("unit ") && l.ends_with(" src/lib.rs:3 u")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn no_grammar_library() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub fn f() {}\n#[test]\nfn u() {}\n");
+    write_rules(dir, &shipped_rules());
+
+    // No grammar library was built: the refusal of `stapel q`, exit 2, nothing on stdout.
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .assert()
+        .code(2);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("stapel: no grammar library for rust: run stapel grammar build"),
+        "stderr: {stderr}"
+    );
 }
