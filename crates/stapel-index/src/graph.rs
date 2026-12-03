@@ -87,6 +87,33 @@ pub fn crate_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> 
     roots.into_iter().collect()
 }
 
+/// The test roots among `files`: `tests/<n>.rs` and `tests/<n>/main.rs` of a package, in path order.
+pub fn test_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> {
+    let mut roots = BTreeSet::new();
+    for package in packages {
+        let prefix = if package.dir.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", package.dir)
+        };
+        for file in files {
+            let Some(rel) = file.strip_prefix(&prefix) else {
+                continue;
+            };
+            let parts: Vec<&str> = rel.split('/').collect();
+            let is_test = match parts.as_slice() {
+                ["tests", f] => f.ends_with(".rs"),
+                ["tests", _, "main.rs"] => true,
+                _ => false,
+            };
+            if is_test {
+                roots.insert(file.to_string());
+            }
+        }
+    }
+    roots.into_iter().collect()
+}
+
 /// The module file of `name` declared in `file` inside the inline modules `chain`: `name.rs` before
 /// `name/mod.rs`, in the folder of the module that holds the declaration.
 fn module_file(

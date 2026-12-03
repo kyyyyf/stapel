@@ -124,12 +124,32 @@ struct Built {
     library: Option<Library>,
     /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
     test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The test roots of the packages, in path order.
+    test_roots: Vec<String>,
     /// Files parsed in this run, and files of the old index that left the list.
     parsed: usize,
     removed: usize,
 }
 
 impl Built {
+    /// The reach of `file`: the file and every file reached through the stored `imports`.
+    fn reach(&self, file: &str) -> std::collections::BTreeSet<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![file.to_string()];
+        while let Some(next) = stack.pop() {
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            let imports = self.stored.get(&next).map(|e| &e["imports"]);
+            for target in imports.and_then(|i| i.as_array()).into_iter().flatten() {
+                if let Some(target) = target.as_str() {
+                    stack.push(target.to_string());
+                }
+            }
+        }
+        seen
+    }
+
     /// The library line as a refusal (exit 2), when a Rust file was skipped for the library.
     fn library_failure(&self) -> Result<(), Fail> {
         match &self.library {
@@ -329,6 +349,10 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         .collect();
     let graph = stapel_index::graph::imports(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
+    let test_roots = {
+        let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
+        stapel_index::graph::test_roots(&names, &stapel_index::graph::packages(&manifests))
+    };
     for (path, targets) in graph {
         if let Some(entry) = stored.get_mut(&path) {
             entry["imports"] = serde_json::json!(targets);
@@ -364,6 +388,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         stored,
         library,
         test_modules,
+        test_roots,
         parsed: parsed_now,
         removed,
     })
@@ -525,32 +550,42 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
     let rel = top_relative(&top, given).ok_or_else(not_indexed)?;
     let entry = built.stored.get(&rel).ok_or_else(not_indexed)?;
-    let mut lines: Vec<(String, Option<u64>)> = Vec::new();
+    // `(path, line, rank)`, rank 0 for `unit` and 1 for `test`.
+    let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
     for row in entry["modules"].as_array().into_iter().flatten() {
         if row[1] == "inline" && row[4] == true {
-            lines.push((rel.clone(), row[0].as_u64()));
+            lines.push((rel.clone(), row[0].as_u64(), 0));
         }
     }
     for file in built.test_modules.get(&rel).into_iter().flatten() {
-        lines.push((file.clone(), None));
+        lines.push((file.clone(), None, 0));
+    }
+    for root in &built.test_roots {
+        if *root != rel && built.reach(root).contains(&rel) {
+            lines.push((root.clone(), None, 1));
+        }
     }
     lines.sort();
-    lines.dedup();
+    lines.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+    let lines: Vec<(String, Option<u64>, &str)> = lines
+        .into_iter()
+        .map(|(path, line, rank)| (path, line, if rank == 0 { "unit" } else { "test" }))
+        .collect();
     if lines.is_empty() {
         return Err(Fail::failed(format!("no tests of {given}")));
     }
     if json {
         let objects: Vec<serde_json::Value> = lines
             .iter()
-            .map(|(path, line)| serde_json::json!({"kind": "unit", "path": path, "line": line}))
+            .map(|(path, line, kind)| serde_json::json!({"kind": kind, "path": path, "line": line}))
             .collect();
         say!("{}", serde_json::to_string(&objects).unwrap());
         return Ok(());
     }
-    for (path, line) in lines {
+    for (path, line, kind) in lines {
         match line {
-            Some(line) => say!("unit {path}:{line}"),
-            None => say!("unit {path}"),
+            Some(line) => say!("{kind} {path}:{line}"),
+            None => say!("{kind} {path}"),
         }
     }
     Ok(())
