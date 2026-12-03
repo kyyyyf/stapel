@@ -167,6 +167,7 @@ ticket lint) and `--test fixtures` (the private-data test).
 | Bare and `.git` | `q tests x.rs` in a bare clone and in `.git`: the message, exit 1 | `tests_query::tests_bare_refused` |
 | Bare and `.git` | `q impact x.rs` in a bare clone and in `.git`: the message, exit 1 | `impact_query::impact_bare_refused` |
 | Binary tables | package `pkg-cli` with `[[bin]] name = "tool"`, `path = "src/main.rs"`: a root with `cargo_bin("tool")` is a `system` test of `src/main.rs` and its reach, a root with `cargo_bin("pkg-cli")` is not; `[[bin]] name = "two"`, `path = "src/bin/x.rs"`: `CARGO_BIN_EXE_two` counts, `CARGO_BIN_EXE_x` does not; `[[bin]] name = "far"`, `path = "tools/far.rs"`: nothing | `tests_query::bin_table_names` |
+| Help (fix step 12, XR1-1) | `stapel q tests --help` names `unit`, `test` and `system`; `stapel q impact --help` names `dependent`, `unit`, `test` and `system` | `tests_query::help_names_kinds` |
 
 ### Inputs
 
