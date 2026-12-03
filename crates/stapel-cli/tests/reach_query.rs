@@ -508,6 +508,58 @@ fn path_modules() {
 }
 
 #[test]
+fn path_module_misses() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[path = \"gone.rs\"]\nmod g;\n#[path = \"\"]\nmod e;\n#[path = \"../../../out.rs\"]\nmod o;\n#[cfg(test)]\n#[path = \"gone.rs\"]\nmod t;\nfn l() { g::f(); e::f(); o::f(); }\n",
+    );
+    for file in ["src/g.rs", "src/e.rs", "src/o.rs", "src/t.rs"] {
+        write(dir, file, "pub fn f() {}\n");
+    }
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let query = |command: &str, file: &str| {
+        let out = stapel(dir)
+            .args(["q", command, file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    // A literal that names no file, an empty one and one that leaves the repository give no edge and
+    // no fall-back to the name lookup.
+    for file in ["src/g.rs", "src/e.rs", "src/o.rs", "src/t.rs"] {
+        let out = query("impact", file);
+        assert!(
+            !out.lines().any(|l| l == "dependent src/lib.rs"),
+            "impact {file}: {out}"
+        );
+        let out = query("tests", file);
+        assert!(
+            !out.lines().any(|l| l.starts_with("unit ")),
+            "tests {file}: {out}"
+        );
+    }
+}
+
+#[test]
 fn own_binary_mentions() {
     let repo = git_repo();
     let scratch = tempfile::tempdir().unwrap();
