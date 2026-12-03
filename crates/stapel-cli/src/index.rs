@@ -609,11 +609,14 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
 }
 
 /// `stapel q impact PATH...`: a `dependent <path>` line for each file that reaches the PATH set.
-pub fn impact(given: &[String]) -> Result<(), Fail> {
+pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
     let built = build(&top, true)?;
     if built.parsed > 0 || built.removed > 0 {
         warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    if json && built.library_failure().is_err() {
+        say!("[]");
     }
     built.library_failure()?;
     let mut set = std::collections::BTreeSet::new();
@@ -647,8 +650,13 @@ pub fn impact(given: &[String]) -> Result<(), Fail> {
     if dependents.is_empty() && tests.is_empty() {
         return Err(Fail::failed(format!("nothing depends on {}", given.join(" "))));
     }
+    let mut objects: Vec<serde_json::Value> = Vec::new();
     for file in dependents {
-        say!("dependent {file}");
+        if json {
+            objects.push(serde_json::json!({"kind": "dependent", "path": file, "line": null}));
+        } else {
+            say!("dependent {file}");
+        }
     }
     // Each path and line once with its first kind (`unit` before `test` before `system`), in path and
     // line order.
@@ -658,10 +666,17 @@ pub fn impact(given: &[String]) -> Result<(), Fail> {
     tests.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     for (path, line, rank) in tests {
         let kind = ["unit", "test", "system"][rank as usize];
+        if json {
+            objects.push(serde_json::json!({"kind": kind, "path": path, "line": line}));
+            continue;
+        }
         match line {
             Some(line) => say!("{kind} {path}:{line}"),
             None => say!("{kind} {path}"),
         }
+    }
+    if json {
+        say!("{}", serde_json::to_string(&objects).unwrap());
     }
     Ok(())
 }

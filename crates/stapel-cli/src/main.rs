@@ -74,6 +74,9 @@ enum QueryCommand {
         /// Rust files, relative to the current folder.
         #[arg(required = true)]
         paths: Vec<String>,
+        /// Print one JSON array of {kind, path, line} instead of lines.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -494,7 +497,9 @@ fn main() -> ExitCode {
             return fail::finish(index::refs(&name, json))
         }
         Command::Q(QueryCommand::Tests { path, json }) => return fail::finish(index::tests(&path, json)),
-        Command::Q(QueryCommand::Impact { paths }) => return fail::finish(index::impact(&paths)),
+        Command::Q(QueryCommand::Impact { paths, json }) => {
+            return fail::finish(index::impact(&paths, json))
+        }
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),
         Command::Brief { key, step } => return fail::finish(brief::run(&key, &step)),
         Command::Depends { key } => return fail::finish(depends::run(key.as_deref())),
