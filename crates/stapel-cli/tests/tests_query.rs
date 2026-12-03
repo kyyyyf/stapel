@@ -328,3 +328,65 @@ fn tests_not_found() {
         assert_eq!(stdout_of(out), "", "{file}");
     }
 }
+
+#[test]
+fn tests_json() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    unit_fixture(dir);
+    build_grammar(dir, &path, &home);
+
+    let run = |args: &[&str]| {
+        stapel(dir)
+            .arg("q")
+            .arg("tests")
+            .args(args)
+            .env("HOME", &home)
+            .assert()
+    };
+
+    // The array equals the text lines field by field, `line` null for a file.
+    let out = run(&["src/a.rs", "--json"]).success();
+    let text = stdout_of(out);
+    let array: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        array,
+        serde_json::json!([
+            {"kind": "unit", "path": "src/a.rs", "line": 5},
+            {"kind": "unit", "path": "src/a/more.rs", "line": null},
+        ])
+    );
+    assert_eq!(text.lines().count(), 1, "one array: {text}");
+
+    // A file with no tests: the message, exit 1, nothing on standard output.
+    let out = run(&["./src/c.rs", "--json"]).code(1);
+    let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(
+        err.contains("stapel: no tests of ./src/c.rs\n"),
+        "stderr: {err}"
+    );
+    assert_eq!(stdout_of(out), "");
+
+    // A missing library: `[]` and exit 2.
+    for folder in std::fs::read_dir(dir.join(".git/stapel/grammars")).unwrap() {
+        let folder = folder.unwrap().path();
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let entry = entry.unwrap().path();
+            let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+            if name.starts_with("rust-") && name.ends_with(".json") {
+                std::fs::remove_file(entry).unwrap();
+            }
+        }
+    }
+    let out = run(&["src/a.rs", "--json"]).code(2);
+    let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(
+        err.contains("stapel: no grammar library for rust: run stapel grammar build"),
+        "stderr: {err}"
+    );
+    assert_eq!(stdout_of(out).trim_end(), "[]");
+}
