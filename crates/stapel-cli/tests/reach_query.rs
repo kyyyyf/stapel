@@ -278,7 +278,11 @@ fn test_code_edges() {
         "src/k.rs",
         "use crate::s;\n#[cfg(test)]\nmod tests { use crate::s; }\n",
     );
-    write(dir, "src/util.rs", "use crate::s;\n");
+    write(
+        dir,
+        "src/util.rs",
+        "use crate::s;\n#[cfg(test)]\nmod tests { use crate::s; }\n",
+    );
     write(dir, "tests/r.rs", "use pkg::f;\n");
     stapel(dir)
         .args(["grammar", "build"])
@@ -297,7 +301,7 @@ fn test_code_edges() {
     };
     assert_eq!(
         query("impact", "src/s.rs"),
-        "dependent src/k.rs\ndependent src/util.rs\nunit src/f.rs:3\nunit src/g/t.rs\nunit src/h/t.rs\nunit src/k.rs:3\n"
+        "dependent src/k.rs\ndependent src/util.rs\nunit src/f.rs:3\nunit src/g/t.rs\nunit src/h/t.rs\nunit src/k.rs:3\nunit src/util.rs:3\n"
     );
     let tests = query("tests", "src/s.rs");
     for file in ["src/f.rs", "src/g.rs", "src/h.rs", "tests/r.rs"] {
