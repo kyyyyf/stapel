@@ -557,3 +557,99 @@ fn techniques_of_cargo_rules() {
     assert_eq!(technique_of(&lines, "e_other"), "golden", "{lines:?}");
     assert_eq!(technique_of(&lines, "g_call"), "example", "{lines:?}");
 }
+
+#[test]
+fn tests_with_no_level() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    write(
+        dir,
+        "tests/a.rs",
+        "#[test]\nfn a1() { golden(\"x\"); }\n#[test]\nfn a2() {}\n",
+    );
+    write(
+        dir,
+        "tests/b.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn b1() {}\n",
+    );
+    build_grammar(dir, &path, &home);
+
+    let has = |lines: &[String], want: &str| {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    };
+    let unlevelled = |lines: &[String]| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|l| l.starts_with("unlevelled "))
+            .cloned()
+            .collect()
+    };
+
+    // The shipped rules give every test a level: no `unlevelled` line.
+    write_rules(dir, &shipped_rules());
+    let lines = report(dir, &home, &["--list"]);
+    has(&lines, "no-level 0");
+    assert_eq!(unlevelled(&lines), Vec::<String>::new(), "{lines:?}");
+
+    // The level rules of the place `tests` removed: the tests of `tests/` have no level.
+    let system = "[[level]]\nname = \"system\"\nplace = \"tests\"\nbinary_mention = true\n\n";
+    let api = "[[level]]\nname = \"library-api\"\nplace = \"tests\"\n\n";
+    let no_tests = shipped_rules().replace(system, "").replace(api, "");
+    assert_ne!(no_tests, shipped_rules());
+    write_rules(dir, &no_tests);
+    let lines = report(dir, &home, &["--list"]);
+    has(&lines, "level unit 1");
+    has(&lines, "level system 0");
+    has(&lines, "level library-api 0");
+    has(&lines, "no-level 3");
+    assert_eq!(
+        unlevelled(&lines),
+        [
+            "unlevelled tests/a.rs:2 a1",
+            "unlevelled tests/a.rs:4 a2",
+            "unlevelled tests/b.rs:3 b1"
+        ],
+        "{lines:?}"
+    );
+    has(&lines, "technique golden 1");
+    has(&lines, "technique example 3");
+    assert!(
+        lines.iter().any(|l| l.starts_with("- golden ") && l.ends_with("tests/a.rs:2 a1")),
+        "{lines:?}"
+    );
+
+    // No level rule at all: every test has no level, the technique lines count every test.
+    let bare = shipped_rules();
+    let cut = bare.find("[[level]]").unwrap();
+    let rest = &bare[cut..];
+    let tech = rest.find("[[technique]]").unwrap();
+    let none = format!("{}{}", &bare[..cut], &rest[tech..]);
+    write_rules(dir, &none);
+    let lines = report(dir, &home, &[]);
+    has(&lines, "level unit 0");
+    has(&lines, "no-level 4");
+    assert_eq!(unlevelled(&lines).len(), 4, "{lines:?}");
+    has(&lines, "technique golden 1");
+    has(&lines, "technique example 3");
+
+    // No catch-all technique rule: the tests that no technique rule matches count in `no-technique`.
+    let no_catch_all = shipped_rules().replace("[[technique]]\nname = \"example\"\n", "");
+    assert_ne!(no_catch_all, shipped_rules());
+    write_rules(dir, &no_catch_all);
+    let lines = report(dir, &home, &[]);
+    has(&lines, "no-level 0");
+    has(&lines, "no-technique 3");
+    has(&lines, "technique golden 1");
+    has(&lines, "technique example 0");
+}
