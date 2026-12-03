@@ -145,6 +145,7 @@ impl Built {
                 dir: dir.clone(),
                 name: String::new(),
                 lib_name: None,
+                bins: Vec::new(),
             })
             .collect();
         let Some(dir) = stapel_index::graph::package_dir(root, &dirs) else {

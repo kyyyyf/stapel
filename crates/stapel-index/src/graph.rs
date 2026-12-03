@@ -11,6 +11,8 @@ pub struct Package {
     pub name: String,
     /// The `[lib] name`, when set.
     pub lib_name: Option<String>,
+    /// The `[[bin]]` tables with a string `name` and a string `path`, as `(name, path)`.
+    pub bins: Vec<(String, String)>,
 }
 
 /// The packages of the manifests (path of `Cargo.toml` to its text); a manifest that is not TOML or
@@ -40,6 +42,21 @@ pub fn packages(manifests: &BTreeMap<String, String>) -> Vec<Package> {
                 .and_then(|l| l.get("name"))
                 .and_then(|n| n.as_str())
                 .map(str::to_string),
+            bins: value
+                .get("bin")
+                .and_then(|b| b.as_array())
+                .map(|tables| {
+                    tables
+                        .iter()
+                        .filter_map(|t| {
+                            let t = t.as_table()?;
+                            let name = t.get("name")?.as_str()?;
+                            let path = t.get("path")?.as_str()?;
+                            Some((name.to_string(), path.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         });
     }
     out
@@ -137,13 +154,20 @@ pub fn binaries(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<(String, St
             &file[dir.len() + 1..]
         };
         let parts: Vec<&str> = rel.split('/').collect();
+        let table = packages
+            .iter()
+            .find(|p| p.dir == dir)
+            .and_then(|p| p.bins.iter().find(|(_, path)| path == rel))
+            .map(|(name, _)| name.clone());
         let name = match parts.as_slice() {
-            ["src", "main.rs"] => packages
-                .iter()
-                .find(|p| p.dir == dir)
-                .map(|p| p.name.clone()),
-            ["src", "bin", f] => f.strip_suffix(".rs").map(str::to_string),
-            ["src", "bin", n, "main.rs"] => Some(n.to_string()),
+            ["src", "main.rs"] => table.or_else(|| {
+                packages
+                    .iter()
+                    .find(|p| p.dir == dir)
+                    .map(|p| p.name.clone())
+            }),
+            ["src", "bin", f] => table.or_else(|| f.strip_suffix(".rs").map(str::to_string)),
+            ["src", "bin", n, "main.rs"] => table.or_else(|| Some(n.to_string())),
             _ => None,
         };
         if let Some(name) = name {
