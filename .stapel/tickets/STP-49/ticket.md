@@ -325,6 +325,10 @@ Route: full (tags `interface`, `data`), auto.
 13. Fix step, code review round 2 (XR2-1; test `tests_query::bin_folder_main`): a coverage commit for the
     binary form `src/bin/<n>/main.rs`, plain and named by a `[[bin]]` table; if the test fails, a GREEN
     fixes `graph::binaries`.
+14. Fix step, the person's choice at the close (CR1-6, XR1-6; tests `impact_query::impact_text`,
+    `tests_query::system_tests`): a refactor commit with no behaviour change and no new test: the reach of
+    each file is computed at most once per query and the package list of `is_system_test` once per query;
+    the tests of steps 2 to 13 guard it, and the orchestrator measures the stand again.
 
 ## Review
 
@@ -347,17 +351,58 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 1 | 2 | 2 | 0 | patch 5 |
-| code-review | 1 | drift, external, reviewer | 0 | 2 | 16 | 0 | defer 1, open 16, patch 1 |
-| code-review | 2 | external, reviewer | 0 | 1 | 7 | 0 | open 7, patch 1 |
+| code-review | 1 | drift, external, reviewer | 0 | 2 | 16 | 0 | defer 3, open 11, patch 4 |
+| code-review | 2 | external, reviewer | 0 | 1 | 7 | 0 | defer 1, open 6, patch 1 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | 3ba1857 | 2026-12-03T09:10:41Z | pass 9 |
-| head | pass | 83d637e | 2026-12-03T10:13:42Z | cached 9, pass 1 |
+| head | pass | 251ef3c | 2026-12-03T10:56:23Z | cached 10, pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
 
-TODO
+The ticket adds `stapel q tests PATH [--json]` and `stapel q impact PATH... [--json]`: the `#[cfg(test)]`
+mark of module items, the mention tokens of a file (`CARGO_BIN_EXE_`, `cargo_bin(`, `cargo_bin!(`), test
+roots, binaries by the Cargo layout and by `[[bin]]` tables with a layout path, the transitive reach over
+the stored imports, and the kinds `unit`, `test`, `system` and `dependent`. 13 Plan steps: 11 RED/GREEN
+pairs and the coverage commits of steps 3 (part), 10 and 13. Stand: `q impact` on a file of `stapel-core`
+answers in 1.5 s with 116 lines.
+
+Spec review: two rounds (20 findings, 19 patched, SR1-13 deferred). Code review: two rounds with
+stapel-reviewer and the external reviewer (opus), and stapel-drift once before round 1. Round 1: one
+MEDIUM inside the promise (XR1-1, stale help), fixed by step 12. Round 2: one MEDIUM (XR2-1, no test of
+`src/bin/<n>/main.rs`), covered by step 13 with no code change; no third round, because the only change
+after round 2 is a test that passed on the reviewed code.
+
+For the person to decide (deferred, outside the promise):
+
+- XR1-2 and SR2-3: the reach follows every stored edge, also the `mod` edges and the `use` leaves of
+  `#[cfg(test)]` code, so the answers are wider than what cargo builds (stand: 60 `system` of 66 lines
+  for `crates/stapel-core/src/time.rs`). A narrower reach would leave out edges of test modules for test
+  roots and binaries, and could follow `use` and path edges only.
+- SR1-13, CR1-6, XR1-6, CR2-2: no time bound; the reach is computed again for every root, binary and file
+  (about files × roots × graph); a cache per query is a small change.
+- XR1-7, CR1-7: `Command::cargo_bin(env!("CARGO_PKG_NAME"))` and `cargo_bin_cmd!` give no mention.
+- XR2-4: `#[cfg(test)] #[path = "x.rs"] mod tests;` gives no unit line.
+
+Agent decisions to overrule:
+
+- 2026-12-03: the reach follows the `mod` edges (SR2-3), so a test that uses the crate root is a `test`
+  of every module of the crate.
+- 2026-12-03: `[[bin]]` tables with a layout path name their binary (promise item 8), added after the
+  stand showed no `system` line in this repository; confirmed by `stapel ok`.
+- 2026-12-03: a library line comes before the PATH checks; with nothing found `--json` prints nothing.
+
+LOW findings left open (no fix in this ticket): drift-1 and CR1-4 (fixed by step 12), CR1-1/XR1-3 (AC-9
+says a `mod` cycle, the test has a `use` cycle; no cycle of three files), CR1-2/XR1-4 (no `#![cfg(test)]`,
+`cfg_attr` or cross-package library case), CR1-3 (no test of a token at the end of a file or of a root
+package with a member), CR1-5 (no `system` object in `impact_json`), CR1-8 (copied test helpers),
+XR1-5/CR2-3 (`top_relative` folds `..` lexically), XR1-8, XR1-9 (STP-48 token journal in the diff),
+CR2-1 (a test module file in the PATH set prints as `unit`), CR2-4, XR2-2 (help: each path once,
+absolute PATH), XR2-3 (`test_roots` matches every package prefix, `binaries` the longest).
+
+Check: the suite inside `stapel check` ran 735–782 s (1314–1316 tests); the first head check failed on
+step 3, because a test depended on TMPDIR being a symlinked folder; the RED was rebuilt by a fixup.
