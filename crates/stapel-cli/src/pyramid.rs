@@ -33,8 +33,15 @@ pub fn run(list: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
-    let levelled: Vec<(&FoundTest, Option<&str>, Option<&str>)> = tests
-        .iter()
+    let mut sorted: Vec<&FoundTest> = tests.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.path
+            .as_bytes()
+            .cmp(b.path.as_bytes())
+            .then(a.line.cmp(&b.line))
+    });
+    let levelled: Vec<(&FoundTest, Option<&str>, Option<&str>)> = sorted
+        .into_iter()
         .map(|test| {
             (
                 test,
@@ -75,9 +82,9 @@ pub fn run(list: bool) -> Result<(), Fail> {
         .map(|(test, _, _)| *test)
         .collect();
     println!("no-level {}", unlevelled.len());
+    println!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
     for test in unlevelled {
         println!("unlevelled {}:{} {}", test.path, test.line, test.name);
     }
-    println!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
     Ok(())
 }
