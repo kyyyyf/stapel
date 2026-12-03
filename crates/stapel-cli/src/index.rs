@@ -128,7 +128,11 @@ struct Built {
     test_roots: Vec<String>,
     /// The binaries as `(name, file, package folder)` and the folders of the packages.
     binaries: Vec<(String, String, String)>,
-    package_dirs: Vec<String>,
+    package_dirs: Vec<stapel_index::graph::Package>,
+    /// The reach of each file asked for so far.
+    reaches: std::cell::RefCell<
+        std::collections::BTreeMap<String, std::rc::Rc<std::collections::BTreeSet<String>>>,
+    >,
     /// Files parsed in this run, and files of the old index that left the list.
     parsed: usize,
     removed: usize,
@@ -138,17 +142,7 @@ impl Built {
     /// Whether the test root `root` is a system test of `file`: a binary of the package of `root` has
     /// `file` in its reach, and a file in the reach of `root` holds a binary mention of that binary.
     fn is_system_test(&self, root: &str, file: &str) -> bool {
-        let dirs: Vec<stapel_index::graph::Package> = self
-            .package_dirs
-            .iter()
-            .map(|dir| stapel_index::graph::Package {
-                dir: dir.clone(),
-                name: String::new(),
-                lib_name: None,
-                bins: Vec::new(),
-            })
-            .collect();
-        let Some(dir) = stapel_index::graph::package_dir(root, &dirs) else {
+        let Some(dir) = stapel_index::graph::package_dir(root, &self.package_dirs) else {
             return false;
         };
         let mut mentioned: Option<std::collections::BTreeSet<String>> = None;
@@ -172,7 +166,18 @@ impl Built {
     }
 
     /// The reach of `file`: the file and every file reached through the stored `imports`.
-    fn reach(&self, file: &str) -> std::collections::BTreeSet<String> {
+    fn reach(&self, file: &str) -> std::rc::Rc<std::collections::BTreeSet<String>> {
+        if let Some(known) = self.reaches.borrow().get(file) {
+            return known.clone();
+        }
+        let computed = std::rc::Rc::new(self.compute_reach(file));
+        self.reaches
+            .borrow_mut()
+            .insert(file.to_string(), computed.clone());
+        computed
+    }
+
+    fn compute_reach(&self, file: &str) -> std::collections::BTreeSet<String> {
         let mut seen = std::collections::BTreeSet::new();
         let mut stack = vec![file.to_string()];
         while let Some(next) = stack.pop() {
@@ -391,7 +396,15 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     let (test_roots, binaries, package_dirs) = {
         let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
         let packages = stapel_index::graph::packages(&manifests);
-        let dirs: Vec<String> = packages.iter().map(|p| p.dir.clone()).collect();
+        let dirs: Vec<stapel_index::graph::Package> = packages
+            .iter()
+            .map(|p| stapel_index::graph::Package {
+                dir: p.dir.clone(),
+                name: String::new(),
+                lib_name: None,
+                bins: Vec::new(),
+            })
+            .collect();
         (
             stapel_index::graph::test_roots(&names, &packages),
             stapel_index::graph::binaries(&names, &packages),
@@ -436,6 +449,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         test_roots,
         binaries,
         package_dirs,
+        reaches: Default::default(),
         parsed: parsed_now,
         removed,
     })
