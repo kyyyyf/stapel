@@ -114,6 +114,45 @@ pub fn test_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> {
     roots.into_iter().collect()
 }
 
+/// The folder of the package that holds `file`: the longest folder of a package that is a prefix of it.
+pub fn package_dir<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
+    packages
+        .iter()
+        .filter(|p| p.dir.is_empty() || file.strip_prefix(p.dir.as_str()).is_some_and(|r| r.starts_with('/')))
+        .map(|p| p.dir.as_str())
+        .max_by_key(|d| d.len())
+}
+
+/// The binaries among `files` as `(name, file, package folder)`: `src/main.rs` named by the package
+/// name as written, `src/bin/<n>.rs` and `src/bin/<n>/main.rs` named `<n>`.
+pub fn binaries(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for file in files {
+        let Some(dir) = package_dir(file, packages) else {
+            continue;
+        };
+        let rel = if dir.is_empty() {
+            *file
+        } else {
+            &file[dir.len() + 1..]
+        };
+        let parts: Vec<&str> = rel.split('/').collect();
+        let name = match parts.as_slice() {
+            ["src", "main.rs"] => packages
+                .iter()
+                .find(|p| p.dir == dir)
+                .map(|p| p.name.clone()),
+            ["src", "bin", f] => f.strip_suffix(".rs").map(str::to_string),
+            ["src", "bin", n, "main.rs"] => Some(n.to_string()),
+            _ => None,
+        };
+        if let Some(name) = name {
+            out.push((name, file.to_string(), dir.to_string()));
+        }
+    }
+    out
+}
+
 /// The module file of `name` declared in `file` inside the inline modules `chain`: `name.rs` before
 /// `name/mod.rs`, in the folder of the module that holds the declaration.
 fn module_file(

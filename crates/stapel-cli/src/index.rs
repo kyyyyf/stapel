@@ -126,12 +126,50 @@ struct Built {
     test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The test roots of the packages, in path order.
     test_roots: Vec<String>,
+    /// The binaries as `(name, file, package folder)` and the folders of the packages.
+    binaries: Vec<(String, String, String)>,
+    package_dirs: Vec<String>,
     /// Files parsed in this run, and files of the old index that left the list.
     parsed: usize,
     removed: usize,
 }
 
 impl Built {
+    /// Whether the test root `root` is a system test of `file`: a binary of the package of `root` has
+    /// `file` in its reach, and a file in the reach of `root` holds a binary mention of that binary.
+    fn is_system_test(&self, root: &str, file: &str) -> bool {
+        let dirs: Vec<stapel_index::graph::Package> = self
+            .package_dirs
+            .iter()
+            .map(|dir| stapel_index::graph::Package {
+                dir: dir.clone(),
+                name: String::new(),
+                lib_name: None,
+            })
+            .collect();
+        let Some(dir) = stapel_index::graph::package_dir(root, &dirs) else {
+            return false;
+        };
+        let mut mentioned: Option<std::collections::BTreeSet<String>> = None;
+        for (name, binary, binary_dir) in &self.binaries {
+            if binary_dir != dir || !self.reach(binary).contains(file) {
+                continue;
+            }
+            let tokens = mentioned.get_or_insert_with(|| {
+                self.reach(root)
+                    .iter()
+                    .filter_map(|f| self.stored.get(f))
+                    .flat_map(|e| e["mentions"].as_array().into_iter().flatten())
+                    .filter_map(|t| t.as_str().map(str::to_string))
+                    .collect()
+            });
+            if tokens.contains(name) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The reach of `file`: the file and every file reached through the stored `imports`.
     fn reach(&self, file: &str) -> std::collections::BTreeSet<String> {
         let mut seen = std::collections::BTreeSet::new();
@@ -349,9 +387,15 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         .collect();
     let graph = stapel_index::graph::imports(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
-    let test_roots = {
+    let (test_roots, binaries, package_dirs) = {
         let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
-        stapel_index::graph::test_roots(&names, &stapel_index::graph::packages(&manifests))
+        let packages = stapel_index::graph::packages(&manifests);
+        let dirs: Vec<String> = packages.iter().map(|p| p.dir.clone()).collect();
+        (
+            stapel_index::graph::test_roots(&names, &packages),
+            stapel_index::graph::binaries(&names, &packages),
+            dirs,
+        )
     };
     for (path, targets) in graph {
         if let Some(entry) = stored.get_mut(&path) {
@@ -389,6 +433,8 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         library,
         test_modules,
         test_roots,
+        binaries,
+        package_dirs,
         parsed: parsed_now,
         removed,
     })
@@ -563,13 +609,19 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     for root in &built.test_roots {
         if *root != rel && built.reach(root).contains(&rel) {
             lines.push((root.clone(), None, 1));
+        } else if *root != rel && built.is_system_test(root, &rel) {
+            lines.push((root.clone(), None, 2));
         }
     }
     lines.sort();
     lines.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
     let lines: Vec<(String, Option<u64>, &str)> = lines
         .into_iter()
-        .map(|(path, line, rank)| (path, line, if rank == 0 { "unit" } else { "test" }))
+        .map(|(path, line, rank)| (path, line, match rank {
+            0 => "unit",
+            1 => "test",
+            _ => "system",
+        }))
         .collect();
     if lines.is_empty() {
         return Err(Fail::failed(format!("no tests of {given}")));
