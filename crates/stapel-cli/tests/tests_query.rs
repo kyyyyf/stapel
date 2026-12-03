@@ -425,12 +425,12 @@ fn import_tests() {
     let out = query("src/a.rs", &[]).success();
     assert_eq!(
         stdout_of(out),
-        "test tests/t.rs\ntest tests/u.rs\ntest tests/v/main.rs\ntest tests/x.rs\n"
+        "test tests/t.rs\ntest tests/v/main.rs\n"
     );
 
-    // Through `pkg::b` that uses `crate::a`, and the crate root with its `mod` edges: not `t` or `u`.
+    // Through `pkg::b` that uses `crate::a`: the `mod` edges of the crate root and of `u` are no edge.
     let out = query("src/b.rs", &[]).success();
-    assert_eq!(stdout_of(out), "test tests/v/main.rs\ntest tests/x.rs\n");
+    assert_eq!(stdout_of(out), "test tests/v/main.rs\n");
 
     // `use pkg::Foo` reaches the crate root only.
     let out = query("src/lib.rs", &[]).success();
@@ -452,9 +452,7 @@ fn import_tests() {
         array,
         serde_json::json!([
             {"kind": "test", "path": "tests/t.rs", "line": null},
-            {"kind": "test", "path": "tests/u.rs", "line": null},
             {"kind": "test", "path": "tests/v/main.rs", "line": null},
-            {"kind": "test", "path": "tests/x.rs", "line": null},
         ])
     );
 }
@@ -539,14 +537,13 @@ fn system_tests() {
     };
     let five = "system crates/x/tests/c.rs\nsystem crates/x/tests/h.rs\nsystem crates/x/tests/m.rs\n\
                 system crates/x/tests/n.rs\nsystem crates/x/tests/s.rs\n";
-    for file in [
-        "crates/x/src/main.rs",
-        "crates/x/src/helper.rs",
-        "crates/y/src/lib.rs",
-    ] {
+    for file in ["crates/x/src/main.rs", "crates/y/src/lib.rs"] {
         let out = query(dir, file, &[]).success();
         assert_eq!(stdout_of(out), five, "{file}");
     }
+    // The `mod` edge to `helper.rs` is no dependency of the binary.
+    let out = query(dir, "crates/x/src/helper.rs", &[]).code(1);
+    assert_eq!(stdout_of(out), "");
     let out = query(dir, "crates/x/src/bin/tool.rs", &[]).success();
     assert_eq!(stdout_of(out), "system crates/x/tests/t.rs\n");
     // The mention token is longer, names another binary or another package's root: nothing.
@@ -554,7 +551,7 @@ fn system_tests() {
         let out = query(dir, file, &[]).code(1);
         assert_eq!(stdout_of(out), "", "{file}");
     }
-    let out = query(dir, "crates/x/src/helper.rs", &["--json"]).success();
+    let out = query(dir, "crates/y/src/lib.rs", &["--json"]).success();
     let array: serde_json::Value = serde_json::from_str(&stdout_of(out)).unwrap();
     assert_eq!(array.as_array().unwrap().len(), 5);
     assert_eq!(
@@ -651,10 +648,10 @@ fn bin_table_names() {
             .env("HOME", &home)
             .assert()
     };
-    for file in ["cli/src/main.rs", "cli/src/helper.rs"] {
-        let out = query(file).success();
-        assert_eq!(stdout_of(out), "system cli/tests/a.rs\n", "{file}");
-    }
+    let out = query("cli/src/main.rs").success();
+    assert_eq!(stdout_of(out), "system cli/tests/a.rs\n");
+    let out = query("cli/src/helper.rs").code(1);
+    assert_eq!(stdout_of(out), "");
     let out = query("two/src/bin/x.rs").success();
     assert_eq!(stdout_of(out), "system two/tests/c.rs\n");
     for file in ["far/tools/far.rs", "far/src/lib.rs"] {
@@ -710,10 +707,10 @@ fn bin_folder_main() {
             .env("HOME", &home)
             .assert()
     };
-    for file in ["p/src/bin/tool/main.rs", "p/src/bin/tool/helper.rs"] {
-        let out = query(file).success();
-        assert_eq!(stdout_of(out), "system p/tests/t.rs\n", "{file}");
-    }
+    let out = query("p/src/bin/tool/main.rs").success();
+    assert_eq!(stdout_of(out), "system p/tests/t.rs\n");
+    let out = query("p/src/bin/tool/helper.rs").code(1);
+    assert_eq!(stdout_of(out), "");
     let out = query("q/src/bin/z/main.rs").success();
     assert_eq!(stdout_of(out), "system q/tests/s.rs\n");
 }

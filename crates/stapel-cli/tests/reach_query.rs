@@ -142,3 +142,103 @@ fn mentions_of_module_tree() {
         );
     }
 }
+
+#[test]
+fn code_edges_only() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub mod a;\npub mod b;\npub struct Foo;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/b.rs", "pub fn g() -> bool { true }\n");
+    write(dir, "tests/t.rs", "use pkg::a::f;\n");
+    write(dir, "tests/x.rs", "use pkg::Foo;\n");
+    write(dir, "tests/u.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "use pkg::b;\n");
+    write(dir, "tests/p.rs", "fn p() { pkg::b::g(); }\n");
+    write(dir, "tests/m.rs", "fn m() { assert!(pkg::b::g()); }\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let tests_of = |file: &str| {
+        let out = stapel(dir)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+    assert_eq!(tests_of("src/b.rs"), "test tests/m.rs\ntest tests/p.rs\n");
+    assert_eq!(tests_of("src/a.rs"), "test tests/t.rs\n");
+    assert_eq!(tests_of("src/lib.rs"), "test tests/x.rs\n");
+}
+
+#[test]
+fn binary_code_edges() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/main.rs",
+        "mod helper;\nmod used;\nfn main() { used::f(); }\n",
+    );
+    write(dir, "src/helper.rs", "pub fn h() {}\n");
+    write(dir, "src/used.rs", "pub fn f() {}\n");
+    write(
+        dir,
+        "tests/s.rs",
+        "fn s() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let query = |command: &str, file: &str| {
+        let out = stapel(dir)
+            .args(["q", command, file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(query("tests", "src/helper.rs"), "");
+    assert_eq!(query("tests", "src/used.rs"), "system tests/s.rs\n");
+    let helper = query("impact", "src/helper.rs");
+    assert!(
+        !helper.lines().any(|l| l == "dependent src/main.rs"),
+        "helper: {helper}"
+    );
+    assert!(
+        !helper.lines().any(|l| l.starts_with("system ")),
+        "helper: {helper}"
+    );
+    let used = query("impact", "src/used.rs");
+    assert!(
+        used.lines().any(|l| l == "dependent src/main.rs"),
+        "used: {used}"
+    );
+}
