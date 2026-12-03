@@ -164,6 +164,14 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
         include_str!("../assets/config/external-states.yml").into(),
         &mut plan,
     );
+    // The line `plan_create` prints, spelled out so that the ticket lint finds it:
+    // `created: .stapel/config/test-kinds/cargo.toml`.
+    plan_create(
+        &root,
+        ".stapel/config/test-kinds/cargo.toml",
+        include_str!("../assets/config/test-kinds/cargo.toml").into(),
+        &mut plan,
+    );
     let is_local = config
         .repository
         .as_ref()
