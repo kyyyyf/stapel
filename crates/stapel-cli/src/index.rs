@@ -531,6 +531,15 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
     use crate::test_kinds::Place;
     let built = build(top, true)?;
     built.library_failure()?;
+    // A Rust file of the file list that the index did not store holds no test: a warning counts them.
+    let skipped = file_list(top)?
+        .iter()
+        .filter(|f| f.ends_with(".rs") && !built.stored.contains_key(f.as_str()))
+        .count();
+    if skipped > 0 {
+        let s = if skipped == 1 { "" } else { "s" };
+        warn!("warning: {skipped} file{s} skipped by the index; its tests are not counted");
+    }
     let names: std::collections::BTreeSet<&str> = built.stored.keys().map(String::as_str).collect();
     let mut places: std::collections::BTreeMap<String, Place> = Default::default();
     for root in stapel_index::graph::crate_roots(&names, &built.package_dirs) {
