@@ -209,14 +209,15 @@ and 2 changes checked again on 2026-12-03.
 
 - `crates/stapel-cli/assets/config/test-kinds/cargo.toml`: the shipped rule file; `init.rs` installs it
   with `plan_create`, and this repository gets it by `stapel init`.
-- `crates/stapel-core/src/test_kinds.rs` (new): the rule file parsed with `serde` and `deny_unknown_fields`,
-  checked as AC-2 says, and the matching of rules against the facts of one test.
+- `crates/stapel-cli/src/test_kinds.rs` (new; as built in `stapel-cli`, not `stapel-core`): the rule file
+  parsed with the `toml` crate (a new dependency of `stapel-cli`) and checked as AC-2 says.
 - `crates/stapel-core/src/rust_tests.rs`: a function that lists every test of a file with its module
   path, line, the name of the macro it stands in, its called words and its string literals, descending
   into inline modules.
-- `crates/stapel-cli/src/pyramid.rs` (new): reads the rule file, builds the index as `stapel q` does, walks
-  the compiled files, gives each test its kind and prints the report; `Built` gains a method that says
-  whether a test root holds a binary mention of a binary of its package.
+- `crates/stapel-cli/src/pyramid.rs` (new): reads the rule file, matches the rules against each test
+  (`holds`) and prints the report; `crates/stapel-cli/src/index.rs` gains `compiled_tests`, which builds
+  the index as `stapel q` does and walks the compiled files, and `Built::binary_mention` with
+  `Built::mention_tokens`, the latter taken out of `is_system_test` with no change of its answer.
 
 ### Decisions (before the build)
 
@@ -229,6 +230,18 @@ and 2 changes checked again on 2026-12-03.
   of ticket 3 says otherwise.
 - 2026-12-03, agent (SR1-8): the lines that name tests with no level start with `unlevelled`, so that no
   line shares the prefix of the count line `no-level`.
+
+### Decisions (as built)
+
+- 2026-12-03, agent (step 3): `tests/pyramid.rs` reads the shipped rule file and the golden files at run
+  time, not with `include_str!`, so that they are no build inputs of the test (STP-6 AC-4); the first
+  form made steps 1 to 3 `unverified`, and the RED of step 3 was rewritten by a fixup before step 4.
+- 2026-12-03, agent (step 4): a `#[test]` method inside an `impl` block is no test, since it stands
+  neither at the top level nor in an inline module (AC-3).
+- 2026-12-03, agent (step 4): the warning counts the Rust files of the file list that the index did not
+  store, not `skipped` of the index, which also counts other files.
+- 2026-12-03, agent (step 6): `rust_tests::test_details` gives each test its enclosing macros, called
+  words and string literals; `test_functions` and the STP-4 helpers keep their behaviour.
 
 ## Proof
 
