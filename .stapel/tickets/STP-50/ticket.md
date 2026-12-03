@@ -327,6 +327,31 @@ Route: full (tags `interface`, `data`), auto.
 10. Fix step, drift round (drift-3; test `reach_query::test_code_paths`): the RED adds a case where
     `src/util.rs`, declared by `mod util;` in `src/main.rs` and below a `#[cfg(test)] mod` of `src/lib.rs`,
     as PATH gets no `unit` line; the GREEN makes `path_test_lines` consult the test code files.
+11. Fix step, code review round 2 (XR2-1, XR2-11; test `reach_query::test_code_edges`): the RED adds a
+    case where `src/util.rs` (code through `src/main.rs`, under `#[cfg(test)] mod util;` of `src/lib.rs`)
+    uses `crate::s` in code and in its own test module, so `q impact src/s.rs` keeps `dependent
+    src/util.rs` and prints no `unit src/util.rs`; the GREEN makes `test_code_reaches` and
+    `path_test_lines` take only test code files as sources and corrects the doc comment of `tests()`.
+12. Fix step, code review round 2 (XR2-2; test `reach_query::own_binary_mentions`): the RED changes the
+    fixture so that a `$package` form in a file of the module tree of a root of `my-tool` (included by
+    `#[path]` from package `shared`) makes the root a `system` test of `my-tool`, and adds the reach case:
+    the form in `shared/src/lib.rs`, reached by `shared::x()`, does not; the GREEN matches `$package` with
+    the package of the root for module tree files and with the holding file's package for reach files,
+    and corrects the doc comment of `is_system_test`; its message says `spec change: AC-9, $package of a
+    module tree file is the root's package`.
+13. Fix step, code review round 2 (CR2-2, XR2-5; tests `reach_query::test_code_edges`,
+    `reach_query::test_code_paths`): a coverage commit: a macro path `assert!(crate::s::k())` in an
+    inline test module and a plain path in a test code file give no dependent line and their `unit`
+    lines; `test_code_paths` asserts no `dependent src/g.rs` and no `dependent src/h/t.rs`. If a case
+    fails, a GREEN fixes it.
+14. Fix step, code review round 2 (XR2-4, CR2-4; test `reach_query::path_modules`): a coverage commit:
+    the fixture gains `src/g.rs` and `src/e.rs`; `#[path = "gone.rs"]`, `#[path = ""]`,
+    `#[path = "../../../out.rs"]` and `#[cfg(test)] #[path = "gone.rs"] mod t;` give no edge and no
+    `unit` line. If a case fails, a GREEN fixes it.
+15. Fix step, code review round 2 (XR2-3; tests `tests_query::bin_folder_main`,
+    `tests_query::bin_table_names`): a coverage commit: each binary root calls `helper::h()`, and the
+    helper file is a `system` test target again, so the module file beside a bin-folder or `[[bin]]` root
+    stays checked; the comment at the old line 674 is corrected.
 
 After step 5 and at HEAD, before code review, the orchestrator runs the stand of promise item 8 and
 records it in Review; a true test it finds lost goes to the Summary (Decisions, SR1-6).
@@ -372,12 +397,13 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 6 | 7 | 0 | defer 2, patch 13 |
 | spec-review | 2 | reviewer | 2 | 5 | 6 | 0 | defer 1, patch 12 |
 | code-review | 1 | drift | 0 | 1 | 4 | 0 | defer 1, patch 4 |
+| code-review | 2 | external, reviewer | 0 | 6 | 12 | 0 | defer 6, patch 12 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 8e02767 | 2026-12-03T15:27:03Z | pass 7 |
+| head | pass | c8fc4f9 | 2026-12-03T15:55:46Z | cached 7, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
