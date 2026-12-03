@@ -376,3 +376,66 @@ fn not_indexed() {
         );
     }
 }
+
+#[test]
+fn mixed_tree() {
+    // The Rust fixture of STP-49 `impact_text` plus TypeScript files. `web/app.ts` imports `../src/lib`,
+    // which names no TypeScript file, so it makes no edge to `src/lib.rs`.
+    let tree = Tree::new(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
+        ("src/a.rs", "pub fn f() {}\n"),
+        ("src/b.rs", "use crate::a;\n#[cfg(test)]\nmod t;\n"),
+        ("src/b/t.rs", "use crate::a;\n"),
+        ("src/c.rs", "use crate::a;\n#[cfg(test)]\nmod tests {}\n"),
+        ("tests/t.rs", "use demo::a::f;\n"),
+        ("tests/u.rs", "mod common;\n"),
+        ("tests/common/mod.rs", "use demo::a;\n"),
+        (
+            "web/app.ts",
+            "import { u } from \"./util\";\nimport \"../src/lib\";\n",
+        ),
+        ("web/util.ts", "export const u = 1;\n"),
+        ("web/app.test.ts", "import \"./app\";\n"),
+    ]);
+    let rust = "dependent src/b.rs\n\
+                dependent src/c.rs\n\
+                dependent tests/common/mod.rs\n\
+                unit src/b/t.rs\n\
+                unit src/c.rs:3\n\
+                test tests/t.rs\n\
+                test tests/u.rs\n";
+    let typescript = "dependent web/app.ts\ntest web/app.test.ts\n";
+
+    // The Rust files print the lines of the Rust fixture alone.
+    let (out, code) = tree.ask(&["impact", "src/a.rs"]);
+    assert_eq!((out.as_str(), code), (rust, 0));
+    let (out, code) = tree.ask(&["tests", "src/a.rs"]);
+    assert_eq!((out.as_str(), code), ("test tests/t.rs\n", 0));
+    // The TypeScript file that names `../src/lib` has no edge to the Rust root.
+    let (out, code) = tree.ask(&["impact", "src/lib.rs"]);
+    assert_eq!((out.as_str(), code), ("", 1));
+
+    // The TypeScript files print the lines of the TypeScript files alone.
+    let (out, code) = tree.ask(&["impact", "web/util.ts"]);
+    assert_eq!((out.as_str(), code), (typescript, 0));
+
+    // A mixed set prints the union of both answers.
+    let (out, code) = tree.ask(&["impact", "src/a.rs", "web/util.ts"]);
+    assert_eq!(
+        out,
+        "dependent src/b.rs\n\
+         dependent src/c.rs\n\
+         dependent tests/common/mod.rs\n\
+         dependent web/app.ts\n\
+         unit src/b/t.rs\n\
+         unit src/c.rs:3\n\
+         test tests/t.rs\n\
+         test tests/u.rs\n\
+         test web/app.test.ts\n"
+    );
+    assert_eq!(code, 0);
+}
