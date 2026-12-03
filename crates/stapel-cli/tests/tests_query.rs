@@ -390,3 +390,71 @@ fn tests_json() {
     );
     assert_eq!(stdout_of(out).trim_end(), "[]");
 }
+
+#[test]
+fn import_tests() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub mod a;\npub mod b;\npub struct Foo;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/b.rs", "use crate::a;\npub fn g() {}\n");
+    write(dir, "tests/t.rs", "use pkg::a::f;\n");
+    write(dir, "tests/u.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "use pkg::a;\n");
+    write(dir, "tests/v/main.rs", "use pkg::b;\n");
+    write(dir, "tests/w.rs", "fn main() {}\n");
+    write(dir, "tests/x.rs", "use pkg::Foo;\n");
+    build_grammar(dir, &path, &home);
+
+    let query = |file: &str, extra: &[&str]| {
+        stapel(dir)
+            .args(["q", "tests", file])
+            .args(extra)
+            .env("HOME", &home)
+            .assert()
+    };
+    let out = query("src/a.rs", &[]).success();
+    assert_eq!(
+        stdout_of(out),
+        "test tests/t.rs\ntest tests/u.rs\ntest tests/v/main.rs\ntest tests/x.rs\n"
+    );
+
+    // Through `pkg::b` that uses `crate::a`, and the crate root with its `mod` edges: not `t` or `u`.
+    let out = query("src/b.rs", &[]).success();
+    assert_eq!(stdout_of(out), "test tests/v/main.rs\ntest tests/x.rs\n");
+
+    // `use pkg::Foo` reaches the crate root only.
+    let out = query("src/lib.rs", &[]).success();
+    assert_eq!(stdout_of(out), "test tests/x.rs\n");
+
+    // A file of `tests/common` is tested through the root that declares it.
+    let out = query("tests/common/mod.rs", &[]).success();
+    assert_eq!(stdout_of(out), "test tests/u.rs\n");
+
+    // A root that reaches nothing, and a root as PATH: nothing.
+    for file in ["tests/w.rs", "tests/t.rs"] {
+        let out = query(file, &[]).code(1);
+        assert_eq!(stdout_of(out), "");
+    }
+
+    let out = query("src/a.rs", &["--json"]).success();
+    let array: serde_json::Value = serde_json::from_str(&stdout_of(out)).unwrap();
+    assert_eq!(
+        array,
+        serde_json::json!([
+            {"kind": "test", "path": "tests/t.rs", "line": null},
+            {"kind": "test", "path": "tests/u.rs", "line": null},
+            {"kind": "test", "path": "tests/v/main.rs", "line": null},
+            {"kind": "test", "path": "tests/x.rs", "line": null},
+        ])
+    );
+}
