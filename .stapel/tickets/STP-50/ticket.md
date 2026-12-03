@@ -381,7 +381,8 @@ Each line that left the answer, checked by hand:
 - `system` → `test` for `crates/stapel-cli/tests/attention.rs` and `hook_tokens.rs` on time.rs: they call
   `stapel_core::time::rfc3339` inside `json!`, a macro path; the kind is now the closer one.
 
-No true test was lost. The answer narrows little on this repository: 59–65 `system` lines remain for
+Repeated at c83e928 after fix steps 9 to 15: the HEAD column holds line for line (XR2-8). No true test
+was lost. The answer narrows little on this repository: 59–65 `system` lines remain for
 every file the `stapel` binary uses, because each of them is reached by paths in code, and which
 subcommand a system test runs is a non-goal (Frame). The gain shows on library files and in the
 `dependent` lines of crate roots.
@@ -402,7 +403,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | c8fc4f9 | 2026-12-03T15:55:46Z | cached 7, pass 2 |
+| head | pass | c83e928 | 2026-12-03T16:49:20Z | cached 9, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
