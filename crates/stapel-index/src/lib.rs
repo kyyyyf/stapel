@@ -22,7 +22,58 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 4;
+pub const EXTRACTOR: u32 = 5;
+
+/// The mention tokens of a file's bytes: the longest run of letters, digits, `_` and `-` after each
+/// `CARGO_BIN_EXE_`, and the string between the quotes after each `cargo_bin(` and `cargo_bin!(`
+/// followed by white space or none and `"`. In source order, with repeats removed.
+pub fn mention_tokens(source: &[u8]) -> Vec<String> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let find_all = |needle: &[u8]| -> Vec<usize> {
+        let mut at = Vec::new();
+        if source.len() >= needle.len() {
+            for i in 0..=source.len() - needle.len() {
+                if &source[i..i + needle.len()] == needle {
+                    at.push(i + needle.len());
+                }
+            }
+        }
+        at
+    };
+    for start in find_all(b"CARGO_BIN_EXE_") {
+        let run: Vec<u8> = source[start..]
+            .iter()
+            .copied()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+            .collect();
+        if !run.is_empty() {
+            found.push((start, String::from_utf8_lossy(&run).into_owned()));
+        }
+    }
+    for needle in [&b"cargo_bin("[..], &b"cargo_bin!("[..]] {
+        for start in find_all(needle) {
+            let mut i = start;
+            while i < source.len() && matches!(source[i], b' ' | b'\t' | b'\n' | b'\r') {
+                i += 1;
+            }
+            if source.get(i) != Some(&b'"') {
+                continue;
+            }
+            let rest = &source[i + 1..];
+            if let Some(end) = rest.iter().position(|b| *b == b'"') {
+                found.push((start, String::from_utf8_lossy(&rest[..end]).into_owned()));
+            }
+        }
+    }
+    found.sort_by_key(|(at, _)| *at);
+    let mut out: Vec<String> = Vec::new();
+    for (_, token) in found {
+        if !out.contains(&token) {
+            out.push(token);
+        }
+    }
+    out
+}
 
 /// The adapter table: a language is one entry here.
 pub fn adapters() -> &'static [Adapter] {
@@ -75,6 +126,8 @@ pub struct ModuleItem {
     pub chain: Vec<String>,
     /// The module name for `mod` and `inline`, else the path with `::` between segments.
     pub path: String,
+    /// For `mod` and `inline`: the item carries `#[cfg(test)]`; else false.
+    pub test: bool,
 }
 
 /// What one parse found.
@@ -267,6 +320,29 @@ fn use_leaves(node: tree_sitter::Node, source: &[u8], prefix: &[String], out: &m
     }
 }
 
+/// Whether the attributes right before a `mod` item hold exactly `#[cfg(test)]`; comments and other
+/// attributes between are skipped, any other item ends the search.
+fn is_test_module(node: tree_sitter::Node, source: &[u8]) -> bool {
+    let mut prev = node.prev_sibling();
+    while let Some(p) = prev {
+        match p.kind() {
+            "line_comment" | "block_comment" => {}
+            "attribute_item" => {
+                let compact: String = text(p, source)
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                if compact == "#[cfg(test)]" {
+                    return true;
+                }
+            }
+            _ => return false,
+        }
+        prev = p.prev_sibling();
+    }
+    false
+}
+
 /// Walks the tree for module declarations, `use` leaves and paths in code; a macro's token tree is
 /// not entered.
 fn walk_modules(
@@ -288,6 +364,7 @@ fn walk_modules(
                         kind: "use",
                         chain: chain.clone(),
                         path,
+                        test: false,
                     });
                 }
             }
@@ -302,6 +379,7 @@ fn walk_modules(
                     kind: if body.is_some() { "inline" } else { "mod" },
                     chain: chain.clone(),
                     path: name.clone(),
+                    test: is_test_module(node, source),
                 });
                 if let Some(body) = body {
                     chain.push(name);
@@ -318,6 +396,7 @@ fn walk_modules(
                     kind: "path",
                     chain: chain.clone(),
                     path: all.join("::"),
+                    test: false,
                 });
                 return;
             }

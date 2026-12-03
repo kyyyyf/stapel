@@ -111,6 +111,7 @@ fn module_item(row: &serde_json::Value) -> Option<stapel_index::ModuleItem> {
             .filter_map(|c| c.as_str().map(str::to_string))
             .collect(),
         path: row[3].as_str()?.to_string(),
+        test: row[4].as_bool().unwrap_or(false),
     })
 }
 
@@ -121,12 +122,78 @@ struct Built {
     erroneous: usize,
     stored: serde_json::Map<String, serde_json::Value>,
     library: Option<Library>,
+    /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
+    test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The test roots of the packages, in path order.
+    test_roots: Vec<String>,
+    /// The binaries as `(name, file, package folder)` and the folders of the packages.
+    binaries: Vec<(String, String, String)>,
+    package_dirs: Vec<stapel_index::graph::Package>,
+    /// The reach of each file asked for so far.
+    reaches: std::cell::RefCell<
+        std::collections::BTreeMap<String, std::rc::Rc<std::collections::BTreeSet<String>>>,
+    >,
     /// Files parsed in this run, and files of the old index that left the list.
     parsed: usize,
     removed: usize,
 }
 
 impl Built {
+    /// Whether the test root `root` is a system test of `file`: a binary of the package of `root` has
+    /// `file` in its reach, and a file in the reach of `root` holds a binary mention of that binary.
+    fn is_system_test(&self, root: &str, file: &str) -> bool {
+        let Some(dir) = stapel_index::graph::package_dir(root, &self.package_dirs) else {
+            return false;
+        };
+        let mut mentioned: Option<std::collections::BTreeSet<String>> = None;
+        for (name, binary, binary_dir) in &self.binaries {
+            if binary_dir != dir || !self.reach(binary).contains(file) {
+                continue;
+            }
+            let tokens = mentioned.get_or_insert_with(|| {
+                self.reach(root)
+                    .iter()
+                    .filter_map(|f| self.stored.get(f))
+                    .flat_map(|e| e["mentions"].as_array().into_iter().flatten())
+                    .filter_map(|t| t.as_str().map(str::to_string))
+                    .collect()
+            });
+            if tokens.contains(name) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The reach of `file`: the file and every file reached through the stored `imports`.
+    fn reach(&self, file: &str) -> std::rc::Rc<std::collections::BTreeSet<String>> {
+        if let Some(known) = self.reaches.borrow().get(file) {
+            return known.clone();
+        }
+        let computed = std::rc::Rc::new(self.compute_reach(file));
+        self.reaches
+            .borrow_mut()
+            .insert(file.to_string(), computed.clone());
+        computed
+    }
+
+    fn compute_reach(&self, file: &str) -> std::collections::BTreeSet<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![file.to_string()];
+        while let Some(next) = stack.pop() {
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            let imports = self.stored.get(&next).map(|e| &e["imports"]);
+            for target in imports.and_then(|i| i.as_array()).into_iter().flatten() {
+                if let Some(target) = target.as_str() {
+                    stack.push(target.to_string());
+                }
+            }
+        }
+        seen
+    }
+
     /// The library line as a refusal (exit 2), when a Rust file was skipped for the library.
     fn library_failure(&self) -> Result<(), Fail> {
         match &self.library {
@@ -282,12 +349,13 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 lines.push(*line);
             }
         }
-        // The module items as `[line, kind, chain, path]`, for the import graph.
+        // The module items as `[line, kind, chain, path, test]`, for the import graph and the tests.
         let modules: Vec<serde_json::Value> = found
             .modules
             .iter()
-            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path]))
+            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path, m.test]))
             .collect();
+        let mentions = stapel_index::mention_tokens(&source);
         stored.insert(
             file.clone(),
             serde_json::json!({
@@ -296,6 +364,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "definitions": definitions,
                 "references": references,
                 "modules": modules,
+                "mentions": mentions,
             }),
         );
     }
@@ -323,6 +392,25 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         })
         .collect();
     let graph = stapel_index::graph::imports(&items, &manifests);
+    let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
+    let (test_roots, binaries, package_dirs) = {
+        let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
+        let packages = stapel_index::graph::packages(&manifests);
+        let dirs: Vec<stapel_index::graph::Package> = packages
+            .iter()
+            .map(|p| stapel_index::graph::Package {
+                dir: p.dir.clone(),
+                name: String::new(),
+                lib_name: None,
+                bins: Vec::new(),
+            })
+            .collect();
+        (
+            stapel_index::graph::test_roots(&names, &packages),
+            stapel_index::graph::binaries(&names, &packages),
+            dirs,
+        )
+    };
     for (path, targets) in graph {
         if let Some(entry) = stored.get_mut(&path) {
             entry["imports"] = serde_json::json!(targets);
@@ -357,6 +445,11 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         erroneous,
         stored,
         library,
+        test_modules,
+        test_roots,
+        binaries,
+        package_dirs,
+        reaches: Default::default(),
         parsed: parsed_now,
         removed,
     })
@@ -471,6 +564,185 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
     built.library_failure()?;
     if found == 0 {
         return Err(Fail::failed(format!("no reference to {name}")));
+    }
+    Ok(())
+}
+
+/// PATH resolved against the current folder to a path relative to the top of the tree, `.` and `..`
+/// folded; none when it leaves the tree.
+fn top_relative(top: &Path, given: &str) -> Option<String> {
+    let top = std::fs::canonicalize(top).ok()?;
+    let start = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let joined = start.join(given);
+    let mut parts: Vec<std::ffi::OsString> = Vec::new();
+    for part in joined.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                parts.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => parts.push(other.as_os_str().to_os_string()),
+        }
+    }
+    let folded: PathBuf = parts.iter().collect();
+    if let Ok(rel) = folded.strip_prefix(&top) {
+        return Some(rel.to_str()?.to_string());
+    }
+    // An absolute PATH through a symlinked folder (`/var` for `/private/var`): resolve the folder part,
+    // never the file itself, which may be a symlink.
+    let name = folded.file_name()?;
+    let parent = std::fs::canonicalize(folded.parent()?).ok()?;
+    let rel = parent.join(name);
+    let rel = rel.strip_prefix(&top).ok()?;
+    Some(rel.to_str()?.to_string())
+}
+
+/// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
+fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+    let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
+    if let Some(entry) = built.stored.get(rel) {
+        for row in entry["modules"].as_array().into_iter().flatten() {
+            if row[1] == "inline" && row[4] == true {
+                lines.push((rel.to_string(), row[0].as_u64(), 0));
+            }
+        }
+    }
+    for file in built.test_modules.get(rel).into_iter().flatten() {
+        lines.push((file.clone(), None, 0));
+    }
+    for root in &built.test_roots {
+        if root == rel {
+            continue;
+        }
+        if built.reach(root).contains(rel) {
+            lines.push((root.clone(), None, 1));
+        } else if built.is_system_test(root, rel) {
+            lines.push((root.clone(), None, 2));
+        }
+    }
+    lines
+}
+
+/// `stapel q impact PATH...`: first a `dependent <path>` line for each file that reaches the PATH set,
+/// then the tests of the set and of the files that reach it, in path and line order: `unit <path>:<line>`
+/// or `unit <path>`, `test <path>` and `system <path>`, each path once with the first of those kinds.
+pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
+    let top = toplevel()?;
+    let built = build(&top, true)?;
+    if built.parsed > 0 || built.removed > 0 {
+        warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    if json && built.library_failure().is_err() {
+        say!("[]");
+    }
+    built.library_failure()?;
+    let mut set = std::collections::BTreeSet::new();
+    for one in given {
+        let not_indexed = || Fail::failed(format!("not an indexed Rust file: {one}"));
+        let rel = top_relative(&top, one).ok_or_else(not_indexed)?;
+        if !built.stored.contains_key(&rel) {
+            return Err(not_indexed());
+        }
+        set.insert(rel);
+    }
+    let reaching: Vec<&String> = built
+        .stored
+        .keys()
+        .filter(|file| !set.contains(*file) && built.reach(file).iter().any(|r| set.contains(r)))
+        .collect();
+    // The files with a test line and no line: test roots and test module files.
+    let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
+    for file in set.iter().chain(reaching.iter().map(|f| *f)) {
+        tests.extend(test_lines(&built, file));
+    }
+    let test_files: std::collections::BTreeSet<&String> = tests
+        .iter()
+        .filter(|(_, line, _)| line.is_none())
+        .map(|(path, _, _)| path)
+        .collect();
+    let dependents: Vec<&&String> = reaching
+        .iter()
+        .filter(|file| !test_files.contains(**file))
+        .collect();
+    if dependents.is_empty() && tests.is_empty() {
+        return Err(Fail::failed(format!("nothing depends on {}", given.join(" "))));
+    }
+    let mut objects: Vec<serde_json::Value> = Vec::new();
+    for file in dependents {
+        if json {
+            objects.push(serde_json::json!({"kind": "dependent", "path": file, "line": null}));
+        } else {
+            say!("dependent {file}");
+        }
+    }
+    // Each path and line once with its first kind (`unit` before `test` before `system`), in path and
+    // line order.
+    tests.sort_by(|a, b| (a.2, &a.0, a.1).cmp(&(b.2, &b.0, b.1)));
+    let mut seen = std::collections::BTreeSet::new();
+    tests.retain(|(path, line, _)| seen.insert((path.clone(), *line)));
+    tests.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    for (path, line, rank) in tests {
+        let kind = ["unit", "test", "system"][rank as usize];
+        if json {
+            objects.push(serde_json::json!({"kind": kind, "path": path, "line": line}));
+            continue;
+        }
+        match line {
+            Some(line) => say!("{kind} {path}:{line}"),
+            None => say!("{kind} {path}"),
+        }
+    }
+    if json {
+        say!("{}", serde_json::to_string(&objects).unwrap());
+    }
+    Ok(())
+}
+
+/// `stapel q tests PATH`: the tests of PATH in path and line order, one line each: `unit <path>:<line>`
+/// or `unit <path>` for a test module, `test <path>` for a test root that reaches PATH and
+/// `system <path>` for a test root that runs a binary whose reach holds PATH.
+pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
+    let top = toplevel()?;
+    let built = build(&top, true)?;
+    if built.parsed > 0 || built.removed > 0 {
+        warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    if json && built.library_failure().is_err() {
+        say!("[]");
+    }
+    built.library_failure()?;
+    let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
+    let rel = top_relative(&top, given).ok_or_else(not_indexed)?;
+    if !built.stored.contains_key(&rel) {
+        return Err(not_indexed());
+    }
+    let mut lines = test_lines(&built, &rel);
+    lines.sort();
+    lines.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+    let lines: Vec<(String, Option<u64>, &str)> = lines
+        .into_iter()
+        .map(|(path, line, rank)| (path, line, match rank {
+            0 => "unit",
+            1 => "test",
+            _ => "system",
+        }))
+        .collect();
+    if lines.is_empty() {
+        return Err(Fail::failed(format!("no tests of {given}")));
+    }
+    if json {
+        let objects: Vec<serde_json::Value> = lines
+            .iter()
+            .map(|(path, line, kind)| serde_json::json!({"kind": kind, "path": path, "line": line}))
+            .collect();
+        say!("{}", serde_json::to_string(&objects).unwrap());
+        return Ok(());
+    }
+    for (path, line, kind) in lines {
+        match line {
+            Some(line) => say!("{kind} {path}:{line}"),
+            None => say!("{kind} {path}"),
+        }
     }
     Ok(())
 }

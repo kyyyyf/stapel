@@ -11,6 +11,8 @@ pub struct Package {
     pub name: String,
     /// The `[lib] name`, when set.
     pub lib_name: Option<String>,
+    /// The `[[bin]]` tables with a string `name` and a string `path`, as `(name, path)`.
+    pub bins: Vec<(String, String)>,
 }
 
 /// The packages of the manifests (path of `Cargo.toml` to its text); a manifest that is not TOML or
@@ -40,6 +42,21 @@ pub fn packages(manifests: &BTreeMap<String, String>) -> Vec<Package> {
                 .and_then(|l| l.get("name"))
                 .and_then(|n| n.as_str())
                 .map(str::to_string),
+            bins: value
+                .get("bin")
+                .and_then(|b| b.as_array())
+                .map(|tables| {
+                    tables
+                        .iter()
+                        .filter_map(|t| {
+                            let t = t.as_table()?;
+                            let name = t.get("name")?.as_str()?;
+                            let path = t.get("path")?.as_str()?;
+                            Some((name.to_string(), path.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         });
     }
     out
@@ -87,6 +104,79 @@ pub fn crate_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> 
     roots.into_iter().collect()
 }
 
+/// The test roots among `files`: `tests/<n>.rs` and `tests/<n>/main.rs` of a package, in path order.
+pub fn test_roots(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<String> {
+    let mut roots = BTreeSet::new();
+    for package in packages {
+        let prefix = if package.dir.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", package.dir)
+        };
+        for file in files {
+            let Some(rel) = file.strip_prefix(&prefix) else {
+                continue;
+            };
+            let parts: Vec<&str> = rel.split('/').collect();
+            let is_test = match parts.as_slice() {
+                ["tests", f] => f.ends_with(".rs"),
+                ["tests", _, "main.rs"] => true,
+                _ => false,
+            };
+            if is_test {
+                roots.insert(file.to_string());
+            }
+        }
+    }
+    roots.into_iter().collect()
+}
+
+/// The folder of the package that holds `file`: the longest folder of a package that is a prefix of it.
+pub fn package_dir<'a>(file: &str, packages: &'a [Package]) -> Option<&'a str> {
+    packages
+        .iter()
+        .filter(|p| p.dir.is_empty() || file.strip_prefix(p.dir.as_str()).is_some_and(|r| r.starts_with('/')))
+        .map(|p| p.dir.as_str())
+        .max_by_key(|d| d.len())
+}
+
+/// The binaries among `files` as `(name, file, package folder)`: `src/main.rs` named by the package
+/// name as written, `src/bin/<n>.rs` and `src/bin/<n>/main.rs` named `<n>`.
+pub fn binaries(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for file in files {
+        let Some(dir) = package_dir(file, packages) else {
+            continue;
+        };
+        let rel = if dir.is_empty() {
+            *file
+        } else {
+            &file[dir.len() + 1..]
+        };
+        let parts: Vec<&str> = rel.split('/').collect();
+        let table = packages
+            .iter()
+            .find(|p| p.dir == dir)
+            .and_then(|p| p.bins.iter().find(|(_, path)| path == rel))
+            .map(|(name, _)| name.clone());
+        let name = match parts.as_slice() {
+            ["src", "main.rs"] => table.or_else(|| {
+                packages
+                    .iter()
+                    .find(|p| p.dir == dir)
+                    .map(|p| p.name.clone())
+            }),
+            ["src", "bin", f] => table.or_else(|| f.strip_suffix(".rs").map(str::to_string)),
+            ["src", "bin", n, "main.rs"] => table.or_else(|| Some(n.to_string())),
+            _ => None,
+        };
+        if let Some(name) = name {
+            out.push((name, file.to_string(), dir.to_string()));
+        }
+    }
+    out
+}
+
 /// The module file of `name` declared in `file` inside the inline modules `chain`: `name.rs` before
 /// `name/mod.rs`, in the folder of the module that holds the declaration.
 fn module_file(
@@ -109,6 +199,28 @@ fn module_file(
     [format!("{}.rs", join(&dir, name)), join(&join(&dir, name), "mod.rs")]
         .into_iter()
         .find(|c| files.contains(c.as_str()))
+}
+
+/// The module file of each `#[cfg(test)] mod x;` of each file, by the file that declares it; a
+/// declaration with no file gives none.
+pub fn test_module_files(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    manifests: &BTreeMap<String, String>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
+    let roots = crate_roots(&files, &packages(manifests));
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (file, list) in items {
+        for item in list.iter().filter(|i| i.kind == "mod" && i.test) {
+            if let Some(target) =
+                module_file(&files, file, roots.contains(file), &item.chain, &item.path)
+                    .filter(|target| target != file)
+            {
+                out.entry(file.clone()).or_default().insert(target);
+            }
+        }
+    }
+    out
 }
 
 /// The files each file uses. `items` holds the module items of every indexed file, `manifests` the

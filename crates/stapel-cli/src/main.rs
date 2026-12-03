@@ -61,6 +61,25 @@ enum QueryCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Print the tests of the Rust file PATH in path and line order: `unit <path>:<line>` or `unit <path>`,
+    /// `test <path>` and `system <path>`.
+    Tests {
+        /// A Rust file, relative to the current folder.
+        path: String,
+        /// Print one JSON array of {kind, path, line} instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print `dependent <path>` for each Rust file that depends on the Rust files PATH, then their tests
+    /// in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`.
+    Impact {
+        /// Rust files, relative to the current folder.
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// Print one JSON array of {kind, path, line} instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -478,6 +497,10 @@ fn main() -> ExitCode {
         },
         Command::Q(QueryCommand::Refs { name, json }) => {
             return fail::finish(index::refs(&name, json))
+        }
+        Command::Q(QueryCommand::Tests { path, json }) => return fail::finish(index::tests(&path, json)),
+        Command::Q(QueryCommand::Impact { paths, json }) => {
+            return fail::finish(index::impact(&paths, json))
         }
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),
         Command::Brief { key, step } => return fail::finish(brief::run(&key, &step)),

@@ -184,6 +184,74 @@ fn query_refusal_reason() {
 }
 
 #[test]
+fn cfg_test_modules() {
+    let source = "\
+#[cfg(test)] mod t1;
+#[cfg(test)] mod t2 { }
+#[cfg(test)]
+/// doc
+mod t3;
+#[cfg(test)]
+/** doc */
+mod t4;
+#[cfg(test)]
+// note
+mod t5;
+#[cfg(test)]
+#[allow(x)]
+mod t6 { }
+mod outer {
+    #[cfg(test)]
+    // note
+    mod t7;
+    #[cfg(test)] mod t8 { }
+    mod plain;
+}
+#[cfg(test)] fn f() {}
+mod m;
+#[cfg(test)] use x;
+mod n;
+#[cfg(not(test))] mod o;
+#[cfg(all(test, unix))] mod p;
+#[test] fn g() {}
+mod q;
+mod r;
+";
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, source.as_bytes()).expect("the source parses");
+    assert!(!parsed.has_errors, "the source has no syntax errors");
+    let found: Vec<(&str, bool)> = parsed
+        .modules
+        .iter()
+        .filter(|m| m.kind == "mod" || m.kind == "inline")
+        .map(|m| (m.path.as_str(), m.test))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("t1", true),
+            ("t2", true),
+            ("t3", true),
+            ("t4", true),
+            ("t5", true),
+            ("t6", true),
+            ("outer", false),
+            ("t7", true),
+            ("t8", true),
+            ("plain", false),
+            ("m", false),
+            ("n", false),
+            ("o", false),
+            ("p", false),
+            ("q", false),
+            ("r", false),
+        ]
+    );
+}
+
+#[test]
 fn adapter_table_is_data() {
     let table = stapel_index::adapters();
     assert_eq!(table.len(), 1);
