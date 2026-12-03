@@ -316,6 +316,10 @@ Route: full (tags `interface`, `data`), auto.
     steps 2 to 9 already re-parse and match the tokens at each query.
 11. Binary tables (AC-16; test `tests_query::bin_table_names`): the RED adds the test; the GREEN reads
     the `[[bin]]` tables of each package.
+12. Fix step, code review round 1 (XR1-1; test `tests_query::help_names_kinds`): the RED adds a test that
+    `stapel q tests --help` names the kinds `unit`, `test` and `system` and `stapel q impact --help` names
+    `dependent` and the test kinds; the GREEN rewrites the clap help and the doc comments of
+    `index::tests` and `index::impact`.
 
 ## Review
 
@@ -338,6 +342,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 1 | 2 | 2 | 0 | patch 5 |
+| code-review | 1 | drift, external, reviewer | 0 | 2 | 16 | 0 | defer 1, open 16, patch 1 |
 
 Check runs:
 
