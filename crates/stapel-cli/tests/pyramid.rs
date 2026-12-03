@@ -653,3 +653,56 @@ fn tests_with_no_level() {
     has(&lines, "technique golden 1");
     has(&lines, "technique example 0");
 }
+
+#[test]
+fn report_text() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    write(
+        dir,
+        "tests/api.rs",
+        "proptest! {\n    #[test]\n    fn prop(x in 0..3u8) {}\n}\n",
+    );
+    write(dir, "tests/gold.rs", "#[test]\nfn gold() { golden(\"x\"); }\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    // The edited rule file: `library-api` holds only for a test in `proptest!`, so that `gold` has no level.
+    let api = "[[level]]\nname = \"library-api\"\nplace = \"tests\"\n";
+    let edited = shipped_rules().replace(api, &format!("{api}in_macro = \"proptest\"\n"));
+    assert_ne!(edited, shipped_rules());
+    write_rules(dir, &edited);
+    build_grammar(dir, &path, &home);
+
+    let golden = |name: &str| {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(name);
+        std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+    };
+    let stdout = |args: &[&str]| -> String {
+        let out = stapel(dir)
+            .arg("pyramid")
+            .args(args)
+            .env("HOME", &home)
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+    assert_eq!(stdout(&[]), golden("pyramid_report.txt"));
+    assert_eq!(stdout(&["--list"]), golden("pyramid_list.txt"));
+
+    // An unknown flag is the clap error.
+    stapel(dir).args(["pyramid", "--nope"]).assert().code(2);
+}
