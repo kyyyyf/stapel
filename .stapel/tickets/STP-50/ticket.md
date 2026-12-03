@@ -236,13 +236,13 @@ commit that step 4 must keep green. Spec review round 1 changes checked again on
 
 - `stapel-index`: `walk_modules` enters the token tree of a `macro_invocation` and gives a `path` item
   for each macro path; `ModuleItem` gains `file: Option<String>`, the `#[path]` literal of a `mod`;
-  `mention_tokens` adds `$package` and `cargo_bin_cmd!`; `EXTRACTOR` rises to 6.
+  `mention_tokens` adds `$package` and `cargo_bin_cmd!`; `EXTRACTOR` rises (to 7 as built).
 - `stapel-index::graph`: `imports` keeps its result (STP-47) and a new function gives, per file, the code
   edges and the test edges; `module_file` takes the `#[path]` file first, and the folder of a file entered
   by `#[path]` is passed as for `mod.rs` at its three call sites (the walk of `imports`, `Tree::child`,
   `test_module_files`).
-- `stapel-cli/src/index.rs`: each entry stores `code` and `tests` edge lists beside `imports`; `reach`
-  follows `code`; a test reach and the module tree of a test root are computed per query and memoized in
+- `stapel-cli/src/index.rs`: each entry stores `uses` and `test_uses` edge lists beside `imports`; `reach`
+  follows `uses`; a test reach and the module tree of a test root are computed per query and memoized in
   `Built` as `reach` is (SR2-13); `impact` adds the `unit` lines of the test-reaching files; rows gain the
   sixth element `file`.
 
@@ -256,10 +256,28 @@ commit that step 4 must keep green. Spec review round 1 changes checked again on
   its first column. The orchestrator runs it with a binary built by `stapel cargo build` and deletes
   `.stapel/index` before each column, because `EXTRACTOR` rises once in step 2 while later steps change
   what is stored (SR1-10).
+- 2026-12-03, agent: step 8 raises `EXTRACTOR` from 6 to 7, because it changes the stored mention tokens
+  of files that step 2's index already holds (drift-5).
 
 ### Decisions (as built)
 
-TODO
+- `stapel-index`: `token_tree_paths` collects the macro paths of each `macro_invocation`; attribute token
+  trees and `macro_rules!` bodies are not entered. `ModuleItem` gains `file`, the plain `#[path]` literal
+  of a `mod x;` outside an inline module (`path_literal`; a raw string or an escape gives none).
+  `mention_tokens` adds `$package` (`PACKAGE_TOKEN`) for `cargo_bin(env!("CARGO_PKG_NAME"))` and
+  `cargo_bin_cmd!()`, and the string of `cargo_bin_cmd!("<B>")`. `EXTRACTOR` is 7: step 2 raised it to 6
+  and step 8 to 7, because the stored mention tokens changed again (agent, 2026-12-03).
+- `stapel-index::graph`: `edges` gives the STP-47 `imports` (unchanged), the code edges and the test edges;
+  `mod_files` gives the direct `mod` edges of each file; `test_code_files` and `in_test_module` decide test
+  code; `module_file` takes the `ModuleItem` and resolves `file` against the folder of the declaring file
+  with `..` folded; `mod_roots` makes a file entered by `#[path]` act as a `mod.rs`.
+- `stapel-cli/src/index.rs`: each entry stores `uses` (the code edges; the Shape called them `code`) and
+  `test_uses` beside `imports`, recomputed at every query; rows gain the sixth element `file`; `Built`
+  carries `mod_files` and `module_tree`; `compute_reach` follows `uses`; `is_system_test` searches the
+  mentions of the module tree and the reach of a root and resolves `$package` with the package of the
+  holding file (`Package` now carries its name); `unit_lines` is split from `test_lines`;
+  `test_code_reaches` gives the test-reaching files of `impact`; `path_test_lines` adds the `unit` line
+  of the test module file above a PATH of test code.
 
 ## Proof
 
@@ -303,13 +321,46 @@ Route: full (tags `interface`, `data`), auto.
    `#[path]` literal and lets `module_file` take it.
 8. Own binary mentions (AC-9; test `reach_query::own_binary_mentions`): the RED adds the test; the GREEN
    adds the `$package` and `cargo_bin_cmd!` tokens and matches `$package` with the package name.
+9. Fix step, drift round (drift-1; test `reach_query::path_modules`): the RED adds a case where
+   `#[path = "/impl/y.rs"] mod y;` in `src/x.rs` gives no module file although `src/impl/y.rs` exists;
+   the GREEN makes `module_file` refuse an absolute literal.
+10. Fix step, drift round (drift-3; test `reach_query::test_code_paths`): the RED adds a case where
+    `src/util.rs`, declared by `mod util;` in `src/main.rs` and below a `#[cfg(test)] mod` of `src/lib.rs`,
+    as PATH gets no `unit` line; the GREEN makes `path_test_lines` consult the test code files.
 
 After step 5 and at HEAD, before code review, the orchestrator runs the stand of promise item 8 and
 records it in Review; a true test it finds lost goes to the Summary (Decisions, SR1-6).
 
 ## Review
 
-TODO
+**Stand of promise item 8 (2026-12-03).** Three binaries on the tree of this branch at 8e02767, each
+after `rm -rf .stapel/index`: main at 841bde7 (built from `git archive`), the branch after step 5
+(44b5519) and HEAD. Line counts `q tests` / `q impact`:
+
+| File | main 841bde7 | after step 5 | HEAD |
+|---|---|---|---|
+| `crates/stapel-core/src/time.rs` | 61 system, 5 test, 1 unit / +48 dependent | 59 system, 7 test, 1 unit / +47 dependent | 59 system, 7 test, 1 unit / +47 dependent |
+| `crates/stapel-core/src/includes.rs` | 65 system, 1 test / +10 dependent | 65 system, 1 test / +9 dependent | the same |
+| `crates/stapel-index/src/graph.rs` | 65 system, 1 test / +4 dependent | 65 system / +3 dependent | the same |
+| `crates/stapel-cli/src/cargo.rs` | 65 system / +9 dependent | the same | the same |
+| `crates/stapel-cli/src/out.rs` | 65 system / +5 dependent | the same | the same |
+
+(The after-step-5 column ran on the tree of 44b5519; the main and HEAD columns ran on the same tree.
+Design F-4 ran on the tree of main itself, which has one test root less (`reach_query.rs`), so its
+`system` counts are one lower, drift-4.)
+Each line that left the answer, checked by hand:
+
+- `dependent crates/stapel-core/src/lib.rs` (time.rs, includes.rs) and `dependent
+  crates/stapel-index/src/lib.rs` (graph.rs): those roots only declare the module; true removals.
+- `test crates/stapel-cli/tests/grammar_load.rs` of graph.rs: the test names no item of `graph`; it
+  reached graph.rs only through the `mod` edges of `stapel_index`; a true removal.
+- `system` → `test` for `crates/stapel-cli/tests/attention.rs` and `hook_tokens.rs` on time.rs: they call
+  `stapel_core::time::rfc3339` inside `json!`, a macro path; the kind is now the closer one.
+
+No true test was lost. The answer narrows little on this repository: 59–65 `system` lines remain for
+every file the `stapel` binary uses, because each of them is reached by paths in code, and which
+subcommand a system test runs is a non-goal (Frame). The gain shows on library files and in the
+`dependent` lines of crate roots.
 
 <!-- stapel:review:begin -->
 Generated by stapel; edits between the markers are overwritten.
@@ -320,8 +371,13 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 6 | 7 | 0 | defer 2, patch 13 |
 | spec-review | 2 | reviewer | 2 | 5 | 6 | 0 | defer 1, patch 12 |
+| code-review | 1 | drift | 0 | 1 | 4 | 0 | defer 1, patch 4 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 8e02767 | 2026-12-03T15:27:03Z | pass 7 |
 <!-- stapel:review:end -->
 
 ## Summary
