@@ -668,7 +668,10 @@ fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
         }
     }
     for file in built.test_modules.get(rel).into_iter().flatten() {
-        lines.push((file.clone(), None, 0));
+        // A module file that code also declares is a code file, not a unit test.
+        if built.test_code_files.contains(file) {
+            lines.push((file.clone(), None, 0));
+        }
     }
     lines
 }
