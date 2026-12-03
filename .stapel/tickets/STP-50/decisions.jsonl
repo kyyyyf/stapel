@@ -21,3 +21,4 @@
 {"v":1,"id":"d-8d9dd04a967a","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:a9bba3f1cd590a5a81c3ecc9dc67c72852a20b1300c9bf93d26154b28ba43094","via":"grant"}
 {"v":1,"id":"d-1bedb8a87955","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:602dc637ef17771e63d567a36ce272a2adec580e500efaca19c9ee844686ca2a","via":"grant"}
 {"v":1,"id":"d-c85428cecb83","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:3800277b42fb743d8bc7a4128ca368e592e343d874028d6c0bc655c55c1e602e","via":"grant"}
+{"v":1,"id":"d-3fddc2c55417","at":"2026-12-03T17:53:19Z","by":"kyyyyf","action":"close","reason":"q tests and q impact follow only code edges, give unit lines for test code and resolve path modules and own binary mentions; every criterion has a passing test and the check passes at HEAD"}
