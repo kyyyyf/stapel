@@ -142,5 +142,10 @@
       "text": "Route: full (tags `data`, `interface`), auto.\n\n1. Clean (AC-1, AC-2; tests `check_times::clean_empties_the_target`, `check_times::clean_without_a_test_run`): the\n   RED adds the two tests; the GREEN removes the folder in `check.rs` before the cargo slot (`remove_dir_all`; a\n   missing folder is no error; another error refuses the check with its plain text).\n2. Links and refusal (AC-3, AC-4; tests `check_times::clean_follows_no_link`,\n   `check_times::unremovable_target_is_refused`): the RED adds the two tests (they fail by the file at the path and\n   by the message); the GREEN adds `clean_target` in `worktree.rs` with the AC-4 text.\n3. Line (AC-5; tests `check_times::clean_time_line`, `check::report_matches_golden`,\n   `check::config_toolchain_build_script_and_links_are_unverified`,\n   `check::closed_ticket_is_checked_at_its_last_commit`): the RED adds the first test, the line in both goldens and\n   its mask in `without_cargo_line`, and the line in the other tests; the GREEN prints the line.\n4. No clean (AC-6; test `check_times::no_clean_without_a_cargo_check`): one coverage commit; the asserts are negative\n   and hold before the code too.\n5. Fix after code review round 1 (drift-1, CR1-1, XR1-1; test `cargo_lock::check_cleans_before_the_slot`): one\n   coverage commit; while another holder has every cargo slot, the check waits and the target folder is already gone.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-03T07:29:04Z",
+    "reason": "Every cargo check now empties its target folder first, and the suite of a check runs in about 12 minutes instead of 100 to 130."
+  }
 }

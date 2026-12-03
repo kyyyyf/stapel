@@ -10,3 +10,4 @@
 {"v":1,"id":"d-78978e7cf84c","at":"2026-12-03T07:27:08Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:5c0124990e3a8cbb26c237ce2791662c9ddcadbddc3c05169ce1e6d127019413","via":"grant"}
 {"v":1,"id":"d-af9f230bbc37","at":"2026-12-03T07:27:08Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:1465897dc5980b1b92d04310131efc3c5ee25648f2afeb665be5c3be62b16b93","via":"grant"}
 {"v":1,"id":"d-459106a4eb2a","at":"2026-12-03T07:27:08Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:c6d848bd7b1241ce9647a020a6b607940be0fa30a5635a8ecb139b7d6af1b6a5","via":"grant"}
+{"v":1,"id":"d-6bcd67cb1249","at":"2026-12-03T07:29:04Z","by":"kyyyyf","action":"close","reason":"Every cargo check now empties its target folder first, and the suite of a check runs in about 12 minutes instead of 100 to 130."}
