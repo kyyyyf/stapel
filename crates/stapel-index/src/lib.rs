@@ -22,7 +22,12 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 6;
+pub const EXTRACTOR: u32 = 7;
+
+/// The mention token for the binary named by the package of the file that holds the text:
+/// `env!("CARGO_PKG_NAME")` as the argument of `cargo_bin`, and `cargo_bin_cmd!()`. A binary name
+/// cannot hold `$`, so it does not clash with a real name.
+pub const PACKAGE_TOKEN: &str = "$package";
 
 /// The mention tokens of a file's bytes: the longest run of letters, digits, `_` and `-` after each
 /// `CARGO_BIN_EXE_`, and the string between the quotes after each `cargo_bin(` and `cargo_bin!(`
@@ -50,11 +55,33 @@ pub fn mention_tokens(source: &[u8]) -> Vec<String> {
             found.push((start, String::from_utf8_lossy(&run).into_owned()));
         }
     }
-    for needle in [&b"cargo_bin("[..], &b"cargo_bin!("[..]] {
+    let skip_space = |mut i: usize| -> usize {
+        while i < source.len() && matches!(source[i], b' ' | b'\t' | b'\n' | b'\r') {
+            i += 1;
+        }
+        i
+    };
+    for needle in [
+        &b"cargo_bin("[..],
+        &b"cargo_bin!("[..],
+        &b"cargo_bin_cmd!("[..],
+    ] {
         for start in find_all(needle) {
-            let mut i = start;
-            while i < source.len() && matches!(source[i], b' ' | b'\t' | b'\n' | b'\r') {
-                i += 1;
+            let i = skip_space(start);
+            if needle == b"cargo_bin_cmd!(" && source.get(i) == Some(&b')') {
+                found.push((start, PACKAGE_TOKEN.to_string()));
+                continue;
+            }
+            if source[i..].starts_with(b"env!(") {
+                let j = skip_space(i + b"env!(".len());
+                let name = b"\"CARGO_PKG_NAME\"";
+                if source[j..].starts_with(name) {
+                    let k = skip_space(j + name.len());
+                    if source.get(k) == Some(&b')') {
+                        found.push((start, PACKAGE_TOKEN.to_string()));
+                    }
+                }
+                continue;
             }
             if source.get(i) != Some(&b'"') {
                 continue;

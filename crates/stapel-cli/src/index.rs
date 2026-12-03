@@ -156,12 +156,25 @@ impl Built {
             let tokens = mentioned.get_or_insert_with(|| {
                 let mut files = self.module_tree(root);
                 files.extend(self.reach(root).iter().cloned());
-                files
-                    .iter()
-                    .filter_map(|f| self.stored.get(f))
-                    .flat_map(|e| e["mentions"].as_array().into_iter().flatten())
-                    .filter_map(|t| t.as_str().map(str::to_string))
-                    .collect()
+                let mut tokens = std::collections::BTreeSet::new();
+                for f in &files {
+                    let Some(entry) = self.stored.get(f) else {
+                        continue;
+                    };
+                    let own = stapel_index::graph::package_dir(f, &self.package_dirs)
+                        .and_then(|d| self.package_dirs.iter().find(|p| p.dir == d))
+                        .map(|p| p.name.clone());
+                    for token in entry["mentions"].as_array().into_iter().flatten() {
+                        match token.as_str() {
+                            Some(stapel_index::PACKAGE_TOKEN) => tokens.extend(own.clone()),
+                            Some(t) => {
+                                tokens.insert(t.to_string());
+                            }
+                            None => {}
+                        }
+                    }
+                }
+                tokens
             });
             if tokens.contains(name) {
                 return true;
@@ -419,7 +432,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             .iter()
             .map(|p| stapel_index::graph::Package {
                 dir: p.dir.clone(),
-                name: String::new(),
+                name: p.name.clone(),
                 lib_name: None,
                 bins: Vec::new(),
             })
