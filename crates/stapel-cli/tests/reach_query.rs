@@ -242,3 +242,65 @@ fn binary_code_edges() {
         "used: {used}"
     );
 }
+
+#[test]
+fn test_code_edges() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "pub mod f;\nmod g;\nmod h;\nmod k;\nmod s;\n#[cfg(test)]\nmod util;\n",
+    );
+    write(dir, "src/main.rs", "mod util;\nfn main() {}\n");
+    write(dir, "src/s.rs", "pub fn k() {}\n");
+    write(
+        dir,
+        "src/f.rs",
+        "pub fn f() {}\n#[cfg(test)]\nmod tests { use crate::s; }\n",
+    );
+    write(dir, "src/g.rs", "pub fn g() {}\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/g/t.rs", "use crate::s::k;\n");
+    write(dir, "src/h.rs", "pub fn h() {}\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/h/t.rs", "mod deep;\n");
+    write(dir, "src/h/t/deep.rs", "use crate::s;\n");
+    write(
+        dir,
+        "src/k.rs",
+        "use crate::s;\n#[cfg(test)]\nmod tests { use crate::s; }\n",
+    );
+    write(dir, "src/util.rs", "use crate::s;\n");
+    write(dir, "tests/r.rs", "use pkg::f;\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let query = |command: &str, file: &str| {
+        let out = stapel(dir)
+            .args(["q", command, file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(
+        query("impact", "src/s.rs"),
+        "dependent src/k.rs\ndependent src/util.rs\nunit src/f.rs:3\nunit src/g/t.rs\nunit src/h/t.rs\nunit src/k.rs:3\n"
+    );
+    let tests = query("tests", "src/s.rs");
+    for file in ["src/f.rs", "src/g.rs", "src/h.rs", "tests/r.rs"] {
+        assert!(!tests.lines().any(|l| l.contains(file)), "{file}: {tests}");
+    }
+}
