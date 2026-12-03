@@ -427,9 +427,26 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
             }
             let mut calls = Vec::new();
             let mut strings = Vec::new();
-            for k in a..b {
+            // The body starts at the first `{` outside parentheses and brackets after the `fn`.
+            let fn_at = (a..b)
+                .find(|k| tokens[*k].kind == Kind::Word && tokens[*k].text == "fn")
+                .unwrap_or(a);
+            let mut open = 0usize;
+            let mut body = b;
+            for k in fn_at..b {
+                if is(&tokens[k], '(') || is(&tokens[k], '[') {
+                    open += 1;
+                } else if is(&tokens[k], ')') || is(&tokens[k], ']') {
+                    open = open.saturating_sub(1);
+                } else if open == 0 && is(&tokens[k], '{') {
+                    body = k;
+                    break;
+                }
+            }
+            for k in body..b {
                 let t = &tokens[k];
-                if t.kind == Kind::Literal && (t.text.contains('"')) {
+                // A string literal token holds a double quote and does not start as a char literal.
+                if t.kind == Kind::Literal && t.text.contains('"') && !t.text.starts_with('\'') {
                     strings.push(t.text.clone());
                 } else if t.kind == Kind::Word {
                     let next = k + 1;
@@ -456,30 +473,6 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
                 calls,
                 strings,
             }
-        })
-        .collect()
-}
-
-/// The test functions of a file, in file order, as (name, line of its `fn` counted from 1).
-pub fn test_function_lines(src: &str) -> Vec<(String, usize)> {
-    let tokens = lex(src);
-    let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, true, None, &mut ranges);
-    let mut newlines = Vec::new();
-    for (i, ch) in src.chars().enumerate() {
-        if ch == '\n' {
-            newlines.push(i);
-        }
-    }
-    ranges
-        .into_iter()
-        .filter(|(_, a, b)| a < b)
-        .map(|(name, a, b)| {
-            let at = tokens[a..b]
-                .iter()
-                .find(|t| t.kind == Kind::Word && t.text == "fn")
-                .map_or(tokens[a].start, |t| t.start);
-            (name, newlines.partition_point(|n| *n < at) + 1)
         })
         .collect()
 }
