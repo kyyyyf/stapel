@@ -285,6 +285,17 @@ Route: full (tags `interface`, `data`), auto.
 8. The report (AC-8; test `pyramid::report_text`): the RED adds the test and the golden files; the GREEN
    adds what only this step gives: the `no-technique` line, the count lines after the `--list` lines, and
    the byte order of paths and lines in `--list`.
+9. Fix step, code review round 1 (XR1-1, CR1-1, drift-1, CK1-1, XR1-5; test `pyramid::tests_found`): the
+   RED changes the expected names of the test to `tests::b`, `tests::deep::c` and `inner::d` and adds two
+   tests named `same` in sibling inline modules, printed as `m1::same` and `m2::same`; the GREEN gives a
+   test the names of its inline modules joined by `::`, prints the report through `say!` of `out.rs` (the
+   suite test `closed_pipe::no_print_macros_outside_out`) and says `their tests` in the plural warning.
+10. Fix step, code review round 1 (XR1-2, XR1-8, XR1-3; test `pyramid::techniques_of_cargo_rules`): the RED
+    adds a test `fn golden_report_matches()` under `#[golden_case(1)]` with no golden call (`example`) and
+    a rule file case where `string_contains = "\""` does not hold for a char literal `'"'`; the GREEN reads
+    the calls and the strings of the body of a test only, counts only string literal tokens, and removes
+    the unused `rust_tests::test_function_lines`; its message says `spec change: AC-5, calls and strings
+    of the body only`.
 
 ## Review
 
@@ -304,8 +315,14 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 6 | 3 | 0 | defer 1, patch 10 |
 | spec-review | 2 | reviewer | 0 | 5 | 4 | 0 | patch 9 |
+| code-review | 1 | drift, external, reviewer | 3 | 2 | 6 | 0 | defer 3, patch 8 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | pass | ef002b0 | 2026-12-03T19:29:04Z | pass 8 |
+| head | fail | ef002b0 | 2026-12-03T19:37:58Z | cached 8 |
 <!-- stapel:review:end -->
 
 ## Summary
