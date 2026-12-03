@@ -281,6 +281,96 @@ fn impact_text() {
 }
 
 #[test]
+fn impact_json() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = git_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/b.rs", "use crate::a;\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/b/t.rs", "use crate::a;\n");
+    write(dir, "src/c.rs", "use crate::a;\n#[cfg(test)]\nmod tests {}\n");
+    write(dir, "src/e.rs", "fn e() {}\n");
+    write(dir, "src/f.rs", "fn f() {}\n");
+    write(dir, "tests/t.rs", "use demo::a::f;\n");
+    write(dir, "tests/u.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "use demo::a;\n");
+    build_grammar(dir, &path, &home);
+    let run = |args: &[&str]| {
+        stapel(dir)
+            .args(["q", "impact"])
+            .args(args)
+            .env("HOME", &home)
+            .assert()
+    };
+
+    // The array equals the text lines field by field, in the same order, `line` null for a file.
+    let text = stdout_of(run(&["src/a.rs"]).success());
+    let expected: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| {
+            let (kind, rest) = l.split_once(' ').unwrap();
+            match rest.rsplit_once(':') {
+                Some((p, n)) if n.chars().all(|c| c.is_ascii_digit()) => {
+                    serde_json::json!({"kind": kind, "path": p, "line": n.parse::<u64>().unwrap()})
+                }
+                _ => serde_json::json!({"kind": kind, "path": rest, "line": null}),
+            }
+        })
+        .collect();
+    assert_eq!(expected.len(), 8, "text: {text}");
+    let out = run(&["src/a.rs", "--json"]).success();
+    let json = stdout_of(out);
+    let array: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(array, serde_json::Value::Array(expected));
+    assert_eq!(json.lines().count(), 1, "one array: {json}");
+    assert_eq!(
+        array[0],
+        serde_json::json!({"kind": "dependent", "path": "src/b.rs", "line": null})
+    );
+    assert_eq!(
+        array[5],
+        serde_json::json!({"kind": "unit", "path": "src/c.rs", "line": 3})
+    );
+
+    // Nothing to print: the message, exit 1, nothing on standard output.
+    let out = run(&["./src/e.rs", "src/f.rs", "--json"]).code(1);
+    let err = stderr_of(&out);
+    assert!(
+        err.contains("stapel: nothing depends on ./src/e.rs src/f.rs\n"),
+        "stderr: {err}"
+    );
+    assert_eq!(stdout_of(out), "");
+
+    // A missing library: `[]` and exit 2.
+    for folder in std::fs::read_dir(dir.join(".git/stapel/grammars")).unwrap() {
+        let folder = folder.unwrap().path();
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let entry = entry.unwrap().path();
+            let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+            if name.starts_with("rust-") && name.ends_with(".json") {
+                std::fs::remove_file(entry).unwrap();
+            }
+        }
+    }
+    let out = run(&["src/a.rs", "--json"]).code(2);
+    let err = stderr_of(&out);
+    assert!(
+        err.contains("stapel: no grammar library for rust: run stapel grammar build"),
+        "stderr: {err}"
+    );
+    assert_eq!(stdout_of(out).trim_end(), "[]");
+}
+
+#[test]
 fn impact_bare_refused() {
     let work = git_repo();
     std::fs::write(work.path().join("a.rs"), "fn alpha() {}\n").unwrap();
