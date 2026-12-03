@@ -343,8 +343,74 @@ fn is_test_module(node: tree_sitter::Node, source: &[u8]) -> bool {
     false
 }
 
-/// Walks the tree for module declarations, `use` leaves and paths in code; a macro's token tree is
-/// not entered.
+/// Collects the paths of two or more segments in the token tree of a macro invocation. A run after `$`
+/// or `::` gives no path.
+fn token_tree_paths(
+    node: tree_sitter::Node,
+    source: &[u8],
+    chain: &[String],
+    out: &mut Vec<ModuleItem>,
+) {
+    fn flush(
+        run: &mut Vec<String>,
+        line: usize,
+        poisoned: bool,
+        chain: &[String],
+        out: &mut Vec<ModuleItem>,
+    ) {
+        if !poisoned && run.len() >= 2 {
+            out.push(ModuleItem {
+                line,
+                kind: "path",
+                chain: chain.to_vec(),
+                path: run.join("::"),
+                test: false,
+            });
+        }
+        run.clear();
+    }
+    let mut run: Vec<String> = Vec::new();
+    let mut line = 0;
+    let mut poisoned = false;
+    let mut after_sep = false;
+    let mut prev = "";
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        let kind = child.kind();
+        match kind {
+            "identifier" | "self" | "super" | "crate" => {
+                if after_sep && !run.is_empty() {
+                    run.push(text(child, source));
+                } else {
+                    flush(&mut run, line, poisoned, chain, out);
+                    poisoned = prev == "$" || after_sep;
+                    line = child.start_position().row + 1;
+                    run.push(text(child, source));
+                }
+                after_sep = false;
+            }
+            "::" => {
+                after_sep = true;
+            }
+            "token_tree" => {
+                flush(&mut run, line, poisoned, chain, out);
+                poisoned = false;
+                after_sep = false;
+                token_tree_paths(child, source, chain, out);
+            }
+            _ => {
+                flush(&mut run, line, poisoned, chain, out);
+                poisoned = false;
+                after_sep = false;
+            }
+        }
+        prev = kind;
+    }
+    flush(&mut run, line, poisoned, chain, out);
+}
+
+/// Walks the tree for module declarations, `use` leaves and paths in code, and in the token trees of
+/// macro invocations; attributes and `macro_rules!` bodies are not entered.
 fn walk_modules(
     node: tree_sitter::Node,
     source: &[u8],
@@ -354,6 +420,17 @@ fn walk_modules(
     let line = node.start_position().row + 1;
     match node.kind() {
         "token_tree" | "visibility_modifier" => return,
+        "macro_invocation" => {
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if child.kind() == "token_tree" {
+                    token_tree_paths(child, source, chain, out);
+                } else {
+                    walk_modules(child, source, chain, out);
+                }
+            }
+            return;
+        }
         "use_declaration" => {
             if let Some(argument) = node.child_by_field_name("argument") {
                 let mut leaves = Vec::new();
