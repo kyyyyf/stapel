@@ -1,0 +1,215 @@
+//! STP-49: `stapel q tests PATH`. The library comes from the dev-dependency `stapel-grammar-rust`; a fake
+//! `cargo` on `PATH` copies it where `stapel grammar build` looks, so no test runs a nested cargo build
+//! (STP-4).
+
+mod common;
+
+use common::{git_repo, stapel};
+use std::path::{Path, PathBuf};
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+/// target folder of the build; returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{lib}' \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         exit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn build_grammar(dir: &Path, path: &str, home: &Path) {
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", path)
+        .env("HOME", home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+fn stdout_of(out: assert_cmd::assert::Assert) -> String {
+    String::from_utf8(out.get_output().stdout.clone()).unwrap()
+}
+
+/// The package of the fixtures: `src/a.rs` with an inline test module at line 5 and a test module file,
+/// `src/b.rs` with two inline test modules, `src/c.rs` with a test module that has no file.
+fn unit_fixture(dir: &Path) {
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "mod a;\nmod b;\nmod c;\n");
+    write(
+        dir,
+        "src/a.rs",
+        "pub fn f() {}\n\n// note\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n\n#[cfg(test)]\nmod more;\n",
+    );
+    write(dir, "src/a/more.rs", "fn m() {}\n");
+    write(
+        dir,
+        "src/b.rs",
+        "pub fn g() {}\n#[cfg(test)]\nmod one {}\n#[cfg(test)]\nmod two {}\n",
+    );
+    write(dir, "src/c.rs", "pub fn h() {}\n#[cfg(test)]\nmod gone;\n");
+}
+
+#[test]
+fn unit_tests() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    unit_fixture(dir);
+    build_grammar(dir, &path, &home);
+
+    let query = |from: &Path, file: &str| {
+        stapel(from)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+    };
+    let out = query(dir, "src/a.rs").success();
+    assert_eq!(stdout_of(out), "unit src/a.rs:5\nunit src/a/more.rs\n");
+
+    // The same from a subfolder: paths stay relative to the top of the tree.
+    let out = query(&dir.join("src"), "a.rs").success();
+    assert_eq!(stdout_of(out), "unit src/a.rs:5\nunit src/a/more.rs\n");
+
+    let out = query(dir, "src/b.rs").success();
+    assert_eq!(stdout_of(out), "unit src/b.rs:3\nunit src/b.rs:5\n");
+
+    // A test module with no file is nothing.
+    let out = query(dir, "src/c.rs").code(1);
+    assert_eq!(stdout_of(out), "");
+}
+
+#[test]
+fn old_index_rebuilt() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "mod a;\n");
+    write(dir, "src/a.rs", "#[cfg(test)]\nmod more;\n");
+    write(dir, "src/a/more.rs", "fn m() {}\n");
+    build_grammar(dir, &path, &home);
+    stapel(dir)
+        .arg("index")
+        .env("HOME", &home)
+        .assert()
+        .success();
+
+    // Make the index of the stapel before this ticket: the old extractor number, rows of four
+    // elements, no mention tokens.
+    let file = dir.join(".stapel/index/index.json");
+    let mut document: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    document["extractor"] = serde_json::json!(4);
+    for (_, entry) in document["files"].as_object_mut().unwrap() {
+        entry.as_object_mut().unwrap().remove("mentions");
+        for row in entry["modules"].as_array_mut().unwrap() {
+            row.as_array_mut().unwrap().truncate(4);
+        }
+    }
+    std::fs::write(&file, serde_json::to_string(&document).unwrap()).unwrap();
+
+    let out = stapel(dir)
+        .args(["q", "tests", "src/a.rs"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(err.contains("index: 3 parsed"), "stderr: {err}");
+    assert_eq!(stdout_of(out), "unit src/a/more.rs\n");
+
+    // Stored again with the new fields.
+    let document: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_ne!(document["extractor"], serde_json::json!(4));
+    assert!(document["files"]["src/a.rs"]["mentions"].is_array());
+    assert_eq!(document["files"]["src/a.rs"]["modules"][0][4], true);
+}
+
+#[test]
+fn tests_bare_refused() {
+    let work = git_repo();
+    std::fs::write(work.path().join("a.rs"), "fn alpha() {}\n").unwrap();
+    git(work.path(), &["add", "a.rs"]);
+    git(
+        work.path(),
+        &["-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one"],
+    );
+    let holder = common::bare_dir();
+    let bare = holder.path().join("bare.git");
+    git(
+        holder.path(),
+        &["clone", "-q", "--bare", work.path().to_str().unwrap(), "bare.git"],
+    );
+    let home = holder.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let git_dir = work.path().join(".git");
+    for folder in [&bare, &git_dir] {
+        let out = stapel(folder)
+            .args(["q", "tests", "x.rs"])
+            .env("HOME", &home)
+            .assert()
+            .code(1);
+        let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(
+            err.contains("stapel: not a git working tree\n"),
+            "{folder:?}, stderr: {err}"
+        );
+        assert_eq!(stdout_of(out), "", "{folder:?}");
+    }
+}
