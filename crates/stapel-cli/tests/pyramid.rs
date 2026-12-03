@@ -354,3 +354,125 @@ fn tests_found() {
         "stderr: {stderr}"
     );
 }
+
+/// The `--list` entries `path:line name` of the tests of `level`, sorted.
+fn at_level(lines: &[String], level: &str) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .iter()
+        .filter(|l| l.starts_with(&format!("{level} ")))
+        .map(|l| {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            format!("{} {}", words[words.len() - 2], words[words.len() - 1])
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn levels_of_cargo_rules() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "pub mod cli;\npub fn f() {}\n");
+    let cli = |name: &str| {
+        format!("pub fn run() {{ let _ = env!(\"CARGO_BIN_EXE_{name}\"); }}\n#[test]\nfn u() {{}}\n")
+    };
+    write(dir, "src/cli.rs", &cli("pkg"));
+    write(dir, "tests/s.rs", "mod common;\n#[test]\nfn s() {}\n");
+    write(
+        dir,
+        "tests/common/mod.rs",
+        "pub fn c() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n",
+    );
+    write(dir, "tests/r.rs", "#[test]\nfn r() { pkg::cli::run(); }\n");
+    write(dir, "tests/l.rs", "#[test]\nfn l() { pkg::f(); }\n");
+    write(
+        dir,
+        "tool/Cargo.toml",
+        "[package]\nname = \"tool\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "tool/src/main.rs", "fn main() {}\n");
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(at_level(&lines, "unit"), ["src/cli.rs:3 u"], "{lines:?}");
+    assert_eq!(
+        at_level(&lines, "system"),
+        ["tests/r.rs:2 r", "tests/s.rs:3 s"],
+        "{lines:?}"
+    );
+    assert_eq!(at_level(&lines, "library-api"), ["tests/l.rs:2 l"], "{lines:?}");
+    for want in ["level system 2", "level library-api 1", "level e2e 0"] {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    }
+
+    // The mention names a binary of another package of the workspace, or no binary: library-api.
+    for other in ["tool", "none"] {
+        write(
+            dir,
+            "tests/common/mod.rs",
+            &format!("pub fn c() {{ let _ = env!(\"CARGO_BIN_EXE_{other}\"); }}\n"),
+        );
+        write(dir, "src/cli.rs", &cli(other));
+        let lines = report(dir, &home, &["--list"]);
+        assert_eq!(
+            at_level(&lines, "system"),
+            Vec::<String>::new(),
+            "{other}: {lines:?}"
+        );
+        assert_eq!(
+            at_level(&lines, "library-api"),
+            ["tests/l.rs:2 l", "tests/r.rs:2 r", "tests/s.rs:3 s"],
+            "{other}: {lines:?}"
+        );
+        assert_eq!(at_level(&lines, "unit"), ["src/cli.rs:3 u"], "{other}: {lines:?}");
+    }
+}
+
+#[test]
+fn shared_module_file() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(
+        dir,
+        "tests/a.rs",
+        "mod common;\nfn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n",
+    );
+    write(dir, "tests/b.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "#[test]\nfn shared() {}\n");
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(
+        at_level(&lines, "system"),
+        ["tests/common/mod.rs:2 shared"],
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.ends_with(" shared")).count(),
+        1,
+        "{lines:?}"
+    );
+}
