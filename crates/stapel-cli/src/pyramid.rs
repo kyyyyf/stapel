@@ -4,15 +4,20 @@ use crate::fail::Fail;
 use crate::index::FoundTest;
 use crate::test_kinds::{self, Rule};
 
-/// Whether the conditions of `rule` hold for `test`. Until the later steps the conditions of the
-/// techniques never hold.
+/// Whether the conditions of `rule` hold for `test`; all of them must.
 fn holds(rule: &Rule, test: &FoundTest) -> bool {
     let c = &rule.conditions;
     c.place.is_none_or(|place| place == test.place)
         && c.binary_mention.is_none_or(|want| want == test.binary_mention)
-        && c.in_macro.is_none()
-        && c.call_prefix.is_none()
-        && c.string_contains.is_none()
+        && c.in_macro.as_ref().is_none_or(|m| test.macros.contains(m))
+        && c
+            .call_prefix
+            .as_ref()
+            .is_none_or(|p| test.calls.iter().any(|call| call.starts_with(p.as_str())))
+        && c
+            .string_contains
+            .as_ref()
+            .is_none_or(|s| test.strings.iter().any(|lit| lit.contains(s.as_str())))
 }
 
 /// The level of `test`: the first level rule that holds, in file order.
@@ -28,15 +33,22 @@ pub fn run(list: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
-    let levelled: Vec<(&FoundTest, Option<&str>)> = tests
+    let levelled: Vec<(&FoundTest, Option<&str>, Option<&str>)> = tests
         .iter()
-        .map(|test| (test, level_of(&kinds.level_rules, test)))
+        .map(|test| {
+            (
+                test,
+                level_of(&kinds.level_rules, test),
+                level_of(&kinds.technique_rules, test),
+            )
+        })
         .collect();
     if list {
-        for (test, level) in &levelled {
+        for (test, level, technique) in &levelled {
             println!(
-                "{} - {}:{} {}",
+                "{} {} {}:{} {}",
                 level.unwrap_or("-"),
+                technique.unwrap_or("-"),
                 test.path,
                 test.line,
                 test.name
@@ -46,14 +58,18 @@ pub fn run(list: bool) -> Result<(), Fail> {
     for level in &kinds.levels {
         let count = levelled
             .iter()
-            .filter(|(_, l)| *l == Some(level.as_str()))
+            .filter(|(_, l, _)| *l == Some(level.as_str()))
             .count();
         println!("level {level} {count}");
     }
     for technique in &kinds.techniques {
-        println!("technique {technique} 0");
+        let count = levelled
+            .iter()
+            .filter(|(_, _, t)| *t == Some(technique.as_str()))
+            .count();
+        println!("technique {technique} {count}");
     }
-    println!("no-level {}", levelled.iter().filter(|(_, l)| l.is_none()).count());
-    println!("no-technique {}", tests.len());
+    println!("no-level {}", levelled.iter().filter(|(_, l, _)| l.is_none()).count());
+    println!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
     Ok(())
 }

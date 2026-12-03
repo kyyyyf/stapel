@@ -339,6 +339,109 @@ pub fn test_functions(src: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// A test function with what `stapel pyramid` reads of it (STP-51).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestDetail {
+    pub name: String,
+    /// The line of its `fn`, counted from 1.
+    pub line: usize,
+    /// The names of the macros `name! { … }` whose block holds the test.
+    pub macros: Vec<String>,
+    /// The names that the test calls: a word followed by `(` or by `::<…>(`.
+    pub calls: Vec<String>,
+    /// The string literals of the test, as written (quotes and prefix included).
+    pub strings: Vec<String>,
+}
+
+/// The index after the `>` that closes the `<` at `open`, if the angle brackets are balanced.
+fn close_angle(tokens: &[Token], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (k, t) in tokens.iter().enumerate().skip(open) {
+        if is(t, '<') {
+            depth += 1;
+        } else if is(t, '>') {
+            depth -= 1;
+            if depth == 0 {
+                return Some(k + 1);
+            }
+        } else if is(t, ';') || is(t, '{') || is(t, '}') {
+            return None;
+        }
+    }
+    None
+}
+
+/// The test functions of a file with their lines and their facts, in file order; tests inside inline
+/// modules count.
+pub fn test_details(src: &str) -> Vec<TestDetail> {
+    let tokens = lex(src);
+    // The token ranges of the blocks `name! { … }`.
+    let mut blocks: Vec<(String, usize, usize)> = Vec::new();
+    for i in 0..tokens.len() {
+        if tokens[i].kind == Kind::Word
+            && tokens.get(i + 1).is_some_and(|t| is(t, '!'))
+            && tokens.get(i + 2).is_some_and(|t| is(t, '{'))
+        {
+            blocks.push((tokens[i].text.clone(), i + 2, close_brace(&tokens, i + 2)));
+        }
+    }
+    let mut ranges = Vec::new();
+    scan(&tokens, 0, tokens.len(), true, true, &mut ranges);
+    let mut newlines = Vec::new();
+    for (i, ch) in src.chars().enumerate() {
+        if ch == '\n' {
+            newlines.push(i);
+        }
+    }
+    ranges
+        .into_iter()
+        .filter(|(_, a, b)| a < b)
+        .map(|(name, a, b)| {
+            let at = tokens[a..b]
+                .iter()
+                .find(|t| t.kind == Kind::Word && t.text == "fn")
+                .map_or(tokens[a].start, |t| t.start);
+            let mut macros: Vec<String> = Vec::new();
+            for (m, open, close) in &blocks {
+                if *open < a && b <= *close && !macros.contains(m) {
+                    macros.push(m.clone());
+                }
+            }
+            let mut calls = Vec::new();
+            let mut strings = Vec::new();
+            for k in a..b {
+                let t = &tokens[k];
+                if t.kind == Kind::Literal && (t.text.contains('"')) {
+                    strings.push(t.text.clone());
+                } else if t.kind == Kind::Word {
+                    let next = k + 1;
+                    let called = if tokens.get(next).is_some_and(|t| is(t, '(')) {
+                        true
+                    } else if tokens.get(next).is_some_and(|t| is(t, ':'))
+                        && tokens.get(next + 1).is_some_and(|t| is(t, ':'))
+                        && tokens.get(next + 2).is_some_and(|t| is(t, '<'))
+                    {
+                        close_angle(&tokens, next + 2)
+                            .is_some_and(|e| tokens.get(e).is_some_and(|t| is(t, '(')))
+                    } else {
+                        false
+                    };
+                    if called {
+                        calls.push(t.text.clone());
+                    }
+                }
+            }
+            TestDetail {
+                name,
+                line: newlines.partition_point(|n| *n < at) + 1,
+                macros,
+                calls,
+                strings,
+            }
+        })
+        .collect()
+}
+
 /// The test functions of a file, in file order, as (name, line of its `fn` counted from 1).
 pub fn test_function_lines(src: &str) -> Vec<(String, usize)> {
     let tokens = lex(src);

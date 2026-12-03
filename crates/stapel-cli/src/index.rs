@@ -538,6 +538,10 @@ pub(crate) struct FoundTest {
     pub place: crate::test_kinds::Place,
     /// Whether the test root that owns the file has a binary mention (always false in `src`).
     pub binary_mention: bool,
+    /// The macros whose block holds the test (`proptest`), the names it calls and its string literals.
+    pub macros: Vec<String>,
+    pub calls: Vec<String>,
+    pub strings: Vec<String>,
 }
 
 /// The tests of the compiled files of the tree at `top`, in path and line order. A file in the module
@@ -593,13 +597,16 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         let Ok(source) = std::fs::read_to_string(top.join(&file)) else {
             continue;
         };
-        for (name, line) in stapel_core::rust_tests::test_function_lines(&source) {
+        for detail in stapel_core::rust_tests::test_details(&source) {
             found.push(FoundTest {
                 path: file.clone(),
-                line,
-                name,
+                line: detail.line,
+                name: detail.name,
                 place,
                 binary_mention,
+                macros: detail.macros,
+                calls: detail.calls,
+                strings: detail.strings,
             });
         }
     }
