@@ -716,6 +716,63 @@ fn bin_folder_main() {
 }
 
 #[test]
+fn bin_helper_files() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = git_repo();
+    let dir = repo.path();
+    let manifest = |name: &str, table: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{table}")
+    };
+    // A binary in a bin folder: the helper beside its root is in its reach.
+    write(dir, "p/Cargo.toml", &manifest("pkg-p", ""));
+    write(
+        dir,
+        "p/src/bin/tool/main.rs",
+        "mod helper;\nfn main() { helper::h(); }\n",
+    );
+    write(dir, "p/src/bin/tool/helper.rs", "pub fn h() {}\n");
+    write(
+        dir,
+        "p/tests/t.rs",
+        "fn t() { let _ = env!(\"CARGO_BIN_EXE_tool\"); }\n",
+    );
+    // A `[[bin]]` root at `cli/src/main.rs`.
+    write(
+        dir,
+        "cli/Cargo.toml",
+        &manifest(
+            "pkg-cli",
+            "\n[[bin]]\nname = \"tool2\"\npath = \"src/main.rs\"\n",
+        ),
+    );
+    write(
+        dir,
+        "cli/src/main.rs",
+        "mod helper;\nfn main() { helper::h(); }\n",
+    );
+    write(dir, "cli/src/helper.rs", "pub fn h() {}\n");
+    write(
+        dir,
+        "cli/tests/a.rs",
+        "fn a() { let _ = env!(\"CARGO_BIN_EXE_tool2\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    let query = |file: &str| {
+        stapel(dir)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+    };
+    let out = query("p/src/bin/tool/helper.rs").success();
+    assert_eq!(stdout_of(out), "system p/tests/t.rs\n");
+    let out = query("cli/src/helper.rs").success();
+    assert_eq!(stdout_of(out), "system cli/tests/a.rs\n");
+}
+
+#[test]
 fn help_names_kinds() {
     let work = git_repo();
     let help = |command: &str| {
