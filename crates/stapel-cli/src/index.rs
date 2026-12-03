@@ -637,6 +637,20 @@ fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     lines
 }
 
+/// The tests of a file named by PATH: its tests, and for a file of test code the `unit` line of the test
+/// module file above it.
+fn path_test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+    let mut lines = test_lines(built, rel);
+    for modules in built.test_modules.values() {
+        for module in modules {
+            if built.module_tree(module).contains(rel) {
+                lines.push((module.clone(), None, 0));
+            }
+        }
+    }
+    lines
+}
+
 /// Whether the test code of `file` (its test edges and those of the files of its test modules) reaches a
 /// file of `set`.
 fn test_code_reaches(built: &Built, file: &str, set: &std::collections::BTreeSet<String>) -> bool {
@@ -702,7 +716,10 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
         .collect();
     // The files with a test line and no line: test roots and test module files.
     let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
-    for file in set.iter().chain(reaching.iter().map(|f| *f)) {
+    for file in &set {
+        tests.extend(path_test_lines(&built, file));
+    }
+    for file in &reaching {
         tests.extend(test_lines(&built, file));
     }
     // A file whose test code reaches the set, though its code does not: only its `unit` lines.
@@ -775,7 +792,7 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     if !built.stored.contains_key(&rel) {
         return Err(not_indexed());
     }
-    let mut lines = test_lines(&built, &rel);
+    let mut lines = path_test_lines(&built, &rel);
     lines.sort();
     lines.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
     let lines: Vec<(String, Option<u64>, &str)> = lines
