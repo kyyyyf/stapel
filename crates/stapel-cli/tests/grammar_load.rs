@@ -298,16 +298,43 @@ mod r;
 #[test]
 fn adapter_table_is_data() {
     let table = stapel_index::adapters();
-    assert_eq!(table.len(), 1);
+    assert_eq!(table.len(), 3);
+    let queries = Path::new(env!("CARGO_MANIFEST_DIR")).join("../stapel-index/queries");
     let adapter = &table[0];
     assert_eq!(adapter.language, "rust");
     assert_eq!(adapter.extensions, ["rs"]);
     assert_eq!(adapter.library, "rust");
-    let file = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../stapel-index/queries/rust.scm"),
-    )
-    .unwrap();
-    assert_eq!(adapter.query, file);
+    assert_eq!(adapter.symbol, "stapel_grammar_language");
+    assert_eq!(
+        adapter.query,
+        std::fs::read_to_string(queries.join("rust.scm")).unwrap()
+    );
+
+    let typescript = std::fs::read_to_string(queries.join("typescript.scm")).unwrap();
+    let rows: [(&str, &[&str], &str); 2] = [
+        ("typescript", &["ts", "mts", "cts"], "stapel_grammar_typescript"),
+        ("tsx", &["tsx", "js", "jsx", "mjs", "cjs"], "stapel_grammar_tsx"),
+    ];
+    // The library cargo builds next to the test executable, for the dev-dependency.
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_typescript.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    for (adapter, (language, extensions, symbol)) in table[1..].iter().zip(rows) {
+        assert_eq!(adapter.language, language);
+        assert_eq!(adapter.extensions, extensions);
+        assert_eq!(adapter.library, "typescript");
+        assert_eq!(adapter.symbol, symbol);
+        assert_eq!(adapter.query, typescript);
+        let opened = stapel_index::Library::open_symbol(&library, adapter.symbol)
+            .expect("the library loads");
+        stapel_index::Grammar::new(adapter, &opened)
+            .unwrap_or_else(|e| panic!("the query compiles against {language}: {e}"));
+    }
 }
 
 #[test]
