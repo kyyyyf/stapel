@@ -99,3 +99,46 @@ fn old_index_rebuilt() {
         "stdout: {stdout}"
     );
 }
+
+#[test]
+fn mentions_of_module_tree() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "mod used;\nfn main() { used::f(); }\n");
+    write(dir, "src/used.rs", "pub fn f() {}\n");
+    // The root declares `mod common;` and calls nothing in it; the module file holds the mention.
+    write(dir, "tests/h.rs", "mod common;\n");
+    write(
+        dir,
+        "tests/common/mod.rs",
+        "pub const B: &str = env!(\"CARGO_BIN_EXE_pkg\");\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    for file in ["src/main.rs", "src/used.rs"] {
+        let out = stapel(dir)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+            .success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        assert!(
+            stdout.lines().any(|l| l == "system tests/h.rs"),
+            "{file}: {stdout}"
+        );
+    }
+}
