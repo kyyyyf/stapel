@@ -206,6 +206,16 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   by hand takes about 11 minutes (STP-45 CK2-1); the ticket first finds where the time goes, then removes
   the cause, so that a full check of a ticket fits well inside `[check] timeout_secs` without a check at
   the level `steps` first.
+- 5.2f the narrower reach of `stapel q tests` and `stapel q impact` (ledger 2026-12-03; taken next, after
+  ticket 3 of 5.2 (STP-49) and before its ticket 4): the reach follows every stored edge, so a path to a
+  crate root fans out through its `mod` edges to the whole crate and the code of `#[cfg(test)]` modules
+  counts as part of a binary (STP-49 stand: 60 `system` of 66 lines for `crates/stapel-core/src/time.rs`;
+  findings XR1-2, SR2-3, CR1-7). The ticket first measures what each change removes and what it loses on
+  this repository, then: (A) leaves edges of test modules out of the reach of test roots, binaries and
+  dependents; (B) makes `use` and path edges, not `mod` edges, the dependency of `test`, `system` and
+  `dependent`; (SR1-11 of STP-47) resolves paths inside a macro's token tree, so that B loses no call made
+  only inside `say!`, `format!` or `assert_eq!`. Candidates of the same code: `cargo_bin(env!("CARGO_PKG_NAME"))`
+  (XR1-7) and `#[path]` on test modules (XR2-4).
 - 5.2b the guards folder checks after STP-43 (ledger 2026-11-25; taken after 5.2 and before 5.3):
   - 5.2b-1 the work folders that `[guards] dir` must not name include `scripts`, `tools`, `pkg`, `cmd`,
     `internal` and `include`, because a guards folder named so loads and then denies builder writes
