@@ -650,6 +650,19 @@ pub fn impact(given: &[String]) -> Result<(), Fail> {
     for file in dependents {
         say!("dependent {file}");
     }
+    // Each path and line once with its first kind (`unit` before `test` before `system`), in path and
+    // line order.
+    tests.sort_by(|a, b| (a.2, &a.0, a.1).cmp(&(b.2, &b.0, b.1)));
+    let mut seen = std::collections::BTreeSet::new();
+    tests.retain(|(path, line, _)| seen.insert((path.clone(), *line)));
+    tests.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    for (path, line, rank) in tests {
+        let kind = ["unit", "test", "system"][rank as usize];
+        match line {
+            Some(line) => say!("{kind} {path}:{line}"),
+            None => say!("{kind} {path}"),
+        }
+    }
     Ok(())
 }
 
