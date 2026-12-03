@@ -391,8 +391,9 @@ fn path_modules() {
     write(
         dir,
         "src/x.rs",
-        "#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod tests;\n#[path = \"impl/y.rs\"]\nmod y;\nfn x() { y::f(); }\n",
+        "#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod tests;\n#[path = \"impl/y.rs\"]\nmod y;\n#[path = \"/impl/q.rs\"]\nmod q;\nfn x() { y::f(); q::f(); }\n",
     );
+    write(dir, "src/impl/q.rs", "pub fn f() {}\n");
     write(dir, "src/x_tests.rs", "fn t() {}\n");
     write(
         dir,
@@ -424,6 +425,9 @@ fn path_modules() {
         let out = query(command, file);
         assert!(out.lines().any(|l| l == line), "{command} {file}: {out}");
     }
+    // An absolute literal names no module file.
+    let out = query("impact", "src/impl/q.rs");
+    assert!(!out.lines().any(|l| l == "dependent src/x.rs"), "{out}");
 }
 
 #[test]
