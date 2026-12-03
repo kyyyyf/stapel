@@ -304,3 +304,67 @@ fn test_code_edges() {
         assert!(!tests.lines().any(|l| l.contains(file)), "{file}: {tests}");
     }
 }
+
+#[test]
+fn test_code_paths() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub mod f;\nmod g;\nmod h;\nmod k;\nmod s;\n");
+    write(dir, "src/s.rs", "pub fn k() {}\n");
+    write(
+        dir,
+        "src/f.rs",
+        "pub fn f() {}\n#[cfg(test)]\nmod tests { use crate::s; }\n",
+    );
+    write(dir, "src/g.rs", "pub fn g() {}\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/g/t.rs", "use crate::s::k;\n");
+    write(dir, "src/h.rs", "pub fn h() {}\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/h/t.rs", "mod deep;\n");
+    write(dir, "src/h/t/deep.rs", "use crate::s;\n");
+    write(
+        dir,
+        "src/k.rs",
+        "use crate::s;\n#[cfg(test)]\nmod tests { use crate::s; }\n",
+    );
+    write(dir, "tests/r.rs", "use pkg::f;\n");
+    write(dir, "tests/u.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "pub fn c() {}\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let query = |command: &str, file: &str| {
+        let out = stapel(dir)
+            .args(["q", command, file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for (file, line) in [
+        ("tests/common/mod.rs", "test tests/u.rs"),
+        ("src/g/t.rs", "unit src/g/t.rs"),
+        ("src/h/t/deep.rs", "unit src/h/t.rs"),
+    ] {
+        for command in ["tests", "impact"] {
+            let out = query(command, file);
+            assert!(out.lines().any(|l| l == line), "{command} {file}: {out}");
+            assert!(
+                !out.lines().any(|l| l == "dependent tests/u.rs"),
+                "{command} {file}: {out}"
+            );
+        }
+    }
+}
