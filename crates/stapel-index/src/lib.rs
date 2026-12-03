@@ -22,7 +22,58 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 4;
+pub const EXTRACTOR: u32 = 5;
+
+/// The mention tokens of a file's bytes: the longest run of letters, digits, `_` and `-` after each
+/// `CARGO_BIN_EXE_`, and the string between the quotes after each `cargo_bin(` and `cargo_bin!(`
+/// followed by white space or none and `"`. In source order, with repeats removed.
+pub fn mention_tokens(source: &[u8]) -> Vec<String> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let find_all = |needle: &[u8]| -> Vec<usize> {
+        let mut at = Vec::new();
+        if source.len() >= needle.len() {
+            for i in 0..=source.len() - needle.len() {
+                if &source[i..i + needle.len()] == needle {
+                    at.push(i + needle.len());
+                }
+            }
+        }
+        at
+    };
+    for start in find_all(b"CARGO_BIN_EXE_") {
+        let run: Vec<u8> = source[start..]
+            .iter()
+            .copied()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
+            .collect();
+        if !run.is_empty() {
+            found.push((start, String::from_utf8_lossy(&run).into_owned()));
+        }
+    }
+    for needle in [&b"cargo_bin("[..], &b"cargo_bin!("[..]] {
+        for start in find_all(needle) {
+            let mut i = start;
+            while i < source.len() && matches!(source[i], b' ' | b'\t' | b'\n' | b'\r') {
+                i += 1;
+            }
+            if source.get(i) != Some(&b'"') {
+                continue;
+            }
+            let rest = &source[i + 1..];
+            if let Some(end) = rest.iter().position(|b| *b == b'"') {
+                found.push((start, String::from_utf8_lossy(&rest[..end]).into_owned()));
+            }
+        }
+    }
+    found.sort_by_key(|(at, _)| *at);
+    let mut out: Vec<String> = Vec::new();
+    for (_, token) in found {
+        if !out.contains(&token) {
+            out.push(token);
+        }
+    }
+    out
+}
 
 /// The adapter table: a language is one entry here.
 pub fn adapters() -> &'static [Adapter] {

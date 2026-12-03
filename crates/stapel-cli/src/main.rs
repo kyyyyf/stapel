@@ -61,6 +61,11 @@ enum QueryCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Print `unit <path>:<line>` or `unit <path>` for each unit test of the Rust file PATH.
+    Tests {
+        /// A Rust file, relative to the current folder.
+        path: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -479,6 +484,7 @@ fn main() -> ExitCode {
         Command::Q(QueryCommand::Refs { name, json }) => {
             return fail::finish(index::refs(&name, json))
         }
+        Command::Q(QueryCommand::Tests { path }) => return fail::finish(index::tests(&path)),
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),
         Command::Brief { key, step } => return fail::finish(brief::run(&key, &step)),
         Command::Depends { key } => return fail::finish(depends::run(key.as_deref())),

@@ -111,7 +111,7 @@ fn module_item(row: &serde_json::Value) -> Option<stapel_index::ModuleItem> {
             .filter_map(|c| c.as_str().map(str::to_string))
             .collect(),
         path: row[3].as_str()?.to_string(),
-        test: false,
+        test: row[4].as_bool().unwrap_or(false),
     })
 }
 
@@ -122,6 +122,8 @@ struct Built {
     erroneous: usize,
     stored: serde_json::Map<String, serde_json::Value>,
     library: Option<Library>,
+    /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
+    test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// Files parsed in this run, and files of the old index that left the list.
     parsed: usize,
     removed: usize,
@@ -283,12 +285,13 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 lines.push(*line);
             }
         }
-        // The module items as `[line, kind, chain, path]`, for the import graph.
+        // The module items as `[line, kind, chain, path, test]`, for the import graph and the tests.
         let modules: Vec<serde_json::Value> = found
             .modules
             .iter()
-            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path]))
+            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path, m.test]))
             .collect();
+        let mentions = stapel_index::mention_tokens(&source);
         stored.insert(
             file.clone(),
             serde_json::json!({
@@ -297,6 +300,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "definitions": definitions,
                 "references": references,
                 "modules": modules,
+                "mentions": mentions,
             }),
         );
     }
@@ -324,6 +328,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         })
         .collect();
     let graph = stapel_index::graph::imports(&items, &manifests);
+    let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
     for (path, targets) in graph {
         if let Some(entry) = stored.get_mut(&path) {
             entry["imports"] = serde_json::json!(targets);
@@ -358,6 +363,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         erroneous,
         stored,
         library,
+        test_modules,
         parsed: parsed_now,
         removed,
     })
@@ -472,6 +478,61 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
     built.library_failure()?;
     if found == 0 {
         return Err(Fail::failed(format!("no reference to {name}")));
+    }
+    Ok(())
+}
+
+/// PATH resolved against the current folder to a path relative to the top of the tree, `.` and `..`
+/// folded; none when it leaves the tree.
+fn top_relative(top: &Path, given: &str) -> Option<String> {
+    let top = std::fs::canonicalize(top).ok()?;
+    let start = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let joined = start.join(given);
+    let mut parts: Vec<std::ffi::OsString> = Vec::new();
+    for part in joined.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                parts.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => parts.push(other.as_os_str().to_os_string()),
+        }
+    }
+    let folded: PathBuf = parts.iter().collect();
+    let rel = folded.strip_prefix(&top).ok()?;
+    Some(rel.to_str()?.to_string())
+}
+
+/// `stapel q tests PATH`: the unit tests of PATH, one line `unit <path>:<line>` or `unit <path>`.
+pub fn tests(given: &str) -> Result<(), Fail> {
+    let top = toplevel()?;
+    let built = build(&top, true)?;
+    if built.parsed > 0 || built.removed > 0 {
+        warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    built.library_failure()?;
+    let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
+    let rel = top_relative(&top, given).ok_or_else(not_indexed)?;
+    let entry = built.stored.get(&rel).ok_or_else(not_indexed)?;
+    let mut lines: Vec<(String, Option<u64>)> = Vec::new();
+    for row in entry["modules"].as_array().into_iter().flatten() {
+        if row[1] == "inline" && row[4] == true {
+            lines.push((rel.clone(), row[0].as_u64()));
+        }
+    }
+    for file in built.test_modules.get(&rel).into_iter().flatten() {
+        lines.push((file.clone(), None));
+    }
+    lines.sort();
+    lines.dedup();
+    if lines.is_empty() {
+        return Err(Fail::failed(format!("no tests of {given}")));
+    }
+    for (path, line) in lines {
+        match line {
+            Some(line) => say!("unit {path}:{line}"),
+            None => say!("unit {path}"),
+        }
     }
     Ok(())
 }

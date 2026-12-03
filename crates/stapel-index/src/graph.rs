@@ -111,6 +111,28 @@ fn module_file(
         .find(|c| files.contains(c.as_str()))
 }
 
+/// The module file of each `#[cfg(test)] mod x;` of each file, by the file that declares it; a
+/// declaration with no file gives none.
+pub fn test_module_files(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    manifests: &BTreeMap<String, String>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
+    let roots = crate_roots(&files, &packages(manifests));
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (file, list) in items {
+        for item in list.iter().filter(|i| i.kind == "mod" && i.test) {
+            if let Some(target) =
+                module_file(&files, file, roots.contains(file), &item.chain, &item.path)
+                    .filter(|target| target != file)
+            {
+                out.entry(file.clone()).or_default().insert(target);
+            }
+        }
+    }
+    out
+}
+
 /// The files each file uses. `items` holds the module items of every indexed file, `manifests` the
 /// text of the `Cargo.toml` files of the tree. The walk of each crate root enters a file at most once.
 pub fn imports(
