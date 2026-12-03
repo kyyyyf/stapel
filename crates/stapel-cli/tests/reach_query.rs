@@ -368,3 +368,60 @@ fn test_code_paths() {
         }
     }
 }
+
+#[test]
+fn path_modules() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "mod x;\n#[path = \"other/z.rs\"]\nmod z;\n#[path = \"gone.rs\"]\nmod g;\n#[path = \"\"]\nmod e;\n#[path = \"../../../out.rs\"]\nmod o;\nfn l() { z::f(); }\n",
+    );
+    write(dir, "src/other/z.rs", "pub fn f() {}\n");
+    write(
+        dir,
+        "src/x.rs",
+        "#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod tests;\n#[path = \"impl/y.rs\"]\nmod y;\nfn x() { y::f(); }\n",
+    );
+    write(dir, "src/x_tests.rs", "fn t() {}\n");
+    write(
+        dir,
+        "src/impl/y.rs",
+        "pub mod w;\npub fn f() {}\nfn y() { w::k(); }\n",
+    );
+    write(dir, "src/impl/w.rs", "pub fn k() {}\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let query = |command: &str, file: &str| {
+        let out = stapel(dir)
+            .args(["q", command, file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for (command, file, line) in [
+        ("tests", "src/x.rs", "unit src/x_tests.rs"),
+        ("impact", "src/impl/y.rs", "dependent src/x.rs"),
+        ("impact", "src/impl/w.rs", "dependent src/impl/y.rs"),
+        ("impact", "src/other/z.rs", "dependent src/lib.rs"),
+    ] {
+        let out = query(command, file);
+        assert!(out.lines().any(|l| l == line), "{command} {file}: {out}");
+    }
+}
