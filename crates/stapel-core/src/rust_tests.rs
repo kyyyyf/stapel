@@ -325,6 +325,30 @@ pub fn test_functions(src: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The test functions of a file, in file order, as (name, line of its `fn` counted from 1).
+pub fn test_function_lines(src: &str) -> Vec<(String, usize)> {
+    let tokens = lex(src);
+    let mut ranges = Vec::new();
+    scan(&tokens, 0, tokens.len(), true, &mut ranges);
+    let mut newlines = Vec::new();
+    for (i, ch) in src.chars().enumerate() {
+        if ch == '\n' {
+            newlines.push(i);
+        }
+    }
+    ranges
+        .into_iter()
+        .filter(|(_, a, b)| a < b)
+        .map(|(name, a, b)| {
+            let at = tokens[a..b]
+                .iter()
+                .find(|t| t.kind == Kind::Word && t.text == "fn")
+                .map_or(tokens[a].start, |t| t.start);
+            (name, newlines.partition_point(|n| *n < at) + 1)
+        })
+        .collect()
+}
+
 /// The source text and name of each test function, byte for byte, in file order.
 fn test_spans(src: &str) -> Vec<(String, String, usize, usize)> {
     let c: Vec<char> = src.chars().collect();

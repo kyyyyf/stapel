@@ -515,6 +515,65 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     })
 }
 
+/// A test of a compiled file (STP-51): the file, the line of its `fn`, its name and its place.
+pub(crate) struct FoundTest {
+    pub path: String,
+    pub line: usize,
+    pub name: String,
+    pub place: crate::test_kinds::Place,
+}
+
+/// The tests of the compiled files of the tree at `top`, in path and line order. A file in the module
+/// tree of a library or binary crate root has the place `src`; else it has the place `tests` and belongs
+/// to the first test root, in path order, whose module tree holds it. The index is brought up to date
+/// first; a missing or refused grammar library is the refusal of `stapel q`.
+pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
+    use crate::test_kinds::Place;
+    let built = build(top, true)?;
+    built.library_failure()?;
+    let names: std::collections::BTreeSet<&str> = built.stored.keys().map(String::as_str).collect();
+    let mut places: std::collections::BTreeMap<String, Place> = Default::default();
+    for root in stapel_index::graph::crate_roots(&names, &built.package_dirs) {
+        let in_src = stapel_index::graph::package_dir(&root, &built.package_dirs).is_some_and(|dir| {
+            let rel = if dir.is_empty() {
+                root.as_str()
+            } else {
+                &root[dir.len() + 1..]
+            };
+            rel.starts_with("src/")
+        });
+        if in_src {
+            for file in built.module_tree(&root) {
+                places.insert(file, Place::Src);
+            }
+        }
+    }
+    for root in &built.test_roots {
+        for file in built.module_tree(root) {
+            places.entry(file).or_insert(Place::Tests);
+        }
+    }
+    let mut found = Vec::new();
+    for (file, place) in places {
+        if !built.stored.contains_key(&file) {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(top.join(&file)) else {
+            continue;
+        };
+        for (name, line) in stapel_core::rust_tests::test_function_lines(&source) {
+            found.push(FoundTest {
+                path: file.clone(),
+                line,
+                name,
+                place,
+            });
+        }
+    }
+    found.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    Ok(found)
+}
+
 /// `stapel index`: rebuilds the whole index and prints the counts.
 pub fn run() -> Result<(), Fail> {
     let top = toplevel()?;
