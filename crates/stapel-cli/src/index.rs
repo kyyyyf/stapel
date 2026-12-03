@@ -112,6 +112,7 @@ fn module_item(row: &serde_json::Value) -> Option<stapel_index::ModuleItem> {
             .collect(),
         path: row[3].as_str()?.to_string(),
         test: row[4].as_bool().unwrap_or(false),
+        file: row[5].as_str().map(str::to_string),
     })
 }
 
@@ -370,7 +371,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         let modules: Vec<serde_json::Value> = found
             .modules
             .iter()
-            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path, m.test]))
+            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path, m.test, m.file]))
             .collect();
         let mentions = stapel_index::mention_tokens(&source);
         stored.insert(

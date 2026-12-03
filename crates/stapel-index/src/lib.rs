@@ -128,6 +128,8 @@ pub struct ModuleItem {
     pub path: String,
     /// For `mod` and `inline`: the item carries `#[cfg(test)]`; else false.
     pub test: bool,
+    /// For a `mod x;` outside an inline module: the literal of `#[path = "..."]`, else none.
+    pub file: Option<String>,
 }
 
 /// What one parse found.
@@ -343,6 +345,34 @@ fn is_test_module(node: tree_sitter::Node, source: &[u8]) -> bool {
     false
 }
 
+/// The plain string literal of a `#[path = "..."]` attribute right before a `mod` item; comments and
+/// other attributes between are skipped. A raw string or an escape gives none.
+fn path_literal(node: tree_sitter::Node, source: &[u8]) -> Option<String> {
+    let mut prev = node.prev_sibling();
+    while let Some(p) = prev {
+        match p.kind() {
+            "line_comment" | "block_comment" => {}
+            "attribute_item" => {
+                let attribute = text(p, source);
+                let inner = attribute.trim().strip_prefix("#[")?.strip_suffix(']')?;
+                if let Some(rest) = inner.trim().strip_prefix("path") {
+                    if let Some(value) = rest.trim_start().strip_prefix('=') {
+                        let value = value.trim();
+                        let literal = value.strip_prefix('"')?.strip_suffix('"')?;
+                        if literal.contains('"') || literal.contains('\\') {
+                            return None;
+                        }
+                        return Some(literal.to_string());
+                    }
+                }
+            }
+            _ => return None,
+        }
+        prev = p.prev_sibling();
+    }
+    None
+}
+
 /// Collects the paths of two or more segments in the token tree of a macro invocation. A run after `$`
 /// or `::` gives no path.
 fn token_tree_paths(
@@ -365,6 +395,7 @@ fn token_tree_paths(
                 chain: chain.to_vec(),
                 path: run.join("::"),
                 test: false,
+                file: None,
             });
         }
         run.clear();
@@ -442,6 +473,7 @@ fn walk_modules(
                         chain: chain.clone(),
                         path,
                         test: false,
+                        file: None,
                     });
                 }
             }
@@ -457,6 +489,11 @@ fn walk_modules(
                     chain: chain.clone(),
                     path: name.clone(),
                     test: is_test_module(node, source),
+                    file: if body.is_none() && chain.is_empty() {
+                        path_literal(node, source)
+                    } else {
+                        None
+                    },
                 });
                 if let Some(body) = body {
                     chain.push(name);
@@ -474,6 +511,7 @@ fn walk_modules(
                     chain: chain.clone(),
                     path: all.join("::"),
                     test: false,
+                    file: None,
                 });
                 return;
             }

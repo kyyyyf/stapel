@@ -177,16 +177,56 @@ pub fn binaries(files: &BTreeSet<&str>, packages: &[Package]) -> Vec<(String, St
     out
 }
 
+/// The files whose `mod` items resolve like those of a crate root: the crate roots and the module files
+/// that a `#[path]` names, which cargo reads like `mod.rs` files.
+fn mod_roots(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    files: &BTreeSet<&str>,
+    roots: &[String],
+) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = roots.iter().cloned().collect();
+    for (file, list) in items {
+        for item in list.iter().filter(|i| i.kind == "mod" && i.file.is_some()) {
+            if let Some(target) = module_file(files, file, false, item) {
+                out.insert(target);
+            }
+        }
+    }
+    out
+}
+
 /// The module file of `name` declared in `file` inside the inline modules `chain`: `name.rs` before
 /// `name/mod.rs`, in the folder of the module that holds the declaration.
 fn module_file(
     files: &BTreeSet<&str>,
     file: &str,
     is_root: bool,
-    chain: &[String],
-    name: &str,
+    item: &ModuleItem,
 ) -> Option<String> {
+    let chain = &item.chain;
+    let name = &item.path;
     let (parent, base) = file.rsplit_once('/').unwrap_or(("", file));
+    if let Some(literal) = &item.file {
+        // `#[path]` names the file relative to the folder of the declaring file, `..` folded.
+        let mut parts: Vec<&str> = if parent.is_empty() {
+            Vec::new()
+        } else {
+            parent.split('/').collect()
+        };
+        for part in literal.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    parts.pop()?;
+                }
+                other => parts.push(other),
+            }
+        }
+        if literal.is_empty() {
+            return None;
+        }
+        return Some(parts.join("/")).filter(|c| files.contains(c.as_str()));
+    }
     let stem = base.strip_suffix(".rs").unwrap_or(base);
     let mut dir = if is_root || base == "mod.rs" {
         parent.to_string()
@@ -208,12 +248,12 @@ pub fn test_module_files(
     manifests: &BTreeMap<String, String>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
-    let roots = crate_roots(&files, &packages(manifests));
+    let roots = mod_roots(items, &files, &crate_roots(&files, &packages(manifests)));
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (file, list) in items {
         for item in list.iter().filter(|i| i.kind == "mod" && i.test) {
             if let Some(target) =
-                module_file(&files, file, roots.contains(file), &item.chain, &item.path)
+                module_file(&files, file, roots.contains(file), item)
                     .filter(|target| target != file)
             {
                 out.entry(file.clone()).or_default().insert(target);
@@ -230,12 +270,12 @@ pub fn mod_files(
     manifests: &BTreeMap<String, String>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
-    let roots = crate_roots(&files, &packages(manifests));
+    let roots = mod_roots(items, &files, &crate_roots(&files, &packages(manifests)));
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (file, list) in items {
         for item in list.iter().filter(|i| i.kind == "mod") {
             if let Some(target) =
-                module_file(&files, file, roots.contains(file), &item.chain, &item.path)
+                module_file(&files, file, roots.contains(file), item)
                     .filter(|target| target != file)
             {
                 out.entry(file.clone()).or_default().insert(target);
@@ -258,13 +298,13 @@ pub fn imports(
 fn test_code_files(
     items: &BTreeMap<String, Vec<ModuleItem>>,
     files: &BTreeSet<&str>,
-    roots: &[String],
+    roots: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     let mut declared: BTreeSet<String> = BTreeSet::new();
     for (file, list) in items {
         for item in list.iter().filter(|i| i.kind == "mod") {
             if let Some(target) =
-                module_file(files, file, roots.contains(file), &item.chain, &item.path)
+                module_file(files, file, roots.contains(file), item)
                     .filter(|target| target != file)
             {
                 declared.insert(target);
@@ -283,7 +323,7 @@ fn test_code_files(
                 continue;
             }
             if let Some(target) =
-                module_file(files, &file, roots.contains(&file), &item.chain, &item.path)
+                module_file(files, &file, roots.contains(&file), item)
                     .filter(|target| *target != file)
             {
                 if code.insert(target.clone()) {
@@ -329,6 +369,7 @@ pub fn edges(
         .map(|k| (k.clone(), BTreeSet::new()))
         .collect();
     let roots = crate_roots(&files, &packages);
+    let mod_roots = mod_roots(items, &files, &roots);
     // The library roots by library name; a name of two libraries gives no start.
     let mut libs: BTreeMap<String, Option<String>> = BTreeMap::new();
     for package in &packages {
@@ -370,7 +411,7 @@ pub fn edges(
             };
             for item in list.iter().filter(|i| i.kind == "mod") {
                 let Some(target) =
-                    module_file(&files, &file, roots.contains(&file), &item.chain, &item.path)
+                    module_file(&files, &file, mod_roots.contains(&file), item)
                 else {
                     continue;
                 };
@@ -398,7 +439,7 @@ pub fn edges(
             continue;
         }
         for item in list.iter().filter(|i| i.kind == "mod") {
-            if let Some(target) = module_file(&files, file, false, &item.chain, &item.path)
+            if let Some(target) = module_file(&files, file, false, item)
                 .filter(|target| target != file)
             {
                 graph.entry(file.clone()).or_default().insert(target);
@@ -407,7 +448,7 @@ pub fn edges(
     }
     let mut uses = BTreeMap::new();
     let mut test_uses = BTreeMap::new();
-    let test_files = test_code_files(items, &files, &roots);
+    let test_files = test_code_files(items, &files, &mod_roots);
     for (root, entered) in &all_entered {
         let tree = Tree {
             files: &files,
@@ -416,6 +457,7 @@ pub fn edges(
             entered,
             libs: &libs,
             all_entered: &all_entered,
+            mod_roots: &mod_roots,
         };
         for file in entered.keys() {
             for item in items[file].iter().filter(|i| i.kind == "use" || i.kind == "path") {
@@ -458,6 +500,8 @@ struct Tree<'a> {
     libs: &'a BTreeMap<String, String>,
     /// The entered files of every crate root, by root.
     all_entered: &'a BTreeMap<String, BTreeMap<String, Option<Module>>>,
+    /// The crate roots and the module files that a `#[path]` names.
+    mod_roots: &'a BTreeSet<String>,
 }
 
 impl Tree<'_> {
@@ -491,9 +535,8 @@ impl Tree<'_> {
                     if let Some(file) = module_file(
                         self.files,
                         &module.file,
-                        self.all_entered.contains_key(&module.file),
-                        &module.chain,
-                        name,
+                        self.mod_roots.contains(&module.file),
+                        item,
                     ) {
                         return Some(Module {
                             file,
@@ -549,6 +592,7 @@ impl Tree<'_> {
             entered: self.all_entered.get(root)?,
             libs: self.libs,
             all_entered: self.all_entered,
+            mod_roots: self.mod_roots,
         };
         let start = Module {
             file: root.clone(),
