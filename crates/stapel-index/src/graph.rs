@@ -222,7 +222,7 @@ fn module_file(
                 other => parts.push(other),
             }
         }
-        if literal.is_empty() {
+        if literal.is_empty() || literal.starts_with('/') {
             return None;
         }
         return Some(parts.join("/")).filter(|c| files.contains(c.as_str()));
