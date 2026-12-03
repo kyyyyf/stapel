@@ -76,7 +76,7 @@ Terms:
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN a cargo check has the check lock and has validated its cargo program THE check removes what is at the path of the target folder, with all content, before it waits for the cargo slot and before its first cargo run (`cargo --version` included), in the main worktree and in a linked one; a missing folder is no error; the runs of that check, steps and suite, share the folder that its first run makes. | `check_times::clean_empties_the_target` |
+| AC-1 | WHEN a cargo check has the check lock and has validated its cargo program THE check removes what is at the path of the target folder, with all content, before it waits for the cargo slot and before its first cargo run (`cargo --version` included), in the main worktree and in a linked one; a missing folder is no error; the runs of that check, steps and suite, share the folder that its first run makes. | `check_times::clean_empties_the_target`, `cargo_lock::check_cleans_before_the_slot` |
 | AC-2 | WHEN no test run of the check needs the folder (every step `cached` at the level `steps`, or a build input above the worktree) THE check cleans all the same. | `check_times::clean_without_a_test_run` |
 | AC-3 | IF the path of the target folder is a symbolic link (to a folder, or dangling) or a file THEN the check removes the link or the file only; a symbolic link inside the folder is removed as a link; what a link points to keeps its content. | `check_times::clean_follows_no_link` |
 | AC-4 | IF the target folder cannot be removed THEN the check exits 2 and stderr holds `stapel: check target folder not removed: <path>: <error>`; no cargo runs, no record is written and the check's copy is removed. | `check_times::unremovable_target_is_refused` |
@@ -113,6 +113,7 @@ before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtu
 | Category | Cases | Tests |
 |---|---|---|
 | Clean | a marker file and a nested folder in the target folder before the check: gone at the first run, `cargo --version`; each run adds a file: the last run sees the files of all earlier runs of its check; a second check sees no file of the first; a check in a linked worktree on a detached HEAD cleans the same folder; a `CARGO_TARGET_DIR` of the caller keeps its content | `check_times::clean_empties_the_target` |
+| Before the slot | another holder has the only cargo slot: while the check waits, the old build output is gone and no cargo has run | `cargo_lock::check_cleans_before_the_slot` |
 | No test run | every step `cached` at `--level steps`; a `rust-toolchain.toml` in `TMPDIR`: the marker is gone in both | `check_times::clean_without_a_test_run` |
 | Links | the path is a link to a folder with a file, a dangling link, a file; a link inside the folder to a folder with a file: the files behind the links stay, the check passes and the path is then a folder of its own | `check_times::clean_follows_no_link` |
 | Refusal | a folder of mode 0555 with a file in it: exit 2, the message names the path, the recording cargo ran nothing, no record, `TMPDIR` is empty (skipped where the mode does not stop the user, and the mode set back before the asserts, as in `unwritable_log_folder`) | `check_times::unremovable_target_is_refused` |
@@ -140,7 +141,7 @@ before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtu
 | os | time: clock skew, time zones | the seconds come from a monotonic clock | `check_times::clean_time_line` |
 | os | WSL: Windows binaries on PATH, memory limits of the VM | not promised | — |
 
-**Review Focus:** a mount point at the path (the removal fails: refused by AC-4); a kill during the removal (the
+**Review Focus:** a file system mounted at the path (its content is removed first, then the removal of the mount point fails and AC-4 refuses; not promised further, XR1-3); a kill during the removal (the
 next check removes the rest, not promised further); a link inside the folder
 (`check_times::clean_follows_no_link`); a process that writes during the removal (not promised); the caller's
 `CARGO_TARGET_DIR` (`check_times::clean_empties_the_target`).
@@ -180,12 +181,14 @@ next check removes the rest, not promised further); a link inside the folder
   the two lines of STP-45.
 - Step 4 (d3932cc): one coverage commit.
 - `stapel check` at a82b755 (level head): pass.
+- Step 5 (12a36d9): one coverage commit after code review round 1 (drift-1, CR1-1, XR1-1); moving the clean below
+  `crate::cargo::take` makes it fail.
 
 ## Proof
 
 | Criterion | Test |
 |---|---|
-| AC-1 | `check_times::clean_empties_the_target` |
+| AC-1 | `check_times::clean_empties_the_target`, `cargo_lock::check_cleans_before_the_slot` |
 | AC-2 | `check_times::clean_without_a_test_run` |
 | AC-3 | `check_times::clean_follows_no_link` |
 | AC-4 | `check_times::unremovable_target_is_refused` |
