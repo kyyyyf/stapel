@@ -387,6 +387,66 @@ fn test_code_paths() {
 }
 
 #[test]
+fn test_code_path_kinds() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "mod g;\nmod h;\nmod m;\nmod s;\n");
+    write(dir, "src/s.rs", "pub fn k() -> bool { true }\n");
+    write(
+        dir,
+        "src/m.rs",
+        "pub fn m() {}\n#[cfg(test)]\nmod tests { fn t() { assert!(crate::s::k()); } }\n",
+    );
+    write(dir, "src/g.rs", "pub fn g() {}\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/g/t.rs", "fn t() { crate::s::k(); }\n");
+    write(dir, "src/h.rs", "pub fn h() {}\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/h/t.rs", "mod deep;\n");
+    write(dir, "src/h/t/deep.rs", "fn d() { crate::s::k(); }\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let query = |command: &str, file: &str| {
+        let out = stapel(dir)
+            .args(["q", command, file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(
+        query("impact", "src/s.rs"),
+        "unit src/g/t.rs\nunit src/h/t.rs\nunit src/m.rs:3\n"
+    );
+    let tests = query("tests", "src/s.rs");
+    assert!(!tests.lines().any(|l| l.starts_with("unit ")), "{tests}");
+    for file in ["src/g/t.rs", "src/h/t/deep.rs"] {
+        for command in ["tests", "impact"] {
+            let out = query(command, file);
+            for gone in [
+                "dependent src/g.rs",
+                "dependent src/h/t.rs",
+                "dependent src/h.rs",
+            ] {
+                assert!(!out.lines().any(|l| l == gone), "{command} {file}: {out}");
+            }
+        }
+    }
+}
+
+#[test]
 fn path_modules() {
     let repo = git_repo();
     let scratch = tempfile::tempdir().unwrap();
