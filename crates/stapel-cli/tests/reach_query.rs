@@ -477,7 +477,9 @@ fn own_binary_mentions() {
     write(dir, "tests/d.rs", "fn t() { cargo_bin_cmd!( ); }\n");
     write(dir, "tests/e.rs", "fn t() { cargo_bin_cmd!(\"my-tool\"); }\n");
     write(dir, "tests/f.rs", "fn t() { cargo_bin_cmd!(\"other\"); }\n");
-    // The `env!` form stands in a file of package `shared`: a mention of `shared`.
+    // The `env!` form stands in a file of the module tree of `s`, compiled into the root of `my-tool`:
+    // a mention of `my-tool`. In `shared/src/lib.rs`, reached by `r`, it is a mention of `shared`.
+    write(dir, "tests/r.rs", "fn t() { shared::s(); }\n");
     write(
         dir,
         "tests/s.rs",
@@ -488,7 +490,11 @@ fn own_binary_mentions() {
         "shared/Cargo.toml",
         "[package]\nname = \"shared\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     );
-    write(dir, "shared/src/lib.rs", "pub fn s() {}\n");
+    write(
+        dir,
+        "shared/src/lib.rs",
+        "pub fn s() { Command::cargo_bin(env!(\"CARGO_PKG_NAME\")); }\n",
+    );
     write(
         dir,
         "shared/src/helper.rs",
@@ -507,11 +513,11 @@ fn own_binary_mentions() {
         .assert()
         .success();
     let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
-    for root in ["a", "b", "c", "d", "e"] {
+    for root in ["a", "b", "c", "d", "e", "s"] {
         let line = format!("system tests/{root}.rs");
         assert!(stdout.lines().any(|l| l == line), "{line}: {stdout}");
     }
-    for root in ["f", "s"] {
+    for root in ["f", "r"] {
         let line = format!("system tests/{root}.rs");
         assert!(!stdout.lines().any(|l| l == line), "{line}: {stdout}");
     }
