@@ -14,3 +14,4 @@
 {"v":1,"id":"d-34ec780719bf","at":"2026-12-03T12:21:51Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:f1dc36bc5da392168547ae641d6333e5e6c10cbde1d612bbf8f31396a3c54fa3","via":"grant"}
 {"v":1,"id":"d-fea525f6a90b","at":"2026-12-03T12:21:51Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:bb4fd894f9339b9274eeba5858d736b965243cd6b1a1b877420bee858297ad6e","via":"grant"}
 {"v":1,"id":"d-5033d30868d0","at":"2026-12-03T12:21:51Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:d71bde8d15d9979dce366f3b39ff35a15b8ef91e5f5f242d85f6fac32d43573d","via":"grant"}
+{"v":1,"id":"d-5a7ed7c53e31","at":"2026-12-03T12:45:36Z","by":"kyyyyf","action":"close","reason":"stapel q tests and stapel q impact answer on this repository with unit, test, system and dependent lines, every criterion has a test that failed first, two code review rounds left no open finding inside the promise, and the full check passes."}
