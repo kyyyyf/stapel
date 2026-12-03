@@ -499,7 +499,15 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
         }
     }
     let folded: PathBuf = parts.iter().collect();
-    let rel = folded.strip_prefix(&top).ok()?;
+    if let Ok(rel) = folded.strip_prefix(&top) {
+        return Some(rel.to_str()?.to_string());
+    }
+    // An absolute PATH through a symlinked folder (`/var` for `/private/var`): resolve the folder part,
+    // never the file itself, which may be a symlink.
+    let name = folded.file_name()?;
+    let parent = std::fs::canonicalize(folded.parent()?).ok()?;
+    let rel = parent.join(name);
+    let rel = rel.strip_prefix(&top).ok()?;
     Some(rel.to_str()?.to_string())
 }
 
