@@ -198,6 +198,89 @@ fn impact_refusals() {
 }
 
 #[test]
+fn impact_text() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+
+    // Imports: `src/b/t.rs` is the module file of `#[cfg(test)] mod t;` of `b.rs` and uses `a.rs` (only
+    // `unit`); `tests/t.rs` reaches `a.rs` (only `test`); `tests/u.rs` through `tests/common/mod.rs`, which
+    // is a dependent; `c.rs` has an inline test module at line 3 and is a dependent too.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", manifest);
+    write(dir, "src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/b.rs", "use crate::a;\n#[cfg(test)]\nmod t;\n");
+    write(dir, "src/b/t.rs", "use crate::a;\n");
+    write(dir, "src/c.rs", "use crate::a;\n#[cfg(test)]\nmod tests {}\n");
+    write(dir, "tests/t.rs", "use demo::a::f;\n");
+    write(dir, "tests/u.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "use demo::a;\n");
+    build_grammar(dir, &path, &home);
+    let query = |dir: &Path, files: &[&str]| {
+        stdout_of(
+            stapel(dir)
+                .args(["q", "impact"])
+                .args(files)
+                .env("HOME", &home)
+                .assert()
+                .success(),
+        )
+    };
+    assert_eq!(
+        query(dir, &["src/a.rs"]),
+        "dependent src/b.rs\n\
+         dependent src/c.rs\n\
+         dependent src/lib.rs\n\
+         dependent tests/common/mod.rs\n\
+         unit src/b/t.rs\n\
+         unit src/c.rs:3\n\
+         test tests/t.rs\n\
+         test tests/u.rs\n"
+    );
+
+    // The binary `demo` (`src/main.rs`) reaches `src/d.rs` and is a reaching file: the system tests of the
+    // binary are printed. `tests/t.rs` is a `test` of `a.rs` and a `system` of `d.rs`.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", manifest);
+    write(dir, "src/lib.rs", "pub mod a;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/main.rs", "mod d;\nfn main() {}\n");
+    write(dir, "src/d.rs", "pub fn k() {}\n");
+    write(
+        dir,
+        "tests/t.rs",
+        "use demo::a::f;\nfn t() { let _ = env!(\"CARGO_BIN_EXE_demo\"); }\n",
+    );
+    write(
+        dir,
+        "tests/s.rs",
+        "fn s() { let _ = env!(\"CARGO_BIN_EXE_demo\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    assert_eq!(
+        query(dir, &["src/d.rs"]),
+        "dependent src/main.rs\nsystem tests/s.rs\nsystem tests/t.rs\n"
+    );
+
+    // A path that is a `test` of one PATH and a `system` of another prints once, as `test`.
+    assert_eq!(
+        query(dir, &["src/a.rs", "src/d.rs"]),
+        "dependent src/lib.rs\ndependent src/main.rs\nsystem tests/s.rs\ntest tests/t.rs\n"
+    );
+
+    // A test root in the PATH set that reaches another PATH prints as `test`.
+    assert_eq!(
+        query(dir, &["tests/t.rs", "src/a.rs"]),
+        "dependent src/lib.rs\ntest tests/t.rs\n"
+    );
+}
+
+#[test]
 fn impact_bare_refused() {
     let work = git_repo();
     std::fs::write(work.path().join("a.rs"), "fn alpha() {}\n").unwrap();
