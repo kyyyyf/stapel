@@ -125,6 +125,8 @@ struct Built {
     library: Option<Library>,
     /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
     test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The test code files: those that no crate root enters as code.
+    test_code_files: std::collections::BTreeSet<String>,
     /// The module file of each `mod x;`, by the file that declares it.
     mod_files: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The test roots of the packages, in path order.
@@ -425,6 +427,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     let (graph, uses, test_uses) = stapel_index::graph::edges(&items, &manifests);
     let mod_files = stapel_index::graph::mod_files(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
+    let test_code_files = stapel_index::graph::test_code_file_set(&items, &manifests);
     let (test_roots, binaries, package_dirs) = {
         let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
         let packages = stapel_index::graph::packages(&manifests);
@@ -483,6 +486,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         stored,
         library,
         test_modules,
+        test_code_files,
         mod_files,
         test_roots,
         binaries,
@@ -655,6 +659,9 @@ fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
 /// module file above it.
 fn path_test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines = test_lines(built, rel);
+    if !built.test_code_files.contains(rel) {
+        return lines;
+    }
     for modules in built.test_modules.values() {
         for module in modules {
             if built.module_tree(module).contains(rel) {

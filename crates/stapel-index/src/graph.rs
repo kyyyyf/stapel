@@ -293,6 +293,16 @@ pub fn imports(
     edges(items, manifests).0
 }
 
+/// The test code files of a tree: see `test_code_files`.
+pub fn test_code_file_set(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    manifests: &BTreeMap<String, String>,
+) -> BTreeSet<String> {
+    let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
+    let roots = mod_roots(items, &files, &crate_roots(&files, &packages(manifests)));
+    test_code_files(items, &files, &roots)
+}
+
 /// The files of test code: no `mod` declaration of them is made in code, so each is the module file of a
 /// `#[cfg(test)] mod x;` or lies below one. A file that no `mod` declares is code.
 fn test_code_files(
