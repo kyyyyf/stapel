@@ -124,6 +124,8 @@ struct Built {
     library: Option<Library>,
     /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
     test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The module file of each `mod x;`, by the file that declares it.
+    mod_files: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The test roots of the packages, in path order.
     test_roots: Vec<String>,
     /// The binaries as `(name, file, package folder)` and the folders of the packages.
@@ -151,7 +153,9 @@ impl Built {
                 continue;
             }
             let tokens = mentioned.get_or_insert_with(|| {
-                self.reach(root)
+                let mut files = self.module_tree(root);
+                files.extend(self.reach(root).iter().cloned());
+                files
                     .iter()
                     .filter_map(|f| self.stored.get(f))
                     .flat_map(|e| e["mentions"].as_array().into_iter().flatten())
@@ -165,7 +169,20 @@ impl Built {
         false
     }
 
-    /// The reach of `file`: the file and every file reached through the stored `imports`.
+    /// The files of the module tree of `file`: the module files that its `mod` items declare, transitively.
+    fn module_tree(&self, file: &str) -> std::collections::BTreeSet<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![file.to_string()];
+        while let Some(next) = stack.pop() {
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            stack.extend(self.mod_files.get(&next).into_iter().flatten().cloned());
+        }
+        seen
+    }
+
+    /// The reach of `file`: the file and every file reached through the stored `uses`.
     fn reach(&self, file: &str) -> std::rc::Rc<std::collections::BTreeSet<String>> {
         if let Some(known) = self.reaches.borrow().get(file) {
             return known.clone();
@@ -184,7 +201,7 @@ impl Built {
             if !seen.insert(next.clone()) {
                 continue;
             }
-            let imports = self.stored.get(&next).map(|e| &e["imports"]);
+            let imports = self.stored.get(&next).map(|e| &e["uses"]);
             for target in imports.and_then(|i| i.as_array()).into_iter().flatten() {
                 if let Some(target) = target.as_str() {
                     stack.push(target.to_string());
@@ -391,7 +408,8 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             Some((f.clone(), text))
         })
         .collect();
-    let graph = stapel_index::graph::imports(&items, &manifests);
+    let (graph, uses) = stapel_index::graph::edges(&items, &manifests);
+    let mod_files = stapel_index::graph::mod_files(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
     let (test_roots, binaries, package_dirs) = {
         let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
@@ -415,6 +433,10 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         if let Some(entry) = stored.get_mut(&path) {
             entry["imports"] = serde_json::json!(targets);
         }
+    }
+    // The code edges apart from the `mod` edges: the reach follows these.
+    for (path, entry) in stored.iter_mut() {
+        entry["uses"] = serde_json::json!(uses.get(path).cloned().unwrap_or_default());
     }
 
     let folder = top.join(".stapel/index");
@@ -446,6 +468,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         stored,
         library,
         test_modules,
+        mod_files,
         test_roots,
         binaries,
         package_dirs,
@@ -614,7 +637,7 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
         if root == rel {
             continue;
         }
-        if built.reach(root).contains(rel) {
+        if built.reach(root).contains(rel) || built.module_tree(root).contains(rel) {
             lines.push((root.clone(), None, 1));
         } else if built.is_system_test(root, rel) {
             lines.push((root.clone(), None, 2));
