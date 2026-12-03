@@ -59,7 +59,7 @@ time other than the forms of item 6; the exact numbers of the measure as a test.
 `crates/stapel-core/src/includes.rs`); `jest --findRelatedTests` follows imports only; the rustc rules of
 `#[path]`; `assert_cmd` 2.0.17 `cargo_bin_cmd!()` runs the binary of `CARGO_PKG_NAME`.
 
-**Size.** About 350 source and 650 test lines; 8 Plan steps. Route: full, auto (risk tags).
+**Size.** About 350 source and 650 test lines; 8 Plan steps and 7 fix steps. Route: full, auto (risk tags).
 
 ### Decisions
 
@@ -246,8 +246,8 @@ commit that step 4 must keep green. Spec review round 1 changes checked again on
   by `#[path]` is passed as for `mod.rs` at its three call sites (the walk of `imports`, `Tree::child`,
   `test_module_files`).
 - `stapel-cli/src/index.rs`: each entry stores `uses` and `test_uses` edge lists beside `imports`; `reach`
-  follows `uses`; a test reach and the module tree of a test root are computed per query and memoized in
-  `Built` as `reach` is (SR2-13); `impact` adds the `unit` lines of the test-reaching files; rows gain the
+  follows `uses`; a test reach and the module tree of a test root are computed per query; only `reach` is memoized in
+  `Built`, the module tree is computed per call (CR2-5, XR2-6); `impact` adds the `unit` lines of the test-reaching files; rows gain the
   sixth element `file`.
 
 ### Decisions (before the build)
