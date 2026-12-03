@@ -135,7 +135,8 @@ line, answer order):
   `cargo_bin(` followed by white space or none and `env!("CARGO_PKG_NAME")`, and each `cargo_bin_cmd!()`
   with white space or none inside; and the string of each `cargo_bin_cmd!("<B>")` as for `cargo_bin!(`. A
   file of package P holds a **binary mention** of B when one of its tokens equals B, or is `$package` and
-  B is the name of P.
+  B is the name of P; for a test root T, a `$package` token in a file of the module tree of T means the
+  package of T, since cargo compiles that file into the test crate (spec change of step 12, XR2-2).
 - **System test** (STP-49, changed): a test root T of package P, other than F, is a system test of F when
   the reach of a binary B of P holds F and a file of the module tree or of the reach of T holds a binary
   mention of B.
@@ -151,11 +152,11 @@ line, answer order):
 | AC-1 | WHEN a Rust file holds `assert_eq!(crate::a::f(), 1)`, `say!("{}", out::line)` and `vec![x::y(z::w)]` THE the extracted module items hold the paths `crate::a::f`, `out::line`, `x::y` and `z::w` with their lines; IF a run has one segment, follows `$` (`$crate::a::f`, `$m::f`) or `::`, stands in an attribute (`#[serde(with = a::b)]`) or in a `macro_rules!` body (`a::b::c()` there too) THEN it gives no path; the sample `tests/data/grammar/paths.rs` now gives `crate::skipped::x`. | `grammar_load::macro_paths`, `grammar_load::sample_paths` |
 | AC-2 | WHEN the stored index has the `extractor` of the stapel before this ticket THE the next `stapel q impact` re-parses every indexed file and prints a dependent whose only use of PATH is a macro path. | `reach_query::old_index_rebuilt` |
 | AC-3 | WHEN `src/lib.rs` declares `pub mod a;` and `pub mod b;` and holds `Foo`, `tests/t.rs` uses `pkg::a::f`, `tests/x.rs` only `pkg::Foo`, `tests/u.rs` only declares `mod common;` (`tests/common/mod.rs` uses `pkg::b`), `tests/p.rs` calls `pkg::b::g()` and `tests/m.rs` holds `assert!(pkg::b::g())` THE `stapel q tests src/b.rs` prints exactly `test tests/m.rs` and `test tests/p.rs`, `stapel q tests src/a.rs` exactly `test tests/t.rs`, and `stapel q tests src/lib.rs` exactly `test tests/x.rs`; the STP-49 fixtures lose each line that only a `mod` edge gave. | `reach_query::code_edges_only` |
-| AC-4 | WHEN `src/main.rs` declares `mod helper;` and `mod used;` and calls only `used::f()` THE `stapel q tests src/helper.rs` prints no `system` line and `stapel q tests src/used.rs` prints the system tests of the binary; `stapel q impact src/helper.rs` prints no `dependent src/main.rs` and `stapel q impact src/used.rs` prints it; the STP-49 fixtures lose each `system` line that only a `mod` edge of a binary gave. | `reach_query::binary_code_edges` |
+| AC-4 | WHEN `src/main.rs` declares `mod helper;` and `mod used;` and calls only `used::f()` THE `stapel q tests src/helper.rs` prints no `system` line and `stapel q tests src/used.rs` prints the system tests of the binary; `stapel q impact src/helper.rs` prints no `dependent src/main.rs` and `stapel q impact src/used.rs` prints it; the STP-49 fixtures lose each `system` line that only a `mod` edge of a binary gave. | `reach_query::binary_code_edges`, `tests_query::bin_helper_files` |
 | AC-5 | WHEN a test root declares `mod common;`, calls nothing in it, and `tests/common/mod.rs` holds a binary mention of B THE the test root is a `system` test of the files in the reach of B. | `reach_query::mentions_of_module_tree` |
-| AC-6 | WHEN `src/f.rs` uses `src/s.rs` only inside `#[cfg(test)] mod tests { … }` at line 3, `src/g.rs` only in its test module file `src/g/t.rs`, `src/h.rs` only in `src/h/t/deep.rs` below its test module file `src/h/t.rs`, `src/k.rs` both in code and in its test module at line 3, and `tests/r.rs` uses `pkg::f` THE `stapel q impact src/s.rs` prints exactly `dependent src/k.rs`, `dependent src/util.rs`, `unit src/f.rs:3`, `unit src/g/t.rs`, `unit src/h/t.rs` and `unit src/k.rs:3`, and `stapel q tests src/s.rs` prints no line of `src/f.rs`, `src/g.rs`, `src/h.rs` or `tests/r.rs`. | `reach_query::test_code_edges` |
+| AC-6 | WHEN `src/f.rs` uses `src/s.rs` only inside `#[cfg(test)] mod tests { … }` at line 3, `src/g.rs` only in its test module file `src/g/t.rs`, `src/h.rs` only in `src/h/t/deep.rs` below its test module file `src/h/t.rs`, `src/k.rs` both in code and in its test module at line 3, and `tests/r.rs` uses `pkg::f` THE `stapel q impact src/s.rs` prints exactly `dependent src/k.rs`, `dependent src/util.rs`, `unit src/f.rs:3`, `unit src/g/t.rs`, `unit src/h/t.rs`, `unit src/k.rs:3` and `unit src/util.rs:3`, and `stapel q tests src/s.rs` prints no line of `src/f.rs`, `src/g.rs`, `src/h.rs` or `tests/r.rs`. | `reach_query::test_code_edges`, `reach_query::test_code_path_kinds` |
 | AC-7 | WHEN `src/k.rs` uses `src/s.rs` both in its code and in its inline test module at line 3 THE `stapel q impact src/s.rs` prints `dependent src/k.rs` and `unit src/k.rs:3`, as STP-49 AC-10. | `reach_query::test_code_edges` |
-| AC-8 | WHEN `src/x.rs` holds `#[cfg(test)] #[path = "x_tests.rs"] mod tests;` and `#[path = "impl/y.rs"] mod y;` with a path `y::f()`, `src/impl/y.rs` holds `pub mod w;` and `w::k()`, and `src/lib.rs` holds `#[path = "other/z.rs"] mod z;` and `z::f()` THE `stapel q tests src/x.rs` prints `unit src/x_tests.rs`, `stapel q impact src/impl/y.rs` prints `dependent src/x.rs`, `stapel q impact src/impl/w.rs` prints `dependent src/impl/y.rs` and `stapel q impact src/other/z.rs` prints `dependent src/lib.rs`; IF the named file is not indexed THEN the item gives no line and no edge. | `reach_query::path_modules` |
+| AC-8 | WHEN `src/x.rs` holds `#[cfg(test)] #[path = "x_tests.rs"] mod tests;` and `#[path = "impl/y.rs"] mod y;` with a path `y::f()`, `src/impl/y.rs` holds `pub mod w;` and `w::k()`, and `src/lib.rs` holds `#[path = "other/z.rs"] mod z;` and `z::f()` THE `stapel q tests src/x.rs` prints `unit src/x_tests.rs`, `stapel q impact src/impl/y.rs` prints `dependent src/x.rs`, `stapel q impact src/impl/w.rs` prints `dependent src/impl/y.rs` and `stapel q impact src/other/z.rs` prints `dependent src/lib.rs`; IF the named file is not indexed THEN the item gives no line and no edge. | `reach_query::path_modules`, `reach_query::path_module_misses` |
 | AC-9 | WHEN a test root of package `my-tool` holds `cargo_bin(env!("CARGO_PKG_NAME"))`, `Command::cargo_bin( env!("CARGO_PKG_NAME") )` or `cargo_bin_cmd!()`, or holds `cargo_bin_cmd!("my-tool")` THE it is a `system` test of the files in the reach of the binary `my-tool`; IF the `env!` form stands only in a file of package `shared` that the root reaches, or the root holds `cargo_bin_cmd!("other")` THEN it is no `system` test of them. | `reach_query::own_binary_mentions` |
 | AC-10 | WHEN PATH is `tests/common/mod.rs` that `tests/u.rs` declares by `mod common;` and never calls, `src/g/t.rs` (the test module file of `src/g.rs`) or `src/h/t/deep.rs` below `src/h/t.rs` THE `stapel q tests` and `stapel q impact` print `test tests/u.rs`, `unit src/g/t.rs` and `unit src/h/t.rs` for them, and `stapel q impact` prints no `dependent` line for the declaring file. | `reach_query::test_code_paths` |
 
@@ -178,6 +179,9 @@ lint) and `--test fixtures` (the private-data test).
 | Module tree mentions | `tests/h.rs` with `mod common;` only; `tests/common/mod.rs` with `env!("CARGO_BIN_EXE_pkg")`; a coverage test before step 4 | `reach_query::mentions_of_module_tree` |
 | Test code | `src/lib.rs` declaring `pub mod f; mod g; mod h; mod k; mod s;`; `src/f.rs` with `#[cfg(test)] mod tests { use crate::s; }` at line 3; `src/g.rs` with `#[cfg(test)] mod t;` and `src/g/t.rs` using `crate::s::k`; `src/h.rs` with `#[cfg(test)] mod t;`, `src/h/t.rs` with `mod deep;` and `src/h/t/deep.rs` using `crate::s`; `src/k.rs` using `crate::s` in code and in its test module at line 3; `src/util.rs` declared by `mod util;` in `src/main.rs` and by `#[cfg(test)] mod util;` in `src/lib.rs`, using `crate::s`: code, so `dependent src/util.rs`; `tests/r.rs` that uses `pkg::f` | `reach_query::test_code_edges` |
 | Test code paths | the Test code fixture and `tests/u.rs` with `mod common;` only: PATH `tests/common/mod.rs`, `src/g/t.rs`, `src/h/t/deep.rs`, each with `q tests` and `q impact` | `reach_query::test_code_paths` |
+| Test code path kinds (fix step 13, CR2-2, XR2-5) | `src/m.rs` with `assert!(crate::s::k())` in an inline test module at line 3; plain paths `crate::s::k()` in `src/g/t.rs` and `src/h/t/deep.rs`: `q impact src/s.rs` prints only their `unit` lines; no `dependent src/g.rs`, `src/h.rs` or `src/h/t.rs` for PATH `src/g/t.rs` or `src/h/t/deep.rs` | `reach_query::test_code_path_kinds` |
+| Path module misses (fix step 14, XR2-4, CR2-4) | `src/g.rs`, `src/e.rs` exist; `#[path = "gone.rs"] mod g;`, `#[path = ""] mod e;`, `#[path = "../../../out.rs"] mod o;` and `#[cfg(test)] #[path = "gone.rs"] mod t;`: no edge to `src/g.rs` or `src/e.rs`, no `unit` line | `reach_query::path_module_misses` |
+| Binary helper files (fix step 15, XR2-3) | `p/src/bin/tool/main.rs` and a `[[bin]]` root at `cli/src/main.rs`, each with `mod helper;` and `helper::h()`: the helper beside the root has the `system` line of the root's test | `tests_query::bin_helper_files` |
 | Path modules | `src/lib.rs` (a crate root) with `mod x;`, the files `src/x_tests.rs` and `src/other/z.rs`, `#[path = "other/z.rs"] mod z;` and `fn l() { z::f(); }`; `src/x.rs` with `#[cfg(test)] #[path = "x_tests.rs"] mod tests;` and `#[path = "impl/y.rs"] mod y;` with `fn x() { y::f(); }`; `src/impl/y.rs` with `pub mod w;` and `fn y() { w::k(); }`, `src/impl/w.rs`; `#[path = "gone.rs"] mod g;`, `#[path = ""] mod e;` and `#[path = "../../../out.rs"] mod o;` with no file: no line, no edge | `reach_query::path_modules` |
 | Own binary | package `my-tool` with `src/main.rs` and `src/lib.rs`; roots with `cargo_bin(env!("CARGO_PKG_NAME"))`, `Command::cargo_bin( env!("CARGO_PKG_NAME") )`, `cargo_bin_cmd!()`, `cargo_bin_cmd!( )`, `cargo_bin_cmd!("my-tool")`, `cargo_bin_cmd!("other")` (nothing); a root of `my-tool` reaching a file of package `shared` that holds the `env!` form: a mention of `shared`, not of `my-tool` | `reach_query::own_binary_mentions` |
 | STP-49 fixtures | tests_query::import_tests: `tests/x.rs` and `tests/u.rs` no longer `test` of `src/a.rs`, `tests/x.rs` not of `src/b.rs`; impact_query::impact_dependents: the chain becomes `use` edges and `dependent src/lib.rs` leaves the cycle answer; impact_query::impact_text, impact_json and impact_sees_edits: `dependent src/lib.rs` leaves, `src/main.rs` calls `d::k()`, impact_json's count of 8 lines and its index 5 follow the shorter answer, and the rename case of impact_sees_edits gains `a::f()` in `src/main.rs`; tests_query::system_tests: the `helper.rs` of the binary `my-tool` loses its five `system` lines; tests_query::bin_table_names: `cli/src/helper.rs` loses `system cli/tests/a.rs`; tests_query::bin_folder_main: `p/src/bin/tool/helper.rs` loses `system p/tests/t.rs`; each lost line is an assertion that fails at the RED of step 4 | the STP-49 tests named in the cases |
@@ -286,11 +290,11 @@ commit that step 4 must keep green. Spec review round 1 changes checked again on
 | AC-1 | `grammar_load::macro_paths`, `grammar_load::sample_paths` |
 | AC-2 | `reach_query::old_index_rebuilt` |
 | AC-3 | `reach_query::code_edges_only` |
-| AC-4 | `reach_query::binary_code_edges` |
+| AC-4 | `reach_query::binary_code_edges`, `tests_query::bin_helper_files` |
 | AC-5 | `reach_query::mentions_of_module_tree` |
-| AC-6 | `reach_query::test_code_edges` |
+| AC-6 | `reach_query::test_code_edges`, `reach_query::test_code_path_kinds` |
 | AC-7 | `reach_query::test_code_edges` |
-| AC-8 | `reach_query::path_modules` |
+| AC-8 | `reach_query::path_modules`, `reach_query::path_module_misses` |
 | AC-9 | `reach_query::own_binary_mentions` |
 | AC-10 | `reach_query::test_code_paths` |
 
@@ -339,19 +343,14 @@ Route: full (tags `interface`, `data`), auto.
     the package of the root for module tree files and with the holding file's package for reach files,
     and corrects the doc comment of `is_system_test`; its message says `spec change: AC-9, $package of a
     module tree file is the root's package`.
-13. Fix step, code review round 2 (CR2-2, XR2-5; tests `reach_query::test_code_edges`,
-    `reach_query::test_code_paths`): a coverage commit: a macro path `assert!(crate::s::k())` in an
-    inline test module and a plain path in a test code file give no dependent line and their `unit`
-    lines; `test_code_paths` asserts no `dependent src/g.rs` and no `dependent src/h/t.rs`. If a case
-    fails, a GREEN fixes it.
-14. Fix step, code review round 2 (XR2-4, CR2-4; test `reach_query::path_modules`): a coverage commit:
-    the fixture gains `src/g.rs` and `src/e.rs`; `#[path = "gone.rs"]`, `#[path = ""]`,
-    `#[path = "../../../out.rs"]` and `#[cfg(test)] #[path = "gone.rs"] mod t;` give no edge and no
-    `unit` line. If a case fails, a GREEN fixes it.
-15. Fix step, code review round 2 (XR2-3; tests `tests_query::bin_folder_main`,
-    `tests_query::bin_table_names`): a coverage commit: each binary root calls `helper::h()`, and the
-    helper file is a `system` test target again, so the module file beside a bin-folder or `[[bin]]` root
-    stays checked; the comment at the old line 674 is corrected.
+13. Fix step, code review round 2 (CR2-2, XR2-5; test `reach_query::test_code_path_kinds`): a coverage
+    commit with a new test, as the Test plan row Test code path kinds says; the existing tests stay as
+    they are (agent, 2026-12-03: a coverage commit adds tests and changes none).
+14. Fix step, code review round 2 (XR2-4, CR2-4; test `reach_query::path_module_misses`): a coverage
+    commit with a new test, as the row Path module misses says. If a case fails, a GREEN fixes it.
+15. Fix step, code review round 2 (XR2-3; test `tests_query::bin_helper_files`): a coverage commit with a
+    new test, as the row Binary helper files says; the stale comment of `bin_folder_main` (its module
+    file is in its reach) stays for the close and is listed there.
 
 After step 5 and at HEAD, before code review, the orchestrator runs the stand of promise item 8 and
 records it in Review; a true test it finds lost goes to the Summary (Decisions, SR1-6).
