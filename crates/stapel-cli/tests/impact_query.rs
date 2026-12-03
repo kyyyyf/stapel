@@ -86,9 +86,9 @@ fn fixture(dir: &Path) {
         "Cargo.toml",
         "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     );
-    write(dir, "src/lib.rs", "mod p;\nmod q;\n");
-    write(dir, "src/c.rs", "mod b;\n#[cfg(test)]\nmod tests {}\n");
-    write(dir, "src/c/b.rs", "mod a;\nmod d;\n");
+    write(dir, "src/lib.rs", "mod c;\nmod p;\nmod q;\n");
+    write(dir, "src/c.rs", "mod b;\nuse self::b::x;\n#[cfg(test)]\nmod tests {}\n");
+    write(dir, "src/c/b.rs", "mod a;\nmod d;\nuse a::f;\nuse d::k;\n");
     write(dir, "src/c/b/a.rs", "pub fn f() {}\n");
     write(dir, "src/c/b/d.rs", "pub fn k() {}\n");
     write(dir, "src/p.rs", "use crate::q;\n");
@@ -140,11 +140,9 @@ fn impact_dependents() {
     // The middle of the chain: only `c.rs` depends on it.
     assert_eq!(dependents_of(&["src/c/b.rs"]), ["dependent src/c.rs"]);
 
-    // A cycle of two files is answered and the query ends: `q.rs` and the root that declares both.
-    assert_eq!(
-        dependents_of(&["src/p.rs"]),
-        ["dependent src/lib.rs", "dependent src/q.rs"]
-    );
+    // A cycle of two files is answered and the query ends: `q.rs`; the root that declares both is no
+    // dependent.
+    assert_eq!(dependents_of(&["src/p.rs"]), ["dependent src/q.rs"]);
 }
 
 #[test]
@@ -234,7 +232,6 @@ fn impact_text() {
         query(dir, &["src/a.rs"]),
         "dependent src/b.rs\n\
          dependent src/c.rs\n\
-         dependent src/lib.rs\n\
          dependent tests/common/mod.rs\n\
          unit src/b/t.rs\n\
          unit src/c.rs:3\n\
@@ -249,7 +246,7 @@ fn impact_text() {
     write(dir, "Cargo.toml", manifest);
     write(dir, "src/lib.rs", "pub mod a;\n");
     write(dir, "src/a.rs", "pub fn f() {}\n");
-    write(dir, "src/main.rs", "mod d;\nfn main() {}\n");
+    write(dir, "src/main.rs", "mod d;\nfn main() { d::k(); }\n");
     write(dir, "src/d.rs", "pub fn k() {}\n");
     write(
         dir,
@@ -270,13 +267,13 @@ fn impact_text() {
     // A path that is a `test` of one PATH and a `system` of another prints once, as `test`.
     assert_eq!(
         query(dir, &["src/a.rs", "src/d.rs"]),
-        "dependent src/lib.rs\ndependent src/main.rs\nsystem tests/s.rs\ntest tests/t.rs\n"
+        "dependent src/main.rs\nsystem tests/s.rs\ntest tests/t.rs\n"
     );
 
     // A test root in the PATH set that reaches another PATH prints as `test`.
     assert_eq!(
         query(dir, &["tests/t.rs", "src/a.rs"]),
-        "dependent src/lib.rs\ntest tests/t.rs\n"
+        "test tests/t.rs\n"
     );
 }
 
@@ -326,7 +323,7 @@ fn impact_json() {
             }
         })
         .collect();
-    assert_eq!(expected.len(), 8, "text: {text}");
+    assert_eq!(expected.len(), 7, "text: {text}");
     let out = run(&["src/a.rs", "--json"]).success();
     let json = stdout_of(out);
     let array: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -337,7 +334,7 @@ fn impact_json() {
         serde_json::json!({"kind": "dependent", "path": "src/b.rs", "line": null})
     );
     assert_eq!(
-        array[5],
+        array[4],
         serde_json::json!({"kind": "unit", "path": "src/c.rs", "line": 3})
     );
 
@@ -433,17 +430,17 @@ fn impact_sees_edits() {
     write(dir, "src/a.rs", "pub fn f() {}\n");
     write(dir, "src/c.rs", "fn c() {}\n");
     build_grammar(dir, &path, &home);
-    assert_eq!(query(dir, "src/a.rs").0, "dependent src/lib.rs\n");
+    assert_eq!(query(dir, "src/a.rs").0, "");
     write(dir, "src/c.rs", "use crate::a::f;\nfn c() {}\n");
     let (out, err) = query(dir, "src/a.rs");
     assert!(err.contains("index: 1 parsed"), "stderr: {err}");
-    assert_eq!(out, "dependent src/c.rs\ndependent src/lib.rs\n");
+    assert_eq!(out, "dependent src/c.rs\n");
 
     // A test root gains a binary mention.
     let repo = git_repo();
     let dir = repo.path();
     write(dir, "Cargo.toml", &manifest("pkg"));
-    write(dir, "src/main.rs", "mod d;\nfn main() {}\n");
+    write(dir, "src/main.rs", "mod d;\nfn main() { d::k(); }\n");
     write(dir, "src/d.rs", "pub fn k() {}\n");
     write(dir, "tests/t.rs", "fn t() {}\n");
     build_grammar(dir, &path, &home);
@@ -460,11 +457,11 @@ fn impact_sees_edits() {
     write(dir, "src/lib.rs", "mod e;\n");
     write(dir, "src/e.rs", "fn e() {}\n");
     build_grammar(dir, &path, &home);
-    assert_eq!(query(dir, "src/e.rs").0, "dependent src/lib.rs\n");
+    assert_eq!(query(dir, "src/e.rs").0, "");
     write(dir, "src/e.rs", "fn e() {}\n#[cfg(test)]\nmod t { }\n");
     let (out, err) = query(dir, "src/e.rs");
     assert!(err.contains("index: 1 parsed"), "stderr: {err}");
-    assert_eq!(out, "dependent src/lib.rs\nunit src/e.rs:3\n");
+    assert_eq!(out, "unit src/e.rs:3\n");
 
     // `src/bin/tool.rs` is added while the root that mentions `tool` is unchanged.
     let repo = git_repo();
@@ -474,20 +471,17 @@ fn impact_sees_edits() {
     write(dir, "src/a.rs", "pub fn f() {}\n");
     write(dir, "tests/s.rs", "fn s() { let _ = cargo_bin!(\"tool\"); }\n");
     build_grammar(dir, &path, &home);
-    assert_eq!(query(dir, "src/a.rs").0, "dependent src/lib.rs\n");
+    assert_eq!(query(dir, "src/a.rs").0, "");
     write(dir, "src/bin/tool.rs", "use demo::a;\nfn main() {}\n");
     let (out, err) = query(dir, "src/a.rs");
     assert!(err.contains("index: 1 parsed"), "stderr: {err}");
-    assert_eq!(
-        out,
-        "dependent src/bin/tool.rs\ndependent src/lib.rs\nsystem tests/s.rs\n"
-    );
+    assert_eq!(out, "dependent src/bin/tool.rs\nsystem tests/s.rs\n");
 
     // The package is renamed to the name the unchanged root mentions.
     let repo = git_repo();
     let dir = repo.path();
     write(dir, "Cargo.toml", &manifest("demo"));
-    write(dir, "src/main.rs", "mod a;\nfn main() {}\n");
+    write(dir, "src/main.rs", "mod a;\nfn main() { a::f(); }\n");
     write(dir, "src/a.rs", "pub fn f() {}\n");
     write(dir, "tests/s.rs", "fn s() { let _ = cargo_bin(\"renamed\"); }\n");
     build_grammar(dir, &path, &home);

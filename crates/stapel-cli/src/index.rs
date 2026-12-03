@@ -112,6 +112,7 @@ fn module_item(row: &serde_json::Value) -> Option<stapel_index::ModuleItem> {
             .collect(),
         path: row[3].as_str()?.to_string(),
         test: row[4].as_bool().unwrap_or(false),
+        file: row[5].as_str().map(str::to_string),
     })
 }
 
@@ -124,6 +125,10 @@ struct Built {
     library: Option<Library>,
     /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
     test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The test code files: those that no crate root enters as code.
+    test_code_files: std::collections::BTreeSet<String>,
+    /// The module file of each `mod x;`, by the file that declares it.
+    mod_files: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The test roots of the packages, in path order.
     test_roots: Vec<String>,
     /// The binaries as `(name, file, package folder)` and the folders of the packages.
@@ -140,7 +145,9 @@ struct Built {
 
 impl Built {
     /// Whether the test root `root` is a system test of `file`: a binary of the package of `root` has
-    /// `file` in its reach, and a file in the reach of `root` holds a binary mention of that binary.
+    /// `file` in its reach, and a file in the module tree or the reach of `root` holds a binary mention of
+    /// that binary. The `$package` token of a module tree file is the package of `root`, since cargo
+    /// compiles that file into the test; that of a file only in the reach is the package of that file.
     fn is_system_test(&self, root: &str, file: &str) -> bool {
         let Some(dir) = stapel_index::graph::package_dir(root, &self.package_dirs) else {
             return false;
@@ -151,12 +158,36 @@ impl Built {
                 continue;
             }
             let tokens = mentioned.get_or_insert_with(|| {
-                self.reach(root)
-                    .iter()
-                    .filter_map(|f| self.stored.get(f))
-                    .flat_map(|e| e["mentions"].as_array().into_iter().flatten())
-                    .filter_map(|t| t.as_str().map(str::to_string))
-                    .collect()
+                let tree = self.module_tree(root);
+                let mut files: Vec<(String, bool)> = tree.iter().map(|f| (f.clone(), true)).collect();
+                files.extend(
+                    self.reach(root)
+                        .iter()
+                        .filter(|f| !tree.contains(*f))
+                        .map(|f| (f.clone(), false)),
+                );
+                let root_package = self.package_name(root);
+                let mut tokens = std::collections::BTreeSet::new();
+                for (f, in_tree) in &files {
+                    let Some(entry) = self.stored.get(f) else {
+                        continue;
+                    };
+                    let own = if *in_tree {
+                        root_package.clone()
+                    } else {
+                        self.package_name(f)
+                    };
+                    for token in entry["mentions"].as_array().into_iter().flatten() {
+                        match token.as_str() {
+                            Some(stapel_index::PACKAGE_TOKEN) => tokens.extend(own.clone()),
+                            Some(t) => {
+                                tokens.insert(t.to_string());
+                            }
+                            None => {}
+                        }
+                    }
+                }
+                tokens
             });
             if tokens.contains(name) {
                 return true;
@@ -165,7 +196,27 @@ impl Built {
         false
     }
 
-    /// The reach of `file`: the file and every file reached through the stored `imports`.
+    /// The name of the package that holds `file`.
+    fn package_name(&self, file: &str) -> Option<String> {
+        stapel_index::graph::package_dir(file, &self.package_dirs)
+            .and_then(|d| self.package_dirs.iter().find(|p| p.dir == d))
+            .map(|p| p.name.clone())
+    }
+
+    /// The files of the module tree of `file`: the module files that its `mod` items declare, transitively.
+    fn module_tree(&self, file: &str) -> std::collections::BTreeSet<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![file.to_string()];
+        while let Some(next) = stack.pop() {
+            if !seen.insert(next.clone()) {
+                continue;
+            }
+            stack.extend(self.mod_files.get(&next).into_iter().flatten().cloned());
+        }
+        seen
+    }
+
+    /// The reach of `file`: the file and every file reached through the stored `uses`.
     fn reach(&self, file: &str) -> std::rc::Rc<std::collections::BTreeSet<String>> {
         if let Some(known) = self.reaches.borrow().get(file) {
             return known.clone();
@@ -184,7 +235,7 @@ impl Built {
             if !seen.insert(next.clone()) {
                 continue;
             }
-            let imports = self.stored.get(&next).map(|e| &e["imports"]);
+            let imports = self.stored.get(&next).map(|e| &e["uses"]);
             for target in imports.and_then(|i| i.as_array()).into_iter().flatten() {
                 if let Some(target) = target.as_str() {
                     stack.push(target.to_string());
@@ -353,7 +404,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         let modules: Vec<serde_json::Value> = found
             .modules
             .iter()
-            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path, m.test]))
+            .map(|m| serde_json::json!([m.line, m.kind, m.chain, m.path, m.test, m.file]))
             .collect();
         let mentions = stapel_index::mention_tokens(&source);
         stored.insert(
@@ -391,8 +442,10 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             Some((f.clone(), text))
         })
         .collect();
-    let graph = stapel_index::graph::imports(&items, &manifests);
+    let (graph, uses, test_uses) = stapel_index::graph::edges(&items, &manifests);
+    let mod_files = stapel_index::graph::mod_files(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
+    let test_code_files = stapel_index::graph::test_code_file_set(&items, &manifests);
     let (test_roots, binaries, package_dirs) = {
         let names: std::collections::BTreeSet<&str> = items.keys().map(String::as_str).collect();
         let packages = stapel_index::graph::packages(&manifests);
@@ -400,7 +453,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             .iter()
             .map(|p| stapel_index::graph::Package {
                 dir: p.dir.clone(),
-                name: String::new(),
+                name: p.name.clone(),
                 lib_name: None,
                 bins: Vec::new(),
             })
@@ -415,6 +468,11 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         if let Some(entry) = stored.get_mut(&path) {
             entry["imports"] = serde_json::json!(targets);
         }
+    }
+    // The code edges apart from the `mod` edges: the reach follows these.
+    for (path, entry) in stored.iter_mut() {
+        entry["uses"] = serde_json::json!(uses.get(path).cloned().unwrap_or_default());
+        entry["test_uses"] = serde_json::json!(test_uses.get(path).cloned().unwrap_or_default());
     }
 
     let folder = top.join(".stapel/index");
@@ -446,6 +504,8 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         stored,
         library,
         test_modules,
+        test_code_files,
+        mod_files,
         test_roots,
         binaries,
         package_dirs,
@@ -597,8 +657,8 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
     Some(rel.to_str()?.to_string())
 }
 
-/// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
-fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+/// The `unit` lines of the file `rel`: its inline test modules and the module files of its test modules.
+fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
     if let Some(entry) = built.stored.get(rel) {
         for row in entry["modules"].as_array().into_iter().flatten() {
@@ -608,13 +668,61 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
         }
     }
     for file in built.test_modules.get(rel).into_iter().flatten() {
-        lines.push((file.clone(), None, 0));
+        // A module file that code also declares is a code file, not a unit test.
+        if built.test_code_files.contains(file) {
+            lines.push((file.clone(), None, 0));
+        }
     }
+    lines
+}
+
+/// The tests of a file named by PATH: its tests, and for a file of test code the `unit` line of the test
+/// module file above it.
+fn path_test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+    let mut lines = test_lines(built, rel);
+    if !built.test_code_files.contains(rel) {
+        return lines;
+    }
+    for modules in built.test_modules.values() {
+        for module in modules {
+            if built.test_code_files.contains(module) && built.module_tree(module).contains(rel) {
+                lines.push((module.clone(), None, 0));
+            }
+        }
+    }
+    lines
+}
+
+/// Whether the test code of `file` (its test edges and those of the files of its test modules) reaches a
+/// file of `set`.
+fn test_code_reaches(built: &Built, file: &str, set: &std::collections::BTreeSet<String>) -> bool {
+    let mut sources = vec![file.to_string()];
+    for module in built.test_modules.get(file).into_iter().flatten() {
+        if built.test_code_files.contains(module) {
+            sources.extend(built.module_tree(module));
+        }
+    }
+    sources.iter().any(|source| {
+        built
+            .stored
+            .get(source)
+            .map(|e| &e["test_uses"])
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.as_str())
+            .any(|target| built.reach(target).iter().any(|r| set.contains(r)))
+    })
+}
+
+/// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
+fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+    let mut lines = unit_lines(built, rel);
     for root in &built.test_roots {
         if root == rel {
             continue;
         }
-        if built.reach(root).contains(rel) {
+        if built.reach(root).contains(rel) || built.module_tree(root).contains(rel) {
             lines.push((root.clone(), None, 1));
         } else if built.is_system_test(root, rel) {
             lines.push((root.clone(), None, 2));
@@ -652,8 +760,20 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
         .collect();
     // The files with a test line and no line: test roots and test module files.
     let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
-    for file in set.iter().chain(reaching.iter().map(|f| *f)) {
+    for file in &set {
+        tests.extend(path_test_lines(&built, file));
+    }
+    for file in &reaching {
         tests.extend(test_lines(&built, file));
+    }
+    // A file whose test code reaches the set, though its code does not: only its `unit` lines.
+    for file in built.stored.keys() {
+        if !set.contains(file)
+            && !reaching.contains(&file)
+            && test_code_reaches(&built, file, &set)
+        {
+            tests.extend(unit_lines(&built, file));
+        }
     }
     let test_files: std::collections::BTreeSet<&String> = tests
         .iter()
@@ -699,8 +819,10 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
 }
 
 /// `stapel q tests PATH`: the tests of PATH in path and line order, one line each: `unit <path>:<line>`
-/// or `unit <path>` for a test module, `test <path>` for a test root that reaches PATH and
-/// `system <path>` for a test root that runs a binary whose reach holds PATH.
+/// or `unit <path>` for a test module of PATH (an inline one, a module file, or for a file of test code the
+/// test module file above it; no `unit` line for another file that reaches PATH through test code),
+/// `test <path>` for a test root that reaches PATH and `system <path>` for a test root that runs a binary
+/// whose reach holds PATH.
 pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
     let built = build(&top, true)?;
@@ -716,7 +838,7 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     if !built.stored.contains_key(&rel) {
         return Err(not_indexed());
     }
-    let mut lines = test_lines(&built, &rel);
+    let mut lines = path_test_lines(&built, &rel);
     lines.sort();
     lines.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
     let lines: Vec<(String, Option<u64>, &str)> = lines

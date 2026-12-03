@@ -22,7 +22,12 @@ static ADAPTERS: [Adapter; 1] = [Adapter {
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 5;
+pub const EXTRACTOR: u32 = 7;
+
+/// The mention token for the binary named by the package of the file that holds the text:
+/// `env!("CARGO_PKG_NAME")` as the argument of `cargo_bin`, and `cargo_bin_cmd!()`. A binary name
+/// cannot hold `$`, so it does not clash with a real name.
+pub const PACKAGE_TOKEN: &str = "$package";
 
 /// The mention tokens of a file's bytes: the longest run of letters, digits, `_` and `-` after each
 /// `CARGO_BIN_EXE_`, and the string between the quotes after each `cargo_bin(` and `cargo_bin!(`
@@ -50,11 +55,33 @@ pub fn mention_tokens(source: &[u8]) -> Vec<String> {
             found.push((start, String::from_utf8_lossy(&run).into_owned()));
         }
     }
-    for needle in [&b"cargo_bin("[..], &b"cargo_bin!("[..]] {
+    let skip_space = |mut i: usize| -> usize {
+        while i < source.len() && matches!(source[i], b' ' | b'\t' | b'\n' | b'\r') {
+            i += 1;
+        }
+        i
+    };
+    for needle in [
+        &b"cargo_bin("[..],
+        &b"cargo_bin!("[..],
+        &b"cargo_bin_cmd!("[..],
+    ] {
         for start in find_all(needle) {
-            let mut i = start;
-            while i < source.len() && matches!(source[i], b' ' | b'\t' | b'\n' | b'\r') {
-                i += 1;
+            let i = skip_space(start);
+            if needle == b"cargo_bin_cmd!(" && source.get(i) == Some(&b')') {
+                found.push((start, PACKAGE_TOKEN.to_string()));
+                continue;
+            }
+            if source[i..].starts_with(b"env!(") {
+                let j = skip_space(i + b"env!(".len());
+                let name = b"\"CARGO_PKG_NAME\"";
+                if source[j..].starts_with(name) {
+                    let k = skip_space(j + name.len());
+                    if source.get(k) == Some(&b')') {
+                        found.push((start, PACKAGE_TOKEN.to_string()));
+                    }
+                }
+                continue;
             }
             if source.get(i) != Some(&b'"') {
                 continue;
@@ -128,6 +155,8 @@ pub struct ModuleItem {
     pub path: String,
     /// For `mod` and `inline`: the item carries `#[cfg(test)]`; else false.
     pub test: bool,
+    /// For a `mod x;` outside an inline module: the literal of `#[path = "..."]`, else none.
+    pub file: Option<String>,
 }
 
 /// What one parse found.
@@ -343,8 +372,103 @@ fn is_test_module(node: tree_sitter::Node, source: &[u8]) -> bool {
     false
 }
 
-/// Walks the tree for module declarations, `use` leaves and paths in code; a macro's token tree is
-/// not entered.
+/// The plain string literal of a `#[path = "..."]` attribute right before a `mod` item; comments and
+/// other attributes between are skipped. A raw string or an escape gives none.
+fn path_literal(node: tree_sitter::Node, source: &[u8]) -> Option<String> {
+    let mut prev = node.prev_sibling();
+    while let Some(p) = prev {
+        match p.kind() {
+            "line_comment" | "block_comment" => {}
+            "attribute_item" => {
+                let attribute = text(p, source);
+                let inner = attribute.trim().strip_prefix("#[")?.strip_suffix(']')?;
+                if let Some(rest) = inner.trim().strip_prefix("path") {
+                    if let Some(value) = rest.trim_start().strip_prefix('=') {
+                        let value = value.trim();
+                        let literal = value.strip_prefix('"')?.strip_suffix('"')?;
+                        if literal.contains('"') || literal.contains('\\') {
+                            return None;
+                        }
+                        return Some(literal.to_string());
+                    }
+                }
+            }
+            _ => return None,
+        }
+        prev = p.prev_sibling();
+    }
+    None
+}
+
+/// Collects the paths of two or more segments in the token tree of a macro invocation. A run after `$`
+/// or `::` gives no path.
+fn token_tree_paths(
+    node: tree_sitter::Node,
+    source: &[u8],
+    chain: &[String],
+    out: &mut Vec<ModuleItem>,
+) {
+    fn flush(
+        run: &mut Vec<String>,
+        line: usize,
+        poisoned: bool,
+        chain: &[String],
+        out: &mut Vec<ModuleItem>,
+    ) {
+        if !poisoned && run.len() >= 2 {
+            out.push(ModuleItem {
+                line,
+                kind: "path",
+                chain: chain.to_vec(),
+                path: run.join("::"),
+                test: false,
+                file: None,
+            });
+        }
+        run.clear();
+    }
+    let mut run: Vec<String> = Vec::new();
+    let mut line = 0;
+    let mut poisoned = false;
+    let mut after_sep = false;
+    let mut prev = "";
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        let kind = child.kind();
+        match kind {
+            "identifier" | "self" | "super" | "crate" => {
+                if after_sep && !run.is_empty() {
+                    run.push(text(child, source));
+                } else {
+                    flush(&mut run, line, poisoned, chain, out);
+                    poisoned = prev == "$" || after_sep;
+                    line = child.start_position().row + 1;
+                    run.push(text(child, source));
+                }
+                after_sep = false;
+            }
+            "::" => {
+                after_sep = true;
+            }
+            "token_tree" => {
+                flush(&mut run, line, poisoned, chain, out);
+                poisoned = false;
+                after_sep = false;
+                token_tree_paths(child, source, chain, out);
+            }
+            _ => {
+                flush(&mut run, line, poisoned, chain, out);
+                poisoned = false;
+                after_sep = false;
+            }
+        }
+        prev = kind;
+    }
+    flush(&mut run, line, poisoned, chain, out);
+}
+
+/// Walks the tree for module declarations, `use` leaves and paths in code, and in the token trees of
+/// macro invocations; attributes and `macro_rules!` bodies are not entered.
 fn walk_modules(
     node: tree_sitter::Node,
     source: &[u8],
@@ -354,6 +478,17 @@ fn walk_modules(
     let line = node.start_position().row + 1;
     match node.kind() {
         "token_tree" | "visibility_modifier" => return,
+        "macro_invocation" => {
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if child.kind() == "token_tree" {
+                    token_tree_paths(child, source, chain, out);
+                } else {
+                    walk_modules(child, source, chain, out);
+                }
+            }
+            return;
+        }
         "use_declaration" => {
             if let Some(argument) = node.child_by_field_name("argument") {
                 let mut leaves = Vec::new();
@@ -365,6 +500,7 @@ fn walk_modules(
                         chain: chain.clone(),
                         path,
                         test: false,
+                        file: None,
                     });
                 }
             }
@@ -380,6 +516,11 @@ fn walk_modules(
                     chain: chain.clone(),
                     path: name.clone(),
                     test: is_test_module(node, source),
+                    file: if body.is_none() && chain.is_empty() {
+                        path_literal(node, source)
+                    } else {
+                        None
+                    },
                 });
                 if let Some(body) = body {
                     chain.push(name);
@@ -397,6 +538,7 @@ fn walk_modules(
                     chain: chain.clone(),
                     path: all.join("::"),
                     test: false,
+                    file: None,
                 });
                 return;
             }

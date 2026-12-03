@@ -5,6 +5,7 @@
 8 mod inline deeper
 9 path inline crate::a::T
 10 path inline self::g
+11 path inline crate::skipped::x
 12 path inline child::h
 16 use - crate::a::b
 16 use - crate::a::c

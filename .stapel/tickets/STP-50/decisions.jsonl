@@ -1,0 +1,24 @@
+{"v":1,"id":"d-7d8a68ef3ddc","at":"2026-12-03T14:26:22Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:deede96c6589608a92f921984175a53060dbea64b894f2c944a24d441a1bad1c","via":"grant"}
+{"v":1,"id":"d-d6c3ffaa04cb","at":"2026-12-03T14:26:22Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:c9e4be7e7cafb5d5dbb4b327ee7da02741ef10bd9695ee84e3f209be8782d26c","via":"grant"}
+{"v":1,"id":"d-eba324d2864e","at":"2026-12-03T14:26:22Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:b6d019365d0d1f430ba4aaf79c4bbad9135402e49238e75d19ec1e09531a16ac","via":"grant"}
+{"v":1,"id":"d-46dcc926a274","at":"2026-12-03T14:26:22Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:f26305d5175819af7ae9d1f33d55db5e4c977dfe7d2e858f83fb9f682faf2936","via":"grant"}
+{"v":1,"id":"d-f83d7dfad6cc","at":"2026-12-03T14:26:22Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:4aaa47835e744bc5c7d3f0a7e4f589c68a35099c86a56a34eb5d6845119fc489","via":"grant"}
+{"v":1,"id":"d-14c62a1fc1c2","at":"2026-12-03T14:43:52Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:e17790e1cc2c19b8059a86eab463366ad7ffbe02ca2ee079f1a3482f08f81b7b","via":"grant"}
+{"v":1,"id":"d-6360454dab9e","at":"2026-12-03T14:43:52Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:6da1d2f1df133f9b20411ceb26772b7e955d0ac916c0bbe3041f6e039038da5b","via":"grant"}
+{"v":1,"id":"d-175a4de0ebca","at":"2026-12-03T14:43:52Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:15ff579d3a96ff52558bda0c56b8db7ccd6323e82d495a35e3e65125cb08e251","via":"grant"}
+{"v":1,"id":"d-1c677e9909cd","at":"2026-12-03T14:43:52Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:b9b2202bbd8b7482737b16cca95b4b07e23291a0a2f2dac34d5227a12bec8f77","via":"grant"}
+{"v":1,"id":"d-b3fd141e71c6","at":"2026-12-03T14:43:52Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:e11e2c1d586a01f8213f31976afbfda4c8395bcf78d2add687c7188ac80e0450","via":"grant"}
+{"v":1,"id":"d-344f0b7b0e2b","at":"2026-12-03T15:36:10Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:9398ab8b7ba0e4bc861f5e3b076af4c3388d20c27eb1088c8100d9f9d096c388","via":"grant"}
+{"v":1,"id":"d-f17ccacf153d","at":"2026-12-03T15:36:10Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:b9b2202bbd8b7482737b16cca95b4b07e23291a0a2f2dac34d5227a12bec8f77","via":"grant"}
+{"v":1,"id":"d-ae36637e9263","at":"2026-12-03T15:36:10Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:cfc52e958edd7507d2b5daafb65560f39973f8199a961f16d617bb5eb564f06f","via":"grant"}
+{"v":1,"id":"d-02d383d395f7","at":"2026-12-03T16:32:38Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:9709ee920612c386b979ded0f38b91babf9efd08eca14453c52333566b5f65f0","via":"grant"}
+{"v":1,"id":"d-ad451768fb97","at":"2026-12-03T16:32:38Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:77e61374118fb706ac86265269e564331e23463b04281838ffb3ac9a42e99424","via":"grant"}
+{"v":1,"id":"d-2ef55deef8df","at":"2026-12-03T16:32:38Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:2964b987fe71581eaa198bf9d55f9ba174e2b23fe021bbfcb46daaba961093d7","via":"grant"}
+{"v":1,"id":"d-89b872bbf3ae","at":"2026-12-03T16:32:38Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:602dc637ef17771e63d567a36ce272a2adec580e500efaca19c9ee844686ca2a","via":"grant"}
+{"v":1,"id":"d-a4b0dd53d1ac","at":"2026-12-03T16:32:38Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:37a69c116ea629f4479a90cba82949ccd97afb868299af7cfdbcf4b718d83fc1","via":"grant"}
+{"v":1,"id":"d-e908508af937","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:1973d5b38b1ea2cbd770f822e6b2b99fc6d964bbabdbdbdd2d59095e6af321ff","via":"grant"}
+{"v":1,"id":"d-fdb38ca339b9","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:1f5b4960040b54eaf91ab7b323cb1c28c2ea596f1948f1aa8bacf45a8fb81fb0","via":"grant"}
+{"v":1,"id":"d-8d9dd04a967a","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:a9bba3f1cd590a5a81c3ecc9dc67c72852a20b1300c9bf93d26154b28ba43094","via":"grant"}
+{"v":1,"id":"d-1bedb8a87955","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:602dc637ef17771e63d567a36ce272a2adec580e500efaca19c9ee844686ca2a","via":"grant"}
+{"v":1,"id":"d-c85428cecb83","at":"2026-12-03T17:50:50Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:3800277b42fb743d8bc7a4128ca368e592e343d874028d6c0bc655c55c1e602e","via":"grant"}
+{"v":1,"id":"d-3fddc2c55417","at":"2026-12-03T17:53:19Z","by":"kyyyyf","action":"close","reason":"q tests and q impact follow only code edges, give unit lines for test code and resolve path modules and own binary mentions; every criterion has a passing test and the check passes at HEAD"}

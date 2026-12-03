@@ -85,6 +85,50 @@ fn sample_paths() {
 }
 
 #[test]
+fn macro_paths() {
+    let source = "\
+fn f() {
+    assert_eq!(crate::a::f(), 1);
+    say!(\"{}\", out::line);
+    let _ = vec![x::y(z::w)];
+    m! { self::a::b }
+    m![super::c::d];
+    f!(x);
+    m!($crate::a::f);
+    m!($m::f);
+    m!(::std::mem::drop);
+    m!();
+}
+#[serde(with = a::b)]
+struct S;
+macro_rules! mac {
+    () => { a::b::c(); $crate::a::f(); };
+}
+";
+    let adapter = &stapel_index::adapters()[0];
+    let library = stapel_index::Library::open(&built_library()).expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    let parsed = stapel_index::extract(&grammar, source.as_bytes()).expect("the source parses");
+    let found: Vec<(usize, &str)> = parsed
+        .modules
+        .iter()
+        .filter(|m| m.kind == "path")
+        .map(|m| (m.line, m.path.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (2, "crate::a::f"),
+            (3, "out::line"),
+            (4, "x::y"),
+            (4, "z::w"),
+            (5, "self::a::b"),
+            (6, "super::c::d"),
+        ]
+    );
+}
+
+#[test]
 fn use_trees() {
     let source = "\
 use crate::{a::{b, c as d}, e::*, f::{self}};
