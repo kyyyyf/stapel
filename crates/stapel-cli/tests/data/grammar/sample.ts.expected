@@ -1,0 +1,8 @@
+6 variable load
+8 interface Point
+13 enum Color
+18 type Pair
+20 class Canvas
+21 method area
+26 function origin
+30 variable count

@@ -378,3 +378,105 @@ fn binary_links_no_grammar() {
         .collect();
     assert!(grammars.is_empty(), "grammar crates linked: {grammars:?}");
 }
+
+/// Parses `source` as the language at `index` of the adapter table (1 `typescript`, 2 `tsx`).
+fn parse_typescript(index: usize, source: &[u8]) -> stapel_index::Extract {
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let path = deps.join(format!("libstapel_grammar_typescript.{ext}"));
+    assert!(path.is_file(), "no library at {}", path.display());
+    let adapter = &stapel_index::adapters()[index];
+    let library = stapel_index::Library::open_symbol(&path, adapter.symbol)
+        .expect("the library loads");
+    let grammar = stapel_index::Grammar::new(adapter, &library).expect("the grammar loads");
+    stapel_index::extract(&grammar, source).expect("the source parses")
+}
+
+fn check_sample(index: usize, name: &str) {
+    let source = std::fs::read(data(name)).unwrap();
+    let parsed = parse_typescript(index, &source);
+    assert!(!parsed.has_errors, "the sample has no syntax errors");
+    let definitions: String = parsed
+        .definitions
+        .iter()
+        .map(|d| format!("{} {} {}\n", d.line, d.kind, d.name))
+        .collect();
+    let references: String = parsed
+        .references
+        .iter()
+        .map(|(line, name)| format!("{line} {name}\n"))
+        .collect();
+    let imports: String = parsed
+        .import_strings
+        .iter()
+        .map(|(line, text)| format!("{line} {text}\n"))
+        .collect();
+    let expected = |suffix: &str| std::fs::read_to_string(data(&format!("{name}.{suffix}"))).unwrap();
+    assert_eq!(definitions, expected("expected"));
+    assert_eq!(references, expected("refs.expected"));
+    assert_eq!(imports, expected("imports.expected"));
+}
+
+#[test]
+fn typescript_imports() {
+    let source = "\
+import a from \"./a\";
+import \"./b\";
+export * from \"./c\";
+import d = require(\"./d\");
+const e = require(\"./e\");
+const f = import(\"./f\");
+export * as h from \"./h\";
+import type T = require(\"./t\");
+export { a2 } from \"./i\";
+import type { U } from \"./u\";
+const n = require(name);
+const m = import(`./m${x}`);
+const o = x.require(\"./g\");
+const p = require(\"./es\\n\");
+import q from \"\";
+";
+    let parsed = parse_typescript(1, source.as_bytes());
+    assert!(!parsed.has_errors, "the source has no syntax errors");
+    let found: Vec<(usize, &str)> = parsed
+        .import_strings
+        .iter()
+        .map(|(line, text)| (*line, text.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (1, "./a"),
+            (2, "./b"),
+            (3, "./c"),
+            (4, "./d"),
+            (5, "./e"),
+            (6, "./f"),
+            (7, "./h"),
+            (8, "./t"),
+            (9, "./i"),
+            (10, "./u"),
+        ]
+    );
+    // The same forms parse the same in the language that holds `.js` and `.tsx`.
+    let again = parse_typescript(2, source.as_bytes());
+    assert_eq!(again.import_strings, parsed.import_strings);
+}
+
+#[test]
+fn typescript_sample() {
+    check_sample(1, "sample.ts");
+}
+
+#[test]
+fn tsx_sample() {
+    check_sample(2, "sample.tsx");
+}
