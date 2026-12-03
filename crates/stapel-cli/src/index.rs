@@ -759,6 +759,17 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
     Some(rel.to_str()?.to_string())
 }
 
+/// The refusal for a PATH that is not indexed: the TypeScript line for a TS extension, else the Rust one.
+fn not_indexed_fail(given: &str) -> Fail {
+    if stapel_index::ts::is_ts_path(given) {
+        Fail::failed(format!(
+            "not an indexed TypeScript or JavaScript file: {given}"
+        ))
+    } else {
+        Fail::failed(format!("not an indexed Rust file: {given}"))
+    }
+}
+
 /// The `unit` lines of the file `rel`: its inline test modules and the module files of its test modules.
 fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
@@ -820,6 +831,18 @@ fn test_code_reaches(built: &Built, file: &str, set: &std::collections::BTreeSet
 /// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
 fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines = unit_lines(built, rel);
+    if stapel_index::ts::is_ts_path(rel) {
+        // The TS test files other than `rel` whose reach holds it.
+        for file in built.stored.keys() {
+            if file != rel
+                && stapel_index::ts::is_ts_path(file)
+                && stapel_index::ts::is_test_file(file)
+                && built.reach(file).contains(rel)
+            {
+                lines.push((file.clone(), None, 1));
+            }
+        }
+    }
     for root in &built.test_roots {
         if root == rel {
             continue;
@@ -849,7 +872,7 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
 fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
     for one in given {
-        let not_indexed = || Fail::failed(format!("not an indexed Rust file: {one}"));
+        let not_indexed = || not_indexed_fail(one);
         let rel = top_relative(top, one).ok_or_else(not_indexed)?;
         if built.skipped_for_library(&rel) {
             // A file of a failed library gets no answer.
@@ -944,7 +967,7 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
 }
 
 fn tests_answer(top: &Path, built: &Built, given: &str, json: bool) -> Result<(), Fail> {
-    let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
+    let not_indexed = || not_indexed_fail(given);
     let rel = top_relative(top, given).ok_or_else(not_indexed)?;
     if built.skipped_for_library(&rel) {
         // A file of a failed library gets no answer.

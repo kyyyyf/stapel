@@ -20,6 +20,25 @@ pub fn is_ts_path(path: &str) -> bool {
     }
 }
 
+/// Whether `path` is a TS test file by the default `testMatch` of jest: a file of a folder named
+/// `__tests__`, or one named `test.<ext>`, `spec.<ext>`, `<name>.test.<ext>` or `<name>.spec.<ext>`,
+/// with `<ext>` one of `js`, `jsx`, `ts` and `tsx`.
+pub fn is_test_file(path: &str) -> bool {
+    let mut parts: Vec<&str> = path.split('/').collect();
+    let name = parts.pop().unwrap_or("");
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if !matches!(ext, "js" | "jsx" | "ts" | "tsx") {
+        return false;
+    }
+    parts.contains(&"__tests__")
+        || stem == "test"
+        || stem == "spec"
+        || stem.ends_with(".test")
+        || stem.ends_with(".spec")
+}
+
 /// `dir` and `rel` joined with `.` and `..` folded; none when the path leaves the tree.
 pub fn fold(dir: &str, rel: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split('/').filter(|s| !s.is_empty()).collect();
