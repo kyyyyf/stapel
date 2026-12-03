@@ -408,7 +408,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             Some((f.clone(), text))
         })
         .collect();
-    let (graph, uses) = stapel_index::graph::edges(&items, &manifests);
+    let (graph, uses, test_uses) = stapel_index::graph::edges(&items, &manifests);
     let mod_files = stapel_index::graph::mod_files(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
     let (test_roots, binaries, package_dirs) = {
@@ -437,6 +437,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     // The code edges apart from the `mod` edges: the reach follows these.
     for (path, entry) in stored.iter_mut() {
         entry["uses"] = serde_json::json!(uses.get(path).cloned().unwrap_or_default());
+        entry["test_uses"] = serde_json::json!(test_uses.get(path).cloned().unwrap_or_default());
     }
 
     let folder = top.join(".stapel/index");
@@ -620,8 +621,8 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
     Some(rel.to_str()?.to_string())
 }
 
-/// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
-fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+/// The `unit` lines of the file `rel`: its inline test modules and the module files of its test modules.
+fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
     if let Some(entry) = built.stored.get(rel) {
         for row in entry["modules"].as_array().into_iter().flatten() {
@@ -633,6 +634,32 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     for file in built.test_modules.get(rel).into_iter().flatten() {
         lines.push((file.clone(), None, 0));
     }
+    lines
+}
+
+/// Whether the test code of `file` (its test edges and those of the files of its test modules) reaches a
+/// file of `set`.
+fn test_code_reaches(built: &Built, file: &str, set: &std::collections::BTreeSet<String>) -> bool {
+    let mut sources = vec![file.to_string()];
+    for module in built.test_modules.get(file).into_iter().flatten() {
+        sources.extend(built.module_tree(module));
+    }
+    sources.iter().any(|source| {
+        built
+            .stored
+            .get(source)
+            .map(|e| &e["test_uses"])
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.as_str())
+            .any(|target| built.reach(target).iter().any(|r| set.contains(r)))
+    })
+}
+
+/// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
+fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+    let mut lines = unit_lines(built, rel);
     for root in &built.test_roots {
         if root == rel {
             continue;
@@ -677,6 +704,15 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
     let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
     for file in set.iter().chain(reaching.iter().map(|f| *f)) {
         tests.extend(test_lines(&built, file));
+    }
+    // A file whose test code reaches the set, though its code does not: only its `unit` lines.
+    for file in built.stored.keys() {
+        if !set.contains(file)
+            && !reaching.contains(&file)
+            && test_code_reaches(&built, file, &set)
+        {
+            tests.extend(unit_lines(&built, file));
+        }
     }
     let test_files: std::collections::BTreeSet<&String> = tests
         .iter()

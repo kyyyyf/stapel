@@ -253,6 +253,63 @@ pub fn imports(
     edges(items, manifests).0
 }
 
+/// The files of test code: no `mod` declaration of them is made in code, so each is the module file of a
+/// `#[cfg(test)] mod x;` or lies below one. A file that no `mod` declares is code.
+fn test_code_files(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    files: &BTreeSet<&str>,
+    roots: &[String],
+) -> BTreeSet<String> {
+    let mut declared: BTreeSet<String> = BTreeSet::new();
+    for (file, list) in items {
+        for item in list.iter().filter(|i| i.kind == "mod") {
+            if let Some(target) =
+                module_file(files, file, roots.contains(file), &item.chain, &item.path)
+                    .filter(|target| target != file)
+            {
+                declared.insert(target);
+            }
+        }
+    }
+    let mut code: BTreeSet<String> = items
+        .keys()
+        .filter(|f| !declared.contains(*f))
+        .cloned()
+        .collect();
+    let mut stack: Vec<String> = code.iter().cloned().collect();
+    while let Some(file) = stack.pop() {
+        for item in items[&file].iter().filter(|i| i.kind == "mod") {
+            if item.test || in_test_module(&items[&file], &item.chain) {
+                continue;
+            }
+            if let Some(target) =
+                module_file(files, &file, roots.contains(&file), &item.chain, &item.path)
+                    .filter(|target| *target != file)
+            {
+                if code.insert(target.clone()) {
+                    stack.push(target);
+                }
+            }
+        }
+    }
+    items
+        .keys()
+        .filter(|f| !code.contains(*f))
+        .cloned()
+        .collect()
+}
+
+/// Whether the inline modules `chain` of a file hold a `#[cfg(test)]` module.
+fn in_test_module(list: &[ModuleItem], chain: &[String]) -> bool {
+    list.iter().any(|i| {
+        i.kind == "inline"
+            && i.test
+            && i.chain.len() < chain.len()
+            && chain[..i.chain.len()] == i.chain[..]
+            && chain[i.chain.len()] == i.path
+    })
+}
+
 /// The files each file uses and declares, then the files each file uses through its `use` leaves and
 /// its paths only (the code edges; the `mod` edges are no dependency). `items` holds the module items
 /// of every indexed file, `manifests` the text of the `Cargo.toml` files of the tree. The walk of each
@@ -261,6 +318,7 @@ pub fn edges(
     items: &BTreeMap<String, Vec<ModuleItem>>,
     manifests: &BTreeMap<String, String>,
 ) -> (
+    BTreeMap<String, BTreeSet<String>>,
     BTreeMap<String, BTreeSet<String>>,
     BTreeMap<String, BTreeSet<String>>,
 ) {
@@ -348,6 +406,8 @@ pub fn edges(
         }
     }
     let mut uses = BTreeMap::new();
+    let mut test_uses = BTreeMap::new();
+    let test_files = test_code_files(items, &files, &roots);
     for (root, entered) in &all_entered {
         let tree = Tree {
             files: &files,
@@ -366,7 +426,10 @@ pub fn edges(
                 if let Some(target) = tree.target(&at, &item.path) {
                     if target != *file {
                         graph.entry(file.clone()).or_default().insert(target.clone());
-                        uses.entry(file.clone())
+                        let test =
+                            test_files.contains(file) || in_test_module(&items[file], &item.chain);
+                        let into = if test { &mut test_uses } else { &mut uses };
+                        into.entry(file.clone())
                             .or_insert_with(BTreeSet::new)
                             .insert(target);
                     }
@@ -374,7 +437,7 @@ pub fn edges(
             }
         }
     }
-    (graph, uses)
+    (graph, uses, test_uses)
 }
 
 /// A module: a file and the chain of inline modules in it.
