@@ -662,3 +662,24 @@ fn bin_table_names() {
         assert_eq!(stdout_of(out), "", "{file}");
     }
 }
+
+#[test]
+fn help_names_kinds() {
+    let work = git_repo();
+    let help = |command: &str| {
+        let out = stapel(work.path())
+            .args(["q", command, "--help"])
+            .assert()
+            .success();
+        // Wrapped lines joined, so a line break never splits a kind and its path.
+        stdout_of(out).split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let tests = help("tests");
+    for line in ["`unit <path>", "`test <path>", "`system <path>"] {
+        assert!(tests.contains(line), "q tests --help lacks {line}: {tests}");
+    }
+    let impact = help("impact");
+    for line in ["`dependent <path>", "`unit <path>", "`test <path>", "`system <path>"] {
+        assert!(impact.contains(line), "q impact --help lacks {line}: {impact}");
+    }
+}
