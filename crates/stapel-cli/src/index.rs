@@ -582,6 +582,77 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
     Some(rel.to_str()?.to_string())
 }
 
+/// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
+fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
+    let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
+    if let Some(entry) = built.stored.get(rel) {
+        for row in entry["modules"].as_array().into_iter().flatten() {
+            if row[1] == "inline" && row[4] == true {
+                lines.push((rel.to_string(), row[0].as_u64(), 0));
+            }
+        }
+    }
+    for file in built.test_modules.get(rel).into_iter().flatten() {
+        lines.push((file.clone(), None, 0));
+    }
+    for root in &built.test_roots {
+        if root == rel {
+            continue;
+        }
+        if built.reach(root).contains(rel) {
+            lines.push((root.clone(), None, 1));
+        } else if built.is_system_test(root, rel) {
+            lines.push((root.clone(), None, 2));
+        }
+    }
+    lines
+}
+
+/// `stapel q impact PATH...`: a `dependent <path>` line for each file that reaches the PATH set.
+pub fn impact(given: &[String]) -> Result<(), Fail> {
+    let top = toplevel()?;
+    let built = build(&top, true)?;
+    if built.parsed > 0 || built.removed > 0 {
+        warn!("index: {} parsed, {} removed", built.parsed, built.removed);
+    }
+    built.library_failure()?;
+    let mut set = std::collections::BTreeSet::new();
+    for one in given {
+        let not_indexed = || Fail::failed(format!("not an indexed Rust file: {one}"));
+        let rel = top_relative(&top, one).ok_or_else(not_indexed)?;
+        if !built.stored.contains_key(&rel) {
+            return Err(not_indexed());
+        }
+        set.insert(rel);
+    }
+    let reaching: Vec<&String> = built
+        .stored
+        .keys()
+        .filter(|file| !set.contains(*file) && built.reach(file).iter().any(|r| set.contains(r)))
+        .collect();
+    // The files with a test line and no line: test roots and test module files.
+    let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
+    for file in set.iter().chain(reaching.iter().map(|f| *f)) {
+        tests.extend(test_lines(&built, file));
+    }
+    let test_files: std::collections::BTreeSet<&String> = tests
+        .iter()
+        .filter(|(_, line, _)| line.is_none())
+        .map(|(path, _, _)| path)
+        .collect();
+    let dependents: Vec<&&String> = reaching
+        .iter()
+        .filter(|file| !test_files.contains(**file))
+        .collect();
+    if dependents.is_empty() && tests.is_empty() {
+        return Err(Fail::failed(format!("nothing depends on {}", given.join(" "))));
+    }
+    for file in dependents {
+        say!("dependent {file}");
+    }
+    Ok(())
+}
+
 /// `stapel q tests PATH`: the unit tests of PATH, one line `unit <path>:<line>` or `unit <path>`.
 pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
@@ -595,24 +666,10 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     built.library_failure()?;
     let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
     let rel = top_relative(&top, given).ok_or_else(not_indexed)?;
-    let entry = built.stored.get(&rel).ok_or_else(not_indexed)?;
-    // `(path, line, rank)`, rank 0 for `unit` and 1 for `test`.
-    let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
-    for row in entry["modules"].as_array().into_iter().flatten() {
-        if row[1] == "inline" && row[4] == true {
-            lines.push((rel.clone(), row[0].as_u64(), 0));
-        }
+    if !built.stored.contains_key(&rel) {
+        return Err(not_indexed());
     }
-    for file in built.test_modules.get(&rel).into_iter().flatten() {
-        lines.push((file.clone(), None, 0));
-    }
-    for root in &built.test_roots {
-        if *root != rel && built.reach(root).contains(&rel) {
-            lines.push((root.clone(), None, 1));
-        } else if *root != rel && built.is_system_test(root, &rel) {
-            lines.push((root.clone(), None, 2));
-        }
-    }
+    let mut lines = test_lines(&built, &rel);
     lines.sort();
     lines.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
     let lines: Vec<(String, Option<u64>, &str)> = lines
