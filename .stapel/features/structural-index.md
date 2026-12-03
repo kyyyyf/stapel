@@ -43,7 +43,7 @@ R5: The person or an agent can find where a symbol is defined; shown by `stapel 
 R6: The person or an agent can find the places that name a symbol; shown by `stapel q refs NAME` printing the path and the line of each place.
 R7: The person or an agent can find the test files of a module; shown by `stapel q tests PATH` printing the test files of the module at PATH.
 R8: The person or an agent can find the blast radius of a set of files; shown by `stapel q impact PATH...` printing the files that depend on the set through the import graph, and their test files.
-R9: A language is added as data: a grammar library, a query file and one adapter entry, with no other code; shown by the TypeScript ticket, whose diff outside its query file and adapter entry is only the grammar library.
+R9: A language is added as a grammar library, a query file that also captures the imports, an adapter entry and a small import resolver that the entry names; shown by the TypeScript ticket (STP-52).
 R10: Rust and TypeScript files are indexed; shown by the four queries answering on this repository (Rust) and on a TypeScript fixture project.
 R11: Every query has a text form and a `--json` form with the same data; shown by a test of each query that compares the two forms.
 R12: A file in a language with no adapter, or a file with syntax errors, does not stop the index; shown by a test where such files are counted and skipped, and the other files are indexed.
@@ -69,6 +69,7 @@ R17: Each grammar update is checked before its release; shown by a test per lang
 
 ## Decisions
 
+- 2026-12-03: Decision: the person chose for ticket 4 (STP-52): one ticket; imports captured by the query file and a resolver per language (R9 reworded); `.ts .mts .cts .tsx .js .jsx .mjs .cjs`; relative imports and `paths` and `baseUrl` of `tsconfig.json`.
 - 2026-12-03: Decision: the person chose ticket 3a, the narrower reach (A, B and SR1-11 of STP-47, with a measure first), as the next ticket, before the TypeScript adapter.
 - 2026-11-26: Decision: the person chose that ticket 2 (refs) takes six deferred findings of STP-44 (SR2-11, DR2-3/XR2-2, SR1-15, XR2-4, DR2-4, CR2-3); DR1-6, XR2-5 and XR2-6 stay deferred.
 - 2026-11-25: Decision: the person chose the breakdown with an end-to-end Rust ticket first, then refs, then tests and impact, then the TypeScript adapter.

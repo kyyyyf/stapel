@@ -1,0 +1,342 @@
+# STP-52 — The TypeScript adapter of the structural index
+
+## Description
+
+Source: `docs/PLAN.md`, phase 5, item 5.2 (ledger 2026-11-25 and 2026-12-03); ticket 4 of
+`.stapel/features/structural-index.md`, requirements R9 (the proof, reworded below), R10, R13 to R17 (the
+TypeScript part).
+
+### Frame
+
+**Problem.** The structural index knows only Rust. `stapel grammar build` builds one library, the index
+loads one adapter, and the import graph, the test roots and the binaries come from Cargo manifests and
+`mod` items. The pilot project of the next comparison is TypeScript with jest, so `stapel q` gives it
+nothing. Plan item 5.2 promises TypeScript and Rust first.
+
+**Plan item:** 5.2.
+
+**Risk tags:** `interface` (the output lines of `stapel grammar build`, `stapel index` and the queries
+for a second language), `data` (the index file holds the stamps and the files of several languages; a new
+rule for which file an import names).
+
+**Non-goals.** Languages other than TypeScript and JavaScript; Flow syntax; `extends` in `tsconfig.json`,
+`references` (project references), `package.json` `workspaces`, `exports` and `main`, and imports of
+packages under `node_modules`; the jest config (`testMatch`, `roots`, `moduleNameMapper`); `jest.mock`
+paths; `unit` and `system` lines for TypeScript; type resolution; the blast radius in the process (5.3).
+
+**Promise (closed list).**
+
+1. Grammar: one library `typescript` from the crate `tree-sitter-typescript` at a pinned version, with
+   two languages: `typescript` for `.ts`, `.mts` and `.cts`, and `tsx` for `.tsx`, `.js`, `.jsx`, `.mjs`
+   and `.cjs`. `stapel grammar build` builds the Rust and the TypeScript library and prints one `built:`
+   line for each; a failed build of one names its language and keeps the other.
+2. Several languages: a library loads only when the tree has a file of it (R13); a missing or refused
+   library stops only its files (R14, R15); a new library or query hash parses again only its files
+   (R16); `stapel index` prints a count line per language.
+3. Symbols and references: `stapel q symbol` and `stapel q refs` answer on TS files as on Rust, with the
+   kinds of Spec.
+4. Imports as data: the query file captures the module string of `import`, `export … from`, `require`
+   and `import()` with a plain string literal.
+5. Which file an import names: a relative path, else `paths` and then `baseUrl` of the nearest
+   `tsconfig.json` (Terms); computed at every query.
+6. Tests and impact: `stapel q tests` and `stapel q impact` give TS files `test` lines from the jest
+   default test files and `dependent` lines through the import graph. Rust answers do not change.
+7. R17: a test per language parses a sample file and compares what it finds with an expected list.
+
+Not promised: an import string built at run time; a test file that only a jest config names; two
+languages in one file (HTML, Vue); edges between Rust and TypeScript files.
+
+**Prior art.** STP-44 (library, record, stamps), STP-47 (refs), STP-49 and STP-50 (tests, impact, reach);
+the module resolution of `tsc`, the default `testMatch` of jest; `madge` and `dependency-cruiser`.
+
+**Size.** About 1000 source and 1200 test lines; 10 Plan steps. If the Plan needs more than 12, the
+`tsconfig.json` part (item 5) is split off with the person. Route: full, auto (risk tags).
+
+### Decisions
+
+Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.
+
+- 2026-12-03: Decision (order, the human): ticket 4 of 5.2 (the TypeScript adapter) is taken now as
+  STP-52, in parallel with STP-51 (ledger 2026-12-03, Decisions of STP-51).
+- 2026-12-03: Decision (size, the human): one ticket for the grammar, the mechanics of several languages,
+  symbol, refs, the import graph, tests and impact. Rejected (recommended): two tickets, with the import
+  graph, tests and impact in the second.
+- 2026-12-03: Decision (R9, the human, recommended): the query file captures the imports (data); the rule
+  that finds the file of an import is a small piece of code per language that the adapter entry names.
+  R9 now reads: a language is a grammar library, a query file, an adapter entry and its import resolver.
+  Rejected: the resolver as data too; a tree walker in code like the Rust one.
+- 2026-12-03: Decision (files, the human): TypeScript, TSX and JavaScript (`.ts .mts .cts .tsx .js .jsx
+  .mjs .cjs`), JavaScript through the `tsx` grammar. Rejected (recommended): only TypeScript and TSX;
+  only TypeScript.
+- 2026-12-03: Decision (resolution, the human): relative paths, then `paths` and `baseUrl` of
+  `tsconfig.json`. Rejected (recommended): relative paths only; also `workspaces` of `package.json`.
+- 2026-12-03: Decision (agent): `tree-sitter-typescript` 0.23.2 is pinned; it depends on
+  `tree-sitter-language` 0.1, as `tree-sitter-rust` 0.24.2 does, and exports `LANGUAGE_TYPESCRIPT` and
+  `LANGUAGE_TSX`.
+
+## Spec
+
+Terms (the other terms are those of STP-44, STP-47, STP-49 and STP-50: indexed file, library line, reach,
+test line, dependent line, answer order):
+
+- **Language**: an entry of the adapter table: `rust` (`.rs`), `typescript` (`.ts`, `.mts`, `.cts`) and
+  `tsx` (`.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`). A **library** is the file that `stapel grammar build`
+  makes for one or more languages: `rust` for `rust`, `typescript` for `typescript` and `tsx`; library
+  order is `rust`, `typescript`.
+- **TS file**: an indexed file of the language `typescript` or `tsx`.
+- **Import string**: the text of a string literal that holds exactly one string fragment (no escape, no
+  template) in one of the forms of promise item 4 and of AC-9, as the TypeScript query file captures it.
+- **Owning tsconfig** of a TS file: the `tsconfig.json` in the file's folder or the nearest folder above it,
+  up to the top of the tree, that is a regular file of the file list (tracked, or untracked and not
+  ignored); there is no fall back to a tsconfig further up. Its text, at most 1,048,576 bytes, is read as
+  JSON with `//` and `/* */` comments outside strings, trailing commas and a leading BOM.
+- **Candidates** of a path P, in this order: when P ends with `.js`, P with `.ts`, then `.tsx` in its place
+  (`.jsx`: `.tsx`; `.mjs`: `.mts`; `.cjs`: `.cts`); P; P with each of `.ts`, `.tsx`, `.d.ts`, `.mts`,
+  `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs` added; `P/index` with each extension of that list. The first
+  candidate that is a TS file is the **target**.
+- **Import edge**: from a TS file F to the target of an import string S of F. S starting with `/` gives
+  none. S starting with `./` or `../` is joined to F's folder. Else the owning tsconfig's
+  `compilerOptions.paths` is tried: a key with no `*` matches S exactly, a key with one `*` matches when S
+  is at least as long as its prefix and suffix together, the match with the longest prefix wins, and its
+  array of string targets is tried in order with `*` replaced; the targets are relative to
+  `compilerOptions.baseUrl`, else to the tsconfig's folder. Then `baseUrl` joined with S is tried. Every
+  path has `.` and `..` folded; a path out of the tree gives none. No target: no edge. A key or target
+  with two `*`, and a value of another JSON type than this text names, gives none. The edges are computed
+  at every query from the stored import strings, the file list and the tsconfig files as they are then.
+  A TS file has no edge to a Rust file, nor the other way.
+- **TS test file**: a TS file with a folder named `__tests__` on its path, or named `test.<ext>`,
+  `spec.<ext>`, `<name>.test.<ext>` or `<name>.spec.<ext>`, with `<ext>` one of `js`, `jsx`, `ts`, `tsx`
+  (the default `testMatch` of jest); in a `__tests__` folder too only those four extensions count.
+- **Tests of a TS file F**: `test T` for each TS test file T other than F whose reach (through import
+  edges) holds F.
+- **Kinds** of TypeScript definitions (the name is that of the node's `name` field):
+
+  | Form | Kind |
+  |---|---|
+  | `function f`, `function* g`, `declare function f`, each overload signature | `function` |
+  | `class C`, `abstract class C`, a class expression's name | `class` |
+  | a method of a class, a method signature of an interface, an abstract method | `method` |
+  | `interface I` | `interface` |
+  | `type T = …` | `type` |
+  | `enum E` | `enum` |
+  | `namespace N`, `module N`, `namespace A.B` (the name `A.B`) | `namespace` |
+  | `const`, `let` or `var` with a plain name at the top level of the file, also after `export` and with an arrow function as its value | `variable` |
+  | a destructuring declaration; a declaration inside a function, block or namespace body; `declare module "x"`; `declare global` | no definition |
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN `stapel grammar build` runs THE it builds the libraries `rust` and `typescript` in this order, writes the record `<library>-<version>.json` of each, and prints `built: rust <version> <path>` and `built: typescript <version> <path>`; the built-in lock of `typescript` holds the versions of the workspace's `Cargo.lock`. | `grammar_build::builds_both_libraries`, `grammar_build::typescript_lock_matches_the_workspace` |
+| AC-2 | IF the cargo build of one library fails THEN `stapel grammar build` prints its cargo output and `stapel: grammar build failed for <library>` on stderr, still builds the other library, writes its record and prints its `built:` line, and exits 1; IF both fail THEN both failure lines print, `rust` first. | `grammar_build::one_build_fails` |
+| AC-3 | WHEN the tree holds `a.rs`, `b.ts`, `c.tsx`, `d.js` and `e.py` and both libraries are built THE `stapel index` prints the count lines `<language>: <n> files, <m> symbols` of `rust` (1 file), `typescript` (1 file) and `tsx` (2 files), then `skipped: 1 files` and `syntax errors: 0 files`, in this order; a language has a count line only when its library loaded and the tree holds a file of it (a tree of only `d.js` prints no `typescript` line); the adapter table has the three languages and its query compiles against both TypeScript grammars. | `ts_index::counts_per_language`, `grammar_load::adapter_table_is_data` |
+| AC-4 | IF the `typescript` record is missing and the tree holds a TS file THEN `stapel index`, `stapel q symbol`, `stapel q refs`, `stapel q tests` and `stapel q impact` answer for the Rust files, count the TS files as skipped, print `stapel: no grammar library for typescript: run stapel grammar build` once and exit 2, and a TS PATH gets no answer; IF the tree holds no TS file THEN no such line and exit 0; IF both libraries fail THEN one line per library, `rust` first. | `ts_index::missing_library_stops_its_language` |
+| AC-5 | IF the `typescript` library's content hash differs from its record THEN the TS files are skipped and the line `stapel: grammar library <path> refused: content hash differs from its record; run stapel grammar build` names that library once, while the Rust files are indexed. | `ts_index::refused_library_stops_its_language` |
+| AC-6 | WHEN the stored index names another `typescript` library hash or query hash than the running stapel, or has no `typescript` query stamp THE the next query prints `index: <n> parsed` with n the count of TS files of both languages, and the Rust files keep their stored entries; WHEN the `rust` library hash changes THE only the Rust files are parsed again. | `ts_index::new_hash_reparses_its_language` |
+| AC-7 | WHEN a `.ts`, a `.tsx` and a `.js` file hold each form of the Kinds table THE `stapel q symbol` prints `<path>:<line> <kind> <name>` with the kind of that table, and no line for the forms with no definition. | `ts_query::symbols` |
+| AC-8 | WHEN `.ts`, `.tsx` and `.js` files name `k` in a call, a type, a property access, a shorthand property, an object key, an interface property, a class field, a JSX tag, a JSX attribute, `import { k as j }` and `export { k }` THE `stapel q refs k` prints each of those lines, and `stapel q refs j` the import line; IF `k` stands only in a string, a template or a comment THEN that line is not printed. | `ts_query::refs` |
+| AC-9 | WHEN a TS file holds `import a from "./a"`, `import "./b"`, `export * from "./c"`, `import d = require("./d")`, `require("./e")`, `import("./f")`, `export * as h from "./h"` and `import type T = require("./t")` THE the extracted import strings are those eight with their lines; IF the argument is a variable, a template or a string with an escape, or the call is `x.require("./g")` THEN no import string; the samples `sample.ts` and `sample.tsx` give their expected definitions, references and imports. | `grammar_load::typescript_imports`, `grammar_load::typescript_sample`, `grammar_load::tsx_sample` |
+| AC-10 | WHEN `src/a.ts` imports `./b`, `./c.js`, `./d`, `../e` and `./g`, with `src/b.ts`, `src/c.ts` and `src/c.js`, `src/d/index.tsx`, `e.js`, and `src/g.ts`, `src/g.tsx` and `src/g.d.ts` indexed THE `stapel q impact` of each of `src/b.ts`, `src/c.ts`, `src/d/index.tsx`, `e.js` and `src/g.ts` prints `dependent src/a.ts`, and that of `src/c.js`, `src/g.tsx` and `src/g.d.ts` prints `nothing depends on <PATH>`; IF the import string starts with `/` or leaves the tree THEN no edge. | `ts_graph::relative_imports` |
+| AC-11 | WHEN `tsconfig.json` (with comments, `"src/**/*"` in a string and trailing commas) sets `baseUrl` `.` and `paths` `{"@/*": ["src/*"], "@app/*": ["gone/*", "src/app/*"], "@app/x": ["src/x"], "@s/*": ["src/single"]}`, and `pkg/tsconfig.json` sets `baseUrl` `lib` THE `@app/y` of `src/m.ts` edges to `src/app/y.ts`, `@app/x` to `src/x.ts`, `@s/q` to `src/single.ts`, `src/z` to `src/z.ts`, `u` of `pkg/m.ts` to `pkg/lib/u.ts`, and `@app/y` of `pkg/m.ts` to nothing. | `ts_graph::tsconfig_paths` |
+| AC-12 | IF the owning tsconfig is not JSON with comments, is over 1,048,576 bytes, is a symlink or a folder, has no `compilerOptions`, a `paths` or `baseUrl` of another type, a key or target with two `*`, or a key longer than S THEN that file or key gives no edge, prints nothing and does not stop the query, while a valid key of the same file still gives its edge. | `ts_graph::tsconfig_invalid` |
+| AC-13 | WHEN `src/a.test.ts` imports `./a`, `__tests__/b.ts` imports `../src/b` which imports `./a`, `src/c.spec.tsx` imports nothing and `src/d.ts` imports `./a` THE `stapel q tests src/a.ts` prints exactly `test __tests__/b.ts` and `test src/a.test.ts` (with `--json` the same lines as objects), and `stapel q impact src/a.ts` prints `dependent src/b.ts`, `dependent src/d.ts`, `test __tests__/b.ts` and `test src/a.test.ts`, in this order; `stapel q impact src/c.spec.tsx` prints `nothing depends on src/c.spec.tsx`, exit 1. | `ts_query::tests_of_file`, `ts_query::impact_of_files` |
+| AC-14 | IF PATH has an extension of `typescript` or `tsx` and is not indexed THEN `stapel q tests` and `stapel q impact` print `stapel: not an indexed TypeScript or JavaScript file: <PATH>` and exit 1; a PATH with another extension keeps the STP-49 line. | `ts_query::not_indexed` |
+| AC-15 | WHEN the tree holds the Rust fixture of STP-49 `impact_text` and `web/app.ts` that imports `../src/lib` THE `stapel q impact` and `stapel q tests` of the Rust files print the lines of the Rust fixture alone, and `stapel q impact src/lib.rs web/app.ts` prints the union of both answers. | `ts_query::mixed_tree` |
+| AC-16 | WHEN the index is built and then, with the importing file unchanged, its target is removed, a new better candidate is added, or a `paths` key of `tsconfig.json` changes THE the next `stapel q impact` follows the tree as it is now. | `ts_graph::edges_follow_the_tree` |
+
+## Test plan
+
+Integration tests in `crates/stapel-cli/tests/`: new files `ts_index.rs`, `ts_query.rs` and `ts_graph.rs`;
+new tests in `grammar_build.rs` and `grammar_load.rs`; `grammar_load::adapter_table_is_data` changes in
+step 2, and the old tests of `grammar_build.rs` whose fake cargo writes only the Rust library
+(`grammar_build::builds_into_the_common_folder`, `grammar_build::record_keyed_by_pin`,
+`grammar_build::a_failed_build_leaves_the_folder`, `grammar_build::blocked_grammar_folder`) change in step
+1 where their assertions need it; each changed old test fails at its RED. The libraries come from the
+dev-dependencies `stapel-grammar-rust` and the new `stapel-grammar-typescript`, through the fake cargo of
+`tests/common`, as in STP-44; no test runs a nested cargo build. Light tests:
+`stapel cargo test -j 4 -p stapel-cli --test ts_query -- --test-threads=4` (and `--test ts_index`,
+`--test ts_graph`, `--test grammar_build`, `--test grammar_load`); before each GREEN also
+`--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test).
+
+| Category | Cases | Tests |
+|---|---|---|
+| Build | both libraries built, two records, two `built:` lines in order; the `typescript` lock against the workspace lock | `grammar_build::builds_both_libraries`, `grammar_build::typescript_lock_matches_the_workspace` |
+| Build fails | fake cargo fails for `typescript` only; for `rust` only; for both | `grammar_build::one_build_fails` |
+| Counts | `a.rs`, `b.ts`, `c.tsx`, `d.js`, `e.py`; a tree of only `d.js`; a tree of only `b.ts`; the adapter table of three entries, the query compiled against `typescript` and `tsx` | `ts_index::counts_per_language`, `grammar_load::adapter_table_is_data` |
+| Library per language | no `typescript` record with and without TS files; each of `index`, `q symbol`, `q refs`, `q tests`, `q impact` with a Rust name or PATH and with a TS PATH; both records missing | `ts_index::missing_library_stops_its_language` |
+| Refused library | a `typescript` record whose hash differs; one line for two languages | `ts_index::refused_library_stops_its_language` |
+| New stamps | another `libraries.typescript`; another `queries.typescript`; no `queries.typescript`; another `libraries.rust`; two TS and three Rust files | `ts_index::new_hash_reparses_its_language` |
+| Definitions | each row of the Kinds table in `.ts`; `function App` in `.tsx`; `class D` in `.js` | `ts_query::symbols` |
+| References | the forms of AC-8; `"k"`, `// k`, a template `` `k` `` | `ts_query::refs` |
+| Import forms | the eight forms of AC-9; `export { a } from "./i"`; `import type { T } from "./u"`; `require(name)`, a template in `import(…)`, `x.require("./g")`, a string with an escape: none | `grammar_load::typescript_imports` |
+| Samples | `tests/data/grammar/sample.ts` and `sample.tsx` with `.expected`, `.refs.expected` and `.imports.expected` files | `grammar_load::typescript_sample`, `grammar_load::tsx_sample` |
+| Relative | the files of AC-10; `./b` with only `src/b.d.ts` in another folder; `../../out` out of the tree; `/abs`; a `.js` file that imports `./c.js` | `ts_graph::relative_imports` |
+| tsconfig | the files of AC-11; no `baseUrl`: targets relative to the tsconfig's folder; `../shared/*` folded | `ts_graph::tsconfig_paths` |
+| Bad tsconfig | each case of AC-12 beside a valid key `@ok/*` that must edge; an ignored `tsconfig.json`; a BOM | `ts_graph::tsconfig_invalid` |
+| Changes | remove `src/b.ts`; add `src/c.ts` beside `src/c.js`; edit `paths` | `ts_graph::edges_follow_the_tree` |
+| Tests | the files of AC-13; `src/x.spec.js`, `__tests__/deep/y.tsx`, `src/test.ts`, `src/a.test.mts` (no test file); `src/a.test.ts` as PATH has no line of itself; `--json` | `ts_query::tests_of_file` |
+| Impact | the files of AC-13; a cycle `src/p.ts`, `src/q.ts`, `src/r.ts`; a set of two files | `ts_query::impact_of_files` |
+| Not indexed | a missing `.ts`, `.js` PATH; a `.rs` PATH (the STP-49 line) | `ts_query::not_indexed` |
+| Mixed tree | the STP-49 `impact_text` fixture plus `web/app.ts`; a mixed set; a coverage test | `ts_query::mixed_tree` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| `PATH` of `stapel q tests` for a TS file | path | one character / any | `""`: as STP-49 | not indexed: `not an indexed TypeScript or JavaScript file` for an extension of `typescript` or `tsx`, else the STP-49 line, exit 1 | as STP-49 | `ts_query::not_indexed` |
+| `PATH...` of `stapel q impact` for TS files | paths | one / any count, Rust and TS mixed | none: usage error, exit 2 | as `q tests` | as STP-49 | `ts_query::impact_of_files`, `ts_query::mixed_tree` |
+| an import string | string literal | one character / any | `""`: no edge | an escape or a template: no import string; a leading `/`: no edge | exact bytes, `.` and `..` folded | `grammar_load::typescript_imports`, `ts_graph::relative_imports` |
+| `tsconfig.json` | JSON with comments | `{}` / 1,048,576 bytes (larger: no aliases) | `{}`: no aliases | the cases of AC-12: no aliases, no message | `paths` keys and targets with zero or one `*` | `ts_graph::tsconfig_paths`, `ts_graph::tsconfig_invalid` |
+| a TS file's bytes | TypeScript, TSX or JavaScript source | 0 bytes / 1,048,576 bytes (STP-44) | no definitions | syntax errors: what the parse finds, counted | per line | `ts_query::symbols` |
+| the index in `.stapel/index/` | JSON | — | missing: built | another stamp of one library or language: those files parsed again | exact | `ts_index::new_hash_reparses_its_language` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| tsc | relative imports with extension, `.js` written for a `.ts` file, folder `index`, `.d.ts` | handled | `ts_graph::relative_imports` |
+| tsc | `paths` and `baseUrl` of the nearest `tsconfig.json` | handled | `ts_graph::tsconfig_paths` |
+| tsc | `extends`, `references`, `rootDirs`, `moduleSuffixes`, `typeRoots`, a tsconfig with another name, the type `import("./x").T` | not promised | — |
+| node | packages under `node_modules`, `package.json` `exports`, `main`, `imports` (`#x`), `workspaces` | not promised: no edge, except a tracked file that `baseUrl` reaches like any folder | — |
+| jest | the default `testMatch` | handled | `ts_query::tests_of_file` |
+| jest | `testMatch`, `testRegex`, `roots` and `moduleNameMapper` of a jest config | not promised | — |
+| cargo | the build of two grammar crates, each under one cargo slot | handled | `grammar_build::builds_both_libraries` |
+| os | a case-insensitive file system: import strings match file names byte for byte | not promised | — |
+| os | a symlinked TS file or tsconfig | not indexed (STP-44): no edge, no aliases | `ts_graph::tsconfig_invalid` |
+| git, os | the dimensions of STP-44 and STP-49 (worktrees, ignored and untracked files, path names with spaces) | as there, for TS files too | `ts_graph::tsconfig_invalid` (an ignored tsconfig), the tests of STP-44 |
+
+**Review Focus:** generated `.js` files (bundles, `*.min.js`) parsed as sources (deferred SR1-21); a
+tsconfig with only `extends` (deferred SR1-22); a JSX text child that holds the name; an import string with
+a trailing `/` (`./d/`).
+
+**Author self-check.** Done on 2026-12-03: each promise item maps to a criterion (1: AC-1, AC-2, AC-3;
+2: AC-3, AC-4, AC-5, AC-6; 3: AC-7, AC-8; 4: AC-9; 5: AC-10, AC-11, AC-12, AC-16; 6: AC-13, AC-14, AC-15;
+7: AC-9); AC-15 passes after step 9 and is the coverage commit of step 10. Spec review round 1 changes
+checked again on 2026-12-03.
+
+## Design
+
+### Facts
+
+- F-1: `crates/stapel-index/src/lib.rs` has one adapter (`rust`); `Library::open` takes the symbol
+  `stapel_grammar_language`; `extract` treats every capture other than `name` and `ref` as a definition
+  kind and drops a second definition at the same start byte unless it is `method`.
+- F-2: `crates/stapel-cli/src/grammar.rs` builds only `stapel-grammar-rust` from three built-in files
+  (`grammar.lock`, `standalone.toml`, `src/lib.rs`) and names `rust` in its paths and lines.
+- F-3: `crates/stapel-cli/src/index.rs` `build` takes `adapters()[0]`; `index.json` keys `queries` and
+  `libraries` by library name; `Built::rust_line` and `library_failure` know one library; `tests` and
+  `impact` call `library_failure` before they read PATH; the loops after the Rust graph overwrite
+  `imports`, `uses` and `test_uses` of every stored path.
+- F-4: the STP-49 message `not an indexed Rust file: <PATH>` is quoted by the STP-49 ticket, so the ticket
+  lint needs it in the code.
+- F-5: the node types of `typescript` and `tsx` differ: the JSX nodes are only in `tsx`,
+  `type_assertion` only in `typescript` (node-types.json of 0.23.2).
+
+### Shape
+
+- `crates/stapel-grammar-typescript`: a `cdylib` and `rlib` like `stapel-grammar-rust`, with its own
+  `grammar.lock` and `standalone.toml`, exporting `stapel_grammar_typescript` and `stapel_grammar_tsx`.
+- `stapel-index`: `Adapter` gains `symbol` (the library's function) and `resolver` (`rust` or
+  `typescript`); the table holds `rust`, `typescript` and `tsx`, the last two with
+  `queries/typescript.scm`, which names only nodes that both grammars have (F-5; a JSX tag name is an
+  `identifier`); `extract` stores an `import` capture as an import string, not as a definition, through an
+  anchored pattern `(string . (string_fragment) @import .)`; a new module `ts.rs` holds the candidates,
+  the tsconfig reader (JSON with comments, no panic on any input) and the TS test file rule.
+- `stapel-cli/src/grammar.rs`: a table of the libraries with their built-in files; `build` runs one cargo
+  build per library in library order, each under one cargo slot; `pinned_version` takes the library.
+- `stapel-cli/src/index.rs`: `build` loads each library that a candidate file needs, keeps a state per
+  library, and stores `queries` by language and `libraries` by library; the import strings are stored
+  under the key `import_strings`; after the Rust loops, the TS import edges are computed from them and
+  added to `uses`, so `reach` serves both languages; `tests` and `impact` answer for a PATH of a healthy
+  library, give a TS file the TS test lines and print the library lines after the answer.
+
+### Decisions (before the build)
+
+- 2026-12-03, agent: the TS answers reuse the `uses` lists and the reach of STP-50, so `impact` needs no
+  second walk.
+- 2026-12-03, agent: the not-indexed line keeps the STP-49 text for a PATH with no TS extension and is
+  `not an indexed TypeScript or JavaScript file: <PATH>` for a PATH with one (F-4, SR1-19).
+- 2026-12-03, agent: `.d.ts` files are TS files and can be targets; a `.d.ts` file has definitions.
+- 2026-12-03, agent: `EXTRACTOR` rises once, in step 6, because the stored items gain import strings.
+- 2026-12-03, agent: a failed library no longer stops the answer for the other library's files (SR1-7);
+  the library lines print after the answer, one per library, and the exit is 2, as `q symbol` does today.
+- 2026-12-03, agent: a `.js` ending tries `.ts` and `.tsx` before the path itself, as tsc does (SR1-14).
+- 2026-12-03, agent: all `property_identifier` names count as references, as Rust field names do (SR1-18).
+
+## Proof
+
+| Criterion | Test |
+|---|---|
+| AC-1 | `grammar_build::builds_both_libraries`, `grammar_build::typescript_lock_matches_the_workspace` |
+| AC-2 | `grammar_build::one_build_fails` |
+| AC-3 | `ts_index::counts_per_language`, `grammar_load::adapter_table_is_data` |
+| AC-4 | `ts_index::missing_library_stops_its_language` |
+| AC-5 | `ts_index::refused_library_stops_its_language` |
+| AC-6 | `ts_index::new_hash_reparses_its_language` |
+| AC-7 | `ts_query::symbols` |
+| AC-8 | `ts_query::refs` |
+| AC-9 | `grammar_load::typescript_imports`, `grammar_load::typescript_sample`, `grammar_load::tsx_sample` |
+| AC-10 | `ts_graph::relative_imports` |
+| AC-11 | `ts_graph::tsconfig_paths` |
+| AC-12 | `ts_graph::tsconfig_invalid` |
+| AC-13 | `ts_query::tests_of_file`, `ts_query::impact_of_files` |
+| AC-14 | `ts_query::not_indexed` |
+| AC-15 | `ts_query::mixed_tree` |
+| AC-16 | `ts_graph::edges_follow_the_tree` |
+
+## Plan
+
+Route: full (tags `interface`, `data`), auto.
+
+1. The TypeScript grammar library (AC-1, AC-2; tests `grammar_build::builds_both_libraries`,
+   `grammar_build::typescript_lock_matches_the_workspace`, `grammar_build::one_build_fails`): the RED adds
+   the tests, a fake cargo case for the second crate, and changes the old `grammar_build` tests named in
+   the Test plan; the GREEN adds `crates/stapel-grammar-typescript` and the library table of
+   `grammar.rs`.
+2. Three languages in the index (AC-3; tests `ts_index::counts_per_language`,
+   `grammar_load::adapter_table_is_data`): the RED adds the first test and changes the second; the GREEN
+   adds the adapter entries, a `queries/typescript.scm` with the definition patterns of functions and
+   classes only, the loading of each needed library and the count line per language; one library state
+   for the run stays, so a failed library still skips every file as for Rust today.
+3. A library state per library (AC-4, AC-5; tests `ts_index::missing_library_stops_its_language`,
+   `ts_index::refused_library_stops_its_language`): the RED adds the tests; the GREEN keeps the state per
+   library, skips only that library's files, lets the four queries answer for the other files and prints
+   one line per failed library.
+4. Parsing again per language (AC-6; test `ts_index::new_hash_reparses_its_language`): the RED adds the
+   test; the GREEN keys the stamps by language and library and clears only the stored files they cover.
+5. Definitions and references (AC-7, AC-8; tests `ts_query::symbols`, `ts_query::refs`): the RED adds the
+   tests; the GREEN completes the definition and reference patterns of `queries/typescript.scm`.
+6. Import strings (AC-9; tests `grammar_load::typescript_imports`, `grammar_load::typescript_sample`,
+   `grammar_load::tsx_sample`): the RED adds the tests and the sample files; the GREEN adds the `import`
+   patterns, stores `import_strings` and raises `EXTRACTOR`.
+7. Relative imports (AC-10; test `ts_graph::relative_imports`): the RED adds the test; the GREEN adds the
+   candidates and the import edges of relative strings to `uses` after the Rust loops, which gives the
+   `dependent` lines of `impact`.
+8. tsconfig aliases and changes (AC-11, AC-12, AC-16; tests `ts_graph::tsconfig_paths`,
+   `ts_graph::tsconfig_invalid`, `ts_graph::edges_follow_the_tree`): the RED adds the tests; the GREEN
+   reads the owning tsconfig at every query and resolves `paths` and `baseUrl`.
+9. TS tests and impact (AC-13, AC-14; tests `ts_query::tests_of_file`, `ts_query::impact_of_files`,
+   `ts_query::not_indexed`): the RED adds the tests; the GREEN adds the TS test file rule, the `test`
+   lines of `q tests` and `q impact`, keeps test files out of the `dependent` lines, and adds the
+   TypeScript not-indexed line.
+10. Mixed tree (AC-15; test `ts_query::mixed_tree`): a coverage commit, because the Rust answers do not
+    change (the rule: a test that passes before any code goes in a commit of its own).
+
+## Review
+
+TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | reviewer | 1 | 12 | 9 | 0 | defer 2, patch 20 |
+| dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
+
+Check runs: none
+<!-- stapel:review:end -->
+
+## Summary
+
+TODO
