@@ -501,7 +501,29 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             Some((f.clone(), text))
         })
         .collect();
-    let (graph, uses, test_uses) = stapel_index::graph::edges(&items, &manifests);
+    let (graph, mut uses, test_uses) = stapel_index::graph::edges(&items, &manifests);
+    // The TS import edges follow the stored import strings and the file list as they are now.
+    {
+        let names: std::collections::BTreeSet<&str> = stored.keys().map(String::as_str).collect();
+        let strings: std::collections::BTreeMap<String, Vec<String>> = stored
+            .iter()
+            .map(|(path, entry)| {
+                let list = entry["import_strings"]
+                    .as_array()
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|row| row.get(1).and_then(|s| s.as_str()))
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (path.clone(), list)
+            })
+            .collect();
+        for (file, targets) in stapel_index::ts::import_edges(&names, &strings) {
+            uses.entry(file).or_default().extend(targets);
+        }
+    }
     let mod_files = stapel_index::graph::mod_files(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
     let test_code_files = stapel_index::graph::test_code_file_set(&items, &manifests);

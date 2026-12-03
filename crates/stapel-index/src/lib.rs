@@ -1,6 +1,7 @@
 //! Code index: language adapters, blast radius of a change.
 
 pub mod graph;
+pub mod ts;
 
 use std::path::Path;
 use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator};
