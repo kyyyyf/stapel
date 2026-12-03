@@ -168,6 +168,7 @@ ticket lint) and `--test fixtures` (the private-data test).
 | Bare and `.git` | `q impact x.rs` in a bare clone and in `.git`: the message, exit 1 | `impact_query::impact_bare_refused` |
 | Binary tables | package `pkg-cli` with `[[bin]] name = "tool"`, `path = "src/main.rs"`: a root with `cargo_bin("tool")` is a `system` test of `src/main.rs` and its reach, a root with `cargo_bin("pkg-cli")` is not; `[[bin]] name = "two"`, `path = "src/bin/x.rs"`: `CARGO_BIN_EXE_two` counts, `CARGO_BIN_EXE_x` does not; `[[bin]] name = "far"`, `path = "tools/far.rs"`: nothing | `tests_query::bin_table_names` |
 | Help (fix step 12, XR1-1) | `stapel q tests --help` names `unit`, `test` and `system`; `stapel q impact --help` names `dependent`, `unit`, `test` and `system` | `tests_query::help_names_kinds` |
+| Binary folders (fix step 13, XR2-1) | `src/bin/tool/main.rs` with a root mentioning `CARGO_BIN_EXE_tool`: `system` of it and its module file; `[[bin]] name = "three"`, `path = "src/bin/z/main.rs"`: `CARGO_BIN_EXE_three` counts, `CARGO_BIN_EXE_z` does not | `tests_query::bin_folder_main` |
 
 ### Inputs
 
@@ -321,6 +322,9 @@ Route: full (tags `interface`, `data`), auto.
     `stapel q tests --help` names the kinds `unit`, `test` and `system` and `stapel q impact --help` names
     `dependent` and the test kinds; the GREEN rewrites the clap help and the doc comments of
     `index::tests` and `index::impact`.
+13. Fix step, code review round 2 (XR2-1; test `tests_query::bin_folder_main`): a coverage commit for the
+    binary form `src/bin/<n>/main.rs`, plain and named by a `[[bin]]` table; if the test fails, a GREEN
+    fixes `graph::binaries`.
 
 ## Review
 
@@ -344,6 +348,7 @@ Findings:
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 1 | 2 | 2 | 0 | patch 5 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 16 | 0 | defer 1, open 16, patch 1 |
+| code-review | 2 | external, reviewer | 0 | 1 | 7 | 0 | open 7, patch 1 |
 
 Check runs:
 
