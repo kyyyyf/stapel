@@ -69,7 +69,15 @@ pub fn run(list: bool) -> Result<(), Fail> {
             .count();
         println!("technique {technique} {count}");
     }
-    println!("no-level {}", levelled.iter().filter(|(_, l, _)| l.is_none()).count());
+    let unlevelled: Vec<&FoundTest> = levelled
+        .iter()
+        .filter(|(_, l, _)| l.is_none())
+        .map(|(test, _, _)| *test)
+        .collect();
+    println!("no-level {}", unlevelled.len());
+    for test in unlevelled {
+        println!("unlevelled {}:{} {}", test.path, test.line, test.name);
+    }
     println!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
     Ok(())
 }
