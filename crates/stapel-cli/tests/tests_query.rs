@@ -215,6 +215,69 @@ fn tests_bare_refused() {
 }
 
 #[test]
+fn tests_refusals() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    unit_fixture(dir);
+    write(dir, "README.md", "text\n");
+    write(dir, ".gitignore", "ignored.rs\n");
+    write(dir, "ignored.rs", "#[cfg(test)]\nmod t {}\n");
+    std::os::unix::fs::symlink(dir.join("src/a.rs"), dir.join("link.rs")).unwrap();
+    build_grammar(dir, &path, &home);
+
+    let run = |from: &Path, file: &str| {
+        stapel(from)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+    };
+    let accepted = "unit src/a.rs:5\nunit src/a/more.rs\n";
+
+    // Accepted: from a subfolder, with `./`, absolute inside the tree.
+    let out = run(&dir.join("src"), "../src/a.rs").success();
+    assert_eq!(stdout_of(out), accepted);
+    let out = run(dir, "./src/a.rs").success();
+    assert_eq!(stdout_of(out), accepted);
+    let absolute = std::fs::canonicalize(dir).unwrap().join("src/a.rs");
+    let out = run(dir, absolute.to_str().unwrap()).success();
+    assert_eq!(stdout_of(out), accepted);
+    let given = dir.join("src/a.rs");
+    let out = run(dir, given.to_str().unwrap()).success();
+    assert_eq!(stdout_of(out), accepted);
+    // Absolute through a symlinked folder, whatever TMPDIR is.
+    let alias = scratch.path().join("alias");
+    std::os::unix::fs::symlink(std::fs::canonicalize(dir).unwrap(), &alias).unwrap();
+    let through = alias.join("src/a.rs");
+    let out = run(dir, through.to_str().unwrap()).success();
+    assert_eq!(stdout_of(out), accepted);
+
+    // Refused: the message with PATH as given, exit 1, no output.
+    let cases: [(&Path, &str); 8] = [
+        (dir, "src/missing.rs"),
+        (dir, "README.md"),
+        (dir, "ignored.rs"),
+        (dir, "link.rs"),
+        (dir, "src/"),
+        (dir, "src"),
+        (&dir.join("src"), "../../x.rs"),
+        (dir, ""),
+    ];
+    for (from, file) in cases {
+        let out = run(from, file).code(1);
+        let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(
+            err.contains(&format!("stapel: not an indexed Rust file: {file}\n")),
+            "{file:?}, stderr: {err}"
+        );
+        assert_eq!(stdout_of(out), "", "{file:?}");
+    }
+}
+
+#[test]
 fn tests_not_found() {
     let repo = git_repo();
     let scratch = tempfile::tempdir().unwrap();
