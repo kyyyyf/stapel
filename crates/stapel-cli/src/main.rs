@@ -61,7 +61,8 @@ enum QueryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Print `unit <path>:<line>` or `unit <path>` for each unit test of the Rust file PATH.
+    /// Print the tests of the Rust file PATH in path and line order: `unit <path>:<line>` or `unit <path>`,
+    /// `test <path>` and `system <path>`.
     Tests {
         /// A Rust file, relative to the current folder.
         path: String,
@@ -69,7 +70,8 @@ enum QueryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Print `dependent <path>` for each Rust file that depends on the Rust files PATH.
+    /// Print `dependent <path>` for each Rust file that depends on the Rust files PATH, then their tests
+    /// in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`.
     Impact {
         /// Rust files, relative to the current folder.
         #[arg(required = true)]

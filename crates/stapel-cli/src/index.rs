@@ -609,7 +609,9 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     lines
 }
 
-/// `stapel q impact PATH...`: a `dependent <path>` line for each file that reaches the PATH set.
+/// `stapel q impact PATH...`: first a `dependent <path>` line for each file that reaches the PATH set,
+/// then the tests of the set and of the files that reach it, in path and line order: `unit <path>:<line>`
+/// or `unit <path>`, `test <path>` and `system <path>`, each path once with the first of those kinds.
 pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
     let built = build(&top, true)?;
@@ -682,7 +684,9 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
     Ok(())
 }
 
-/// `stapel q tests PATH`: the unit tests of PATH, one line `unit <path>:<line>` or `unit <path>`.
+/// `stapel q tests PATH`: the tests of PATH in path and line order, one line each: `unit <path>:<line>`
+/// or `unit <path>` for a test module, `test <path>` for a test root that reaches PATH and
+/// `system <path>` for a test root that runs a binary whose reach holds PATH.
 pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     let top = toplevel()?;
     let built = build(&top, true)?;
