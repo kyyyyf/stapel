@@ -7,10 +7,8 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The state of the libraries of one run: all that were needed loaded, or the first library line that a
-/// query prints, the reason the files are skipped.
+/// The state of one library that failed in a run: the reason its files are skipped, which a query prints.
 enum Library {
-    Loaded,
     /// The name of the library that has no record or file.
     Missing(&'static str),
     Refused(PathBuf, String),
@@ -131,7 +129,8 @@ struct Built {
     skipped: usize,
     erroneous: usize,
     stored: serde_json::Map<String, serde_json::Value>,
-    library: Option<Library>,
+    /// The libraries that failed, each with its library name, in table order.
+    failed: Vec<(&'static str, Library)>,
     /// The module file of each `#[cfg(test)] mod x;`, by the file that declares it.
     test_modules: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// The test code files: those that no crate root enters as code.
@@ -254,17 +253,38 @@ impl Built {
         seen
     }
 
-    /// The library line as a refusal (exit 2), when a Rust file was skipped for the library.
+    /// One line for each failed library as a refusal (exit 2), in table order.
     fn library_failure(&self) -> Result<(), Fail> {
-        match &self.library {
-            Some(Library::Missing(name)) => Err(Fail::refused(format!(
-                "no grammar library for {name}: run stapel grammar build"
-            ))),
-            Some(Library::Refused(path, reason)) => Err(Fail::refused(format!(
-                "grammar library {} refused: {reason}; run stapel grammar build",
-                path.display()
-            ))),
-            _ => Ok(()),
+        let lines: Vec<String> = self
+            .failed
+            .iter()
+            .map(|(_, library)| match library {
+                Library::Missing(name) => {
+                    format!("no grammar library for {name}: run stapel grammar build")
+                }
+                Library::Refused(path, reason) => format!(
+                    "grammar library {} refused: {reason}; run stapel grammar build",
+                    path.display()
+                ),
+            })
+            .collect();
+        if lines.is_empty() {
+            Ok(())
+        } else {
+            Err(Fail::refused(lines.join("\nstapel: ")))
+        }
+    }
+
+    /// Whether the file `rel` gets no answer for a failed library: one that library would have parsed,
+    /// or one no adapter owns while a library failed.
+    fn skipped_for_library(&self, rel: &str) -> bool {
+        let extension = Path::new(rel).extension().and_then(|e| e.to_str());
+        let owner = stapel_index::adapters()
+            .iter()
+            .find(|a| extension.is_some_and(|e| a.extensions.contains(&e)));
+        match owner {
+            Some(a) => self.failed.iter().any(|(name, _)| *name == a.library),
+            None => !self.failed.is_empty(),
         }
     }
 }
@@ -343,8 +363,8 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             .unwrap_or(false)
             && std::fs::File::open(&full).is_ok()
     };
-    // The adapters that own a candidate file, in table order; each library loads once per adapter, and
-    // one failed library is the state of the whole run.
+    // The adapters that own a candidate file, in table order; each library loads once per adapter, and a
+    // failed library skips only the files of its adapters.
     let mut needed = vec![false; table.len()];
     for f in &files {
         if let Some(i) = owner(f).filter(|_| candidate(f)) {
@@ -353,33 +373,21 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
     }
     let mut grammars: Vec<Option<stapel_index::Grammar>> = table.iter().map(|_| None).collect();
     let mut hashes = std::collections::BTreeMap::<String, String>::new();
-    let mut library: Option<Library> = None;
+    let mut failed: Vec<(&'static str, Library)> = Vec::new();
     for (i, adapter) in table.iter().enumerate() {
-        if !needed[i] {
+        if !needed[i] || failed.iter().any(|(name, _)| *name == adapter.library) {
             continue;
         }
         match load(adapter)? {
             Loaded::Grammar(grammar, sha) => {
                 grammars[i] = Some(grammar);
                 hashes.insert(adapter.library.to_string(), sha);
-                library.get_or_insert(Library::Loaded);
             }
-            Loaded::Missing => {
-                if !matches!(library, Some(Library::Missing(_) | Library::Refused(..))) {
-                    library = Some(Library::Missing(adapter.library));
-                }
-            }
+            Loaded::Missing => failed.push((adapter.library, Library::Missing(adapter.library))),
             Loaded::Refused(path, reason) => {
-                if !matches!(library, Some(Library::Missing(_) | Library::Refused(..))) {
-                    library = Some(Library::Refused(path, reason));
-                }
+                failed.push((adapter.library, Library::Refused(path, reason)));
             }
         }
-    }
-    // A failed library skips every file.
-    if matches!(library, Some(Library::Missing(_) | Library::Refused(..))) {
-        grammars.iter_mut().for_each(|g| *g = None);
-        hashes.clear();
     }
     // Another library than the ones the index used: every file is parsed again.
     if hashes != old_libraries {
@@ -547,7 +555,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         skipped,
         erroneous,
         stored,
-        library,
+        failed,
         test_modules,
         test_code_files,
         mod_files,
@@ -785,14 +793,22 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
     if built.parsed > 0 || built.removed > 0 {
         warn!("index: {} parsed, {} removed", built.parsed, built.removed);
     }
-    if json && built.library_failure().is_err() {
-        say!("[]");
-    }
-    built.library_failure()?;
+    impact_answer(&top, &built, given, json)?;
+    built.library_failure()
+}
+
+fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
     for one in given {
         let not_indexed = || Fail::failed(format!("not an indexed Rust file: {one}"));
-        let rel = top_relative(&top, one).ok_or_else(not_indexed)?;
+        let rel = top_relative(top, one).ok_or_else(not_indexed)?;
+        if built.skipped_for_library(&rel) {
+            // A file of a failed library gets no answer.
+            if json {
+                say!("[]");
+            }
+            return built.library_failure();
+        }
         if !built.stored.contains_key(&rel) {
             return Err(not_indexed());
         }
@@ -874,12 +890,20 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
     if built.parsed > 0 || built.removed > 0 {
         warn!("index: {} parsed, {} removed", built.parsed, built.removed);
     }
-    if json && built.library_failure().is_err() {
-        say!("[]");
-    }
-    built.library_failure()?;
+    tests_answer(&top, &built, given, json)?;
+    built.library_failure()
+}
+
+fn tests_answer(top: &Path, built: &Built, given: &str, json: bool) -> Result<(), Fail> {
     let not_indexed = || Fail::failed(format!("not an indexed Rust file: {given}"));
-    let rel = top_relative(&top, given).ok_or_else(not_indexed)?;
+    let rel = top_relative(top, given).ok_or_else(not_indexed)?;
+    if built.skipped_for_library(&rel) {
+        // A file of a failed library gets no answer.
+        if json {
+            say!("[]");
+        }
+        return built.library_failure();
+    }
     if !built.stored.contains_key(&rel) {
         return Err(not_indexed());
     }
