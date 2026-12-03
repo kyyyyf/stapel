@@ -259,7 +259,7 @@ fn test_code_edges() {
     write(
         dir,
         "src/lib.rs",
-        "pub mod f;\nmod g;\nmod h;\nmod k;\nmod s;\n#[cfg(test)]\nmod util;\n",
+        "pub mod f;\nmod g;\nmod h;\nmod k;\nmod s;\n#[cfg(test)]\nmod util;\npub use s::k;\n",
     );
     write(dir, "src/main.rs", "mod util;\nfn main() {}\n");
     write(dir, "src/s.rs", "pub fn k() {}\n");
@@ -301,7 +301,7 @@ fn test_code_edges() {
     };
     assert_eq!(
         query("impact", "src/s.rs"),
-        "dependent src/k.rs\ndependent src/util.rs\nunit src/f.rs:3\nunit src/g/t.rs\nunit src/h/t.rs\nunit src/k.rs:3\nunit src/util.rs:3\n"
+        "dependent src/k.rs\ndependent src/lib.rs\ndependent src/util.rs\nunit src/f.rs:3\nunit src/g/t.rs\nunit src/h/t.rs\nunit src/k.rs:3\nunit src/util.rs:3\n"
     );
     let tests = query("tests", "src/s.rs");
     for file in ["src/f.rs", "src/g.rs", "src/h.rs", "tests/r.rs"] {
