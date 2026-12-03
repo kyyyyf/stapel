@@ -474,6 +474,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "references": references,
                 "modules": modules,
                 "mentions": mentions,
+                "import_strings": found.import_strings,
             }),
         );
     }

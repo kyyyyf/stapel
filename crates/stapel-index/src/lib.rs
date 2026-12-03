@@ -41,7 +41,7 @@ static ADAPTERS: [Adapter; 3] = [
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 7;
+pub const EXTRACTOR: u32 = 8;
 
 /// The mention token for the binary named by the package of the file that holds the text:
 /// `env!("CARGO_PKG_NAME")` as the argument of `cargo_bin`, and `cargo_bin_cmd!()`. A binary name
@@ -190,6 +190,8 @@ pub struct Extract {
     pub definitions: Vec<Definition>,
     /// The references as `(line, name)`, in source order; a definition's own name is none.
     pub references: Vec<(usize, String)>,
+    /// The module strings of imports as `(line, string)`, in source order: only plain literals.
+    pub import_strings: Vec<(usize, String)>,
     pub has_errors: bool,
 }
 
@@ -239,13 +241,18 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
     let mut definitions: Vec<Definition> = Vec::new();
     let mut seen = std::collections::HashMap::<usize, usize>::new();
     let mut candidates: Vec<tree_sitter::Node> = Vec::new();
+    let mut imports: Vec<tree_sitter::Node> = Vec::new();
     while let Some(m) = matches.next() {
         let mut name = None;
         let mut kind = None;
         for capture in m.captures {
             let label = names[capture.index as usize];
-            if label == "ref" {
+            if label.starts_with('_') {
+                continue;
+            } else if label == "ref" {
                 candidates.push(capture.node);
+            } else if label == "import" {
+                imports.push(capture.node);
             } else if label == "name" {
                 name = Some(capture.node);
             } else {
@@ -286,7 +293,14 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
         .collect();
     let mut modules = Vec::new();
     walk_modules(tree.root_node(), source, &mut Vec::new(), &mut modules);
+    imports.sort_by_key(|n| n.start_byte());
+    imports.dedup_by_key(|n| n.start_byte());
+    let import_strings = imports
+        .into_iter()
+        .map(|n| (n.start_position().row + 1, text(n, source)))
+        .collect();
     Ok(Extract {
+        import_strings,
         modules,
         definitions,
         references,
