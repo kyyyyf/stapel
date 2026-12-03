@@ -402,3 +402,97 @@ fn impact_bare_refused() {
         assert_eq!(stdout_of(out), "", "{folder:?}");
     }
 }
+
+#[test]
+fn impact_sees_edits() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+    // The stdout and stderr of `stapel q impact FILE`, whatever the exit code.
+    let query = |dir: &Path, file: &str| -> (String, String) {
+        let out = stapel(dir)
+            .args(["q", "impact", file])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+
+    // A file gains `use crate::a::f;`.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", &manifest("demo"));
+    write(dir, "src/lib.rs", "pub mod a;\nmod c;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/c.rs", "fn c() {}\n");
+    build_grammar(dir, &path, &home);
+    assert_eq!(query(dir, "src/a.rs").0, "dependent src/lib.rs\n");
+    write(dir, "src/c.rs", "use crate::a::f;\nfn c() {}\n");
+    let (out, err) = query(dir, "src/a.rs");
+    assert!(err.contains("index: 1 parsed"), "stderr: {err}");
+    assert_eq!(out, "dependent src/c.rs\ndependent src/lib.rs\n");
+
+    // A test root gains a binary mention.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", &manifest("pkg"));
+    write(dir, "src/main.rs", "mod d;\nfn main() {}\n");
+    write(dir, "src/d.rs", "pub fn k() {}\n");
+    write(dir, "tests/t.rs", "fn t() {}\n");
+    build_grammar(dir, &path, &home);
+    assert_eq!(query(dir, "src/d.rs").0, "dependent src/main.rs\n");
+    write(dir, "tests/t.rs", "fn t() { let _ = cargo_bin(\"pkg\"); }\n");
+    let (out, err) = query(dir, "src/d.rs");
+    assert!(err.contains("index: 1 parsed"), "stderr: {err}");
+    assert_eq!(out, "dependent src/main.rs\nsystem tests/t.rs\n");
+
+    // A file gains a test module.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", &manifest("demo"));
+    write(dir, "src/lib.rs", "mod e;\n");
+    write(dir, "src/e.rs", "fn e() {}\n");
+    build_grammar(dir, &path, &home);
+    assert_eq!(query(dir, "src/e.rs").0, "dependent src/lib.rs\n");
+    write(dir, "src/e.rs", "fn e() {}\n#[cfg(test)]\nmod t { }\n");
+    let (out, err) = query(dir, "src/e.rs");
+    assert!(err.contains("index: 1 parsed"), "stderr: {err}");
+    assert_eq!(out, "dependent src/lib.rs\nunit src/e.rs:3\n");
+
+    // `src/bin/tool.rs` is added while the root that mentions `tool` is unchanged.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", &manifest("demo"));
+    write(dir, "src/lib.rs", "pub mod a;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "tests/s.rs", "fn s() { let _ = cargo_bin!(\"tool\"); }\n");
+    build_grammar(dir, &path, &home);
+    assert_eq!(query(dir, "src/a.rs").0, "dependent src/lib.rs\n");
+    write(dir, "src/bin/tool.rs", "use demo::a;\nfn main() {}\n");
+    let (out, err) = query(dir, "src/a.rs");
+    assert!(err.contains("index: 1 parsed"), "stderr: {err}");
+    assert_eq!(
+        out,
+        "dependent src/bin/tool.rs\ndependent src/lib.rs\nsystem tests/s.rs\n"
+    );
+
+    // The package is renamed to the name the unchanged root mentions.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", &manifest("demo"));
+    write(dir, "src/main.rs", "mod a;\nfn main() {}\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "tests/s.rs", "fn s() { let _ = cargo_bin(\"renamed\"); }\n");
+    build_grammar(dir, &path, &home);
+    assert_eq!(query(dir, "src/a.rs").0, "dependent src/main.rs\n");
+    write(dir, "Cargo.toml", &manifest("renamed"));
+    let (out, _) = query(dir, "src/a.rs");
+    assert_eq!(out, "dependent src/main.rs\nsystem tests/s.rs\n");
+}
