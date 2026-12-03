@@ -111,6 +111,7 @@ fn module_item(row: &serde_json::Value) -> Option<stapel_index::ModuleItem> {
             .filter_map(|c| c.as_str().map(str::to_string))
             .collect(),
         path: row[3].as_str()?.to_string(),
+        test: false,
     })
 }
 
