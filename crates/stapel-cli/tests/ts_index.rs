@@ -98,3 +98,168 @@ fn counts_per_language() {
         "typescript: 1 files, 2 symbols\nskipped: 0 files\nsyntax errors: 0 files\n"
     );
 }
+
+/// A tree with `files`, in a repository with a home folder; the libraries are not built yet.
+fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, tempfile::TempDir) {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(scratch.path().join("home")).unwrap();
+    for (name, text) in files {
+        std::fs::write(repo.path().join(name), text).unwrap();
+    }
+    (repo, scratch)
+}
+
+/// Builds both libraries of the tree and returns the grammar folder of this version.
+fn build_both(repo: &Path, scratch: &Path) -> std::path::PathBuf {
+    let path = fake_cargo_path(&scratch.join("bin"));
+    stapel(repo)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", scratch.join("home"))
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    std::fs::read_dir(repo.join(".git/stapel/grammars"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .canonicalize()
+        .unwrap()
+}
+
+/// The files of `folder` whose names start with `prefix`.
+fn of_library(folder: &Path, prefix: &str) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(prefix)
+        })
+        .collect()
+}
+
+/// Runs `stapel args` in `dir`, expects `code`, returns `(stdout, stderr)`.
+fn run(dir: &Path, home: &Path, args: &[&str], code: i32) -> (String, String) {
+    let out = stapel(dir)
+        .args(args)
+        .env("HOME", home)
+        .assert()
+        .code(code);
+    let out = out.get_output();
+    (
+        String::from_utf8(out.stdout.clone()).unwrap(),
+        String::from_utf8(out.stderr.clone()).unwrap(),
+    )
+}
+
+const RUST_A: &str = "fn a() {}\nfn c() { a(); }\n#[cfg(test)]\nmod tests {}\n";
+
+#[test]
+fn missing_library_stops_its_language() {
+    let line = "stapel: no grammar library for typescript: run stapel grammar build";
+    let rust_line = "stapel: no grammar library for rust: run stapel grammar build";
+    let (repo, scratch) = tree(&[("a.rs", RUST_A), ("b.ts", "function f() {}\n")]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    let folder = build_both(dir, scratch.path());
+    for record in of_library(&folder, "typescript-") {
+        if record.extension().is_some_and(|e| e == "json") {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+
+    // Every query answers for the Rust files, counts the TS file as skipped, names the library once.
+    let (out, err) = run(dir, &home, &["index"], 2);
+    assert_eq!(
+        out,
+        "rust: 1 files, 3 symbols\nskipped: 1 files\nsyntax errors: 0 files\n"
+    );
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+    let (out, err) = run(dir, &home, &["q", "symbol", "a"], 2);
+    assert_eq!(out, "a.rs:1 fn a\n");
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+    let (out, err) = run(dir, &home, &["q", "refs", "a"], 2);
+    assert_eq!(out, "a.rs:2 fn c() { a(); }\n");
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+    let (out, err) = run(dir, &home, &["q", "tests", "a.rs"], 2);
+    assert_eq!(out, "unit a.rs:4\n");
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+    let (out, err) = run(dir, &home, &["q", "impact", "a.rs"], 2);
+    assert_eq!(out, "unit a.rs:4\n");
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+
+    // A TS PATH gets no answer.
+    for query in ["tests", "impact"] {
+        let (out, err) = run(dir, &home, &["q", query, "b.ts"], 2);
+        assert_eq!(out, "", "q {query}");
+        assert_eq!(err.matches(line).count(), 1, "q {query}, stderr: {err}");
+    }
+
+    // No TS file in the tree: no line and exit 0.
+    std::fs::remove_file(dir.join("b.ts")).unwrap();
+    let (out, err) = run(dir, &home, &["index"], 0);
+    assert_eq!(
+        out,
+        "rust: 1 files, 3 symbols\nskipped: 0 files\nsyntax errors: 0 files\n"
+    );
+    assert!(!err.contains("typescript"), "stderr: {err}");
+
+    // Both libraries missing: one line for each, `rust` first.
+    let (bare, bare_scratch) = tree(&[("a.rs", RUST_A), ("b.ts", "function f() {}\n")]);
+    let (out, err) = run(
+        bare.path(),
+        &bare_scratch.path().join("home"),
+        &["index"],
+        2,
+    );
+    assert_eq!(out, "skipped: 2 files\nsyntax errors: 0 files\n");
+    assert_eq!(err.matches(rust_line).count(), 1, "stderr: {err}");
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+    assert!(
+        err.find(rust_line).unwrap() < err.find(line).unwrap(),
+        "stderr: {err}"
+    );
+}
+
+#[test]
+fn refused_library_stops_its_language() {
+    let (repo, scratch) = tree(&[
+        ("a.rs", RUST_A),
+        ("b.ts", "function f() {}\n"),
+        ("c.tsx", "function g() { return <div />; }\n"),
+    ]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    let folder = build_both(dir, scratch.path());
+    let libraries: Vec<_> = of_library(&folder, "libstapel_grammar_typescript")
+        .into_iter()
+        .chain(of_library(&folder, "typescript-"))
+        .filter(|p| !p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    assert_eq!(libraries.len(), 1, "{libraries:?}");
+    let library = &libraries[0];
+    let mut bytes = std::fs::read(library).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(library, bytes).unwrap();
+
+    let (out, err) = run(dir, &home, &["index"], 2);
+    assert_eq!(
+        out,
+        "rust: 1 files, 3 symbols\nskipped: 2 files\nsyntax errors: 0 files\n"
+    );
+    let line = format!(
+        "stapel: grammar library {} refused: content hash differs from its record; run stapel grammar build",
+        library.display()
+    );
+    assert_eq!(err.matches(&line).count(), 1, "stderr: {err}");
+    assert_eq!(err.matches("refused").count(), 1, "stderr: {err}");
+    let (out, _) = run(dir, &home, &["q", "symbol", "a"], 2);
+    assert_eq!(out, "a.rs:1 fn a\n");
+}
