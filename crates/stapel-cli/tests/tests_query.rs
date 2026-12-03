@@ -213,3 +213,55 @@ fn tests_bare_refused() {
         assert_eq!(stdout_of(out), "", "{folder:?}");
     }
 }
+
+#[test]
+fn tests_not_found() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    unit_fixture(dir);
+    write(dir, "README.md", "text\n");
+    build_grammar(dir, &path, &home);
+
+    let run = |file: &str| {
+        stapel(dir)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+    };
+
+    // No tests: the message with PATH as given.
+    let out = run("./src/c.rs").code(1);
+    let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(
+        err.contains("stapel: no tests of ./src/c.rs\n"),
+        "stderr: {err}"
+    );
+    assert_eq!(stdout_of(out), "");
+
+    // The record removed: the missing line and exit 2, no other message.
+    for folder in std::fs::read_dir(dir.join(".git/stapel/grammars")).unwrap() {
+        let folder = folder.unwrap().path();
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let entry = entry.unwrap().path();
+            let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+            if name.starts_with("rust-") && name.ends_with(".json") {
+                std::fs::remove_file(entry).unwrap();
+            }
+        }
+    }
+    for file in ["./src/c.rs", "README.md"] {
+        let out = run(file).code(2);
+        let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(
+            err.contains("stapel: no grammar library for rust: run stapel grammar build"),
+            "{file}, stderr: {err}"
+        );
+        assert!(!err.contains("no tests of"), "{file}, stderr: {err}");
+        assert!(!err.contains("not an indexed"), "{file}, stderr: {err}");
+        assert_eq!(stdout_of(out), "", "{file}");
+    }
+}
