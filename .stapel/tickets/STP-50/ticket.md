@@ -351,6 +351,10 @@ Route: full (tags `interface`, `data`), auto.
 15. Fix step, code review round 2 (XR2-3; test `tests_query::bin_helper_files`): a coverage commit with a
     new test, as the row Binary helper files says; the stale comment of `bin_folder_main` (its module
     file is in its reach) stays for the close and is listed there.
+16. Fix step, code review round 3 (XR3-1; test `reach_query::test_code_edges`): the RED adds `pub use
+    s::k;` to `src/lib.rs` of the fixture, so `src/lib.rs` reaches `src/s.rs` and the answer keeps
+    `dependent src/util.rs` and prints no `unit src/util.rs`; the GREEN gives the module file of a
+    `#[cfg(test)] mod x;` a `unit` line only when it is a test code file (a code file stays a dependent).
 
 After step 5 and at HEAD, before code review, the orchestrator runs the stand of promise item 8 and
 records it in Review; a true test it finds lost goes to the Summary (Decisions, SR1-6).
@@ -398,6 +402,7 @@ Findings:
 | spec-review | 2 | reviewer | 2 | 5 | 6 | 0 | defer 1, patch 12 |
 | code-review | 1 | drift | 0 | 1 | 4 | 0 | defer 1, patch 4 |
 | code-review | 2 | external, reviewer | 0 | 6 | 12 | 0 | defer 6, patch 12 |
+| code-review | 3 | external, reviewer | 0 | 1 | 9 | 0 | defer 8, patch 2 |
 
 Check runs:
 
