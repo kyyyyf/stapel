@@ -98,7 +98,7 @@ The clean, as the copy, comes before the start of the time limit `[check] timeou
 **Author self-check (item 7).** Done on 2026-12-02: each promise item maps to a criterion; `Lock::take` is held
 for the whole check and lies in the git common dir, so two checks of one repository never clean at once; only
 `check.rs` names the folder, so no other command reads it; the cargo program is validated before the clean, so a
-wrong `[check] cargo` deletes nothing; the folder is made again by cargo itself.
+`[check] cargo` that fails the validation deletes nothing (XR2-4: one that passes it and fails `--version` does, AC-5); the folder is made again by cargo itself.
 
 ## Test plan
 
@@ -230,6 +230,10 @@ STP-47; steps RED, GREEN and HEAD between 4 s and 20 s each. After it `debug/dep
 `.o`), 1.6 GB in all. The removal of the folder that this check left was not measured. The check copy was in a case-sensitive
 `TMPDIR` image. No screen promise.
 
+Code review: round 1 by stapel-reviewer, the external reviewer (Opus) and stapel-drift on the whole ticket; the
+three MEDIUM findings were one gap (no test pinned the clean before the cargo slot) and fix step 5 closed it; round 2
+by stapel-reviewer and the external reviewer, with no HIGH finding and one MEDIUM (CR2-1, no-change).
+
 Process notes: two builder reports name an edit made with a script instead of Edit (the first GREEN of step 1
 and step 4); the orchestrator read both diffs.
 
@@ -242,6 +246,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 2 | 6 | 0 | defer 2, patch 6 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 11 | 0 | defer 1, no-change 9, patch 4 |
+| code-review | 2 | external, reviewer | 0 | 1 | 5 | 0 | no-change 5, patch 1 |
 
 Check runs:
 
@@ -252,4 +257,26 @@ Check runs:
 
 ## Summary
 
-TODO
+Done: every cargo check now removes `<git common dir>/stapel/check-target` after it has the check lock and has
+validated its cargo program, and before it waits for the cargo slot. A link or a file at the path is removed as
+such; a folder that cannot be removed refuses the check with exit 2 before any cargo run; the check prints
+`clean: <n> s` between `copy:` and `cargo slot:`. The stand: the first clean took 280 s for 1 060 846 files, and
+the suite ran 719 s, against 6191 s and 7680 s in STP-47; the whole check took about 20 minutes.
+
+For the person to decide (agent decisions, overrule if wanted):
+
+- A check refused after its clean (the cargo slot, a failing `cargo --version`) prints no times and leaves the
+  folder removed (SR1-1).
+- CR2-1 (MEDIUM, no-change): the refusal at the cargo slot has no test of its own; the order test of step 5 and
+  the failing `--version` case of `clean_time_line` cover it together.
+- XR1-3: a file system mounted at the path loses its content before the refusal; the Review Focus says so, and
+  no device check was added.
+- XR1-6 (no-change): a kill during a long clean leaves the copy until the next check prunes it.
+
+Deferred, outside the promise (proposals to widen it):
+
+- SR1-7: a person who linked `check-target` to another disk loses the link at the first check.
+- SR1-8: no criterion bounds the suite time or the cold build.
+- CR1-5: the first clean holds the check lock for minutes; a kill leaves a half-empty folder.
+
+Open: why a large target folder slows the start of each test binary is not known (Frame non-goal).
