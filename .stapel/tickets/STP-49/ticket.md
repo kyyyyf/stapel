@@ -41,8 +41,10 @@ defined in the Spec Terms.
    first and exits 2; the freshness and file rules of `stapel q symbol` (STP-44) apply.
 7. The `extractor` of the index stamp rises, so an older index is re-parsed by the next query.
 
-Not promised: what STP-44 and STP-47 do not promise; attribute forms other than `#[cfg(test)]`; `[[bin]]
-name`; a mention built at run time (one in a comment or a reached `src` helper counts); a
+8. A `[[bin]]` table with a `name` and a `path` that is a binary file of the layout names that binary.
+
+Not promised: what STP-44 and STP-47 do not promise; attribute forms other than `#[cfg(test)]`; a
+`[[bin]]` path outside the layout; a mention built at run time (one in a comment or a reached `src` helper counts); a
 `#[cfg(test)] mod x;` with no file; escaping of paths with spaces; non-Rust tests; a size or time bound.
 
 **Prior art.** STP-44 (`crates/stapel-cli/src/index.rs`, the stamp and `extractor`), STP-47
@@ -96,7 +98,8 @@ index stamp, package, crate root, module file, imports):
 - **Test root**: a crate root under the `tests/` folder of a package: `tests/<n>.rs` or `tests/<n>/main.rs`.
 - **Binary** of a package: its `src/main.rs`, named by the package name as written (with `-`, whatever
   the folder is called), and each `src/bin/<n>.rs` and `src/bin/<n>/main.rs`, named `<n>`, when it is an
-  indexed file.
+  indexed file; a `[[bin]]` table of the package's `Cargo.toml` with a string `name` and a string `path`
+  equal to one of these files (relative to the package folder) names that file `name` instead.
 - **Mention token** of a file: the longest run of letters, digits, `_` and `-` after each
   `CARGO_BIN_EXE_`, and the string between the quotes after each `cargo_bin(` and `cargo_bin!(` followed by
   white space (spaces, tabs, newlines) or none and `"`, found in the bytes of the file; the index stores
@@ -136,6 +139,7 @@ index stamp, package, crate root, module file, imports):
 | AC-13 | WHEN, outside stapel, a file gains `use crate::x`, a test root gains a binary mention, a file gains a test module, `src/bin/tool.rs` is added for an unchanged root that mentions `tool`, or the package is renamed to the name an unchanged root mentions THE the next `stapel q impact` prints the `index:` line of STP-44 AC-9 when a file changed and answers for the tree as it is now. | `impact_query::impact_sees_edits` |
 | AC-14 | IF `stapel q tests` runs in a bare repository or inside the `.git` folder of a working tree THEN it prints `stapel: not a git working tree` and exits 1, as STP-47 AC-16. | `tests_query::tests_bare_refused` |
 | AC-15 | IF `stapel q impact` runs in a bare repository or inside the `.git` folder of a working tree THEN it prints `stapel: not a git working tree` and exits 1, as STP-47 AC-16. | `impact_query::impact_bare_refused` |
+| AC-16 | WHEN a package's `Cargo.toml` has `[[bin]]` with `name = "B"` and `path` equal to `src/main.rs`, `src/bin/<n>.rs` or `src/bin/<n>/main.rs` THE that file is the binary B, so a root that mentions B is a `system` test of its reach and a root that mentions only the layout name is not; IF the `path` is another file THEN the table names no binary. | `tests_query::bin_table_names` |
 
 ## Test plan
 
@@ -162,6 +166,7 @@ ticket lint) and `--test fixtures` (the private-data test).
 | Freshness | outside stapel: add `use crate::a::f;` to `src/c.rs`; add `cargo_bin("pkg")` to a test root; add `#[cfg(test)] mod t { }`; add `src/bin/tool.rs` with the root that mentions `tool` unchanged; rename the package to the mentioned name with the root unchanged: each next query answers for the tree as it is | `impact_query::impact_sees_edits` |
 | Bare and `.git` | `q tests x.rs` in a bare clone and in `.git`: the message, exit 1 | `tests_query::tests_bare_refused` |
 | Bare and `.git` | `q impact x.rs` in a bare clone and in `.git`: the message, exit 1 | `impact_query::impact_bare_refused` |
+| Binary tables | package `pkg-cli` with `[[bin]] name = "tool"`, `path = "src/main.rs"`: a root with `cargo_bin("tool")` is a `system` test of `src/main.rs` and its reach, a root with `cargo_bin("pkg-cli")` is not; `[[bin]] name = "two"`, `path = "src/bin/x.rs"`: `CARGO_BIN_EXE_two` counts, `CARGO_BIN_EXE_x` does not; `[[bin]] name = "far"`, `path = "tools/far.rs"`: nothing | `tests_query::bin_table_names` |
 
 ### Inputs
 
@@ -187,7 +192,8 @@ ticket lint) and `--test fixtures` (the private-data test).
 | cargo | a workspace of several packages; a package name that differs from its folder name | handled; the binary of `src/main.rs` takes the package name | `tests_query::system_tests` |
 | cargo | the same binary name in two packages | each root matches only binaries of its own package | `tests_query::system_tests` |
 | cargo | the binary name with `-` in `CARGO_BIN_EXE_<name>` | matched as written | `tests_query::system_tests` |
-| cargo | `[[bin]] name`, `[[test]]` with a path, `autobins = false`, `autotests = false`, `harness = false` | not promised | — |
+| cargo | `[[bin]]` with `name` and a `path` of the layout (`stapel-cli`: `name = "stapel"`, `path = "src/main.rs"`) | handled | `tests_query::bin_table_names` |
+| cargo | a `[[bin]]` path outside the layout, `[[test]]` with a path, `autobins = false`, `autotests = false`, `harness = false` | not promised | — |
 | cargo | build scripts and `include!` of files outside `src` | not promised | — |
 | assert_cmd | `cargo_bin("<B>")`, `Command::cargo_bin("<B>")`, `cargo_bin!("<B>")` | handled by the tokens of Terms | `tests_query::system_tests` |
 | assert_cmd | a binary name held in a variable or a const | not promised | — |
@@ -232,6 +238,10 @@ character after it (no test).
 
 - 2026-12-03, agent: mention tokens are found by a byte search, not by the parse, so a mention in a
   string literal or a macro counts; the tokens are stored per file, so a query does not read every file.
+- 2026-12-03, Decision (stand before code review, agent): `[[bin]]` tables with a layout path name their
+  binary, because `stapel-cli` names `src/main.rs` `stapel` that way and without it this repository gets no
+  `system` test at all (the stand: `q tests crates/stapel-core/src/time.rs` printed none); this widens the
+  promise (item 8) and adds step 11.
 - 2026-12-03, Decision (spec review round 2, agent): the reach follows the `mod` edges too, so a test
   root that uses the crate root is a `test` of every module of the crate, because cargo builds the test
   against the whole crate; a narrower reach over `use` and path edges only is listed in the Summary (SR2-3).
@@ -261,6 +271,7 @@ character after it (no test).
 | AC-13 | `impact_query::impact_sees_edits` |
 | AC-14 | `tests_query::tests_bare_refused` |
 | AC-15 | `impact_query::impact_bare_refused` |
+| AC-16 | `tests_query::bin_table_names` |
 
 ## Plan
 
@@ -286,6 +297,8 @@ Route: full (tags `interface`, `data`), auto.
 9. Impact JSON (AC-11; test `impact_query::impact_json`): the RED adds the test; the GREEN adds `--json`.
 10. Freshness (AC-13; test `impact_query::impact_sees_edits`): a coverage commit, because the queries of
     steps 2 to 9 already re-parse and match the tokens at each query.
+11. Binary tables (AC-16; test `tests_query::bin_table_names`): the RED adds the test; the GREEN reads
+    the `[[bin]]` tables of each package.
 
 ## Review
 
@@ -305,7 +318,8 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | fail | cf81215 | 2026-12-03T09:07:16Z | no-red 1, pass 8 |
+| steps | pass | 3ba1857 | 2026-12-03T09:10:41Z | pass 9 |
+| head | pass | 3ba1857 | 2026-12-03T09:24:48Z | cached 9 |
 <!-- stapel:review:end -->
 
 ## Summary
