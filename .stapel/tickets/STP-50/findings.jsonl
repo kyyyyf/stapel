@@ -120,3 +120,5 @@
 {"kind":"triage","ticket": "STP-50", "id": "XR3-4", "fate": "defer", "note": "Same as CR3-3.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket": "STP-50", "id": "XR3-5", "fate": "defer", "note": "The Summary lists it.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket": "STP-50", "id": "XR3-6", "fate": "defer", "note": "Small; the Summary lists it.","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id": "CR4-1", "ticket": "STP-50", "stage": "code-review", "round": 4, "role": "reviewer", "severity": "LOW", "promise": "inside", "claim": "AC-6 lists the exact q impact src/s.rs output without dependent src/lib.rs, but test_code_edges now has src/lib.rs using S in code (pub use s::k) and expects that line.", "catchable_at": "test-plan", "fate": "open", "rule": "none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket": "STP-50", "id": "CR4-1", "fate": "patch", "note": "AC-6 names pub use s::k in src/lib.rs and the line dependent src/lib.rs.","imported_by":{"by":"agent","user":"kyyyyf"}}
