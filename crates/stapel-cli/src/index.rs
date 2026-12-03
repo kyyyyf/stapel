@@ -520,7 +520,24 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 (path.clone(), list)
             })
             .collect();
-        for (file, targets) in stapel_index::ts::import_edges(&names, &strings) {
+        // The tsconfig files of the file list as they are now; a symlink or a large file has no text.
+        let tsconfigs: std::collections::BTreeMap<String, Option<String>> = files
+            .iter()
+            .filter(|f| *f == "tsconfig.json" || f.ends_with("/tsconfig.json"))
+            .filter_map(|f| {
+                let full = top.join(f);
+                let meta = full.symlink_metadata().ok()?;
+                if meta.file_type().is_dir() {
+                    return None;
+                }
+                let text = (meta.file_type().is_file() && meta.len() <= stapel_index::ts::MAX_TSCONFIG)
+                    .then(|| std::fs::read(&full).ok())
+                    .flatten()
+                    .and_then(|bytes| String::from_utf8(bytes).ok());
+                Some((f.clone(), text))
+            })
+            .collect();
+        for (file, targets) in stapel_index::ts::import_edges(&names, &strings, &tsconfigs) {
             uses.entry(file).or_default().extend(targets);
         }
     }
