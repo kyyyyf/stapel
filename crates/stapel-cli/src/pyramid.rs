@@ -4,13 +4,12 @@ use crate::fail::Fail;
 use crate::index::FoundTest;
 use crate::test_kinds::{self, Rule};
 
-/// Whether the conditions of `rule` hold for `test`. Until the later steps the condition `binary_mention`
-/// holds for no test (`binary_mention = false` holds for every test), and the conditions of the
+/// Whether the conditions of `rule` hold for `test`. Until the later steps the conditions of the
 /// techniques never hold.
 fn holds(rule: &Rule, test: &FoundTest) -> bool {
     let c = &rule.conditions;
     c.place.is_none_or(|place| place == test.place)
-        && c.binary_mention != Some(true)
+        && c.binary_mention.is_none_or(|want| want == test.binary_mention)
         && c.in_macro.is_none()
         && c.call_prefix.is_none()
         && c.string_contains.is_none()

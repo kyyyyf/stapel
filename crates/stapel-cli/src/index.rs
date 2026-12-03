@@ -157,43 +157,58 @@ impl Built {
             if binary_dir != dir || !self.reach(binary).contains(file) {
                 continue;
             }
-            let tokens = mentioned.get_or_insert_with(|| {
-                let tree = self.module_tree(root);
-                let mut files: Vec<(String, bool)> = tree.iter().map(|f| (f.clone(), true)).collect();
-                files.extend(
-                    self.reach(root)
-                        .iter()
-                        .filter(|f| !tree.contains(*f))
-                        .map(|f| (f.clone(), false)),
-                );
-                let root_package = self.package_name(root);
-                let mut tokens = std::collections::BTreeSet::new();
-                for (f, in_tree) in &files {
-                    let Some(entry) = self.stored.get(f) else {
-                        continue;
-                    };
-                    let own = if *in_tree {
-                        root_package.clone()
-                    } else {
-                        self.package_name(f)
-                    };
-                    for token in entry["mentions"].as_array().into_iter().flatten() {
-                        match token.as_str() {
-                            Some(stapel_index::PACKAGE_TOKEN) => tokens.extend(own.clone()),
-                            Some(t) => {
-                                tokens.insert(t.to_string());
-                            }
-                            None => {}
-                        }
-                    }
-                }
-                tokens
-            });
+            let tokens = mentioned.get_or_insert_with(|| self.mention_tokens(root));
             if tokens.contains(name) {
                 return true;
             }
         }
         false
+    }
+
+    /// Whether a file in the module tree or the reach of the test root `root` holds a binary mention of
+    /// a binary of the package of `root` (the condition `binary_mention` of `stapel pyramid`).
+    fn binary_mention(&self, root: &str) -> bool {
+        let Some(dir) = stapel_index::graph::package_dir(root, &self.package_dirs) else {
+            return false;
+        };
+        let tokens = self.mention_tokens(root);
+        self.binaries
+            .iter()
+            .any(|(name, _, binary_dir)| binary_dir == dir && tokens.contains(name))
+    }
+
+    /// The binary names mentioned in the module tree and the reach of the test root `root`.
+    fn mention_tokens(&self, root: &str) -> std::collections::BTreeSet<String> {
+        let tree = self.module_tree(root);
+        let mut files: Vec<(String, bool)> = tree.iter().map(|f| (f.clone(), true)).collect();
+        files.extend(
+            self.reach(root)
+                .iter()
+                .filter(|f| !tree.contains(*f))
+                .map(|f| (f.clone(), false)),
+        );
+        let root_package = self.package_name(root);
+        let mut tokens = std::collections::BTreeSet::new();
+        for (f, in_tree) in &files {
+            let Some(entry) = self.stored.get(f) else {
+                continue;
+            };
+            let own = if *in_tree {
+                root_package.clone()
+            } else {
+                self.package_name(f)
+            };
+            for token in entry["mentions"].as_array().into_iter().flatten() {
+                match token.as_str() {
+                    Some(stapel_index::PACKAGE_TOKEN) => tokens.extend(own.clone()),
+                    Some(t) => {
+                        tokens.insert(t.to_string());
+                    }
+                    None => {}
+                }
+            }
+        }
+        tokens
     }
 
     /// The name of the package that holds `file`.
@@ -521,6 +536,8 @@ pub(crate) struct FoundTest {
     pub line: usize,
     pub name: String,
     pub place: crate::test_kinds::Place,
+    /// Whether the test root that owns the file has a binary mention (always false in `src`).
+    pub binary_mention: bool,
 }
 
 /// The tests of the compiled files of the tree at `top`, in path and line order. A file in the module
@@ -557,13 +574,19 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
             }
         }
     }
+    let mut mentions: std::collections::BTreeMap<String, bool> = Default::default();
     for root in &built.test_roots {
+        let mention = built.binary_mention(root);
         for file in built.module_tree(root) {
-            places.entry(file).or_insert(Place::Tests);
+            if !places.contains_key(&file) {
+                places.insert(file.clone(), Place::Tests);
+                mentions.insert(file, mention);
+            }
         }
     }
     let mut found = Vec::new();
     for (file, place) in places {
+        let binary_mention = mentions.get(&file).copied().unwrap_or(false);
         if !built.stored.contains_key(&file) {
             continue;
         }
@@ -576,6 +599,7 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
                 line,
                 name,
                 place,
+                binary_mention,
             });
         }
     }
