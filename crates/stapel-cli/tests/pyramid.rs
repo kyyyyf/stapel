@@ -292,7 +292,9 @@ fn tests_found() {
          #[cfg(test)]\nmod tests {\n    #[test]\n    fn b() {}\n    mod deep {\n        #[test]\n        fn c() {}\n    }\n}\n\
          #[cfg(test)]\nmod t;\n\
          struct S;\nimpl S {\n    #[test]\n    fn m() {}\n}\n\
-         #[tokio::test]\nasync fn t() {}\n",
+         #[tokio::test]\nasync fn t() {}\n\
+         mod m1 {\n    #[test]\n    fn same() {}\n}\n\
+         mod m2 {\n    #[test]\n    fn same() {}\n}\n",
     );
     write(
         dir,
@@ -340,9 +342,11 @@ fn tests_found() {
     let want: Vec<(String, String)> = [
         ("src/cli.rs:2", "y"),
         ("src/lib.rs:3", "a"),
-        ("src/lib.rs:8", "b"),
-        ("src/lib.rs:11", "c"),
-        ("src/t.rs:4", "d"),
+        ("src/lib.rs:8", "tests::b"),
+        ("src/lib.rs:11", "tests::deep::c"),
+        ("src/lib.rs:25", "m1::same"),
+        ("src/lib.rs:29", "m2::same"),
+        ("src/t.rs:4", "inner::d"),
         ("tests/p.rs:3", "p"),
     ]
     .iter()
