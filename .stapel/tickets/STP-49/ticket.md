@@ -301,7 +301,11 @@ Findings:
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 1 | 2 | 2 | 0 | patch 5 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | fail | cf81215 | 2026-12-03T09:07:16Z | no-red 1, pass 8 |
 <!-- stapel:review:end -->
 
 ## Summary
