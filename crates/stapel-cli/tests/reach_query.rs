@@ -425,3 +425,73 @@ fn path_modules() {
         assert!(out.lines().any(|l| l == line), "{command} {file}: {out}");
     }
 }
+
+#[test]
+fn own_binary_mentions() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"my-tool\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "mod util;\nfn main() { util::f(); }\n");
+    write(dir, "src/lib.rs", "pub fn l() {}\n");
+    write(dir, "src/util.rs", "pub fn f() {}\n");
+    write(
+        dir,
+        "tests/a.rs",
+        "fn t() { Command::cargo_bin(env!(\"CARGO_PKG_NAME\")); }\n",
+    );
+    write(
+        dir,
+        "tests/b.rs",
+        "fn t() { Command::cargo_bin( env!(\"CARGO_PKG_NAME\") ); }\n",
+    );
+    write(dir, "tests/c.rs", "fn t() { cargo_bin_cmd!(); }\n");
+    write(dir, "tests/d.rs", "fn t() { cargo_bin_cmd!( ); }\n");
+    write(dir, "tests/e.rs", "fn t() { cargo_bin_cmd!(\"my-tool\"); }\n");
+    write(dir, "tests/f.rs", "fn t() { cargo_bin_cmd!(\"other\"); }\n");
+    // The `env!` form stands in a file of package `shared`: a mention of `shared`.
+    write(
+        dir,
+        "tests/s.rs",
+        "#[path = \"../shared/src/helper.rs\"]\nmod helper;\n",
+    );
+    write(
+        dir,
+        "shared/Cargo.toml",
+        "[package]\nname = \"shared\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "shared/src/lib.rs", "pub fn s() {}\n");
+    write(
+        dir,
+        "shared/src/helper.rs",
+        "pub fn h() { Command::cargo_bin(env!(\"CARGO_PKG_NAME\")); }\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let out = stapel(dir)
+        .args(["q", "tests", "src/util.rs"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    for root in ["a", "b", "c", "d", "e"] {
+        let line = format!("system tests/{root}.rs");
+        assert!(stdout.lines().any(|l| l == line), "{line}: {stdout}");
+    }
+    for root in ["f", "s"] {
+        let line = format!("system tests/{root}.rs");
+        assert!(!stdout.lines().any(|l| l == line), "{line}: {stdout}");
+    }
+}
