@@ -46,7 +46,8 @@ fn fake_cargo_path(bin: &Path) -> String {
          \x20 shift\n\
          done\n\
          mkdir -p \"$T/release\"\n\
-         cp '{lib}' \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
+         cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
          exit 0\n",
         lib = library.display()
     );

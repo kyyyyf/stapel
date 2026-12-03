@@ -46,7 +46,8 @@ fn fake_cargo_path(bin: &Path) -> String {
          \x20 shift\n\
          done\n\
          mkdir -p \"$T/release\"\n\
-         cp '{lib}' \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
+         cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
          exit 0\n",
         lib = library.display()
     );
@@ -235,15 +236,25 @@ fn missing_library() {
     build_grammar(dir, &path, &home);
     let common = dir.join(".git/stapel/grammars");
     let mut removed = 0;
+    let mut libraries = 0;
     for folder in std::fs::read_dir(&common).unwrap() {
         for entry in std::fs::read_dir(folder.unwrap().path()).unwrap() {
             let entry = entry.unwrap().path();
-            if entry.extension().is_some_and(|e| e == "dylib" || e == "so") {
+            let is_library = entry.extension().is_some_and(|e| e == "dylib" || e == "so");
+            let is_rust = entry
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().contains("rust"));
+            if is_library {
+                libraries += 1;
+            }
+            if is_library && is_rust {
                 std::fs::remove_file(entry).unwrap();
                 removed += 1;
             }
         }
     }
+    // STP-52: `stapel grammar build` builds the rust and the typescript library.
+    assert_eq!(libraries, 2, "the rust and the typescript library");
     assert_eq!(removed, 1);
     let out = stapel(dir)
         .arg("index")

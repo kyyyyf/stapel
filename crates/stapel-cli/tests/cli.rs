@@ -4,13 +4,14 @@ use assert_cmd::Command;
 use std::path::Path;
 
 // STP-44 adds the grammar wrapper crate.
-const MEMBERS: [&str; 6] = [
+const MEMBERS: [&str; 7] = [
     "stapel-core",
     "stapel-index",
     "stapel-mcp",
     "stapel-lsp",
     "stapel-cli",
     "stapel-grammar-rust",
+    "stapel-grammar-typescript",
 ];
 
 // STP-39 AC-15: the two empty crates are removed.
