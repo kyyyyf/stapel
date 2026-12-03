@@ -214,6 +214,7 @@ fn scan(
     end: usize,
     top: bool,
     modules: bool,
+    prefix: Option<&str>,
     out: &mut Vec<(String, usize, usize)>,
 ) {
     let mut i = start;
@@ -228,7 +229,16 @@ fn scan(
             && tokens.get(i + 2).is_some_and(|t| is(t, '{'))
         {
             let close = close_brace(tokens, i + 2);
-            scan(tokens, i + 3, close.saturating_sub(1), true, true, out);
+            let inner = prefix.map(|p| format!("{p}{}::", tokens[i + 1].text));
+            scan(
+                tokens,
+                i + 3,
+                close.saturating_sub(1),
+                true,
+                true,
+                inner.as_deref(),
+                out,
+            );
             i = close;
             continue;
         }
@@ -248,7 +258,15 @@ fn scan(
             && tokens.get(m + 2).is_some_and(|t| is(t, '{'))
         {
             let close = close_brace(tokens, m + 2);
-            scan(tokens, m + 3, close.saturating_sub(1), false, modules, out);
+            scan(
+                tokens,
+                m + 3,
+                close.saturating_sub(1),
+                false,
+                modules,
+                prefix,
+                out,
+            );
             i = close;
             continue;
         }
@@ -294,7 +312,7 @@ fn scan(
                 && tokens[k].text == "fn"
                 && tokens[k + 1].kind == Kind::Word
             {
-                let name = tokens[k + 1].text.clone();
+                let name = format!("{}{}", prefix.unwrap_or(""), tokens[k + 1].text);
                 // The body is the first `{` outside parentheses and brackets; a `;` there means
                 // no body.
                 let mut b = k + 2;
@@ -332,7 +350,7 @@ fn scan(
 pub fn test_functions(src: &str) -> Vec<(String, String)> {
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, false, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, false, None, &mut ranges);
     ranges
         .into_iter()
         .map(|(name, a, b)| (name, join(&tokens[a..b])))
@@ -386,7 +404,7 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
         }
     }
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, true, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, true, Some(""), &mut ranges);
     let mut newlines = Vec::new();
     for (i, ch) in src.chars().enumerate() {
         if ch == '\n' {
@@ -446,7 +464,7 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
 pub fn test_function_lines(src: &str) -> Vec<(String, usize)> {
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, true, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, true, None, &mut ranges);
     let mut newlines = Vec::new();
     for (i, ch) in src.chars().enumerate() {
         if ch == '\n' {
@@ -471,7 +489,7 @@ fn test_spans(src: &str) -> Vec<(String, String, usize, usize)> {
     let c: Vec<char> = src.chars().collect();
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, false, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, false, None, &mut ranges);
     ranges
         .into_iter()
         .filter(|(_, a, b)| a < b)
@@ -507,7 +525,7 @@ pub fn with_tests_from(base: &str, newer: &str, names: &[String]) -> String {
 pub fn helper_text(src: &str) -> String {
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, false, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, false, None, &mut ranges);
     let mut keep = vec![true; tokens.len()];
     for (_, a, b) in ranges {
         keep[a..b].iter_mut().for_each(|k| *k = false);

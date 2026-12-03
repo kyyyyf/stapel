@@ -558,8 +558,8 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         .filter(|f| f.ends_with(".rs") && !built.stored.contains_key(f.as_str()))
         .count();
     if skipped > 0 {
-        let s = if skipped == 1 { "" } else { "s" };
-        warn!("warning: {skipped} file{s} skipped by the index; its tests are not counted");
+        let (s, who) = if skipped == 1 { ("", "its") } else { ("s", "their") };
+        warn!("warning: {skipped} file{s} skipped by the index; {who} tests are not counted");
     }
     let names: std::collections::BTreeSet<&str> = built.stored.keys().map(String::as_str).collect();
     let mut places: std::collections::BTreeMap<String, Place> = Default::default();

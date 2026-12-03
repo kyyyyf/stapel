@@ -52,7 +52,7 @@ pub fn run(list: bool) -> Result<(), Fail> {
         .collect();
     if list {
         for (test, level, technique) in &levelled {
-            println!(
+            say!(
                 "{} {} {}:{} {}",
                 level.unwrap_or("-"),
                 technique.unwrap_or("-"),
@@ -67,24 +67,24 @@ pub fn run(list: bool) -> Result<(), Fail> {
             .iter()
             .filter(|(_, l, _)| *l == Some(level.as_str()))
             .count();
-        println!("level {level} {count}");
+        say!("level {level} {count}");
     }
     for technique in &kinds.techniques {
         let count = levelled
             .iter()
             .filter(|(_, _, t)| *t == Some(technique.as_str()))
             .count();
-        println!("technique {technique} {count}");
+        say!("technique {technique} {count}");
     }
     let unlevelled: Vec<&FoundTest> = levelled
         .iter()
         .filter(|(_, l, _)| l.is_none())
         .map(|(test, _, _)| *test)
         .collect();
-    println!("no-level {}", unlevelled.len());
-    println!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
+    say!("no-level {}", unlevelled.len());
+    say!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
     for test in unlevelled {
-        println!("unlevelled {}:{} {}", test.path, test.line, test.name);
+        say!("unlevelled {}:{} {}", test.path, test.line, test.name);
     }
     Ok(())
 }
