@@ -227,7 +227,7 @@ Spec review: round 1 by stapel-spec-reviewer; no HIGH finding.
 Stand: this ticket's own check at a82b755, 2026-12-02, with the branch binary installed and 1 060 846 files in
 `debug/deps`: `clean: 280 s`, `suite build: 13 s`, suite run 719 s (1298 passed), against 6191 s and 7680 s of
 STP-47; steps RED, GREEN and HEAD between 4 s and 20 s each. After it `debug/deps` held 11 643 entries (11 160 of them
-`.o`), 1.6 GB in all. The removal of the folder that this check left was not measured. The check copy was in a case-sensitive
+`.o`), 1.6 GB in all. The second check, at 7defe76 after step 5, cleaned that folder in 1 s and ran the suite in 711 s (1299 passed). The check copy was in a case-sensitive
 `TMPDIR` image. No screen promise.
 
 Code review: round 1 by stapel-reviewer, the external reviewer (Opus) and stapel-drift on the whole ticket; the
@@ -252,7 +252,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | a82b755 | 2026-12-02T20:55:07Z | pass 3 |
+| head | pass | 7defe76 | 2026-12-03T06:02:31Z | cached 3 |
 <!-- stapel:review:end -->
 
 ## Summary
