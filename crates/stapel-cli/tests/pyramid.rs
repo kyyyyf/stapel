@@ -476,3 +476,84 @@ fn shared_module_file() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn techniques_of_cargo_rules() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub fn f() {}\n");
+    let golden: [(&str, &str); 9] = [
+        ("g_call", "golden(\"a.txt\");"),
+        ("g_prefix", "golden_measure();"),
+        ("g_method", "x.golden_a();"),
+        ("g_path", "a::golden();"),
+        ("g_turbofish", "golden::<u8>();"),
+        ("g_closure", "let f = || golden(\"e\"); f();"),
+        ("g_string", "let p = \"tests/golden/b.txt\";"),
+        ("g_raw", "let p = r\"golden/c\";"),
+        ("g_bytes", "let p = b\"golden/f\";"),
+    ];
+    let example: [(&str, &str); 4] = [
+        ("e_other", "not_golden();"),
+        ("e_path", "golden::f();"),
+        ("e_macro", "golden!();"),
+        ("e_comment", "// golden(\n"),
+    ];
+    let mut text = String::new();
+    for (name, body) in golden.iter().chain(example.iter()) {
+        text.push_str(&format!("#[test]\nfn {name}() {{ {body} }}\n"));
+    }
+    text.push_str(
+        "proptest! {\n    #[test]\n    fn p_plain(x in 0..3u8) {}\n    #[test]\n    fn p_golden(x in 0..3u8) { golden(\"d\"); }\n}\n",
+    );
+    write(dir, "tests/g.rs", &text);
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let technique_of = |lines: &[String], name: &str| -> String {
+        let hit: Vec<&String> = lines
+            .iter()
+            .filter(|l| l.ends_with(&format!(" {name}")))
+            .collect();
+        assert_eq!(hit.len(), 1, "{name}: {lines:?}");
+        hit[0].split_whitespace().nth(1).unwrap().to_string()
+    };
+    let lines = report(dir, &home, &["--list"]);
+    for (name, _) in &golden {
+        assert_eq!(technique_of(&lines, name), "golden", "{name}: {lines:?}");
+    }
+    for (name, _) in &example {
+        assert_eq!(technique_of(&lines, name), "example", "{name}: {lines:?}");
+    }
+    for name in ["p_plain", "p_golden"] {
+        assert_eq!(
+            technique_of(&lines, name),
+            "property-based",
+            "{name}: {lines:?}"
+        );
+    }
+    for want in [
+        "technique example 4",
+        "technique golden 9",
+        "technique property-based 2",
+    ] {
+        assert!(lines.iter().any(|l| l == want), "{want}: {lines:?}");
+    }
+
+    // The rule file edited, no code change: the prefix `not_golden` gives `golden` to `not_golden()`.
+    let edited = shipped_rules().replace("call_prefix = \"golden\"", "call_prefix = \"not_golden\"");
+    assert_ne!(edited, shipped_rules());
+    write_rules(dir, &edited);
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(technique_of(&lines, "e_other"), "golden", "{lines:?}");
+    assert_eq!(technique_of(&lines, "g_call"), "example", "{lines:?}");
+}
