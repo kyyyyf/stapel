@@ -601,3 +601,64 @@ fn system_tests() {
     let out = query(dir, "src/a.rs", &[]).success();
     assert_eq!(stdout_of(out), "test tests/i.rs\nsystem tests/j.rs\n");
 }
+
+#[test]
+fn bin_table_names() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let manifest = |name: &str, bin: &str, file: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+             [[bin]]\nname = \"{bin}\"\npath = \"{file}\"\n"
+        )
+    };
+    let repo = git_repo();
+    let dir = repo.path();
+    // `src/main.rs` named `tool` by its table: `pkg-cli` names nothing any more.
+    write(dir, "cli/Cargo.toml", &manifest("pkg-cli", "tool", "src/main.rs"));
+    write(dir, "cli/src/main.rs", "mod helper;\nfn main() {}\n");
+    write(dir, "cli/src/helper.rs", "pub fn h() {}\n");
+    write(dir, "cli/tests/a.rs", "fn a() { Command::cargo_bin(\"tool\"); }\n");
+    write(dir, "cli/tests/b.rs", "fn b() { Command::cargo_bin(\"pkg-cli\"); }\n");
+    // `src/bin/x.rs` named `two`: `x` names nothing.
+    write(dir, "two/Cargo.toml", &manifest("pkg-two", "two", "src/bin/x.rs"));
+    write(dir, "two/src/bin/x.rs", "fn main() {}\n");
+    write(
+        dir,
+        "two/tests/c.rs",
+        "fn c() { let _ = env!(\"CARGO_BIN_EXE_two\"); }\n",
+    );
+    write(
+        dir,
+        "two/tests/d.rs",
+        "fn d() { let _ = env!(\"CARGO_BIN_EXE_x\"); }\n",
+    );
+    // A path outside the layout names no binary.
+    write(dir, "far/Cargo.toml", &manifest("pkg-far", "far", "tools/far.rs"));
+    write(dir, "far/src/lib.rs", "pub fn f() {}\n");
+    write(dir, "far/tools/far.rs", "fn main() {}\n");
+    write(
+        dir,
+        "far/tests/f.rs",
+        "fn f() { let _ = env!(\"CARGO_BIN_EXE_far\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    let query = |file: &str| {
+        stapel(dir)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+    };
+    for file in ["cli/src/main.rs", "cli/src/helper.rs"] {
+        let out = query(file).success();
+        assert_eq!(stdout_of(out), "system cli/tests/a.rs\n", "{file}");
+    }
+    let out = query("two/src/bin/x.rs").success();
+    assert_eq!(stdout_of(out), "system two/tests/c.rs\n");
+    for file in ["far/tools/far.rs", "far/src/lib.rs"] {
+        let out = query(file).code(1);
+        assert_eq!(stdout_of(out), "", "{file}");
+    }
+}
