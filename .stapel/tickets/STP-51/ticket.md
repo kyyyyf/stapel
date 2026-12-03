@@ -59,7 +59,7 @@ paths with white space in the output; the counts of this repository as a test.
 data file checked by `init_process`); the test pyramid of Cohn and the test sizes of Google (small, medium,
 large) as names of levels; `cargo nextest list` and `cargo test -- --list`, which need a build.
 
-**Size.** About 400 source and 500 test lines; 7 Plan steps. Route: full, auto (risk tags).
+**Size.** About 400 source and 500 test lines; 8 Plan steps (step 3 split for its brief size). Route: full, auto (risk tags).
 
 ### Decisions
 
@@ -151,7 +151,7 @@ lint) and `--test fixtures` (the private-data test).
 | Tests found | `src/lib.rs` with a top-level `#[test] fn a`, `#[cfg(test)] mod tests { #[test] fn b; mod deep { #[test] fn c } }`, a non-test `fn helper`, `#[cfg(test)] mod t;` whose `src/t.rs` holds `#[cfg(test)] mod inner { #[test] fn d }`; `tests/p.rs` with `proptest! { #[test] fn p(x in 0..3u8) {} }`; `tests/data/x.rs` and `examples/e.rs` with `#[test] fn x`; `src/cli.rs` declared by `src/main.rs` and `src/lib.rs` with `#[test] fn y` (once, `unit`); `#[tokio::test] async fn t`; `impl S { #[test] fn m() {} }`; `tests/big.rs` of 1,048,577 bytes with a `#[test]`; the check reads the path, line and name of each line and the warning on stderr | `pyramid::tests_found` |
 | Levels | package `pkg` with `src/main.rs`, `src/lib.rs` and `src/cli.rs` holding `env!("CARGO_BIN_EXE_pkg")`; `tests/s.rs` with `mod common;`, `tests/common/mod.rs` with the mention; `tests/r.rs` with `pkg::cli::run()`; `tests/l.rs` with `pkg::f()`; a second package `tool` with a binary `tool` and `tests/s.rs` of `pkg` naming `CARGO_BIN_EXE_tool`; a mention `CARGO_BIN_EXE_none` | `pyramid::levels_of_cargo_rules` |
 | Techniques | `golden("a.txt")`, `golden_measure()`, `x.golden_a()`, `a::golden()`, `golden::<u8>()`, `let f = || golden("e");`, `"tests/golden/b.txt"`, `r"golden/c"`, `b"golden/f"`, a test in `proptest!` that calls `golden("d")`, `not_golden()`, `golden::f()`, `golden!()`, `// golden(` | `pyramid::techniques_of_cargo_rules` |
-| Rules as data | a package with no binary mention, `src/lib.rs` and `tests/l.rs`, with the rule file edited: `component` for the place `tests`; the answer is the same before and after step 4 | `pyramid::rules_are_data` |
+| Rules as data | a package with no binary mention, `src/lib.rs` and `tests/l.rs` with top-level tests only, with the rule file edited: `component` for the place `tests`; the answer is the same before and after step 5 | `pyramid::rules_are_data` |
 | No level | the Levels fixture with the level rules of the place `tests` removed; again with every level rule removed (the technique lines still count every test); a rule file with no catch-all technique rule (`no-technique` counts) | `pyramid::tests_with_no_level` |
 | Report | a fixture with a unit, a library-api, a system, a golden, a property-based test and one with no level (the edited rule file): the whole stdout of `stapel pyramid` and of `--list` against the golden files | `pyramid::report_text` |
 | No library | a repository with `src/lib.rs` and the grammar library path pointing to no file | `pyramid::no_grammar_library` |
@@ -254,19 +254,22 @@ Route: full (tags `interface`, `data`), auto.
    installs it in `init.rs` and runs `stapel init` in this repository.
 2. Rule file read (AC-2; test `pyramid::rule_file_refusals`): the RED adds the test; the GREEN adds the
    command `stapel pyramid`, `test_kinds.rs` and its checks, and prints the zero counts.
-3. Tests found and levels by place (AC-3, AC-6, AC-9; tests `pyramid::tests_found`,
-   `pyramid::rules_are_data`, `pyramid::no_grammar_library`): the RED adds the tests; the GREEN lists the
-   tests of the compiled files, applies the `place` rules of the rule file, counts the levels and prints
-   `--list` with `-` as the technique; until step 4 the condition `binary_mention` never holds. The tests
-   of steps 3 to 6 compare sets of lines, not their order.
-4. System level (AC-4, AC-10; tests `pyramid::levels_of_cargo_rules`, `pyramid::shared_module_file`): the
+3. Levels by place (AC-6, AC-9; tests `pyramid::rules_are_data`, `pyramid::no_grammar_library`): the RED
+   adds the tests; the GREEN builds the index, lists the top-level `#[test]` functions of the compiled
+   files, applies the `place` rules of the rule file, counts the levels and prints `--list` with `-` as
+   the technique; until step 5 the condition `binary_mention` never holds. The tests of steps 3 to 7
+   compare sets of lines, not their order.
+4. Tests found (AC-3; test `pyramid::tests_found`): the RED adds the test; the GREEN finds the tests in
+   inline modules at any depth and in `proptest!`, gives a file of several roots its tests once, and
+   prints the warning on skipped files.
+5. System level (AC-4, AC-10; tests `pyramid::levels_of_cargo_rules`, `pyramid::shared_module_file`): the
    RED adds the tests; the GREEN adds the condition `binary_mention`, the method of `Built` and the first
    root of a shared file.
-5. Techniques (AC-5; test `pyramid::techniques_of_cargo_rules`): the RED adds the test; the GREEN adds the
+6. Techniques (AC-5; test `pyramid::techniques_of_cargo_rules`): the RED adds the test; the GREEN adds the
    conditions `in_macro`, `call_prefix` and `string_contains`.
-6. No level (AC-7; test `pyramid::tests_with_no_level`): the RED adds the test; the GREEN counts the tests
+7. No level (AC-7; test `pyramid::tests_with_no_level`): the RED adds the test; the GREEN counts the tests
    with no level apart in `no-level`, prints the `unlevelled` lines and counts techniques over every test.
-7. The report (AC-8; test `pyramid::report_text`): the RED adds the test and the golden files; the GREEN
+8. The report (AC-8; test `pyramid::report_text`): the RED adds the test and the golden files; the GREEN
    adds what only this step gives: the `no-technique` line, the count lines after the `--list` lines, and
    the byte order of paths and lines in `--list`.
 
