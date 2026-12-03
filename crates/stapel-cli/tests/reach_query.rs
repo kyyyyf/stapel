@@ -318,7 +318,13 @@ fn test_code_paths() {
         "Cargo.toml",
         "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     );
-    write(dir, "src/lib.rs", "pub mod f;\nmod g;\nmod h;\nmod k;\nmod s;\n");
+    write(
+        dir,
+        "src/lib.rs",
+        "pub mod f;\nmod g;\nmod h;\nmod k;\nmod s;\n#[cfg(test)]\nmod util;\n",
+    );
+    write(dir, "src/main.rs", "mod util;\nfn main() {}\n");
+    write(dir, "src/util.rs", "pub fn u() {}\n");
     write(dir, "src/s.rs", "pub fn k() {}\n");
     write(
         dir,
@@ -366,6 +372,13 @@ fn test_code_paths() {
                 "{command} {file}: {out}"
             );
         }
+    }
+    for command in ["tests", "impact"] {
+        let out = query(command, "src/util.rs");
+        assert!(
+            !out.lines().any(|l| l.starts_with("unit ")),
+            "{command} src/util.rs: {out}"
+        );
     }
 }
 
