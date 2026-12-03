@@ -664,6 +664,61 @@ fn bin_table_names() {
 }
 
 #[test]
+fn bin_folder_main() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = git_repo();
+    let dir = repo.path();
+    let manifest = |name: &str, table: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{table}")
+    };
+    // `src/bin/tool/main.rs` is the binary `tool`, its module file is in its reach.
+    write(dir, "p/Cargo.toml", &manifest("pkg-p", ""));
+    write(dir, "p/src/bin/tool/main.rs", "mod helper;\nfn main() {}\n");
+    write(dir, "p/src/bin/tool/helper.rs", "pub fn h() {}\n");
+    write(
+        dir,
+        "p/tests/t.rs",
+        "fn t() { let _ = env!(\"CARGO_BIN_EXE_tool\"); }\n",
+    );
+    // `[[bin]] name = "three"` on `src/bin/z/main.rs`: `z` names nothing.
+    write(
+        dir,
+        "q/Cargo.toml",
+        &manifest(
+            "pkg-q",
+            "\n[[bin]]\nname = \"three\"\npath = \"src/bin/z/main.rs\"\n",
+        ),
+    );
+    write(dir, "q/src/bin/z/main.rs", "fn main() {}\n");
+    write(
+        dir,
+        "q/tests/s.rs",
+        "fn s() { let _ = env!(\"CARGO_BIN_EXE_three\"); }\n",
+    );
+    write(
+        dir,
+        "q/tests/u.rs",
+        "fn u() { let _ = env!(\"CARGO_BIN_EXE_z\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    let query = |file: &str| {
+        stapel(dir)
+            .args(["q", "tests", file])
+            .env("HOME", &home)
+            .assert()
+    };
+    for file in ["p/src/bin/tool/main.rs", "p/src/bin/tool/helper.rs"] {
+        let out = query(file).success();
+        assert_eq!(stdout_of(out), "system p/tests/t.rs\n", "{file}");
+    }
+    let out = query("q/src/bin/z/main.rs").success();
+    assert_eq!(stdout_of(out), "system q/tests/s.rs\n");
+}
+
+#[test]
 fn help_names_kinds() {
     let work = git_repo();
     let help = |command: &str| {
