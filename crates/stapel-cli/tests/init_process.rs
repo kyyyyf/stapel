@@ -1166,9 +1166,10 @@ fn this_repository_has_the_current_files() {
 // label.
 #[test]
 fn installs_the_catalogues() {
-    const CATALOGUES: [&str; 2] = [
+    const CATALOGUES: [&str; 3] = [
         ".stapel/config/coverage-taxonomy.yml",
         ".stapel/config/external-states.yml",
+        ".stapel/config/test-kinds/cargo.toml",
     ];
     let repo = git_repo();
     let dir = repo.path();
@@ -1186,12 +1187,14 @@ fn installs_the_catalogues() {
     }
 
     std::fs::write(dir.join(CATALOGUES[0]), "edited\n").unwrap();
+    std::fs::write(dir.join(CATALOGUES[2]), "edited\n").unwrap();
     let out = stapel(dir).arg("init").assert().success();
     let stdout = String::from_utf8_lossy(&out.get_output().stdout).into_owned();
     for rel in CATALOGUES {
         assert!(!stdout.contains(rel), "{stdout}");
     }
     assert_eq!(read(dir, CATALOGUES[0]), "edited\n");
+    assert_eq!(read(dir, CATALOGUES[2]), "edited\n");
 }
 
 // AC-19: CLAUDE.md keeps only its own rules and names the skill.
