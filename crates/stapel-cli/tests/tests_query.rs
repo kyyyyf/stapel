@@ -458,3 +458,146 @@ fn import_tests() {
         ])
     );
 }
+
+#[test]
+fn system_tests() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+
+    // Package `my-tool` in folder `crates/x`: the binary of `src/main.rs` is named by the package, and
+    // `src/bin/tool.rs` is `tool`; a second package `shared` is reached by the binary.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "crates/x/Cargo.toml", &manifest("my-tool"));
+    write(
+        dir,
+        "crates/x/src/main.rs",
+        "mod helper;\nuse shared::z;\nfn main() {}\n",
+    );
+    write(dir, "crates/x/src/helper.rs", "pub fn h() {}\n");
+    write(dir, "crates/x/src/bin/tool.rs", "fn main() {}\n");
+    write(dir, "crates/y/Cargo.toml", &manifest("shared"));
+    write(dir, "crates/y/src/lib.rs", "pub fn z() {}\n");
+    write(
+        dir,
+        "crates/y/tests/q.rs",
+        "fn q() { let _ = env!(\"CARGO_BIN_EXE_my-tool\"); }\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/s.rs",
+        "fn s() { let _ = env!(\"CARGO_BIN_EXE_my-tool\"); }\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/c.rs",
+        "fn c() { Command::cargo_bin(\"my-tool\"); }\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/m.rs",
+        "fn m() { Command::new(cargo_bin!(\"my-tool\")); }\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/n.rs",
+        "fn n() {\n    Command::cargo_bin(\n        \"my-tool\",\n    );\n}\n",
+    );
+    write(dir, "crates/x/tests/h.rs", "mod common;\n");
+    write(
+        dir,
+        "crates/x/tests/common/mod.rs",
+        "pub const B: &str = env!(\"CARGO_BIN_EXE_my-tool\");\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/e.rs",
+        "fn e() { let _ = env!(\"CARGO_BIN_EXE_my-toolx\"); }\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/o.rs",
+        "fn o() { Command::cargo_bin(\"other\"); }\n",
+    );
+    write(
+        dir,
+        "crates/x/tests/t.rs",
+        "fn t() { let _ = env!(\"CARGO_BIN_EXE_tool\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    let query = |dir: &Path, file: &str, extra: &[&str]| {
+        stapel(dir)
+            .args(["q", "tests", file])
+            .args(extra)
+            .env("HOME", &home)
+            .assert()
+    };
+    let five = "system crates/x/tests/c.rs\nsystem crates/x/tests/h.rs\nsystem crates/x/tests/m.rs\n\
+                system crates/x/tests/n.rs\nsystem crates/x/tests/s.rs\n";
+    for file in [
+        "crates/x/src/main.rs",
+        "crates/x/src/helper.rs",
+        "crates/y/src/lib.rs",
+    ] {
+        let out = query(dir, file, &[]).success();
+        assert_eq!(stdout_of(out), five, "{file}");
+    }
+    let out = query(dir, "crates/x/src/bin/tool.rs", &[]).success();
+    assert_eq!(stdout_of(out), "system crates/x/tests/t.rs\n");
+    // The mention token is longer, names another binary or another package's root: nothing.
+    for file in ["crates/x/tests/e.rs", "crates/x/tests/o.rs", "crates/y/tests/q.rs"] {
+        let out = query(dir, file, &[]).code(1);
+        assert_eq!(stdout_of(out), "", "{file}");
+    }
+    let out = query(dir, "crates/x/src/helper.rs", &["--json"]).success();
+    let array: serde_json::Value = serde_json::from_str(&stdout_of(out)).unwrap();
+    assert_eq!(array.as_array().unwrap().len(), 5);
+    assert_eq!(
+        array[0],
+        serde_json::json!({"kind": "system", "path": "crates/x/tests/c.rs", "line": null})
+    );
+
+    // The same binary name in two packages: each root matches the binaries of its own package.
+    let repo = git_repo();
+    let dir = repo.path();
+    for package in ["p", "q"] {
+        write(dir, &format!("{package}/Cargo.toml"), &manifest(package));
+        write(dir, &format!("{package}/src/bin/tool.rs"), "fn main() {}\n");
+    }
+    write(
+        dir,
+        "q/tests/t.rs",
+        "fn t() { let _ = env!(\"CARGO_BIN_EXE_tool\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    let out = query(dir, "q/src/bin/tool.rs", &[]).success();
+    assert_eq!(stdout_of(out), "system q/tests/t.rs\n");
+    let out = query(dir, "p/src/bin/tool.rs", &[]).code(1);
+    assert_eq!(stdout_of(out), "");
+
+    // A root that imports PATH and mentions the binary is a `test` only.
+    let repo = git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", &manifest("pk"));
+    write(dir, "src/lib.rs", "pub mod a;\n");
+    write(dir, "src/a.rs", "pub fn f() {}\n");
+    write(dir, "src/main.rs", "use pk::a;\nfn main() {}\n");
+    write(
+        dir,
+        "tests/i.rs",
+        "use pk::a;\nfn i() { let _ = env!(\"CARGO_BIN_EXE_pk\"); }\n",
+    );
+    write(
+        dir,
+        "tests/j.rs",
+        "fn j() { let _ = env!(\"CARGO_BIN_EXE_pk\"); }\n",
+    );
+    build_grammar(dir, &path, &home);
+    let out = query(dir, "src/a.rs", &[]).success();
+    assert_eq!(stdout_of(out), "test tests/i.rs\nsystem tests/j.rs\n");
+}
