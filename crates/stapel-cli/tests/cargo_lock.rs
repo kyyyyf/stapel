@@ -1570,3 +1570,65 @@ fn worktree_holder_named_during_slot_wait() {
     assert_eq!(standin_a.runs("first"), 0, "{}", standin_a.log());
     assert_eq!(standin_b.runs("second"), 0, "{}", standin_b.log());
 }
+
+// history: STP-48 step 5 fix after code review round 1 (drift-1, CR1-1, XR1-1): no test pinned that the
+// clean comes before the wait for the cargo slot.
+// STP-48 AC-1: while another holder has every cargo slot, the check waits and its target folder is
+// already gone, so a removal never runs while the check holds a slot.
+#[test]
+fn check_cleans_before_the_slot() {
+    /// Kills the waiting check on drop, also when an assertion failed.
+    struct Reaper(Child);
+    impl Drop for Reaper {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let standin = Standin::new(root.path());
+    let home = root.path().join("home");
+    std::fs::create_dir_all(home.join(".cache/stapel")).unwrap();
+    let repo = check_repo();
+    let dir = repo.path();
+
+    // The target folder of the check holds old build output.
+    let target = dir.join(".git/stapel/check-target");
+    std::fs::create_dir_all(target.join("debug/deps")).unwrap();
+    let old = target.join("debug/deps/old.o");
+    std::fs::write(&old, "old").unwrap();
+
+    // Slot 1, the only slot, is held by a foreign process.
+    let foreign = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(true)
+        .open(slot_file(&home, 1))
+        .unwrap();
+    foreign.lock().unwrap();
+    std::fs::write(
+        slot_file(&home, 1),
+        "XYZ-9, pid 4242, since 2026-01-01T00:00:00Z, cargo test",
+    )
+    .unwrap();
+
+    let err = root.path().join("check.err");
+    let reaper = Reaper(spawn_to(standin.command(dir, &home, &["check", "ABC-1"]), &err));
+    wait_until("the wait line", || {
+        std::fs::read_to_string(&err)
+            .unwrap_or_default()
+            .contains(WAIT_LINE)
+    });
+    let mut reaper = reaper;
+    assert!(reaper.0.try_wait().unwrap().is_none(), "the check did not wait");
+    assert_eq!(standin.runs("--version"), 0, "{}", standin.log());
+    assert!(
+        !old.exists(),
+        "the old build output is still there while the check waits for the slot"
+    );
+    assert!(!target.join("debug").exists(), "the target folder was not emptied");
+    drop(foreign);
+    wait_exit(&mut reaper.0, "the check");
+}
