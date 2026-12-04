@@ -21,6 +21,63 @@ pub struct Conditions {
     pub in_macro: Option<String>,
     pub call_prefix: Option<String>,
     pub string_contains: Option<String>,
+    pub path: Option<String>,
+}
+
+/// Why `glob` is bad as the term Glob says, none when it is good.
+fn glob_fault(glob: &str) -> Option<&'static str> {
+    if glob.is_empty() {
+        return Some("path is empty");
+    }
+    if glob.starts_with('/') || glob.starts_with("./") || glob.ends_with('/') {
+        return Some("path starts with / or ./ or ends with /");
+    }
+    if glob.contains(['[', ']', '{', '}']) {
+        return Some("path holds [, ], { or }");
+    }
+    for segment in glob.split('/') {
+        if segment.is_empty() || segment == ".." {
+            return Some("path holds an empty or .. segment");
+        }
+        if segment.contains("**") && segment != "**" {
+            return Some("path holds ** that is not a whole segment");
+        }
+    }
+    None
+}
+
+fn segment_matches(glob: &[u8], text: &[u8]) -> bool {
+    match glob.split_first() {
+        None => text.is_empty(),
+        Some((b'*', rest)) => (0..=text.len()).any(|n| segment_matches(rest, &text[n..])),
+        Some((b'?', rest)) => {
+            let Some(first) = std::str::from_utf8(text).ok().and_then(|s| s.chars().next()) else {
+                return false;
+            };
+            segment_matches(rest, &text[first.len_utf8()..])
+        }
+        Some((byte, rest)) => text.first() == Some(byte) && segment_matches(rest, &text[1..]),
+    }
+}
+
+fn segments_match(glob: &[&str], path: &[&str]) -> bool {
+    match glob.split_first() {
+        None => path.is_empty(),
+        Some((&"**", [])) => !path.is_empty(),
+        Some((&"**", rest)) => (0..=path.len()).any(|n| segments_match(rest, &path[n..])),
+        Some((segment, rest)) => path
+            .split_first()
+            .is_some_and(|(first, tail)| {
+                segment_matches(segment.as_bytes(), first.as_bytes()) && segments_match(rest, tail)
+            }),
+    }
+}
+
+/// Whether the path `path` from the top folder matches the good glob `glob`.
+pub fn glob_matches(glob: &str, path: &str) -> bool {
+    let glob: Vec<&str> = glob.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    segments_match(&glob, &path)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,7 +181,7 @@ fn rules(table: &toml::Table, key: &str, own: &[String]) -> Result<Vec<Rule>, Fa
         for k in rule.keys() {
             if !matches!(
                 k.as_str(),
-                "name" | "place" | "binary_mention" | "in_macro" | "call_prefix" | "string_contains"
+                "name" | "place" | "binary_mention" | "in_macro" | "call_prefix" | "string_contains" | "path"
             ) {
                 return Err(refuse(format!(
                     "the [[{key}]] rule {name} has the unknown condition {k}"
@@ -149,6 +206,10 @@ fn rules(table: &toml::Table, key: &str, own: &[String]) -> Result<Vec<Rule>, Fa
         conditions.in_macro = text_condition(rule, "in_macro")?;
         conditions.call_prefix = text_condition(rule, "call_prefix")?;
         conditions.string_contains = text_condition(rule, "string_contains")?;
+        conditions.path = text_condition(rule, "path")?;
+        if let Some(fault) = conditions.path.as_deref().and_then(glob_fault) {
+            return Err(refuse(fault));
+        }
         out.push(Rule {
             name: name.to_string(),
             conditions,

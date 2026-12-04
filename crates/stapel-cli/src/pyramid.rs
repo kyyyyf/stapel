@@ -14,6 +14,9 @@ fn holds(rule: &Rule, test: &FoundTest) -> bool {
             .call_prefix
             .as_ref()
             .is_none_or(|p| test.calls.iter().any(|call| call.starts_with(p.as_str())))
+        && c.path
+            .as_ref()
+            .is_none_or(|glob| test_kinds::glob_matches(glob, &test.path))
         && c
             .string_contains
             .as_ref()
