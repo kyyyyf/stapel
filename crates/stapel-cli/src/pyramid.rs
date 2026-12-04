@@ -99,15 +99,15 @@ fn build(
 /// libtest names and `--exact`, each name in one run only; the settings `jobs` and `test_threads` of
 /// `[check]` are passed as `stapel check` does. Returns the time of each run with the indexes of its pair
 /// (level, technique; the list length for none): the seconds of the libtest lines `finished in <x>s`,
-/// the wall time of the run when it prints none. The status of a run is not judged yet (a later step).
-fn run_targets(
+/// the wall time of the run when it prints none; the failed tests and the runs that exited non-zero.
+fn run_targets<'a>(
     top: &std::path::Path,
     check: &stapel_core::config::Check,
     cargo: &std::path::Path,
     lock: &Option<crate::cargo::CargoLock>,
     kinds: &test_kinds::Kinds,
-    tests: &[FoundTest],
-) -> Result<Vec<(usize, usize, f64)>, Fail> {
+    tests: &'a [FoundTest],
+) -> Result<Runs<'a>, Fail> {
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -116,6 +116,8 @@ fn run_targets(
             .then(a.line.cmp(&b.line))
     });
     let mut times = Vec::new();
+    let mut failed = Vec::new();
+    let mut exits = Vec::new();
     // A pair is the index of its level (the list length for no level) and that of its technique.
     let index = |list: &[String], found: Option<&str>| {
         found
@@ -123,7 +125,7 @@ fn run_targets(
             .unwrap_or(list.len())
     };
     let mut taken: std::collections::BTreeSet<(&str, &Target, &str)> = Default::default();
-    let mut runs: std::collections::BTreeMap<(usize, usize, &str, &Target), Vec<&str>> =
+    let mut runs: std::collections::BTreeMap<(usize, usize, &str, &Target), Vec<&FoundTest>> =
         Default::default();
     for test in sorted {
         let Some(target) = &test.target else { continue };
@@ -135,10 +137,11 @@ fn run_targets(
         let technique = index(&kinds.techniques, level_of(&kinds.technique_rules, test));
         runs.entry((level, technique, test.package.as_str(), target))
             .or_default()
-            .push(test.libtest.as_str());
+            .push(test);
     }
-    for ((level, technique, package, target), mut names) in runs {
-        names.sort_unstable();
+    for ((level, technique, package, target), mut members) in runs {
+        members.sort_by(|a, b| a.libtest.cmp(&b.libtest));
+        let names: Vec<&str> = members.iter().map(|t| t.libtest.as_str()).collect();
         let mut cmd = std::process::Command::new(cargo);
         cmd.args(["test", "--locked"]).current_dir(top);
         if let Some(jobs) = check.jobs {
@@ -166,10 +169,74 @@ fn run_targets(
             .output()
             .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
         let wall = started.elapsed().as_secs_f64();
-        let seconds = finished_in(&String::from_utf8_lossy(&output.stdout)).unwrap_or(wall);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let seconds = finished_in(&stdout).unwrap_or(wall);
         times.push((level, technique, seconds));
+        // The tests with a `FAILED` line failed; in a run that exits non-zero so did each test with no
+        // line at all.
+        let exited_ok = output.status.success();
+        let (reported, failed_names) = test_lines(&stdout);
+        for test in &members {
+            let name = test.libtest.as_str();
+            if failed_names.contains(name) || (!exited_ok && !reported.contains(name)) {
+                failed.push((level, technique, *test));
+            }
+        }
+        if !exited_ok {
+            let code = output
+                .status
+                .code()
+                .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
+            let shown = |list: &[String], at: usize, none: &str| {
+                list.get(at).map_or(none.to_string(), |n| n.clone())
+            };
+            let target = match target {
+                Target::Lib => "lib".to_string(),
+                Target::Bin(name) => format!("bin {name}"),
+                Target::Test(name) => format!("test {name}"),
+            };
+            exits.push(format!(
+                "pyramid: the run of {} {} {target} exited {code}",
+                shown(&kinds.levels, level, "no-level"),
+                shown(&kinds.techniques, technique, "no-technique"),
+            ));
+        }
     }
-    Ok(times)
+    Ok(Runs {
+        times,
+        failed,
+        exits,
+    })
+}
+
+/// The libtest lines `test <name> ... <status>` of `output`: the names that have such a line, and those
+/// whose status is `FAILED`. Any other line, whatever words it holds, is no such line.
+fn test_lines(output: &str) -> (std::collections::BTreeSet<&str>, std::collections::BTreeSet<&str>) {
+    let mut reported = std::collections::BTreeSet::new();
+    let mut failed = std::collections::BTreeSet::new();
+    for line in output.lines() {
+        let Some(rest) = line.strip_prefix("test ") else {
+            continue;
+        };
+        let Some((name, status)) = rest.split_once(" ... ") else {
+            continue;
+        };
+        reported.insert(name);
+        if status.trim_end() == "FAILED" {
+            failed.insert(name);
+        }
+    }
+    (reported, failed)
+}
+
+/// What the runs of `run_targets` found.
+struct Runs<'a> {
+    /// The time of each run with the indexes of its pair.
+    times: Vec<(usize, usize, f64)>,
+    /// Each failed test with the indexes of its pair.
+    failed: Vec<(usize, usize, &'a FoundTest)>,
+    /// The line for each run that exited non-zero.
+    exits: Vec<String>,
 }
 
 /// The sum of the seconds of the libtest lines `test result: … finished in <x>s` of `output`; none when
@@ -197,7 +264,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
-    let mut times = Vec::new();
+    let mut runs = None;
     if time {
         let check = check_settings(&top)?;
         let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
@@ -205,16 +272,25 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         // One slot for the build and all runs.
         let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
         build(&top, &check, &cargo, &lock)?;
-        times = run_targets(&top, &check, &cargo, &lock, &kinds, &tests)?;
+        runs = Some(run_targets(&top, &check, &cargo, &lock, &kinds, &tests)?);
     }
-    // The text after a count: the summed time of the runs of the kind, with `--time`.
-    let spent = |pick: &dyn Fn(&(usize, usize, f64)) -> bool| -> String {
+    let times: &[(usize, usize, f64)] = runs.as_ref().map_or(&[], |r| &r.times);
+    // The text after a count: the summed time of the runs of the kind and the count of its failed tests,
+    // with `--time`.
+    let spent = |pick: &dyn Fn(&(usize, usize)) -> bool| -> String {
         if time {
             let sum = times
                 .iter()
-                .filter(|t| pick(t))
+                .filter(|t| pick(&(t.0, t.1)))
                 .fold(0.0_f64, |acc, t| acc + t.2);
-            format!(" {sum:.1}s")
+            let count = runs
+                .as_ref()
+                .map_or(0, |r| r.failed.iter().filter(|f| pick(&(f.0, f.1))).count());
+            if count > 0 {
+                format!(" {sum:.1}s failed {count}")
+            } else {
+                format!(" {sum:.1}s")
+            }
         } else {
             String::new()
         }
@@ -279,6 +355,21 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     );
     for test in unlevelled {
         say!("unlevelled {}:{} {}", test.path, test.line, test.name);
+    }
+    if let Some(runs) = &runs {
+        for (_, _, test) in &runs.failed {
+            warn!("failed: {}:{} {}", test.path, test.line, test.libtest);
+        }
+        for line in &runs.exits {
+            warn!("stapel: {line}");
+        }
+        if !runs.failed.is_empty() || !runs.exits.is_empty() {
+            return Err(Fail::failed(format!(
+                "pyramid: {} tests failed, {} runs failed",
+                runs.failed.len(),
+                runs.exits.len()
+            )));
+        }
     }
     Ok(())
 }
