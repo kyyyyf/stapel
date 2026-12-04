@@ -187,6 +187,7 @@ dev-dependencies `stapel-grammar-rust` and the new `stapel-grammar-typescript`, 
 | Failed library PATHs (fix step 18) | no `typescript` record: an empty mixed impact; a mixed set with `README.md` | `ts_index::failed_library_paths` |
 | No language in index.rs (fix step 19) | `crates/stapel-cli/src/index.rs` holds no `ts::` path | `grammar_load::index_names_no_language` |
 | Failed library refusals (fix step 20) | no `typescript` record, `b.ts` in the tree: `q tests` and `q impact` of `src/nope.rs`, `README.md`, `src/a.rs README.md` | `ts_index::failed_library_refusals` |
+| Failed library, JSON and order (fix step 22) | no `typescript` record: `q impact README.md src/nope.rs`; each refusal class of `q tests` and `q impact` with `--json` | `ts_index::failed_library_json_and_order` |
 
 ### Inputs
 
@@ -405,6 +406,11 @@ Route: full (tags `interface`, `data`), auto.
 21. Fix step (CR3-1, XR3-2; R9; test `grammar_load::index_names_no_language`): the test finds `ts::` only
     as a whole path segment (not inside `tests::`) and any `stapel_index::ts` path or alias; `index.rs`
     imports `stapel_core::rust_tests` under its own name again.
+22. Fix step of code review round 4 (XR4-1, XR4-2, CR4-1; AC-4; test
+    `ts_index::failed_library_json_and_order`): while a library failed, `q impact README.md src/nope.rs`
+    names the first bad PATH, `README.md`; with `--json`, every refusal and empty answer of `q tests` and
+    `q impact` prints `[]` on stdout before the lines on stderr, as `q symbol` does; the stale comment in
+    `impact_answer` goes.
 
 ## Review
 
@@ -421,6 +427,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 0 | 5 | 15 | 0 | no-change 8, patch 12 |
 | code-review | 2 | drift, external, reviewer | 0 | 7 | 10 | 0 | patch 17 |
 | code-review | 3 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 1, no-change 5, patch 4 |
+| code-review | 4 | drift, external, reviewer | 0 | 2 | 5 | 0 | no-change 2, patch 5 |
 | dependency | STP-51:104daa17:880a0508 | depends | 0 | 1 | 0 | 0 | patch 1 |
 | dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
 
@@ -428,7 +435,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 5b2d171 | 2026-12-04T10:47:51Z | cached 14, pass 4 |
+| head | pass | c1a5392 | 2026-12-04T11:16:53Z | cached 18, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
