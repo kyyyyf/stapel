@@ -438,23 +438,16 @@ fn run_junit<'a>(
     Ok(runs)
 }
 
-/// The sum of the seconds of the libtest lines `test result: … finished in <x>s` of `output`; none when
-/// it has no such line.
+/// The seconds of the last libtest line `test result: … finished in <x>s` of `output`, with the captured
+/// output of failing tests left out; none when it has no such line.
 fn finished_in(output: &str) -> Option<f64> {
-    let mut sum = None;
-    for line in output.lines().filter(|l| l.starts_with("test result:")) {
-        let Some((_, tail)) = line.rsplit_once("finished in ") else {
-            continue;
-        };
-        if let Some(secs) = tail
-            .trim()
-            .strip_suffix('s')
-            .and_then(|s| s.parse::<f64>().ok())
-        {
-            *sum.get_or_insert(0.0) += secs;
-        }
-    }
-    sum
+    stapel_core::runner::own_lines(output)
+        .filter(|l| l.starts_with("test result:"))
+        .filter_map(|line| {
+            let (_, tail) = line.rsplit_once("finished in ")?;
+            tail.trim().strip_suffix('s')?.parse::<f64>().ok()
+        })
+        .last()
 }
 
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
@@ -474,26 +467,27 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
                 std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
             runs = Some(run_junit(&top, &check, &lock, &kinds, &tests, deadline)?);
         } else {
-        let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
-            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
-        // One slot for the build and all runs.
-        let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
-        // The time limit counts from here, so the wait for the slot is outside it.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
-        runs = Some(if build(&top, &check, &cargo, &lock, deadline)? {
-            run_targets(&top, &check, &cargo, &lock, &kinds, &tests, deadline)?
-        } else {
-            Runs {
-                times: Vec::new(),
-                failed: Vec::new(),
-                not_run: Vec::new(),
-                exits: Vec::new(),
-                limit: Some("the build".to_string()),
-                pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
-                unfound: None,
-                unfound_failed: 0,
-            }
-        });
+            let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
+                .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+            // One slot for the build and all runs.
+            let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+            // The time limit counts from here, so the wait for the slot is outside it.
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+            runs = Some(if build(&top, &check, &cargo, &lock, deadline)? {
+                run_targets(&top, &check, &cargo, &lock, &kinds, &tests, deadline)?
+            } else {
+                Runs {
+                    times: Vec::new(),
+                    failed: Vec::new(),
+                    not_run: Vec::new(),
+                    exits: Vec::new(),
+                    limit: Some("the build".to_string()),
+                    pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
+                    unfound: None,
+                    unfound_failed: 0,
+                }
+            });
         }
         limit_secs = check.timeout_secs;
     }
