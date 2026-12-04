@@ -6,7 +6,7 @@ use crate::grammar::{common_dir, hex, pinned_version, write_replacing};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use stapel_core::rust_tests as rust_unit_scan;
+use stapel_core::rust_tests;
 
 /// The state of one library that failed in a run: the reason its files are skipped, which a query prints.
 enum Library {
@@ -733,7 +733,7 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         let Ok(source) = std::fs::read_to_string(top.join(&file)) else {
             continue;
         };
-        for detail in rust_unit_scan::test_details(&source) {
+        for detail in rust_tests::test_details(&source) {
             found.push(FoundTest {
                 path: file.clone(),
                 line: detail.line,
