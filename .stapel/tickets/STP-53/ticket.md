@@ -354,6 +354,8 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 4 | 5 | 0 | defer 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 8 | 5 | 0 | defer 2, no-change 2, patch 9 |
 | code-review | 2 | external, reviewer | 0 | 2 | 6 | 0 | defer 4, patch 4 |
+| code-review | merge | external, reviewer | 0 | 0 | 5 | 0 | defer 5 |
+| code-review | merge:4deca46a | external, reviewer | 0 | 0 | 5 | 0 | defer 5 |
 | dependency | STP-52:c0de9fe6:ae4bbd2a | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
@@ -365,4 +367,36 @@ Check runs:
 
 ## Summary
 
-TODO
+`stapel pyramid --time` builds the tests once, then runs the tests of each pair of level and technique per
+cargo target with `--exact`, and prints the time of each level, technique and the tests with no level
+from the `finished in` seconds of libtest; failed, not-run and incomplete kinds are marked, the run stays
+under one cargo slot and `[check] timeout_secs`. Under junit the command runs once and its test cases go
+to the line `unfound` until ticket 3 of 5.2d gives them a kind. Without `--time` the output of STP-51 is
+unchanged.
+
+- Built: 10 Plan steps (steps 2 and 4 split for their brief size; step 8 a coverage commit, since the slot
+  was taken from step 2), 4 fix steps of code review round 1 and 2 of round 2 (step 15 split).
+- Waited for STP-52 (DP-1, DP-2 of kind merge); main with STP-52 was merged in before step 1, and the
+  merge review round found only LOW findings.
+- Checks: three passing `stapel check` runs, the last at the GREEN of fix step 16 (1381 tests, suite
+  about 790 s).
+- Reviews: spec review round 1; code review rounds 1 and 2 (reviewer, external on opus, drift) and the
+  merge round; no third round, since round 2 left no HIGH finding.
+- Spec change during the build: AC-4 numbers (a captured `finished in 30.00s` counts for nothing; `unit`
+  `example` 0.40 s, `level unit 2 2.9s`); the Time limit case and the Inputs row use 10 s, the least value
+  the config allows (intent_gap of step 6).
+- Deferred, for the person to decide here or in a later ticket of 5.2d: SR1-11 (count ignored tests per
+  pair; note when the cargo start dominates a time), CR1-4 (run stderr goes to null; a junit command split
+  on single spaces; a test with no target skipped with no mark), drift-4 (unnamed junit refusals: an
+  unreadable report, no command or report, an empty command, an old report that cannot be removed),
+  XR2-3 (AC-4 upper bound not asserted), XR2-4 (no cargo error shown for a run that fails to compile),
+  XR2-6 (a grandchild that leaves the process group can hold the pipe after the limit), XR2-7 (no test of
+  `mod outer { mod inner; }`), MRG-1/XMG-2 (no `--time` test with `.ts` files), MRG-2 (a file declared
+  twice is named by the first way found), XMG-1 and XMG-3 (two stale doc comments).
+- Agent decisions to overrule if wrong: runs per pair, not per kind, so each test runs once; under junit
+  every test case goes to `unfound`; the extra summary line `pyramid: <n> tests failed, <m> runs failed`
+  (drift-1); the jest variable on the junit command as in `stapel check` (drift-2); cargo runs and the
+  junit command inherit the whole environment, not the allow list of `stapel check` (XR2-2); a run killed
+  at the limit adds no time to its kind.
+- The merge findings were first imported with the round id `merge` (MR-1, MR-2, XM-1 to XM-3), then again
+  with `merge:4deca46a` (MRG-, XMG-); the first five are duplicates.
