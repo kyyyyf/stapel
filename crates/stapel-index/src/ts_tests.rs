@@ -14,6 +14,36 @@ pub struct TsTest {
     pub calls: Vec<String>,
     /// The values of the string and template literals of the body.
     pub strings: Vec<String>,
+    /// Whether a title of the name is a template title: a title of a `.each` call or a template literal
+    /// that holds a placeholder.
+    pub template: bool,
+}
+
+/// Whether `title` holds a placeholder: `%s`, `%d`, `%i`, `%p`, `%j`, `%o`, `%#`, `$` and an identifier,
+/// or `${`. `%%` is no placeholder.
+pub fn has_placeholder(title: &str) -> bool {
+    let chars: Vec<char> = title.chars().collect();
+    let mut at = 0;
+    while at < chars.len() {
+        match chars[at] {
+            '%' => match chars.get(at + 1) {
+                Some('%') => at += 1,
+                Some('s' | 'd' | 'i' | 'p' | 'j' | 'o' | '#') => return true,
+                _ => {}
+            },
+            '$' => {
+                if chars
+                    .get(at + 1)
+                    .is_some_and(|c| *c == '{' || c.is_alphabetic() || *c == '_' || *c == '$')
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    false
 }
 
 /// The callees and the literals under `node`, in source order.
@@ -168,7 +198,7 @@ fn body_of(node: Node) -> Option<Node> {
     }
 }
 
-fn walk(block: Node, source: &[u8], titles: &mut Vec<String>, out: &mut Vec<TsTest>) {
+fn walk(block: Node, source: &[u8], titles: &mut Vec<(String, bool)>, out: &mut Vec<TsTest>) {
     let mut cursor = block.walk();
     for statement in block.named_children(&mut cursor) {
         if statement.kind() != "expression_statement" {
@@ -188,13 +218,23 @@ fn walk(block: Node, source: &[u8], titles: &mut Vec<String>, out: &mut Vec<TsTe
         };
         let mut arg_cursor = arguments.walk();
         let mut args = arguments.named_children(&mut arg_cursor);
-        let Some(title) = args.next().and_then(|a| title_of(a, source)) else {
+        let Some(first) = args.next() else {
             continue;
         };
+        let Some(title) = title_of(first, source) else {
+            continue;
+        };
+        let each = call
+            .child_by_field_name("function")
+            .is_some_and(|f| f.kind() == "call_expression");
+        let template =
+            (each || first.kind() == "template_string") && has_placeholder(&title);
         match kind {
             Kind::Test => {
-                let mut parts = titles.clone();
-                parts.push(title);
+                let mut parts: Vec<(String, bool)> = titles.clone();
+                parts.push((title, template));
+                let template = parts.iter().any(|p| p.1);
+                let parts: Vec<String> = parts.into_iter().map(|p| p.0).collect();
                 let (mut calls, mut strings) = (Vec::new(), Vec::new());
                 if let Some(function) = args.find(|a| is_function(*a)) {
                     collect(function, source, &mut calls, &mut strings);
@@ -204,11 +244,12 @@ fn walk(block: Node, source: &[u8], titles: &mut Vec<String>, out: &mut Vec<TsTe
                     name: parts.join(" "),
                     calls,
                     strings,
+                    template,
                 });
             }
             Kind::Describe => {
                 if let Some(body) = args.find_map(body_of) {
-                    titles.push(title);
+                    titles.push((title, template));
                     walk(body, source, titles, out);
                     titles.pop();
                 }

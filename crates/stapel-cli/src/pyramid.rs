@@ -80,15 +80,27 @@ fn with_report(top: &std::path::Path, mut tests: Vec<FoundTest>) -> Result<Vec<F
         .collect();
     let parsed = tests.len();
     let mut taken = vec![false; parsed];
+    let mut matched = vec![false; parsed];
+    let mut extra = Vec::new();
     let mut own = Vec::new();
     let with_file = cases.iter().filter(|c| c.0.is_some());
     let without = cases.iter().filter(|c| c.0.is_none());
     for (file, name) in with_file.chain(without) {
-        let free = (0..parsed).find(|&i| {
-            !taken[i] && tests[i].name == *name && file.as_ref().is_none_or(|f| tests[i].path == *f)
-        });
-        if let Some(i) = free {
+        let in_file = |i: usize| file.as_ref().is_none_or(|f| tests[i].path == *f);
+        let plain = (0..parsed)
+            .find(|&i| !taken[i] && !tests[i].template && tests[i].name == *name && in_file(i));
+        let template = || {
+            (0..parsed)
+                .find(|&i| tests[i].template && in_file(i) && template_matches(&tests[i].name, name))
+        };
+        if let Some(i) = plain {
             taken[i] = true;
+        } else if let Some(i) = template() {
+            // A template test counts once per matched case; the first match is the test itself.
+            if matched[i] {
+                extra.push(tests[i].clone());
+            }
+            matched[i] = true;
         } else {
             own.push(FoundTest {
                 path: file.clone().unwrap_or_default(),
@@ -99,14 +111,105 @@ fn with_report(top: &std::path::Path, mut tests: Vec<FoundTest>) -> Result<Vec<F
                 macros: Vec::new(),
                 calls: Vec::new(),
                 strings: Vec::new(),
+                template: false,
                 package: String::new(),
                 target: None,
                 libtest: (*name).to_string(),
             });
         }
     }
+    tests.extend(extra);
     tests.extend(own);
     Ok(tests)
+}
+
+/// Whether `text` matches the template title `name`: `%s`, `%d`, `%i`, `%p`, `%j`, `%o`, `%#`, `$a`,
+/// `$a.b` and `${…}` match one or more characters, `%%` matches `%`, every other character itself. The
+/// match keeps two positions and the last wildcard, so its time is at most the product of the lengths.
+fn template_matches(name: &str, text: &str) -> bool {
+    enum Piece {
+        Char(char),
+        One,
+        Star,
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let mut pieces = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let wildcard = match chars[at] {
+            '%' => match chars.get(at + 1) {
+                Some('%') => {
+                    pieces.push(Piece::Char('%'));
+                    at += 2;
+                    continue;
+                }
+                Some('s' | 'd' | 'i' | 'p' | 'j' | 'o' | '#') => Some(2),
+                _ => None,
+            },
+            '$' => match chars.get(at + 1) {
+                Some('{') => chars[at..]
+                    .iter()
+                    .position(|c| *c == '}')
+                    .map(|end| end + 1),
+                Some(c) if c.is_alphabetic() || *c == '_' || *c == '$' => {
+                    let mut end = at + 1;
+                    while end < chars.len()
+                        && (chars[end].is_alphanumeric()
+                            || chars[end] == '_'
+                            || chars[end] == '$'
+                            || (chars[end] == '.'
+                                && chars
+                                    .get(end + 1)
+                                    .is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '$')))
+                    {
+                        end += 1;
+                    }
+                    Some(end - at)
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        match wildcard {
+            Some(len) => {
+                pieces.push(Piece::One);
+                pieces.push(Piece::Star);
+                at += len;
+            }
+            None => {
+                pieces.push(Piece::Char(chars[at]));
+                at += 1;
+            }
+        }
+    }
+    let text: Vec<char> = text.chars().collect();
+    let (mut p, mut t) = (0, 0);
+    let mut last: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pieces.get(p) {
+            Some(Piece::Star) => {
+                last = Some((p, t));
+                p += 1;
+            }
+            Some(Piece::One) => {
+                p += 1;
+                t += 1;
+            }
+            Some(Piece::Char(c)) if *c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => match last {
+                Some((star, from)) => {
+                    p = star + 1;
+                    t = from + 1;
+                    last = Some((star, from + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    pieces[p..].iter().all(|piece| matches!(piece, Piece::Star))
 }
 
 /// The `<path>:<line>` of `test` as the term Report-only test says: `-` for no file and for no line.
