@@ -343,6 +343,32 @@ fn targets_and_libtest_names() {
         Some(&strings(&["cli::y", "m"])),
         "log: {log:?}"
     );
+
+    // Two binaries declare the same module: the first in the order of binary names runs it; a module
+    // that a `#[path]` names has the name of its `mod`, not that of its file.
+    write(
+        dir,
+        "sub/Cargo.toml",
+        "[package]\nname = \"abc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "sub/src/main.rs",
+        "mod shared;\n#[path = \"x_impl.rs\"]\nmod x;\nfn main() {}\n",
+    );
+    write(dir, "sub/src/bin/zz.rs", "#[path = \"../shared.rs\"]\nmod shared;\nfn main() {}\n");
+    write(dir, "sub/src/shared.rs", "#[test]\nfn s() {}\n");
+    write(dir, "sub/src/x_impl.rs", "#[test]\nfn t() {}\n");
+    std::fs::remove_file(folder.join("log")).unwrap();
+    run();
+    let log = log_lines(folder);
+    let runs = runs_by_target(&log);
+    assert_eq!(
+        runs.get("--bin abc"),
+        Some(&strings(&["shared::s", "x::t"])),
+        "log: {log:?}"
+    );
+    assert_eq!(runs.get("--bin zz"), None, "log: {log:?}");
 }
 
 #[test]
