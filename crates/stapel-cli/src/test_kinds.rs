@@ -117,7 +117,37 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
     // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
     let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
     let text = std::fs::read_to_string(top.join(file)).map_err(|e| named(refuse(e)))?;
-    parse(&text, runner == "junit").map_err(named)
+    let junit = runner == "junit";
+    let mut kinds = parse(&text, junit).map_err(named)?;
+    let project = stapel_core::guard::stapel_root(top)
+        .and_then(|root| std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok())
+        .and_then(|text| stapel_core::config::Config::parse(&text).ok())
+        .and_then(|config| config.pyramid);
+    if let Some(pyramid) = project {
+        let named = |fail: Fail| {
+            Fail::refused(
+                fail.message
+                    .replacen(RULE_FILE, ".stapel/stapel.toml [pyramid]", 1),
+            )
+        };
+        for (key, value, own, out) in [
+            ("level", pyramid.level, &kinds.levels, &mut kinds.level_rules),
+            (
+                "technique",
+                pyramid.technique,
+                &kinds.techniques,
+                &mut kinds.technique_rules,
+            ),
+        ] {
+            let Some(value) = value else { continue };
+            let mut table = toml::Table::new();
+            table.insert(key.to_string(), value);
+            let mut first = rules(&table, key, own, junit).map_err(named)?;
+            first.append(out);
+            *out = first;
+        }
+    }
+    Ok(kinds)
 }
 
 fn check_name(name: &str) -> Result<(), Fail> {
