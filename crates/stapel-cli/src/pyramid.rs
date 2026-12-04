@@ -303,6 +303,8 @@ fn test_lines(
         let Some((name, status)) = rest.split_once(" ... ") else {
             continue;
         };
+        // libtest prints `<name> - should panic` for a `#[should_panic]` test.
+        let name = name.strip_suffix(" - should panic").unwrap_or(name);
         reported.insert(name);
         if status.trim_end() == "FAILED" {
             failed.insert(name);
