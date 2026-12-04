@@ -563,8 +563,12 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 Some((f.clone(), text))
             })
             .collect();
-        for (file, targets) in stapel_index::ts::import_edges(&names, &strings, &tsconfigs) {
-            uses.entry(file).or_default().extend(targets);
+        let mut resolvers: Vec<&str> = table.iter().map(|a| a.resolver).collect();
+        resolvers.dedup();
+        for resolver in resolvers {
+            for (file, targets) in stapel_index::resolve_imports(resolver, &names, &strings, &tsconfigs) {
+                uses.entry(file).or_default().extend(targets);
+            }
         }
     }
     let mod_files = stapel_index::graph::mod_files(&items, &manifests);

@@ -14,6 +14,22 @@ pub struct Adapter {
     /// The function of the library that gives this language.
     pub symbol: &'static str,
     pub query: &'static str,
+    /// The import resolver of this language: `rust` or `typescript`.
+    pub resolver: &'static str,
+}
+
+/// The import edges the resolver named by an adapter finds, for the files it owns. The `rust` resolver
+/// gives none here: its edges come from the `mod` items and the manifests (`graph::edges`).
+pub fn resolve_imports(
+    resolver: &str,
+    files: &std::collections::BTreeSet<&str>,
+    strings: &std::collections::BTreeMap<String, Vec<String>>,
+    tsconfigs: &std::collections::BTreeMap<String, Option<String>>,
+) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+    match resolver {
+        "typescript" => ts::import_edges(files, strings, tsconfigs),
+        _ => std::collections::BTreeMap::new(),
+    }
 }
 
 static ADAPTERS: [Adapter; 3] = [
@@ -23,6 +39,7 @@ static ADAPTERS: [Adapter; 3] = [
         library: "rust",
         symbol: "stapel_grammar_language",
         query: include_str!("../queries/rust.scm"),
+        resolver: "rust",
     },
     Adapter {
         language: "typescript",
@@ -30,6 +47,7 @@ static ADAPTERS: [Adapter; 3] = [
         library: "typescript",
         symbol: "stapel_grammar_typescript",
         query: include_str!("../queries/typescript.scm"),
+        resolver: "typescript",
     },
     Adapter {
         language: "tsx",
@@ -37,6 +55,7 @@ static ADAPTERS: [Adapter; 3] = [
         library: "typescript",
         symbol: "stapel_grammar_tsx",
         query: include_str!("../queries/typescript.scm"),
+        resolver: "typescript",
     },
 ];
 
