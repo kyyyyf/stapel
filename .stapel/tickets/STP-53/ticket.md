@@ -145,7 +145,7 @@ pyramid_time -- --test-threads=4`; before each GREEN also `--test ticket_drift` 
 | Report | the fixture of `pyramid::report_text`; stdout with times masked against the golden file; `--list --time` | `pyramid_time::report_text` |
 | Failures | the stand-in prints `FAILED` for one marked test: ` failed 1` on its level and technique lines, the `failed:` line, exit 1; a test whose captured output holds `FAILED`: no failure; a run that exits 101 printing no line for one of its two tests: that test failed, the `exited 101` line | `pyramid_time::failed_tests` |
 | Not run | one test reported `ignored`, one named test with no line in a run that exits 0: ` not-run 2` on their kind lines, exit 0 | `pyramid_time::tests_not_run` |
-| Time limit | `timeout_secs = 1`, the stand-in sleeps 5 s in the run of the first pair: `incomplete`, the stderr line, exit 1, the stand-in killed (no later log line); again with the build sleeping: `in the build` | `pyramid_time::time_limit` |
+| Time limit | `timeout_secs = 10`, the stand-in sleeps 15 s in the run of the first pair: `incomplete`, the stderr line, exit 1, the stand-in killed (no later log line); again with the build sleeping: `in the build` | `pyramid_time::time_limit` |
 | Build | the stand-in exits 101 on `--no-run`: stderr line, empty stdout, exit 1; `[check] cargo` names a missing file: exit 2 | `pyramid_time::build_failure` |
 | Slot | `[cargo] slots = 1` and the slot held by a stand-in process (as `cargo_lock::slots_setting`): the waiting line, no log line until it is freed; without `--time`: no wait | `pyramid_time::takes_a_cargo_slot` |
 | Junit | a junit `[check]` with a shell command that writes a report of two test cases; the stand-in cargo log stays empty; an old report file left before the run is gone | `pyramid_time::junit_times` |
@@ -157,7 +157,7 @@ pyramid_time -- --test-threads=4`; before each GREEN also `--test ticket_drift` 
 |---|---|---|---|---|---|---|
 | `--time` | flag | — | absent: no run | an unknown flag: the clap error, exit 2 | — | `pyramid_time::no_run_without_the_flag` |
 | `[check] jobs`, `test_threads` | integer | 1 / any (config of STP-45) | absent: not passed | refused by the config load of STP-45 | exact | `pyramid_time::runs_per_pair_and_target` |
-| `[check] timeout_secs` | integer seconds | 1 / any | default of the config | refused by the config load | whole seconds | `pyramid_time::time_limit` |
+| `[check] timeout_secs` | integer seconds | 10 / 86400 (the config of STP-45) | default of the config | refused by the config load | whole seconds | `pyramid_time::time_limit` |
 | junit `time` attribute | decimal seconds | 0 / any | missing: 0 | not a number: 0 | summed, printed with one decimal | `pyramid_time::junit_times` |
 
 ### External states
@@ -229,6 +229,25 @@ AC-10, AC-12).
   level; inside each, techniques in rule file order, then `-`), and targets in byte order of package and
   target name, so the log of AC-2 is stable.
 
+### Decisions (as built)
+
+- 2026-12-04, agent (step 2): `Built::module_path` and `Built::target_of` in `index.rs` give a test its
+  target and libtest name; a `src` test goes to the library when `src/lib.rs` compiles its file, else to
+  the first binary of its package that does; a `#[path]` module is named by its file stem.
+- 2026-12-04, agent (step 5): the target prints as `lib`, `bin <name>` or `test <name>` in stderr lines;
+  a failing command also prints the summary line `pyramid: <n> tests failed, <m> runs failed`.
+- 2026-12-04, agent (step 6, intent_gap of the builder): `[check] timeout_secs` is 10 to 86400 by the
+  config of STP-45, so the Time limit case uses 10 s and a stand-in that sleeps 15 s; the Inputs row
+  says 10. The build, each run and the junit command run in their own process group, which is killed at
+  the limit; a reader thread takes the output, so a killed shell child does not hold the pipe. A run
+  killed at the limit adds no time to its kind.
+- 2026-12-04, agent (step 7): the stand-in of the tests prints `test <name> ... ok` for each named test
+  of a run that exits 0, unless a marker says otherwise.
+- 2026-12-04, agent (step 8): `pyramid_time::takes_a_cargo_slot` passed at its first run, since `--time`
+  takes the slot since step 2; it is a coverage commit with no GREEN.
+- 2026-12-04, agent (step 9): `stapel_core::junit::Case` gains `time`; a missing, non-number, negative
+  or non-finite value counts 0. The junit command runs in the repository top, its output goes to stderr.
+
 ## Proof
 
 | Criterion | Test |
@@ -290,7 +309,11 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 4 | 5 | 0 | defer 1, patch 10 |
 | dependency | STP-52:c0de9fe6:ae4bbd2a | depends | 0 | 2 | 0 | 0 | patch 2 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | e073841 | 2026-12-04T17:27:42Z | pass 9 |
 <!-- stapel:review:end -->
 
 ## Summary
