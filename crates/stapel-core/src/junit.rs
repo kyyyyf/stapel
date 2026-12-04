@@ -37,6 +37,8 @@ pub struct Case {
     pub classname: String,
     pub name: String,
     pub outcome: Outcome,
+    /// The `time` attribute in seconds; 0 when it is missing or not a number.
+    pub time: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -171,6 +173,7 @@ impl Reader {
                         classname: attr("classname"),
                         name: attr("name"),
                         outcome: Outcome::Passed,
+                        time: attr("time").trim().parse::<f64>().ok().filter(|t| t.is_finite() && *t >= 0.0).unwrap_or(0.0),
                     });
                 }
                 "failure" | "error" => {

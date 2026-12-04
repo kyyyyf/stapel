@@ -279,6 +279,7 @@ fn run_targets<'a>(
         exits,
         limit,
         pending,
+        unfound: None,
     })
 }
 
@@ -328,6 +329,107 @@ struct Runs<'a> {
     limit: Option<String>,
     /// The pairs of the runs that did not finish or did not start.
     pending: Vec<(usize, usize)>,
+    /// Under junit: the count and summed time of the test cases of the report that no found test matches.
+    unfound: Option<(usize, f64)>,
+}
+
+/// The run of a junit project (STP-53): the old report is removed, the command of `[check] command` runs
+/// once with the word `{file}` left out, and each test case of the report is counted as unfound with its
+/// `time` (a junit test has no kind yet).
+fn run_junit<'a>(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    lock: &Option<crate::cargo::CargoLock>,
+    kinds: &test_kinds::Kinds,
+    tests: &'a [FoundTest],
+    deadline: std::time::Instant,
+) -> Result<Runs<'a>, Fail> {
+    let (Some(command), Some(report)) = (check.command.as_deref(), check.report.as_deref()) else {
+        return Err(Fail::refused(
+            "pyramid: [check] command and report are needed for the junit runner",
+        ));
+    };
+    let mut runs = Runs {
+        times: Vec::new(),
+        failed: Vec::new(),
+        not_run: Vec::new(),
+        exits: Vec::new(),
+        limit: None,
+        pending: Vec::new(),
+        unfound: Some((0, 0.0)),
+    };
+    let path = top.join(report);
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Fail::failed(format!("pyramid: {report}: {e}"))),
+    }
+    let words: Vec<&str> = command
+        .split(' ')
+        .filter(|w| !w.is_empty() && *w != "{file}")
+        .collect();
+    let Some((program, rest)) = words.split_first() else {
+        return Err(Fail::refused("pyramid: check.command is empty"));
+    };
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(rest)
+        .current_dir(top)
+        .env("JEST_JUNIT_REPORT_TEST_SUITE_ERRORS", "true");
+    if lock.is_some() {
+        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+    }
+    let to_stderr = crate::out::stderr_duplicate()
+        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
+    let to_stderr_too = to_stderr
+        .try_clone()
+        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(to_stderr))
+        .stderr(std::process::Stdio::from(to_stderr_too));
+    let mut child = {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0)
+            .spawn()
+            .map_err(|e| Fail::refused(format!("pyramid: the command did not start: {e}")))?
+    };
+    let Some(status) = wait_or_kill(&mut child, deadline) else {
+        runs.limit = Some("the junit command".to_string());
+        runs.pending = plan(kinds, tests).keys().map(|k| (k.0, k.1)).collect();
+        return Ok(runs);
+    };
+    if !status.success() {
+        let code = status
+            .code()
+            .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
+        runs.exits
+            .push(format!("pyramid: the junit command exited {code}"));
+    }
+    let suites = match std::fs::read(&path) {
+        Ok(bytes) => stapel_core::junit::read_report(&bytes)
+            .map_err(|e| format!("pyramid: the report {report}: {e}")),
+        Err(e) => Err(format!("pyramid: the report {report}: {e}")),
+    };
+    match suites {
+        Ok(suites) => {
+            let mut count = 0;
+            let mut sum = 0.0;
+            let mut failed = 0;
+            for case in suites.iter().flat_map(|s| s.cases.iter()) {
+                count += 1;
+                sum += case.time;
+                if case.outcome == stapel_core::junit::Outcome::Failed {
+                    failed += 1;
+                }
+            }
+            if failed > 0 {
+                runs.exits
+                    .push(format!("pyramid: {failed} test cases of the report failed"));
+            }
+            runs.unfound = Some((count, sum));
+        }
+        Err(e) => runs.exits.push(e),
+    }
+    Ok(runs)
 }
 
 /// The sum of the seconds of the libtest lines `test result: … finished in <x>s` of `output`; none when
@@ -359,6 +461,13 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let mut limit_secs = 0;
     if time {
         let check = check_settings(&top)?;
+        if check.runner == "junit" {
+            // One slot for the command; no cargo runs.
+            let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+            runs = Some(run_junit(&top, &check, &lock, &kinds, &tests, deadline)?);
+        } else {
         let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
             .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
         // One slot for the build and all runs.
@@ -375,8 +484,10 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
                 exits: Vec::new(),
                 limit: Some("the build".to_string()),
                 pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
+                unfound: None,
             }
         });
+        }
         limit_secs = check.timeout_secs;
     }
     let times: &[(usize, usize, f64)] = runs.as_ref().map_or(&[], |r| &r.times);
@@ -469,6 +580,9 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         levelled.iter().filter(|(_, _, t)| t.is_none()).count(),
         spent(&|t| t.1 == kinds.techniques.len())
     );
+    if let Some((count, sum)) = runs.as_ref().and_then(|r| r.unfound) {
+        say!("unfound {count} {sum:.1}s");
+    }
     for test in unlevelled {
         say!("unlevelled {}:{} {}", test.path, test.line, test.name);
     }
