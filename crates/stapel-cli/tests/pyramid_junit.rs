@@ -351,3 +351,96 @@ fn rule_file_by_runner() {
     assert!(stdout.contains("e2e example src/a.test.ts:1 in src"), "stdout: {stdout}");
     assert!(stdout.contains("unit example b.test.ts:1 outside"), "stdout: {stdout}");
 }
+
+/// The lines of the tests of `stapel pyramid --list` for a junit project that holds `files` (path and
+/// text), each stored in git, with the rule file `stapel init` wrote; the lines come before `level unit`.
+fn listed_junit_tests(files: &[(&str, &str)]) -> Vec<String> {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    for (file, body) in files {
+        write(dir, file, body);
+        git_in(dir, &["add", file]);
+    }
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let out = stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let at = stdout
+        .find("level unit")
+        .unwrap_or_else(|| panic!("no level line in: {stdout}"));
+    stdout[..at].lines().map(str::to_string).collect()
+}
+
+#[test]
+fn levels_of_junit_rules() {
+    let listed = listed_junit_tests(&[
+        ("e2e/a.test.ts", "it('a', () => {});\n"),
+        ("web/b.e2e.test.ts", "it('b', () => {});\n"),
+        ("test/c.test.ts", "it('c', () => { spawn('x'); });\n"),
+        ("tests/d.test.ts", "it('d', () => {});\n"),
+        ("src/__tests__/e.test.ts", "it('e', () => {});\n"),
+        ("src/f.spec.ts", "it('f', () => {});\n"),
+        (
+            "src/g.test.ts",
+            "it('g1', () => { fork('x'); });\n\
+             it('g2', () => { execa('x'); });\n\
+             it('g3', () => { spawnSync('x'); });\n\
+             it('g4', () => { forkJoin(x); });\n",
+        ),
+    ]);
+    let expected = [
+        "e2e example e2e/a.test.ts:1 a",
+        "unit example src/__tests__/e.test.ts:1 e",
+        "unit example src/f.spec.ts:1 f",
+        "system example src/g.test.ts:1 g1",
+        "system example src/g.test.ts:2 g2",
+        "system example src/g.test.ts:3 g3",
+        "system example src/g.test.ts:4 g4",
+        "system example test/c.test.ts:1 c",
+        "library-api example tests/d.test.ts:1 d",
+        "e2e example web/b.e2e.test.ts:1 b",
+    ];
+    assert_eq!(listed, expected);
+}
+
+#[test]
+fn techniques_of_junit_rules() {
+    let listed = listed_junit_tests(&[(
+        "t.test.ts",
+        "it('p1', () => { fc.assert(x); });\n\
+         it('p2', () => { fc.property(x); });\n\
+         it('g1', () => { expect(x).toMatchSnapshot(); });\n\
+         it('g2', () => { expect(x).toMatchInlineSnapshot(); });\n\
+         it('s', () => { child_process.execFile(x); });\n\
+         it('n', () => { expect(1).toBe(1); });\n",
+    )]);
+    let expected = [
+        "unit property-based t.test.ts:1 p1",
+        "unit property-based t.test.ts:2 p2",
+        "unit golden t.test.ts:3 g1",
+        "unit golden t.test.ts:4 g2",
+        "system example t.test.ts:5 s",
+        "unit example t.test.ts:6 n",
+    ];
+    assert_eq!(listed, expected);
+}
