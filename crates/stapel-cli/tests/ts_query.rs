@@ -439,3 +439,63 @@ fn mixed_tree() {
     );
     assert_eq!(code, 0);
 }
+
+#[test]
+fn nested_definitions() {
+    // The same forms at the top level give a definition; inside a function, a block or a namespace body
+    // they give none; a method gives one only in a class body.
+    let ts = "function top() {\n\
+  function fIn() {}\n\
+  class CIn { mIn() {} }\n\
+  interface IIn {}\n\
+  type TIn = number;\n\
+  enum EIn { A }\n\
+  namespace NIn {}\n\
+}\n\
+{\n\
+  function fBlock() {}\n\
+  class CBlock {}\n\
+  interface IBlock {}\n\
+  type TBlock = number;\n\
+  enum EBlock { A }\n\
+  namespace NBlock {}\n\
+}\n\
+namespace Outer {\n\
+  function fNs() {}\n\
+  class CNs {}\n\
+  interface INs {}\n\
+  type TNs = number;\n\
+  enum ENs { A }\n\
+  namespace NNs {}\n\
+  export function fNsExp() {}\n\
+}\n\
+const obj = { mObj() {}, get gObj() { return 1; } };\n\
+export function fExp() {}\n\
+export class CExp {}\n\
+export namespace NExp {}\n\
+declare namespace NDecl {}\n\
+export default function fDef() {}\n";
+    let tree = Tree::new(&[("nest.ts", ts)]);
+    let cases: &[(&str, &str)] = &[
+        ("top", "nest.ts:1 function top\n"),
+        ("Outer", "nest.ts:17 namespace Outer\n"),
+        ("obj", "nest.ts:26 variable obj\n"),
+        ("fExp", "nest.ts:27 function fExp\n"),
+        ("CExp", "nest.ts:28 class CExp\n"),
+        ("NExp", "nest.ts:29 namespace NExp\n"),
+        ("NDecl", "nest.ts:30 namespace NDecl\n"),
+        ("fDef", "nest.ts:31 function fDef\n"),
+    ];
+    for (name, expected) in cases {
+        let (out, code) = tree.ask(&["symbol", name]);
+        assert_eq!(&out, expected, "q symbol {name}");
+        assert_eq!(code, 0, "q symbol {name}");
+    }
+    for name in [
+        "fIn", "CIn", "IIn", "TIn", "EIn", "NIn", "fBlock", "CBlock", "IBlock", "TBlock",
+        "EBlock", "NBlock", "fNs", "CNs", "INs", "TNs", "ENs", "NNs", "fNsExp", "mObj", "gObj",
+    ] {
+        let (out, code) = tree.ask(&["symbol", name]);
+        assert_eq!((out.as_str(), code), ("", 1), "q symbol {name}");
+    }
+}
