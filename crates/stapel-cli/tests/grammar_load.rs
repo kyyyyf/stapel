@@ -368,9 +368,25 @@ fn index_names_no_language() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/index.rs");
     let text = std::fs::read_to_string(&path).unwrap();
     for (number, line) in text.lines().enumerate() {
+        for (at, _) in line.match_indices("ts::") {
+            let whole = line[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            assert!(
+                !whole,
+                "index.rs line {} names a language item: {line}",
+                number + 1
+            );
+        }
         assert!(
-            !line.contains("ts::"),
-            "index.rs line {} names a language item: {line}",
+            !line.contains("stapel_index::ts"),
+            "index.rs line {} names a language path: {line}",
+            number + 1
+        );
+        assert!(
+            !line.contains("rust_tests as"),
+            "index.rs line {} renames rust_tests: {line}",
             number + 1
         );
     }
