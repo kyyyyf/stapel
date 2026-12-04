@@ -285,7 +285,8 @@ fn run_targets<'a>(
 }
 
 /// The libtest lines `test <name> ... <status>` of `output`: the names that have such a line, and those
-/// whose status is `FAILED`. Any other line, whatever words it holds, is no such line.
+/// whose status is `FAILED`. Any other line, whatever words it holds, is no such line, and the captured
+/// output of failing tests is left out.
 fn test_lines(
     output: &str,
 ) -> (
@@ -296,7 +297,7 @@ fn test_lines(
     let mut reported = std::collections::BTreeSet::new();
     let mut failed = std::collections::BTreeSet::new();
     let mut ignored = std::collections::BTreeSet::new();
-    for line in output.lines() {
+    for line in stapel_core::runner::own_lines(output) {
         let Some(rest) = line.strip_prefix("test ") else {
             continue;
         };
