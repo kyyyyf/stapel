@@ -87,8 +87,9 @@ test line, dependent line, answer order):
 - **Import string**: the text of a string literal that holds exactly one string fragment (no escape, no
   template) in one of the forms of promise item 4 and of AC-9, as the TypeScript query file captures it.
 - **Owning tsconfig** of a TS file: the `tsconfig.json` in the file's folder or the nearest folder above it,
-  up to the top of the tree, that is a regular file of the file list (tracked, or untracked and not
-  ignored); there is no fall back to a tsconfig further up. Its text, at most 1,048,576 bytes, is read as
+  up to the top of the tree, that is a path of the file list (tracked, or untracked and not ignored);
+  there is no fall back to a tsconfig further up, and one that is a symlink gives no aliases. Its text,
+  at most 1,048,576 bytes, is read as
   JSON with `//` and `/* */` comments outside strings, trailing commas and a leading BOM.
 - **Candidates** of a path P, in this order: when P ends with `.js`, P with `.ts`, then `.tsx` in its place
   (`.jsx`: `.tsx`; `.mjs`: `.mts`; `.cjs`: `.cts`); P; P with each of `.ts`, `.tsx`, `.d.ts`, `.mts`,
@@ -139,7 +140,7 @@ test line, dependent line, answer order):
 | AC-12 | IF the owning tsconfig is not JSON with comments, is over 1,048,576 bytes, is a symlink or a folder, has no `compilerOptions`, a `paths` or `baseUrl` of another type, a key or target with two `*`, or a key longer than S THEN that file or key gives no edge, prints nothing and does not stop the query, while a valid key of the same file still gives its edge. | `ts_graph::tsconfig_invalid` |
 | AC-13 | WHEN `src/a.test.ts` imports `./a`, `__tests__/b.ts` imports `../src/b` which imports `./a`, `src/c.spec.tsx` imports nothing and `src/d.ts` imports `./a` THE `stapel q tests src/a.ts` prints exactly `test __tests__/b.ts` and `test src/a.test.ts` (with `--json` the same lines as objects), and `stapel q impact src/a.ts` prints `dependent src/b.ts`, `dependent src/d.ts`, `test __tests__/b.ts` and `test src/a.test.ts`, in this order; `stapel q impact src/c.spec.tsx` prints `nothing depends on src/c.spec.tsx`, exit 1. | `ts_query::tests_of_file`, `ts_query::impact_of_files` |
 | AC-14 | IF PATH has an extension of `typescript` or `tsx` and is not indexed THEN `stapel q tests` and `stapel q impact` print `stapel: not an indexed TypeScript or JavaScript file: <PATH>` and exit 1; a PATH with another extension keeps the STP-49 line. | `ts_query::not_indexed` |
-| AC-15 | WHEN the tree holds the Rust fixture of STP-49 `impact_text` and `web/app.ts` that imports `../src/lib` THE `stapel q impact` and `stapel q tests` of the Rust files print the lines of the Rust fixture alone, and `stapel q impact src/lib.rs web/app.ts` prints the union of both answers. | `ts_query::mixed_tree` |
+| AC-15 | WHEN the tree holds the Rust fixture of STP-49 `impact_text` and `web/app.ts` that imports `../src/lib` THE `stapel q impact` and `stapel q tests` of the Rust files print the lines of the Rust fixture alone, and `stapel q impact src/a.rs web/util.ts` (with `web/app.ts` importing `./util`) prints the union of both answers. | `ts_query::mixed_tree` |
 | AC-16 | WHEN the index is built and then, with the importing file unchanged, its target is removed, a new better candidate is added, or a `paths` key of `tsconfig.json` changes THE the next `stapel q impact` follows the tree as it is now. | `ts_graph::edges_follow_the_tree` |
 
 ## Test plan
@@ -261,6 +262,38 @@ checked again on 2026-12-03.
 - 2026-12-03, agent: a `.js` ending tries `.ts` and `.tsx` before the path itself, as tsc does (SR1-14).
 - 2026-12-03, agent: all `property_identifier` names count as references, as Rust field names do (SR1-18).
 
+### Decisions (as built)
+
+- `crates/stapel-grammar-typescript`: exports `stapel_grammar_typescript` and `stapel_grammar_tsx`;
+  `tree-sitter-typescript` `=0.23.2` with `tree-sitter` `=0.25.10`; its `grammar.lock` comes from
+  `cargo generate-lockfile` on `standalone.toml`.
+- `stapel-cli/src/grammar.rs`: a table of the two libraries with their built-in files; `build` runs them in
+  library order, each under its own cargo slot; `pinned_version(library)` takes the library.
+- `stapel-index`: `Adapter` gains `symbol` only; `Library::open_symbol(path, symbol)` loads a named
+  function; `Extract` gains `import_strings`; captures named `_x` are helpers and give nothing;
+  `EXTRACTOR` is 8. The new module `ts.rs` holds `candidates`, `target`, `fold`, the JSON reader with
+  comments (nesting capped at 64), `read_tsconfig`, `import_edges` and `is_test_file`. As built, the adapter
+  entry does not name the resolver: `index.rs` calls `ts::import_edges` for the TS files (agent,
+  2026-12-03; the Shape said a `resolver` field).
+- `stapel-cli/src/index.rs`: `Built.failed` lists the failed libraries in table order, one each; a stamp
+  change clears only the stored files of the languages it covers (`typescript` and `tsx` share the
+  library and the query); the tsconfig files of the file list are read at every query (a symlink or an
+  over-large file gives no text, a folder is skipped); `tests_answer` and `impact_answer` hold the answers;
+  `not_indexed_fail` gives the two not-indexed lines.
+- 2026-12-03, agent: a PATH that no language owns (`README.md`) still gets the library lines when a library
+  failed, because the STP-49 test `tests_query::tests_not_found` needs it (step 3).
+- 2026-12-03, agent: a name inside a template substitution (`${k}`) is a reference; a template with no
+  substitution is not (step 5).
+- 2026-12-03, agent: a `baseUrl` or `paths` of another type drops every alias of that tsconfig; a target with
+  two `*` or a leading `/` drops only that target (step 8).
+- 2026-12-03, agent: a symlinked `tsconfig.json` is the owning tsconfig and gives no aliases, with no fall
+  back upward (step 8; Terms follow).
+- 2026-12-03, agent: AC-15's mixed set is `src/a.rs web/util.ts`, because `src/lib.rs` and `web/app.ts`
+  have no dependents and their union is empty (step 10).
+- 2026-12-03, agent: after step 1 the fake cargo of six STP-44 to STP-50 test files wrote only the Rust
+  library; the fix (copy the library of the crate being built) went into the RED of step 1 by a fixup
+  rebase, and `index_query::missing_library` now removes only the Rust library.
+
 ## Proof
 
 | Criterion | Test |
@@ -332,9 +365,14 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 12 | 9 | 0 | defer 2, patch 20 |
+| dependency | STP-51:104daa17:880a0508 | depends | 0 | 1 | 0 | 0 | patch 1 |
 | dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | fail | 26949a2 | 2026-12-03T21:27:19Z | no-red 1, pass 8 |
 <!-- stapel:review:end -->
 
 ## Summary
