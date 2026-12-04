@@ -182,6 +182,10 @@ dev-dependencies `stapel-grammar-rust` and the new `stapel-grammar-typescript`, 
 | Failed library, empty and mixed (fix step 13) | no `typescript` record: a Rust PATH with no tests and no dependents; a mixed PATH set | `ts_index::failed_library_empty_and_mixed` |
 | Dot and slash imports (fix step 14) | `.`, `..`, `../` to the root, a trailing `/` | `ts_graph::dot_and_slash_imports` |
 | Nested definitions (fix step 15) | declarations in a function, block or namespace body; an object-literal method | `ts_query::nested_definitions` |
+| Class signatures (fix step 16) | a class overload, `declare class` methods, `declare const` at the top level | `ts_query::class_signatures` |
+| Alias folder and numbers (fix step 17) | `@/d/` with `d.ts` and `d/index.ts`; `-inf`, `nan`, `01` in `tsconfig.json` | `ts_graph::alias_folder_and_numbers` |
+| Failed library PATHs (fix step 18) | no `typescript` record: an empty mixed impact; a mixed set with `README.md` | `ts_index::failed_library_paths` |
+| No language in index.rs (fix step 19) | `crates/stapel-cli/src/index.rs` holds no `ts::` path | `grammar_load::index_names_no_language` |
 
 ### Inputs
 
@@ -377,6 +381,22 @@ Route: full (tags `interface`, `data`), auto.
 15. Fix step (XR1-4; AC-7; test `ts_query::nested_definitions`): a function, class, interface, type,
     enum or namespace inside a function, block or namespace body gives no definition; a method gives one
     only in a class body, not in an object literal.
+16. Fix step of code review round 2 (CR2-2, XR2-3, XR2-4, DR2-1, XR2-10; AC-7; tests
+    `ts_query::nested_definitions`, `ts_query::class_signatures`): a method or method signature gives a
+    definition only in the body of a top-level class or interface (also exported or declared), so a method of
+    a nested class gives none; a method signature in a class body (an overload, a `declare class`) gives a
+    `method`; a top-level `declare const`, `let` or `var` (also after `export`) gives a `variable`.
+17. Fix step (CR2-4, XR2-9, DR2-2; AC-11, AC-12; test `ts_graph::alias_folder_and_numbers`): an alias or
+    `baseUrl` string that ends with `/` tries only the `index` candidates of that folder; a number in
+    `tsconfig.json` follows the JSON grammar, so `-inf`, `nan` or `01` make the file invalid (no edge).
+18. Fix step (XR2-7, XR2-8; AC-4; test `ts_index::failed_library_paths`): with a failed library, the
+    line `nothing depends on …` names only the PATHs that got an answer, and a PATH no adapter owns in a
+    mixed set still gets its not-indexed line and exit 1 (2 when a library line prints).
+19. Fix step (XR2-2, CR2-3; R9; test `grammar_load::index_names_no_language`): `stapel-index` gives the
+    config file names a resolver reads, whether a path is one of a resolver's files and whether it is a test
+    file, all by the resolver name; `index.rs` calls no `ts::` item, which the test checks by reading
+    `crates/stapel-cli/src/index.rs`; the resolver list is sorted before `dedup`; an unknown resolver name
+    fails `grammar_load::adapter_names_its_resolver`.
 
 ## Review
 
@@ -391,6 +411,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 12 | 9 | 0 | defer 2, patch 20 |
 | code-review | 1 | drift, external, reviewer | 0 | 5 | 15 | 0 | no-change 8, patch 12 |
+| code-review | 2 | drift, external, reviewer | 0 | 7 | 10 | 0 | patch 17 |
 | dependency | STP-51:104daa17:880a0508 | depends | 0 | 1 | 0 | 0 | patch 1 |
 | dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
 
@@ -398,7 +419,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 718e1e1 | 2026-12-04T09:07:57Z | pass 10 |
+| head | pass | 9165ef3 | 2026-12-04T10:01:16Z | cached 10, pass 4 |
 <!-- stapel:review:end -->
 
 ## Summary
