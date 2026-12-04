@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{stapel, stapel_repo};
+use common::{git_in, stapel, stapel_repo};
 use std::path::{Path, PathBuf};
 
 const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
@@ -909,6 +909,15 @@ fn junit_times() {
         .replace(&format!("cargo = \"{}\"\n", cargo.display()), "");
     assert!(!text.contains(&cargo.display().to_string()));
     std::fs::write(&toml, text).unwrap();
+    for (rel, body) in [
+        ("a.test.ts", "it('a', () => {});\n"),
+        ("e2e/b.test.ts", "it('b', () => {});\n"),
+        ("tests/n.test.ts", "it('nocase', () => {});\n"),
+        ("src/s.test.ts", "it('s', () => {});\n"),
+    ] {
+        write(dir, rel, body);
+        git_in(dir, &["add", rel]);
+    }
     write(
         dir,
         "run.sh",
@@ -918,6 +927,8 @@ fn junit_times() {
          printf '<testsuites><testsuite name=\"s\">\\n\
          <testcase classname=\"c\" name=\"a\" time=\"0.5\"/>\\n\
          <testcase classname=\"c\" name=\"b\" time=\"1.3\"/>\\n\
+         <testcase classname=\"c\" name=\"x\" time=\"2.0\"/>\\n\
+         <testcase classname=\"c\" name=\"s\" time=\"0.0\"><skipped/></testcase>\\n\
          </testsuite></testsuites>\\n' > junit.xml\n",
     );
     write(
@@ -941,17 +952,30 @@ fn junit_times() {
     assert_eq!(ran.len(), 1, "ran: {ran:?}");
     assert!(ran[0].len() > "run ".len(), "no slot mark: {ran:?}");
 
-    // Every level and technique has the time 0, the test cases are all unfound.
-    let at = lines
+    // The time of a kind is the sum of the cases of its tests: matched cases of `a` and `b`, the
+    // unmatched case `x` (no file, so no level), the skipped case `s` and the test `nocase` with none.
+    let kind_lines: Vec<&str> = lines
         .iter()
-        .position(|l| l.starts_with("no-technique "))
-        .unwrap_or_else(|| panic!("no no-technique line in: {stdout}"));
-    assert_eq!(lines[at + 1], "unfound 2 1.8s", "stdout: {stdout}");
-    for line in lines.iter().filter(|l| {
-        l.starts_with("level ") || l.starts_with("technique ") || l.starts_with("no-")
-    }) {
-        assert!(line.ends_with(" 0.0s"), "line {line:?} in: {stdout}");
-    }
+        .copied()
+        .filter(|l| l.starts_with("level ") || l.starts_with("technique ") || l.starts_with("no-"))
+        .collect();
+    assert_eq!(
+        kind_lines,
+        [
+            "level unit 2 0.5s not-run 1",
+            "level component 0 0.0s",
+            "level library-api 1 0.0s",
+            "level system 0 0.0s",
+            "level e2e 1 1.3s",
+            "technique example 5 3.8s not-run 1",
+            "technique golden 0 0.0s",
+            "technique property-based 0 0.0s",
+            "no-level 1 2.0s",
+            "no-technique 0 0.0s",
+        ],
+        "stdout: {stdout}"
+    );
+    assert!(!stdout.contains("unfound"), "unfound line: {stdout}");
     assert!(!stdout.contains("9.0s"), "old report read: {stdout}");
 }
 
@@ -986,24 +1010,54 @@ fn junit_failures() {
     };
     let old = "<testsuites><testsuite name=\"old\"><testcase classname=\"c\" name=\"old\" time=\"9.0\"/></testsuite></testsuites>\n";
 
-    // A `failure` and an `error` element: `unfound` gets the count of both.
+    for (rel, body) in [
+        ("a.test.ts", "it('a', () => {});\n"),
+        ("e2e/b.test.ts", "it('b', () => {});\n"),
+        ("t.test.ts", "test.each([1, 2])('t %i', () => {});\n"),
+    ] {
+        write(dir, rel, body);
+        git_in(dir, &["add", rel]);
+    }
+
+    // A `failure` and an `error` element, two failed cases of a template test and an unmatched failed
+    // case: each counts one failed test on its level and technique lines.
     write(
         dir,
         "run.sh",
         "printf '<testsuites><testsuite name=\"s\">\\n\
          <testcase classname=\"c\" name=\"a\" time=\"0.5\"><failure message=\"x\"/></testcase>\\n\
          <testcase classname=\"c\" name=\"b\" time=\"1.0\"><error message=\"y\"/></testcase>\\n\
-         <testcase classname=\"c\" name=\"c\" time=\"0.25\"/>\\n\
+         <testcase classname=\"c\" name=\"c\" time=\"0.5\"/>\\n\
+         <testcase classname=\"c\" name=\"t 1\" time=\"0.5\"><failure message=\"x\"/></testcase>\\n\
+         <testcase classname=\"c\" name=\"t 2\" time=\"0.5\"><failure message=\"x\"/></testcase>\\n\
+         <testcase classname=\"c\" name=\"u\" time=\"0.5\"><failure message=\"x\"/></testcase>\\n\
          </testsuite></testsuites>\\n' > junit.xml\n\
          exit 1\n",
     );
     let (stdout, stderr) = run(1);
-    assert!(
-        stdout.lines().any(|l| l == "unfound 3 1.8s failed 2"),
-        "stdout: {stdout}"
+    for line in [
+        "level unit 3 1.5s failed 3",
+        "level e2e 1 1.0s failed 1",
+        "technique example 6 3.5s failed 5",
+        "no-level 2 1.0s failed 1",
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "no {line:?} in: {stdout}");
+    }
+    assert!(!stdout.contains("unfound"), "unfound line: {stdout}");
+    let failed: Vec<&str> = stderr.lines().filter(|l| l.starts_with("failed: ")).collect();
+    assert_eq!(
+        failed,
+        [
+            "failed: a.test.ts:1 a",
+            "failed: e2e/b.test.ts:1 b",
+            "failed: t.test.ts:1 t 1",
+            "failed: t.test.ts:1 t 2",
+            "failed: -:- u",
+        ],
+        "stderr: {stderr}"
     );
     assert!(
-        stderr.contains("pyramid: 2 tests failed, 0 runs failed"),
+        stderr.contains("pyramid: 5 tests failed, 0 runs failed"),
         "summary line: {stderr}"
     );
     assert!(
@@ -1027,7 +1081,11 @@ fn junit_failures() {
             .any(|l| l == "stapel: pyramid: the junit command exited 3"),
         "stderr: {stderr}"
     );
-    assert!(stdout.lines().any(|l| l == "unfound 1 0.5s"), "stdout: {stdout}");
+    assert!(
+        stdout.lines().any(|l| l == "technique example 3 0.5s"),
+        "stdout: {stdout}"
+    );
+    assert!(!stdout.contains("unfound"), "unfound line: {stdout}");
 
     // A command that writes no report while an old one existed.
     write(dir, "run.sh", "exit 0\n");
@@ -1060,12 +1118,7 @@ fn junit_failures() {
         "took {:?}",
         started.elapsed()
     );
-    assert!(
-        stdout
-            .lines()
-            .any(|l| l.starts_with("unfound ") && l.ends_with(" incomplete")),
-        "stdout: {stdout}"
-    );
+    assert!(!stdout.contains("unfound"), "unfound line: {stdout}");
     assert!(
         !stdout
             .lines()
