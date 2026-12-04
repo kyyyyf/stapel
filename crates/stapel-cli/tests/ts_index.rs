@@ -272,6 +272,48 @@ fn failed_library_empty_and_mixed() {
 }
 
 #[test]
+fn failed_library_paths() {
+    let line = "stapel: no grammar library for typescript: run stapel grammar build";
+    let (repo, scratch) = tree(&[("a.rs", "fn a() {}\n"), ("b.ts", "function f() {}\n")]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    let folder = build_both(dir, scratch.path());
+    for record in of_library(&folder, "typescript-") {
+        if record.extension().is_some_and(|e| e == "json") {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("web")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+    std::fs::write(dir.join("web/util.ts"), "export function u() {}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "text\n").unwrap();
+
+    // An empty mixed impact names only the PATH that got an answer.
+    let (out, err) = run(dir, &home, &["q", "impact", "src/a.rs", "web/util.ts"], 2);
+    assert_eq!(out, "");
+    assert!(
+        err.contains(&format!("stapel: nothing depends on src/a.rs\n{line}\n")),
+        "stderr: {err}"
+    );
+    assert!(!err.contains("util.ts"), "stderr: {err}");
+
+    // A PATH no adapter owns in a mixed set gets its not-indexed line, and the library line follows.
+    let (out, err) = run(
+        dir,
+        &home,
+        &["q", "impact", "src/a.rs", "web/util.ts", "README.md"],
+        2,
+    );
+    assert_eq!(out, "");
+    assert!(
+        err.contains("not an indexed Rust file: README.md"),
+        "stderr: {err}"
+    );
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+}
+
+#[test]
 fn refused_library_stops_its_language() {
     let (repo, scratch) = tree(&[
         ("a.rs", RUST_A),
