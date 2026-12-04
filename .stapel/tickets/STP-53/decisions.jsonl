@@ -13,3 +13,4 @@
 {"v":1,"id":"d-784a6efc16c3","at":"2026-12-04T18:39:05Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:7dd4c93da89a16a56f972a28b8ceb4c0f09b4fc9447bf3096e82cc9a01c621eb","via":"grant"}
 {"v":1,"id":"d-e27ebc86694f","at":"2026-12-04T18:39:05Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:aeb0d0d8e13c90136a6364af108b4c2ceb370e87ec46aa3a1c21dd7c4d579631","via":"grant"}
 {"v":1,"id":"d-ebfa73407c2d","at":"2026-12-04T18:39:05Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:1c6139123c0f652d438cc60124b02d9e7cf42497d509c9184f725219cca926d1","via":"grant"}
+{"v":1,"id":"d-e57288e315fe","at":"2026-12-04T19:13:05Z","by":"kyyyyf","action":"close","reason":"stapel pyramid --time prints the run time of each level and technique for cargo and the unfound time for junit, every criterion is proved by a passing check and no HIGH or MEDIUM finding is open."}
