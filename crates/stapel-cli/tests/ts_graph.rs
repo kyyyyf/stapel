@@ -396,6 +396,55 @@ fn tsconfig_invalid() {
 }
 
 #[test]
+fn alias_folder_and_numbers() {
+    // An alias or `baseUrl` string that ends with `/` names the folder: `d/index.ts`, not `d.ts`.
+    let tree = Tree::new(&[
+        (
+            "tsconfig.json",
+            "{\"compilerOptions\": {\"baseUrl\": \".\", \"paths\": {\"@/*\": [\"src/*\"]}}}\n",
+        ),
+        ("src/m.ts", "import \"@/d/\";\nimport \"src/e/\";\n"),
+        ("src/d.ts", "export const d = 1;\n"),
+        ("src/d/index.ts", "export const d = 2;\n"),
+        ("src/e.ts", "export const e = 1;\n"),
+        ("src/e/index.ts", "export const e = 2;\n"),
+    ]);
+    for (path, want) in [
+        ("src/d/index.ts", ("dependent src/m.ts\n", 0)),
+        ("src/e/index.ts", ("dependent src/m.ts\n", 0)),
+        ("src/d.ts", ("", 1)),
+        ("src/e.ts", ("", 1)),
+    ] {
+        let (out, code) = tree.ask(&["impact", path]);
+        assert_eq!((out.as_str(), code), want, "q impact {path}");
+    }
+    // A number follows the JSON grammar: `-inf`, `nan` and `01` make the file invalid; `1` and `-1.5e3` do not.
+    let cases = [("1", true), ("-1.5e3", true), ("-inf", false), ("nan", false), ("01", false)];
+    let mut files: Vec<(String, String)> = Vec::new();
+    for (n, (number, _)) in cases.iter().enumerate() {
+        files.push((
+            format!("d{n}/tsconfig.json"),
+            format!(
+                "{{\"compilerOptions\": {{\"x\": {number}, \"paths\": {{\"@ok/*\": [\"lib/*\"]}}}}}}\n"
+            ),
+        ));
+        files.push((format!("d{n}/m.ts"), "import \"@ok/t\";\n".to_string()));
+        files.push((format!("d{n}/lib/t.ts"), "export const t = 1;\n".to_string()));
+    }
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let tree = Tree::new(&refs);
+    for (n, (number, edge)) in cases.iter().enumerate() {
+        let (out, code) = tree.ask(&["impact", &format!("d{n}/lib/t.ts")]);
+        let want = if *edge {
+            (format!("dependent d{n}/m.ts\n"), 0)
+        } else {
+            (String::new(), 1)
+        };
+        assert_eq!((out, code), want, "number {number}");
+    }
+}
+
+#[test]
 fn edges_follow_the_tree() {
     let a = "import \"./b\";\nimport \"./c.js\";\nimport \"@k/x\";\n";
     let tree = Tree::new(&[
