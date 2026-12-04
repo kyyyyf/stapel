@@ -15,3 +15,4 @@
 {"v":1,"id":"d-10420c80b898","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:33a52bd7a32b334965f2627d69f6e09bb61575af29ead62260038bfe979e18f6","via":"grant"}
 {"v":1,"id":"d-305e917ca8af","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:611a1eee370d506e0d0160a809cc6f8f63e4de523f5593b9eee60ce422198f7e","via":"grant"}
 {"v":1,"id":"d-1dd8637672b0","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:cce73599107e07241f5a9c4aeb7fc6dfdb8c7d1428b683ee61406277e81a930b","via":"grant"}
+{"v":1,"id":"d-eb946b24cc81","at":"2026-12-04T12:22:35Z","by":"kyyyyf","action":"close","reason":"The TypeScript adapter indexes TS, TSX and JS files with import edges from relative paths and tsconfig paths, every criterion has a passing test, and five code review rounds plus the merge review left no HIGH or MEDIUM finding open."}
