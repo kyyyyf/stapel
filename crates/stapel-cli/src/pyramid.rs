@@ -7,7 +7,9 @@ use crate::test_kinds::{self, Rule};
 /// Whether the conditions of `rule` hold for `test`; all of them must.
 fn holds(rule: &Rule, test: &FoundTest) -> bool {
     let c = &rule.conditions;
-    c.place.is_none_or(|place| place == test.place)
+    // A test with no file holds for no rule that asks for a place or a path.
+    (test.path.as_str() != "" || (c.place.is_none() && c.path.is_none()))
+        && c.place.is_none_or(|place| place == test.place)
         && c.binary_mention.is_none_or(|want| want == test.binary_mention)
         && c.in_macro.as_ref().is_none_or(|m| test.macros.contains(m))
         && c
@@ -21,6 +23,100 @@ fn holds(rule: &Rule, test: &FoundTest) -> bool {
             .string_contains
             .as_ref()
             .is_none_or(|s| test.strings.iter().any(|lit| lit.contains(s.as_str())))
+}
+
+/// The file of a report case as the term File of a case says: `\` read as `/`, a leading `./` dropped, an
+/// absolute path under the top folder made relative to it; none when the case has no file or its absolute
+/// path is outside the top folder.
+fn case_file(top: &std::path::Path, file: Option<&str>) -> Option<String> {
+    let file = file?.replace('\\', "/");
+    let file = file.strip_prefix("./").unwrap_or(&file);
+    let relative = if file.starts_with('/') {
+        let canonical = top.canonicalize().ok();
+        [Some(top), canonical.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(|root| std::path::Path::new(file).strip_prefix(root).ok())
+            .and_then(|rest| rest.to_str())
+            .map(str::to_string)
+    } else {
+        Some(file.to_string())
+    };
+    relative.filter(|f| !f.is_empty())
+}
+
+/// `tests` and then the report-only tests of the cases of the report of `[check] report` (STP-54): the
+/// cases with a file and then the others, each in report order, match the first free test of equal name
+/// (of their file when they have one); an unmatched case is a test of its own. A missing report adds
+/// nothing, an unreadable one adds a warning.
+fn with_report(top: &std::path::Path, mut tests: Vec<FoundTest>) -> Result<Vec<FoundTest>, Fail> {
+    let Some(report) = check_settings(top)?.report else {
+        return Ok(tests);
+    };
+    let path = top.join(&report);
+    let read = std::fs::File::open(&path).map_err(|e| (e.kind(), e.to_string())).and_then(|mut f| {
+        stapel_core::junit::read_open_report(&mut f)
+            .map_err(|e| (std::io::ErrorKind::InvalidData, e))
+    });
+    let bytes = match read {
+        Ok(bytes) => bytes,
+        Err((std::io::ErrorKind::NotFound, _)) => return Ok(tests),
+        Err((_, e)) => {
+            warn!("stapel: pyramid: the report {report}: {e}");
+            return Ok(tests);
+        }
+    };
+    let suites = match stapel_core::junit::read_report(&bytes) {
+        Ok(suites) => suites,
+        Err(e) => {
+            warn!("stapel: pyramid: the report {report}: {e}");
+            return Ok(tests);
+        }
+    };
+    let cases: Vec<(Option<String>, &str)> = suites
+        .iter()
+        .flat_map(|s| s.cases.iter())
+        .map(|c| (case_file(top, c.file.as_deref()), c.name.as_str()))
+        .collect();
+    let parsed = tests.len();
+    let mut taken = vec![false; parsed];
+    let mut own = Vec::new();
+    let with_file = cases.iter().filter(|c| c.0.is_some());
+    let without = cases.iter().filter(|c| c.0.is_none());
+    for (file, name) in with_file.chain(without) {
+        let free = (0..parsed).find(|&i| {
+            !taken[i] && tests[i].name == *name && file.as_ref().is_none_or(|f| tests[i].path == *f)
+        });
+        if let Some(i) = free {
+            taken[i] = true;
+        } else {
+            own.push(FoundTest {
+                path: file.clone().unwrap_or_default(),
+                line: 0,
+                name: (*name).to_string(),
+                place: test_kinds::Place::Src,
+                binary_mention: false,
+                macros: Vec::new(),
+                calls: Vec::new(),
+                strings: Vec::new(),
+                package: String::new(),
+                target: None,
+                libtest: (*name).to_string(),
+            });
+        }
+    }
+    tests.extend(own);
+    Ok(tests)
+}
+
+/// The `<path>:<line>` of `test` as the term Report-only test says: `-` for no file and for no line.
+fn shown(test: &FoundTest) -> String {
+    let path = if test.path.is_empty() { "-" } else { &test.path };
+    if test.line == 0 {
+        format!("{path}:-")
+    } else {
+        format!("{path}:{}", test.line)
+    }
 }
 
 /// The level of `test`: the first level rule that holds, in file order.
@@ -473,7 +569,9 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let junit = runner_of(&top) == "junit";
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
     let tests = if junit {
-        crate::index::junit_tests(&top)?
+        let found = crate::index::junit_tests(&top)?;
+        // With `--time` the run writes the report; its cases are counted as unfound until STP-54 step 9.
+        if time { found } else { with_report(&top, found)? }
     } else {
         crate::index::compiled_tests(&top)?
     };
@@ -564,11 +662,10 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     if list {
         for (test, level, technique) in &levelled {
             say!(
-                "{} {} {}:{} {}",
+                "{} {} {} {}",
                 level.unwrap_or("-"),
                 technique.unwrap_or("-"),
-                test.path,
-                test.line,
+                shown(test),
                 test.name
             );
         }
@@ -619,7 +716,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         say!("unfound {count} {sum:.1}s{tail}{open}");
     }
     for test in unlevelled {
-        say!("unlevelled {}:{} {}", test.path, test.line, test.name);
+        say!("unlevelled {} {}", shown(test), test.name);
     }
     if let Some(runs) = &runs {
         for (_, _, test) in &runs.failed {

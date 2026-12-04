@@ -39,6 +39,8 @@ pub struct Case {
     pub outcome: Outcome,
     /// The `time` attribute in seconds; 0 when it is missing or not a number.
     pub time: f64,
+    /// The `file` attribute as written; none when the case has none.
+    pub file: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -174,6 +176,7 @@ impl Reader {
                         name: attr("name"),
                         outcome: Outcome::Passed,
                         time: attr("time").trim().parse::<f64>().ok().filter(|t| t.is_finite() && *t >= 0.0).unwrap_or(0.0),
+                        file: decoded.iter().find(|(k, _)| *k == "file").map(|(_, v)| v.clone()),
                     });
                 }
                 "failure" | "error" => {
