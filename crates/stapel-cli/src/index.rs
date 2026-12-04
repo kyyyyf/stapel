@@ -914,6 +914,14 @@ fn with_library_line(built: &Built, fail: Fail) -> Fail {
     }
 }
 
+/// With `--json` and a failed library, a refusal or an empty answer prints `[]` on stdout before its
+/// lines on stderr, as `q symbol` does.
+fn empty_json(built: &Built, json: bool) {
+    if json && built.library_failure().is_err() {
+        say!("[]");
+    }
+}
+
 /// The `unit` lines of the file `rel`: its inline test modules and the module files of its test modules.
 fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
@@ -1022,7 +1030,6 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
     let mut skipped = false;
     let mut answered: Vec<&String> = Vec::new();
     let mut not_indexed: Option<Fail> = None;
-    let mut unowned: Vec<&String> = Vec::new();
     for one in given {
         let Some(rel) = top_relative(top, one) else {
             not_indexed.get_or_insert_with(|| not_indexed_fail(one));
@@ -1033,7 +1040,8 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
             if built.owned_by_failed(&rel) == Some(true) {
                 skipped = true;
             } else {
-                unowned.push(one);
+                // A PATH no adapter owns is not indexed, in its place among the PATHs.
+                not_indexed.get_or_insert_with(|| not_indexed_fail(one));
             }
             continue;
         }
@@ -1044,12 +1052,8 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         answered.push(one);
         set.insert(rel);
     }
-    // A PATH no adapter owns, in a set where another PATH got an answer or none because of a failed
-    // library, is not indexed; alone it is dropped as before.
-    if let Some(one) = unowned.first() {
-        not_indexed.get_or_insert_with(|| not_indexed_fail(one));
-    }
     if let Some(fail) = not_indexed {
+        empty_json(built, json);
         return Err(with_library_line(built, fail));
     }
     if skipped && set.is_empty() {
@@ -1090,6 +1094,7 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         .filter(|file| !test_files.contains(**file))
         .collect();
     if dependents.is_empty() && tests.is_empty() {
+        empty_json(built, json);
         return Err(built.empty_answer(format!(
             "nothing depends on {}",
             answered.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ")
@@ -1142,7 +1147,10 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
 }
 
 fn tests_answer(top: &Path, built: &Built, given: &str, json: bool) -> Result<(), Fail> {
-    let not_indexed = || with_library_line(built, not_indexed_fail(given));
+    let not_indexed = || {
+        empty_json(built, json);
+        with_library_line(built, not_indexed_fail(given))
+    };
     let rel = top_relative(top, given).ok_or_else(not_indexed)?;
     if built.skipped_for_library(&rel) {
         if built.owned_by_failed(&rel) == Some(true) {
@@ -1169,6 +1177,7 @@ fn tests_answer(top: &Path, built: &Built, given: &str, json: bool) -> Result<()
         }))
         .collect();
     if lines.is_empty() {
+        empty_json(built, json);
         return Err(built.empty_answer(format!("no tests of {given}")));
     }
     if json {
