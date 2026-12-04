@@ -338,6 +338,21 @@ fn adapter_table_is_data() {
 }
 
 #[test]
+fn adapter_names_its_resolver() {
+    let table = stapel_index::adapters();
+    let rows = [
+        ("rust", "rust"),
+        ("typescript", "typescript"),
+        ("tsx", "typescript"),
+    ];
+    assert_eq!(table.len(), rows.len());
+    for (adapter, (language, resolver)) in table.iter().zip(rows) {
+        assert_eq!(adapter.language, language);
+        assert_eq!(adapter.resolver, resolver);
+    }
+}
+
+#[test]
 fn binary_links_no_grammar() {
     fn walk(manifest: &Path, seen: &mut Vec<PathBuf>, names: &mut Vec<String>) {
         let manifest = manifest.canonicalize().unwrap();
