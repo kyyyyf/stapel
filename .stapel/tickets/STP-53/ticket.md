@@ -114,7 +114,7 @@ Terms (the others are those of STP-51: test, place, level, technique, rule file,
 | AC-1 | WHEN `stapel pyramid` or `stapel pyramid --list` runs without `--time` THE command starts no cargo and prints what STP-51 prints. | `pyramid_time::no_run_without_the_flag` |
 | AC-2 | WHEN `stapel pyramid --time` runs under the cargo runner THE command first runs `cargo test --workspace --locked --no-run` with `-j <jobs>` when `[check] jobs` is set, then one run per pair and target: `cargo test --locked [-j <jobs>] -p <package> --lib\|--bin <name>\|--test <stem> -- [--test-threads=<n>] --exact <libtest names>`, in the order of the report lines; each libtest name of a target is named in exactly one run, that of the pair of the first test with the name in path and line order, and a pair with no test makes no run. | `pyramid_time::runs_per_pair_and_target` |
 | AC-3 | WHEN a package has tests in `src/lib.rs`, in `src/t.rs` under `#[cfg(test)] mod inner`, in `src/cli.rs` that both `src/main.rs` and `src/lib.rs` declare, in `src/main.rs`, in `tests/a.rs` and in `tests/common/mod.rs` that `tests/a.rs` declares THE runs name them `--lib` `tests::b`, `--lib` `t::inner::d`, `--lib` `cli::y`, `--bin <name>` `m`, `--test a` `top` and `--test a` `common::shared`. | `pyramid_time::targets_and_libtest_names` |
-| AC-4 | WHEN the run of the pair `unit` `golden` prints `finished in 2.50s`, that of `unit` `example` `finished in 0.30s`, that of `system` `example` `finished in 1.00s`, and a run of `library-api` `example` prints no `finished in` line and takes about 1 s THE lines print `level unit 2 2.8s`, `technique golden 1 2.5s`, `technique example 3 <t>` with `<t>` at least 2.3s, and `level system 1 1.0s`. | `pyramid_time::time_of_each_kind` |
+| AC-4 | WHEN the run of the pair `unit` `golden` prints `finished in 2.50s`, that of `unit` `example` prints a captured-output block holding `finished in 30.00s` and then its own `finished in 0.40s`, that of `system` `example` `finished in 1.00s`, and a run of `library-api` `example` prints no `finished in` line and takes about 1 s THE lines print `level unit 2 2.9s`, `technique golden 1 2.5s`, `technique example 3 <t>` with `<t>` at least 2.4s and less than 30, and `level system 1 1.0s`. | `pyramid_time::time_of_each_kind` |
 | AC-5 | WHEN `stapel pyramid --time` runs on the fixture of STP-51 `pyramid::report_text` THE stdout, with each time (one or more digits, a point, one digit and `s`) replaced by `<t>`, equals the golden file `pyramid_time_report.txt`: `level <name> <count> <time>`, `technique <name> <count> <time>`, `no-level <count> <time>`, `no-technique <count> <time>`, then the `unlevelled` lines of STP-51; with `--list` the per-test lines of STP-51 come first, unchanged. | `pyramid_time::report_text` |
 | AC-6 | IF a run prints `test <name> ... FAILED` for a test, or exits non-zero THEN the command prints every time line, counts as failed each test with a `FAILED` line and, in a run that exits non-zero, each of its tests with no `test <name> ...` line, appends ` failed <n>` to the line of each kind with failed tests, names each failed test on stderr in a line `failed: <path>:<line> <libtest name>`, names a run that exits non-zero in a line `stapel: pyramid: the run of <level> <technique> <target> exited <code>` and exits 1; a `FAILED` word in captured output is no such line. | `pyramid_time::failed_tests` |
 | AC-7 | IF the wall time since the start of the build (the wait for a cargo slot not included) reaches `[check] timeout_secs` THEN the command stops the running cargo, starts no further run, prints the time lines with ` incomplete` appended to the line of each kind with a run that did not finish or did not start, prints `stapel: pyramid: time limit of <n> s reached in the run of <level> <technique> <target>` (or `in the build`) on stderr and exits 1. | `pyramid_time::time_limit` |
@@ -206,13 +206,15 @@ AC-10, AC-12).
 - `crates/stapel-cli/src/index.rs`: `FoundTest` gains `package`, `target` (`Lib`, `Bin(name)`,
   `Test(stem)`) and `libtest_name`, filled in `compiled_tests` from the module tree of the crate root or
   test root.
-- `crates/stapel-cli/src/pyramid_time.rs` (new): groups the tests by pair and target, takes a cargo slot,
-  runs the build and the runs under one deadline, sums the wall times per kind and counts failed tests;
-  under junit runs the command once and sums the report times. It uses the cargo program lookup, the
-  libtest line parse and the junit report read that `check.rs` and `stapel_core::junit` already have,
-  moved to shared functions where they are private.
-- `crates/stapel-cli/src/pyramid.rs`: `run(list, time)` prints a time and its marks after the count when
-  `time` holds; `main.rs` adds the flag.
+- `crates/stapel-cli/src/pyramid.rs` (as built, XR1-5: no new module): `run(list, time)` prints a time and
+  its marks after the count when `time` holds; `plan` groups the tests by pair and target; the run loop
+  takes a cargo slot, runs the build and the runs under one deadline, sums the times per kind and counts
+  failed tests; `run_junit` runs the junit command once and sums the report times. Its libtest parse
+  (`test_lines`, `finished_in`) is its own but reads lines through `stapel_core::runner::own_lines`, as
+  `check.rs` does; the junit command split and environment follow the suite run of `check.rs`, copied,
+  not shared. `main.rs` adds the flag.
+- `crates/stapel-index/src/graph.rs`: `mod_names` gives, for each `mod x;` edge, the names of the inline
+  modules around it and the declared name `x` (fix step 14).
 
 ### Decisions (before the build)
 
@@ -233,7 +235,9 @@ AC-10, AC-12).
 
 - 2026-12-04, agent (step 2): `Built::module_path` and `Built::target_of` in `index.rs` give a test its
   target and libtest name; a `src` test goes to the library when `src/lib.rs` compiles its file, else to
-  the first binary of its package that does; a `#[path]` module is named by its file stem.
+  the first binary of its package that does; since fix step 14 (XR1-2, XR1-4) a module is named by its
+  declared `mod` name and the inline modules around the declaration (`#[path = "x_impl.rs"] mod x;` gives
+  `x`), and the binaries are taken in the byte order of their names.
 - 2026-12-04, agent (step 5): the target prints as `lib`, `bin <name>` or `test <name>` in stderr lines;
   a failing command also prints the summary line `pyramid: <n> tests failed, <m> runs failed`.
 - 2026-12-04, agent (step 6, intent_gap of the builder): `[check] timeout_secs` is 10 to 86400 by the
@@ -247,6 +251,13 @@ AC-10, AC-12).
   takes the slot since step 2; it is a coverage commit with no GREEN.
 - 2026-12-04, agent (step 9): `stapel_core::junit::Case` gains `time`; a missing, non-number, negative
   or non-finite value counts 0. The junit command runs in the repository top, its output goes to stderr.
+- 2026-12-04, agent (fix step 11, CR1-1): a libtest line `test <name> - should panic ... <status>` counts
+  for the test `<name>`.
+- 2026-12-04, agent (fix step 12, CR1-2, XR1-1): the time of a run is the last `finished in` line of its
+  own lines; a line inside captured output counts for nothing. The AC-4 example now has `unit` `example`
+  at 0.40 s, so `level unit` is 2.9 s (spec change of AC-4, numbers only).
+- 2026-12-04, agent (fix step 13, CR1-3, XR1-3): the `exited` line of junit comes only with no failure or
+  error element; a junit time limit marks only the `unfound` line ` incomplete`.
 
 ## Proof
 
