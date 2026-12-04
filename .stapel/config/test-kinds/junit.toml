@@ -6,8 +6,56 @@ levels = ["unit", "component", "library-api", "system", "e2e"]
 techniques = ["example", "golden", "property-based"]
 
 [[level]]
+name = "e2e"
+path = "**/e2e/**"
+
+[[level]]
+name = "e2e"
+path = "**/*.e2e.*"
+
+[[level]]
+name = "system"
+call_prefix = "spawn"
+
+[[level]]
+name = "system"
+call_prefix = "exec"
+
+[[level]]
+name = "system"
+call_prefix = "fork"
+
+[[level]]
+name = "library-api"
+path = "test/**"
+
+[[level]]
+name = "library-api"
+path = "tests/**"
+
+[[level]]
 name = "unit"
 path = "**"
+
+[[technique]]
+name = "property-based"
+call_prefix = "fc.assert"
+
+[[technique]]
+name = "property-based"
+call_prefix = "fc.property"
+
+[[technique]]
+name = "golden"
+call_prefix = "toMatchSnapshot"
+
+[[technique]]
+name = "golden"
+call_prefix = "toMatchInlineSnapshot"
+
+[[technique]]
+name = "golden"
+call_prefix = "toMatchFileSnapshot"
 
 [[technique]]
 name = "example"

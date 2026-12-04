@@ -518,7 +518,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "ts_tests": found
                     .ts_tests
                     .iter()
-                    .map(|t| serde_json::json!([t.line, t.name]))
+                    .map(|t| serde_json::json!([t.line, t.name, t.calls, t.strings]))
                     .collect::<Vec<_>>(),
             }),
         );
@@ -887,6 +887,13 @@ pub(crate) fn junit_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
             let (Some(line), Some(name)) = (row[0].as_u64(), row[1].as_str()) else {
                 continue;
             };
+            let list = |at: &serde_json::Value| -> Vec<String> {
+                at.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            };
             found.push(FoundTest {
                 path: file.clone(),
                 line: line as usize,
@@ -894,8 +901,8 @@ pub(crate) fn junit_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
                 place: crate::test_kinds::Place::Src,
                 binary_mention: false,
                 macros: Vec::new(),
-                calls: Vec::new(),
-                strings: Vec::new(),
+                calls: list(&row[2]),
+                strings: list(&row[3]),
                 package: String::new(),
                 target: None,
                 libtest: name.to_string(),

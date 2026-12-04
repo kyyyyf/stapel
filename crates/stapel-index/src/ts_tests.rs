@@ -9,6 +9,67 @@ use tree_sitter::Node;
 pub struct TsTest {
     pub line: usize,
     pub name: String,
+    /// The callees of the body: a name or a dotted path, and for a path or a call on a call result its
+    /// last member too.
+    pub calls: Vec<String>,
+    /// The values of the string and template literals of the body.
+    pub strings: Vec<String>,
+}
+
+/// The callees and the literals under `node`, in source order.
+fn collect(node: Node, source: &[u8], calls: &mut Vec<String>, strings: &mut Vec<String>) {
+    match node.kind() {
+        "call_expression" => {
+            if let Some(callee) = node.child_by_field_name("function") {
+                match callee.kind() {
+                    "identifier" => calls.push(text(callee, source).to_string()),
+                    "member_expression" => {
+                        if let Some(property) = callee.child_by_field_name("property") {
+                            let last = text(property, source).to_string();
+                            let path = callee
+                                .child_by_field_name("object")
+                                .and_then(|o| dotted(o, source));
+                            if let Some(path) = path {
+                                calls.push(format!("{path}.{last}"));
+                            }
+                            calls.push(last);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        "string" | "template_string" => {
+            if let Some(value) = title_of(node, source) {
+                strings.push(value);
+            }
+        }
+        _ => {}
+    }
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        collect(child, source, calls, strings);
+    }
+}
+
+/// The dotted path `a.b.c` of an identifier or member chain; none for another node.
+fn dotted(node: Node, source: &[u8]) -> Option<String> {
+    match node.kind() {
+        "identifier" | "this" => Some(text(node, source).to_string()),
+        "member_expression" => {
+            let object = dotted(node.child_by_field_name("object")?, source)?;
+            let property = node.child_by_field_name("property")?;
+            Some(format!("{object}.{}", text(property, source)))
+        }
+        _ => None,
+    }
+}
+
+fn is_function(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "arrow_function" | "function_expression" | "function"
+    )
 }
 
 /// What a call is, by its callee.
@@ -134,9 +195,15 @@ fn walk(block: Node, source: &[u8], titles: &mut Vec<String>, out: &mut Vec<TsTe
             Kind::Test => {
                 let mut parts = titles.clone();
                 parts.push(title);
+                let (mut calls, mut strings) = (Vec::new(), Vec::new());
+                if let Some(function) = args.find(|a| is_function(*a)) {
+                    collect(function, source, &mut calls, &mut strings);
+                }
                 out.push(TsTest {
                     line: call.start_position().row + 1,
                     name: parts.join(" "),
+                    calls,
+                    strings,
                 });
             }
             Kind::Describe => {

@@ -108,7 +108,7 @@ static ADAPTERS: [Adapter; 3] = [
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 9;
+pub const EXTRACTOR: u32 = 10;
 
 /// The mention token for the binary named by the package of the file that holds the text:
 /// `env!("CARGO_PKG_NAME")` as the argument of `cargo_bin`, and `cargo_bin_cmd!()`. A binary name
