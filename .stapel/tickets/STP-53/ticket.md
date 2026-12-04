@@ -288,6 +288,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 4 | 5 | 0 | defer 1, patch 10 |
+| dependency | STP-52:c0de9fe6:ae4bbd2a | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs: none
 <!-- stapel:review:end -->
