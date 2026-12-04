@@ -186,6 +186,7 @@ dev-dependencies `stapel-grammar-rust` and the new `stapel-grammar-typescript`, 
 | Alias folder and numbers (fix step 17) | `@/d/` with `d.ts` and `d/index.ts`; `-inf`, `nan`, `01` in `tsconfig.json` | `ts_graph::alias_folder_and_numbers` |
 | Failed library PATHs (fix step 18) | no `typescript` record: an empty mixed impact; a mixed set with `README.md` | `ts_index::failed_library_paths` |
 | No language in index.rs (fix step 19) | `crates/stapel-cli/src/index.rs` holds no `ts::` path | `grammar_load::index_names_no_language` |
+| Failed library refusals (fix step 20) | no `typescript` record, `b.ts` in the tree: `q tests` and `q impact` of `src/nope.rs`, `README.md`, `src/a.rs README.md` | `ts_index::failed_library_refusals` |
 
 ### Inputs
 
@@ -397,6 +398,13 @@ Route: full (tags `interface`, `data`), auto.
     file, all by the resolver name; `index.rs` calls no `ts::` item, which the test checks by reading
     `crates/stapel-cli/src/index.rs`; the resolver list is sorted before `dedup`; an unknown resolver name
     fails `grammar_load::adapter_names_its_resolver`.
+20. Fix step of code review round 3 (CR3-2, XR3-1; AC-4; test `ts_index::failed_library_refusals`): while
+    a library failed and the tree holds a file of it, every refusal of `q tests` and `q impact` (a PATH not
+    indexed or owned by no adapter, alone or in a set) prints its own line, then the library line, and
+    exits 2; this also holds for `src/a.rs README.md`, `src/nope.rs` and `README.md` alone.
+21. Fix step (CR3-1, XR3-2; R9; test `grammar_load::index_names_no_language`): the test finds `ts::` only
+    as a whole path segment (not inside `tests::`) and any `stapel_index::ts` path or alias; `index.rs`
+    imports `stapel_core::rust_tests` under its own name again.
 
 ## Review
 
@@ -412,6 +420,7 @@ Findings:
 | spec-review | 1 | reviewer | 1 | 12 | 9 | 0 | defer 2, patch 20 |
 | code-review | 1 | drift, external, reviewer | 0 | 5 | 15 | 0 | no-change 8, patch 12 |
 | code-review | 2 | drift, external, reviewer | 0 | 7 | 10 | 0 | patch 17 |
+| code-review | 3 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 1, no-change 5, patch 4 |
 | dependency | STP-51:104daa17:880a0508 | depends | 0 | 1 | 0 | 0 | patch 1 |
 | dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
 
@@ -419,7 +428,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 9165ef3 | 2026-12-04T10:01:16Z | cached 10, pass 4 |
+| head | pass | 5b2d171 | 2026-12-04T10:47:51Z | cached 14, pass 4 |
 <!-- stapel:review:end -->
 
 ## Summary
