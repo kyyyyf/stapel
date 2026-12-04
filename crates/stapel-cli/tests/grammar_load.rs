@@ -349,6 +349,30 @@ fn adapter_names_its_resolver() {
     for (adapter, (language, resolver)) in table.iter().zip(rows) {
         assert_eq!(adapter.language, language);
         assert_eq!(adapter.resolver, resolver);
+        assert!(stapel_index::resolver_known(adapter.resolver));
+    }
+    assert!(!stapel_index::resolver_known("no-such-resolver"));
+    assert_eq!(
+        stapel_index::resolver_config_names("typescript"),
+        ["tsconfig.json"]
+    );
+    assert!(stapel_index::resolver_config_names("rust").is_empty());
+    assert!(stapel_index::resolver_owns("typescript", "a/b.tsx"));
+    assert!(!stapel_index::resolver_owns("typescript", "a/b.rs"));
+    assert!(stapel_index::resolver_is_test_file("typescript", "a/b.test.ts"));
+    assert!(!stapel_index::resolver_is_test_file("typescript", "a/b.ts"));
+}
+
+#[test]
+fn index_names_no_language() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/index.rs");
+    let text = std::fs::read_to_string(&path).unwrap();
+    for (number, line) in text.lines().enumerate() {
+        assert!(
+            !line.contains("ts::"),
+            "index.rs line {} names a language item: {line}",
+            number + 1
+        );
     }
 }
 
