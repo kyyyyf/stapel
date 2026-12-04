@@ -313,14 +313,16 @@ impl Built {
     /// Whether the file `rel` gets no answer for a failed library: one that library would have parsed,
     /// or one no adapter owns while a library failed.
     fn skipped_for_library(&self, rel: &str) -> bool {
+        self.owned_by_failed(rel).unwrap_or(!self.failed.is_empty())
+    }
+
+    /// `Some(whether the library of the adapter that owns `rel` failed)`, `None` when no adapter owns it.
+    fn owned_by_failed(&self, rel: &str) -> Option<bool> {
         let extension = Path::new(rel).extension().and_then(|e| e.to_str());
-        let owner = stapel_index::adapters()
+        stapel_index::adapters()
             .iter()
-            .find(|a| extension.is_some_and(|e| a.extensions.contains(&e)));
-        match owner {
-            Some(a) => self.failed.iter().any(|(name, _)| *name == a.library),
-            None => !self.failed.is_empty(),
-        }
+            .find(|a| extension.is_some_and(|e| a.extensions.contains(&e)))
+            .map(|a| self.failed.iter().any(|(name, _)| *name == a.library))
     }
 }
 
@@ -996,18 +998,47 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
 fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
     let mut skipped = false;
+    let mut answered: Vec<&String> = Vec::new();
+    let mut not_indexed: Option<Fail> = None;
+    let mut unowned: Vec<&String> = Vec::new();
     for one in given {
-        let not_indexed = || not_indexed_fail(one);
-        let rel = top_relative(top, one).ok_or_else(not_indexed)?;
+        let Some(rel) = top_relative(top, one) else {
+            not_indexed.get_or_insert_with(|| not_indexed_fail(one));
+            continue;
+        };
         if built.skipped_for_library(&rel) {
             // A file of a failed library gets no answer; the others still do.
-            skipped = true;
+            if built.owned_by_failed(&rel) == Some(true) {
+                skipped = true;
+            } else {
+                unowned.push(one);
+            }
             continue;
         }
         if !built.stored.contains_key(&rel) {
-            return Err(not_indexed());
+            not_indexed.get_or_insert_with(|| not_indexed_fail(one));
+            continue;
         }
+        answered.push(one);
         set.insert(rel);
+    }
+    // A PATH no adapter owns, in a set where another PATH got an answer or none because of a failed
+    // library, is not indexed; alone it is dropped as before.
+    if let Some(one) = unowned.first() {
+        if skipped || !set.is_empty() {
+            not_indexed.get_or_insert_with(|| not_indexed_fail(one));
+        } else {
+            skipped = true;
+        }
+    }
+    if let Some(fail) = not_indexed {
+        // With a library line to print, the refusal holds both, the not-indexed line first.
+        return Err(match built.library_failure() {
+            Err(refusal) if skipped => {
+                Fail::refused(format!("{}\nstapel: {}", fail.message, refusal.message))
+            }
+            _ => fail,
+        });
     }
     if skipped && set.is_empty() {
         if json {
@@ -1047,7 +1078,10 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         .filter(|file| !test_files.contains(**file))
         .collect();
     if dependents.is_empty() && tests.is_empty() {
-        return Err(built.empty_answer(format!("nothing depends on {}", given.join(" "))));
+        return Err(built.empty_answer(format!(
+            "nothing depends on {}",
+            answered.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ")
+        )));
     }
     let mut objects: Vec<serde_json::Value> = Vec::new();
     for file in dependents {
