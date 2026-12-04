@@ -59,7 +59,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 /// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. In a run, the first
 /// name after `--exact` is its marker: the file `folder/out-<marker>` is printed on stdout, and the file
 /// `folder/sleep-<marker>` makes the run take 1 s, and the file `folder/exit-<marker>` makes the run exit
-/// with the code it holds after its output. While the file `folder/long-build` exists the build sleeps 15 s,
+/// with the code it holds after its output. In a run that exits 0, each named test gets a line
+/// `test <name> ... ok` unless the output file has a line for it or the file `folder/silent-<name>` exists. While the file `folder/long-build` exists the build sleeps 15 s,
 /// and while `folder/long-run` exists each run sleeps 15 s, then each logs a line starting with `late`; a
 /// stand-in that was killed logs none. Returns its path.
 fn standin(folder: &Path) -> PathBuf {
@@ -82,6 +83,15 @@ fn standin(folder: &Path) -> PathBuf {
          \x20 if [ -e '{d}/sleep-'\"$N\" ]; then sleep 1; fi\n\
          \x20 if [ -e '{d}/long-run' ]; then sleep 15; echo \"late-run $N\" >> '{d}/log'; fi\n\
          \x20 if [ -e '{d}/out-'\"$N\" ]; then cat '{d}/out-'\"$N\"; fi\n\
+         \x20 if [ ! -e '{d}/exit-'\"$N\" ]; then\n\
+         \x20   S=0\n\
+         \x20   for a in \"$@\"; do\n\
+         \x20     if [ \"$S\" = 1 ] && [ ! -e '{d}/silent-'\"$a\" ]; then\n\
+         \x20       if [ ! -e '{d}/out-'\"$N\" ] || ! grep -q \"^test $a \" '{d}/out-'\"$N\"; then echo \"test $a ... ok\"; fi\n\
+         \x20     fi\n\
+         \x20     if [ \"$a\" = --exact ]; then S=1; fi\n\
+         \x20   done\n\
+         \x20 fi\n\
          \x20 if [ -e '{d}/exit-'\"$N\" ]; then exit \"$(cat '{d}/exit-'\"$N\")\"; fi\n\
          fi\n\
          exit 0\n",
@@ -667,4 +677,59 @@ fn time_limit() {
     std::thread::sleep(std::time::Duration::from_secs(6));
     let log = log_lines(folder);
     assert!(!log.iter().any(|l| l.starts_with("late")), "log: {log:?}");
+}
+
+#[test]
+fn tests_not_run() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    write(dir, RULE_FILE, &shipped_rules());
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn g() { golden(\"z\"); }\n",
+    );
+    write(dir, "tests/api.rs", "#[test]\nfn plain() {}\n");
+    std::fs::remove_file(dir.join("tests/gold.rs")).unwrap();
+    // `u` is reported ignored; `g` has no line in a run that exits 0; `plain` ran.
+    write(folder, "silent-g", "");
+    write(
+        folder,
+        "out-u",
+        "running 1 test\ntest u ... ignored\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n",
+    );
+    write(
+        folder,
+        "out-plain",
+        "running 1 test\ntest plain ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n",
+    );
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    let line_of = |prefix: &str| -> String {
+        stdout
+            .lines()
+            .find(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix:?} in: {stdout}"))
+            .to_string()
+    };
+    let unit = line_of("level unit 2 ");
+    assert!(unit.ends_with(" not-run 2"), "line: {unit}");
+    for prefix in ["technique example ", "technique golden "] {
+        let line = line_of(prefix);
+        assert!(line.ends_with(" not-run 1"), "line: {line}");
+    }
+    for prefix in ["level library-api ", "level system "] {
+        let line = line_of(prefix);
+        assert!(!line.contains("not-run"), "line: {line}");
+    }
+    assert!(!stdout.contains("failed"), "stdout: {stdout}");
+    assert!(!stderr.contains("failed"), "stderr: {stderr}");
 }
