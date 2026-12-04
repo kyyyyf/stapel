@@ -62,14 +62,14 @@ fn with_report(top: &std::path::Path, mut tests: Vec<FoundTest>) -> Result<Vec<F
         Ok(bytes) => bytes,
         Err((std::io::ErrorKind::NotFound, _)) => return Ok(tests),
         Err((_, e)) => {
-            warn!("stapel: pyramid: the report {report}: {e}");
+            warn!("warning: {report}: {e}; the report adds no tests");
             return Ok(tests);
         }
     };
     let suites = match stapel_core::junit::read_report(&bytes) {
         Ok(suites) => suites,
         Err(e) => {
-            warn!("stapel: pyramid: the report {report}: {e}");
+            warn!("warning: {report}: {e}; the report adds no tests");
             return Ok(tests);
         }
     };
