@@ -1003,6 +1003,10 @@ fn junit_failures() {
         "stdout: {stdout}"
     );
     assert!(
+        stderr.contains("pyramid: 2 tests failed, 0 runs failed"),
+        "summary line: {stderr}"
+    );
+    assert!(
         !stderr.contains("the junit command exited"),
         "exited line with failure elements: {stderr}"
     );
