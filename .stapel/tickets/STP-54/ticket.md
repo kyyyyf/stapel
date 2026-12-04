@@ -63,7 +63,7 @@ junit suite run and `junit::read_report`); jest-junit (`classNameTemplate`, `tit
 `addFileAttribute`); `jest --listTests`, which lists files only; pytest markers and the tags of JUnit 5
 (`@Tag`) as marks in a test.
 
-**Size.** About 700 source and 1000 test lines; 15 Plan steps. Route: full, auto (risk tags).
+**Size.** About 700 source and 1000 test lines; 16 Plan steps (step 10 split into a coverage step and 10b during the build). Route: full, auto (risk tags).
 
 ### Decisions
 
@@ -328,9 +328,10 @@ Route: full (tags `interface`, `data`), auto.
    template titles.
 9. The unreadable report (AC-10; test `pyramid_junit::unreadable_report`): the RED adds the test; the
    GREEN warns.
-10. The junit report and time (AC-11, AC-12; tests `pyramid_junit::report_text`,
-    `pyramid_time::junit_times`, `pyramid_time::junit_failures`): the RED adds the golden files and changes
-    the two STP-53 tests; the GREEN gives report times to the kinds and drops `unfound`.
+10. The junit report text (AC-11; test `pyramid_junit::report_text`): one coverage commit with the test
+    and the golden files, which pass since steps 7 to 9 merge the report cases without `--time`.
+10b. The junit time (AC-12; tests `pyramid_time::junit_times`, `pyramid_time::junit_failures`): the RED
+    changes the two STP-53 tests; the GREEN gives report times to the kinds and drops `unfound`.
 11. Project rules (AC-13; test `pyramid_rules::project_rules_first`): the RED adds the test; the GREEN reads `[[pyramid.level]]` and `[[pyramid.technique]]` and puts them first.
 12. Components (AC-14; test `pyramid_rules::components`): the RED adds the test; the GREEN reads
     `[pyramid] components` and adds the condition `component`.
