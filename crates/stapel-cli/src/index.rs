@@ -268,11 +268,22 @@ impl Built {
         seen
     }
 
+    /// The refusal (exit 2) of the `rust` library alone, when it failed.
+    fn rust_library_failure(&self) -> Result<(), Fail> {
+        self.failure_of(|name| name == "rust")
+    }
+
     /// One line for each failed library as a refusal (exit 2), in table order.
     fn library_failure(&self) -> Result<(), Fail> {
+        self.failure_of(|_| true)
+    }
+
+    /// One line for each failed library that `wanted` accepts, as a refusal (exit 2), in table order.
+    fn failure_of(&self, wanted: impl Fn(&str) -> bool) -> Result<(), Fail> {
         let lines: Vec<String> = self
             .failed
             .iter()
+            .filter(|(name, _)| wanted(name))
             .map(|(_, library)| match library {
                 Library::Missing(name) => {
                     format!("no grammar library for {name}: run stapel grammar build")
@@ -653,7 +664,8 @@ pub(crate) struct FoundTest {
 pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
     use crate::test_kinds::Place;
     let built = build(top, true)?;
-    built.library_failure()?;
+    // Only the `rust` library stops the count; a failed `typescript` library says nothing here.
+    built.rust_library_failure()?;
     // A Rust file of the file list that the index did not store holds no test: a warning counts them.
     let skipped = file_list(top)?
         .iter()
