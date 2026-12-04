@@ -149,3 +149,105 @@ fn path_condition() {
         }
     }
 }
+
+/// The lines of `stapel pyramid --list` that name a test: level, technique, place and name.
+fn test_lines(dir: &Path, home: &Path) -> Vec<String> {
+    let out = stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let at = text
+        .find("level unit")
+        .unwrap_or_else(|| panic!("no level line in: {text}"));
+    text[..at].lines().map(str::to_string).collect()
+}
+
+/// Appends `extra` to the `stapel.toml` of the repository that `stapel init` made in `dir`.
+fn append_config(dir: &Path, extra: &str) {
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(extra);
+    std::fs::write(&toml, text).unwrap();
+}
+
+#[test]
+fn project_rules_first() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+
+    // A cargo project: the level rule of the project goes ahead of the shipped rule, the technique rule too.
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn top() {}\n");
+    write(dir, "tests/guards/main.rs", "#[test]\nfn g_main() {}\n");
+    write(dir, "tests/plain.rs", "#[test]\nfn plain() {}\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    assert_eq!(
+        test_lines(dir, &home),
+        [
+            "unit example src/lib.rs:2 top",
+            "library-api example tests/guards/main.rs:2 g_main",
+            "library-api example tests/plain.rs:2 plain",
+        ],
+        "shipped rules only"
+    );
+    append_config(
+        dir,
+        "\n[[pyramid.level]]\nname = \"component\"\npath = \"tests/guards/**\"\n\
+         \n[[pyramid.technique]]\nname = \"golden\"\npath = \"tests/plain.rs\"\n",
+    );
+    assert_eq!(
+        test_lines(dir, &home),
+        [
+            "unit example src/lib.rs:2 top",
+            "component example tests/guards/main.rs:2 g_main",
+            "library-api golden tests/plain.rs:2 plain",
+        ]
+    );
+
+    // A junit project: the technique rule of the project goes ahead of the shipped rules.
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    append_config(
+        dir,
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n\
+         \n[[pyramid.technique]]\nname = \"golden\"\ncall_prefix = \"verify\"\n",
+    );
+    write(
+        dir,
+        "t.test.ts",
+        "it('v', () => { verify(x); });\nit('p', () => { fc.assert(x); });\nit('n', () => { expect(1).toBe(1); });\n",
+    );
+    common::git_in(dir, &["add", "t.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    assert_eq!(
+        test_lines(dir, &home),
+        [
+            "unit golden t.test.ts:1 v",
+            "unit property-based t.test.ts:2 p",
+            "unit example t.test.ts:3 n",
+        ]
+    );
+}
