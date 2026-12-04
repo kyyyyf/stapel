@@ -1,0 +1,15 @@
+unit example src/lib.rs:2 u
+library-api property-based tests/api.rs:3 prop
+- golden tests/gold.rs:2 gold
+system example tests/sys.rs:3 sys
+level unit 1
+level component 0
+level library-api 1
+level system 1
+level e2e 0
+technique example 2
+technique golden 1
+technique property-based 1
+no-level 1
+no-technique 0
+unlevelled tests/gold.rs:2 gold

@@ -1,0 +1,34 @@
+# Kinds of tests of a cargo project, read by `stapel pyramid`.
+# The rules of a kind apply in file order; the first rule whose conditions all hold gives the kind.
+# A level with no rule counts 0. A test that no level rule matches has no level.
+
+levels = ["unit", "component", "library-api", "system", "e2e"]
+techniques = ["example", "golden", "property-based"]
+
+[[level]]
+name = "unit"
+place = "src"
+
+[[level]]
+name = "system"
+place = "tests"
+binary_mention = true
+
+[[level]]
+name = "library-api"
+place = "tests"
+
+[[technique]]
+name = "property-based"
+in_macro = "proptest"
+
+[[technique]]
+name = "golden"
+call_prefix = "golden"
+
+[[technique]]
+name = "golden"
+string_contains = "golden/"
+
+[[technique]]
+name = "example"

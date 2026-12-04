@@ -24,6 +24,8 @@ mod repo;
 mod review;
 mod status;
 mod token_records;
+mod pyramid;
+mod test_kinds;
 mod tokens;
 
 use clap::{Parser, Subcommand};
@@ -216,6 +218,13 @@ enum Command {
     },
     /// Rebuild the code index of this working tree and print the counts.
     Index,
+    /// Count the tests of this working tree per level and per technique, by the rule file
+    /// `.stapel/config/test-kinds/cargo.toml`.
+    Pyramid {
+        /// First print one line per test: level, technique, path:line and name.
+        #[arg(long)]
+        list: bool,
+    },
     /// Ask the code index of this working tree.
     #[command(subcommand)]
     Q(QueryCommand),
@@ -492,6 +501,7 @@ fn main() -> ExitCode {
             command: GrammarCommand::Build,
         } => return fail::finish(grammar::build()),
         Command::Index => return fail::finish(index::run()),
+        Command::Pyramid { list } => return fail::finish(pyramid::run(list)),
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))
         },
