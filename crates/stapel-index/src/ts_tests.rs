@@ -1,0 +1,158 @@
+//! The tests of a TS test file (STP-54): the calls of `it` and `test` at the top level and in `describe`
+//! calls, with the line of the call and the name the `describe` titles and the title give.
+
+use tree_sitter::Node;
+
+/// One test: the line (from 1) of its call and its name, the titles of its `describe` calls and its own
+/// title joined by one space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsTest {
+    pub line: usize,
+    pub name: String,
+}
+
+/// What a call is, by its callee.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Test,
+    Describe,
+}
+
+fn text<'a>(node: Node, source: &'a [u8]) -> &'a str {
+    std::str::from_utf8(&source[node.byte_range()]).unwrap_or("")
+}
+
+/// The kind of the call whose callee is `callee`: `test`, `it` or `describe`, with `.only`, `.skip` (and
+/// `.todo` for a test) or `.each(...)`.
+fn kind_of(callee: Node, source: &[u8]) -> Option<Kind> {
+    let base = |name: &str, member: Option<&str>| -> Option<Kind> {
+        let kind = match name {
+            "test" | "it" => Kind::Test,
+            "describe" => Kind::Describe,
+            _ => return None,
+        };
+        match (kind, member) {
+            (_, None) => Some(kind),
+            (_, Some("only" | "skip")) => Some(kind),
+            (Kind::Test, Some("todo")) => Some(kind),
+            _ => None,
+        }
+    };
+    match callee.kind() {
+        "identifier" => base(text(callee, source), None),
+        "member_expression" => {
+            let object = callee.child_by_field_name("object")?;
+            let property = callee.child_by_field_name("property")?;
+            if object.kind() != "identifier" {
+                return None;
+            }
+            base(text(object, source), Some(text(property, source)))
+        }
+        // `test.each(table)(title, body)`
+        "call_expression" => {
+            let inner = callee.child_by_field_name("function")?;
+            if inner.kind() != "member_expression" {
+                return None;
+            }
+            let object = inner.child_by_field_name("object")?;
+            let property = inner.child_by_field_name("property")?;
+            if object.kind() != "identifier" || text(property, source) != "each" {
+                return None;
+            }
+            base(text(object, source), None)
+        }
+        _ => None,
+    }
+}
+
+/// The value of a string or template literal; none for another node.
+fn title_of(node: Node, source: &[u8]) -> Option<String> {
+    match node.kind() {
+        "string" => {
+            let mut out = String::new();
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                match child.kind() {
+                    "string_fragment" => out.push_str(text(child, source)),
+                    "escape_sequence" => {
+                        let raw = text(child, source);
+                        out.push_str(&match raw.chars().nth(1) {
+                            Some('n') => "\n".to_string(),
+                            Some('t') => "\t".to_string(),
+                            Some('r') => "\r".to_string(),
+                            Some(c) if raw.len() == 2 => c.to_string(),
+                            _ => raw.to_string(),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Some(out)
+        }
+        "template_string" => {
+            let raw = text(node, source);
+            Some(raw.strip_prefix('`')?.strip_suffix('`')?.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// The statements of the body of the function node `node`; none when it is no function with a block.
+fn body_of(node: Node) -> Option<Node> {
+    match node.kind() {
+        "arrow_function" | "function_expression" | "function" => {
+            node.child_by_field_name("body").filter(|b| b.kind() == "statement_block")
+        }
+        _ => None,
+    }
+}
+
+fn walk(block: Node, source: &[u8], titles: &mut Vec<String>, out: &mut Vec<TsTest>) {
+    let mut cursor = block.walk();
+    for statement in block.named_children(&mut cursor) {
+        if statement.kind() != "expression_statement" {
+            continue;
+        }
+        let Some(call) = statement.named_child(0).filter(|c| c.kind() == "call_expression") else {
+            continue;
+        };
+        let Some(kind) = call
+            .child_by_field_name("function")
+            .and_then(|f| kind_of(f, source))
+        else {
+            continue;
+        };
+        let Some(arguments) = call.child_by_field_name("arguments") else {
+            continue;
+        };
+        let mut arg_cursor = arguments.walk();
+        let mut args = arguments.named_children(&mut arg_cursor);
+        let Some(title) = args.next().and_then(|a| title_of(a, source)) else {
+            continue;
+        };
+        match kind {
+            Kind::Test => {
+                let mut parts = titles.clone();
+                parts.push(title);
+                out.push(TsTest {
+                    line: call.start_position().row + 1,
+                    name: parts.join(" "),
+                });
+            }
+            Kind::Describe => {
+                if let Some(body) = args.find_map(body_of) {
+                    titles.push(title);
+                    walk(body, source, titles, out);
+                    titles.pop();
+                }
+            }
+        }
+    }
+}
+
+/// The tests of the parsed program `root` of a TS file, in source order.
+pub fn tests(root: Node, source: &[u8]) -> Vec<TsTest> {
+    let mut out = Vec::new();
+    walk(root, source, &mut Vec::new(), &mut out);
+    out
+}

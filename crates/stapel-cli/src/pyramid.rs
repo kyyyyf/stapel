@@ -49,6 +49,15 @@ fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, F
     Ok(check)
 }
 
+/// The `[check] runner` of the project's `stapel.toml`; `cargo` when it has none or cannot be read.
+fn runner_of(top: &std::path::Path) -> String {
+    stapel_core::guard::stapel_root(top)
+        .and_then(|root| std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok())
+        .and_then(|text| stapel_core::config::Config::parse(&text).ok())
+        .and_then(|config| config.check)
+        .map_or_else(|| "cargo".to_string(), |check| check.runner)
+}
+
 fn default_check() -> stapel_core::config::Check {
     stapel_core::config::Check {
         runner: "cargo".into(),
@@ -461,8 +470,13 @@ fn finished_in(output: &str) -> Option<f64> {
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
-    let kinds = test_kinds::load(&top)?;
-    let tests = crate::index::compiled_tests(&top)?;
+    let junit = runner_of(&top) == "junit";
+    let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
+    let tests = if junit {
+        crate::index::junit_tests(&top)?
+    } else {
+        crate::index::compiled_tests(&top)?
+    };
     let mut runs = None;
     let mut limit_secs = 0;
     if time {

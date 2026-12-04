@@ -515,6 +515,11 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "modules": modules,
                 "mentions": mentions,
                 "import_strings": found.import_strings,
+                "ts_tests": found
+                    .ts_tests
+                    .iter()
+                    .map(|t| serde_json::json!([t.line, t.name]))
+                    .collect::<Vec<_>>(),
             }),
         );
     }
@@ -847,6 +852,43 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
                 macros: detail.macros,
                 calls: detail.calls,
                 strings: detail.strings,
+            });
+        }
+    }
+    found.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    Ok(found)
+}
+
+/// The tests of the stored TS test files of the tree at `top` under the junit runner (STP-54), in path and
+/// line order. No Rust file is read, and the library of a language that has no test file is not asked.
+pub(crate) fn junit_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
+    let built = build(top, true)?;
+    let mut found = Vec::new();
+    for (file, entry) in &built.stored {
+        let extension = Path::new(file).extension().and_then(|e| e.to_str());
+        let is_test = stapel_index::adapters()
+            .iter()
+            .find(|a| extension.is_some_and(|e| a.extensions.contains(&e)))
+            .is_some_and(|a| stapel_index::resolver_is_test_file(a.resolver, file));
+        if !is_test {
+            continue;
+        }
+        for row in entry["ts_tests"].as_array().into_iter().flatten() {
+            let (Some(line), Some(name)) = (row[0].as_u64(), row[1].as_str()) else {
+                continue;
+            };
+            found.push(FoundTest {
+                path: file.clone(),
+                line: line as usize,
+                name: name.to_string(),
+                place: crate::test_kinds::Place::Src,
+                binary_mention: false,
+                macros: Vec::new(),
+                calls: Vec::new(),
+                strings: Vec::new(),
+                package: String::new(),
+                target: None,
+                libtest: name.to_string(),
             });
         }
     }

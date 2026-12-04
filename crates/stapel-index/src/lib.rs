@@ -2,6 +2,7 @@
 
 pub mod graph;
 pub mod ts;
+pub mod ts_tests;
 
 use std::path::Path;
 use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator};
@@ -107,7 +108,7 @@ static ADAPTERS: [Adapter; 3] = [
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 8;
+pub const EXTRACTOR: u32 = 9;
 
 /// The mention token for the binary named by the package of the file that holds the text:
 /// `env!("CARGO_PKG_NAME")` as the argument of `cargo_bin`, and `cargo_bin_cmd!()`. A binary name
@@ -258,6 +259,8 @@ pub struct Extract {
     pub references: Vec<(usize, String)>,
     /// The module strings of imports as `(line, string)`, in source order: only plain literals.
     pub import_strings: Vec<(usize, String)>,
+    /// The tests of a TS file (`it` and `test` calls); none for a file of another language.
+    pub ts_tests: Vec<ts_tests::TsTest>,
     pub has_errors: bool,
 }
 
@@ -365,8 +368,10 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
         .into_iter()
         .map(|n| (n.start_position().row + 1, text(n, source)))
         .collect();
+    let ts_tests = ts_tests::tests(tree.root_node(), source);
     Ok(Extract {
         import_strings,
+        ts_tests,
         modules,
         definitions,
         references,
