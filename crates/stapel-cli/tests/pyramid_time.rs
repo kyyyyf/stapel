@@ -733,3 +733,110 @@ fn tests_not_run() {
     assert!(!stdout.contains("failed"), "stdout: {stdout}");
     assert!(!stderr.contains("failed"), "stderr: {stderr}");
 }
+
+#[test]
+fn takes_a_cargo_slot() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let wait_until = |what: &str, mut done: Box<dyn FnMut() -> bool>| {
+        let end = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < end, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap().to_path_buf();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[cargo]\nslots = 1\n");
+    std::fs::write(&toml, text).unwrap();
+
+    // The only slot is held by a stand-in process that waits for the file `release`.
+    let holder = scratch.path().join("holder");
+    std::fs::create_dir_all(&holder).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let script = format!(
+            "#!/bin/sh\n\
+             echo started > '{d}/started'\n\
+             while [ ! -e '{d}/release' ]; do sleep 0.05; done\n\
+             exit 0\n",
+            d = holder.display()
+        );
+        let path = holder.join("cargo");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut hold = std::process::Command::new(assert_cmd::cargo::cargo_bin("stapel"));
+    hold.args(["cargo", "hold"])
+        .current_dir(dir)
+        .env("HOME", &home)
+        .env(
+            "PATH",
+            format!("{}:{}", holder.display(), std::env::var("PATH").unwrap()),
+        )
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut holding = hold.spawn().unwrap();
+    {
+        let started = holder.join("started");
+        wait_until("the holder", Box::new(move || started.exists()));
+    }
+
+    // Without the flag: no slot is taken, so no wait; the stand-in never ran.
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success();
+    assert!(
+        !String::from_utf8_lossy(&out.get_output().stderr).contains("waiting for the cargo lock"),
+        "{out:?}"
+    );
+    assert_eq!(log_lines(&folder), Vec::<String>::new());
+
+    // With the flag: the waiting line of STP-42, `waiting for the cargo lock: held by …`, and no log
+    // line while the slot is held.
+    let err = scratch.path().join("err");
+    let mut waiter = std::process::Command::new(assert_cmd::cargo::cargo_bin("stapel"));
+    waiter
+        .args(["pyramid", "--time"])
+        .current_dir(dir)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&err).unwrap());
+    let mut waiting = waiter.spawn().unwrap();
+    {
+        let err = err.clone();
+        wait_until(
+            "the wait line",
+            Box::new(move || {
+                std::fs::read_to_string(&err)
+                    .unwrap_or_default()
+                    .contains("waiting for the cargo lock: held by ")
+            }),
+        );
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(log_lines(&folder), Vec::<String>::new(), "ran while held");
+    assert!(waiting.try_wait().unwrap().is_none());
+
+    // The slot is freed: the build starts, and it is the first log line.
+    std::fs::write(holder.join("release"), "").unwrap();
+    {
+        let folder = folder.clone();
+        wait_until("the build", Box::new(move || !log_lines(&folder).is_empty()));
+    }
+    let status = waiting.wait().unwrap();
+    holding.wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    let log = log_lines(&folder);
+    assert!(log[0].contains("--no-run"), "log: {log:?}");
+}
