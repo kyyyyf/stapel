@@ -423,10 +423,16 @@ fn time_of_each_kind() {
             "running 1 test\ntest x ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in {secs}s\n"
         )
     };
-    // The pair `unit` `golden` takes 2.50 s, `unit` `example` 0.30 s, `system` `example` 1.00 s; the run
-    // of `library-api` `example` prints no `finished in` line and takes 1 s.
+    // The pair `unit` `golden` takes 2.50 s, `unit` `example` 0.40 s, `system` `example` 1.00 s; the run
+    // of `library-api` `example` prints no `finished in` line and takes 1 s. The output of the run of
+    // `unit` `example` holds a `finished in 30.00s` line in the captured output of a test, which counts
+    // for nothing.
     write(folder, "out-g", &finished("2.50"));
-    write(folder, "out-u", &finished("0.30"));
+    write(
+        folder,
+        "out-u",
+        "running 1 test\ntest u ... ok\n\nfailures:\n\n---- other stdout ----\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.00s\n\nfailures:\n    other\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s\n",
+    );
     write(folder, "out-sys", &finished("1.00"));
     write(folder, "sleep-plain", "");
     let out = stapel(dir)
@@ -438,7 +444,7 @@ fn time_of_each_kind() {
     let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
     let lines: Vec<&str> = stdout.lines().collect();
     for want in [
-        "level unit 2 2.8s",
+        "level unit 2 2.9s",
         "technique golden 1 2.5s",
         "level system 1 1.0s",
     ] {
