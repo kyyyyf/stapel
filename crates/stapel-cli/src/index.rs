@@ -6,6 +6,7 @@ use crate::grammar::{common_dir, hex, pinned_version, write_replacing};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use stapel_core::rust_tests as rust_unit_scan;
 
 /// The state of one library that failed in a run: the reason its files are skipped, which a query prints.
 enum Library {
@@ -558,25 +559,31 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
             })
             .collect();
         // The tsconfig files of the file list as they are now; a symlink or a large file has no text.
-        let tsconfigs: std::collections::BTreeMap<String, Option<String>> = files
-            .iter()
-            .filter(|f| *f == "tsconfig.json" || f.ends_with("/tsconfig.json"))
-            .filter_map(|f| {
-                let full = top.join(f);
-                let meta = full.symlink_metadata().ok()?;
-                if meta.file_type().is_dir() {
-                    return None;
-                }
-                let text = (meta.file_type().is_file() && meta.len() <= stapel_index::ts::MAX_TSCONFIG)
-                    .then(|| std::fs::read(&full).ok())
-                    .flatten()
-                    .and_then(|bytes| String::from_utf8(bytes).ok());
-                Some((f.clone(), text))
-            })
-            .collect();
         let mut resolvers: Vec<&str> = table.iter().map(|a| a.resolver).collect();
+        resolvers.sort_unstable();
         resolvers.dedup();
         for resolver in resolvers {
+            let config_names = stapel_index::resolver_config_names(resolver);
+            let limit = stapel_index::resolver_config_limit(resolver);
+            let tsconfigs: std::collections::BTreeMap<String, Option<String>> = files
+                .iter()
+                .filter(|f| {
+                    let name = f.rsplit('/').next().unwrap_or(f);
+                    config_names.contains(&name)
+                })
+                .filter_map(|f| {
+                    let full = top.join(f);
+                    let meta = full.symlink_metadata().ok()?;
+                    if meta.file_type().is_dir() {
+                        return None;
+                    }
+                    let text = (meta.file_type().is_file() && meta.len() <= limit)
+                        .then(|| std::fs::read(&full).ok())
+                        .flatten()
+                        .and_then(|bytes| String::from_utf8(bytes).ok());
+                    Some((f.clone(), text))
+                })
+                .collect();
             for (file, targets) in stapel_index::resolve_imports(resolver, &names, &strings, &tsconfigs) {
                 uses.entry(file).or_default().extend(targets);
             }
@@ -726,7 +733,7 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         let Ok(source) = std::fs::read_to_string(top.join(&file)) else {
             continue;
         };
-        for detail in stapel_core::rust_tests::test_details(&source) {
+        for detail in rust_unit_scan::test_details(&source) {
             found.push(FoundTest {
                 path: file.clone(),
                 line: detail.line,
@@ -887,13 +894,15 @@ fn top_relative(top: &Path, given: &str) -> Option<String> {
 
 /// The refusal for a PATH that is not indexed: the TypeScript line for a TS extension, else the Rust one.
 fn not_indexed_fail(given: &str) -> Fail {
-    if stapel_index::ts::is_ts_path(given) {
-        Fail::failed(format!(
-            "not an indexed TypeScript or JavaScript file: {given}"
-        ))
-    } else {
-        Fail::failed(format!("not an indexed Rust file: {given}"))
-    }
+    let resolver = stapel_index::adapters()
+        .iter()
+        .map(|a| a.resolver)
+        .find(|r| *r != "rust" && stapel_index::resolver_owns(r, given))
+        .unwrap_or("rust");
+    Fail::failed(format!(
+        "not an indexed {} file: {given}",
+        stapel_index::resolver_label(resolver)
+    ))
 }
 
 /// The `unit` lines of the file `rel`: its inline test modules and the module files of its test modules.
@@ -957,12 +966,16 @@ fn test_code_reaches(built: &Built, file: &str, set: &std::collections::BTreeSet
 /// The tests of the file `rel` as `(path, line, rank)`, rank 0 for `unit`, 1 for `test` and 2 for `system`.
 fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines = unit_lines(built, rel);
-    if stapel_index::ts::is_ts_path(rel) {
-        // The TS test files other than `rel` whose reach holds it.
+    if let Some(resolver) = stapel_index::adapters()
+        .iter()
+        .map(|a| a.resolver)
+        .find(|r| stapel_index::resolver_owns(r, rel))
+    {
+        // The test files of that language other than `rel` whose reach holds it.
         for file in built.stored.keys() {
             if file != rel
-                && stapel_index::ts::is_ts_path(file)
-                && stapel_index::ts::is_test_file(file)
+                && stapel_index::resolver_owns(resolver, file)
+                && stapel_index::resolver_is_test_file(resolver, file)
                 && built.reach(file).contains(rel)
             {
                 lines.push((file.clone(), None, 1));

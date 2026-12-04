@@ -32,6 +32,52 @@ pub fn resolve_imports(
     }
 }
 
+/// Whether `name` is a resolver this crate knows.
+pub fn resolver_known(name: &str) -> bool {
+    matches!(name, "rust" | "typescript")
+}
+
+/// The file names (not paths) of the config files the resolver reads; none for an unknown resolver.
+pub fn resolver_config_names(resolver: &str) -> &'static [&'static str] {
+    match resolver {
+        "typescript" => &["tsconfig.json"],
+        _ => &[],
+    }
+}
+
+/// The largest size in bytes of a config file the resolver reads.
+pub fn resolver_config_limit(resolver: &str) -> u64 {
+    match resolver {
+        "typescript" => ts::MAX_TSCONFIG,
+        _ => 0,
+    }
+}
+
+/// Whether `path` is a source file of the resolver's language.
+pub fn resolver_owns(resolver: &str, path: &str) -> bool {
+    match resolver {
+        "rust" => path.ends_with(".rs"),
+        "typescript" => ts::is_ts_path(path),
+        _ => false,
+    }
+}
+
+/// Whether `path` is a test file of the resolver's language by file name alone; `rust` has none here.
+pub fn resolver_is_test_file(resolver: &str, path: &str) -> bool {
+    match resolver {
+        "typescript" => ts::is_test_file(path),
+        _ => false,
+    }
+}
+
+/// The name of the resolver's language family in a message.
+pub fn resolver_label(resolver: &str) -> &'static str {
+    match resolver {
+        "typescript" => "TypeScript or JavaScript",
+        _ => "Rust",
+    }
+}
+
 static ADAPTERS: [Adapter; 3] = [
     Adapter {
         language: "rust",
