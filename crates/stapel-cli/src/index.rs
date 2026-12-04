@@ -677,6 +677,83 @@ pub(crate) struct FoundTest {
     pub macros: Vec<String>,
     pub calls: Vec<String>,
     pub strings: Vec<String>,
+    /// The package of the file, the cargo target that compiles it (none when no crate root of its own
+    /// package does) and the libtest name of the test (STP-53).
+    pub package: String,
+    pub target: Option<Target>,
+    pub libtest: String,
+}
+
+/// A cargo target that holds tests, in the order the runs take: library, binaries, test roots.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Target {
+    Lib,
+    Bin(String),
+    Test(String),
+}
+
+impl Built {
+    /// The module path of `file` from the crate root `root`: the names of the `mod` edges on the first
+    /// way found, where a `mod.rs` file is named by its folder and any other file by its stem.
+    fn module_path(&self, root: &str, file: &str) -> Option<Vec<String>> {
+        let mut seen: std::collections::BTreeSet<&str> = Default::default();
+        let mut queue: std::collections::VecDeque<(&str, Vec<String>)> = Default::default();
+        queue.push_back((root, Vec::new()));
+        while let Some((at, path)) = queue.pop_front() {
+            if !seen.insert(at) {
+                continue;
+            }
+            if at == file {
+                return Some(path);
+            }
+            for child in self.mod_files.get(at).into_iter().flatten() {
+                let stem = child.strip_suffix(".rs").unwrap_or(child);
+                let stem = stem.strip_suffix("/mod").unwrap_or(stem);
+                let name = stem.rsplit('/').next().unwrap_or(stem);
+                let mut next = path.clone();
+                next.push(name.to_string());
+                queue.push_back((child, next));
+            }
+        }
+        None
+    }
+
+    /// The target that compiles `file` of the package folder `dir`, and the module path of the file in
+    /// it: a file of `src` goes to the library when its crate root compiles it, else to the first binary
+    /// that does; a file of `tests` goes to its test root `owner`.
+    fn target_of(
+        &self,
+        file: &str,
+        dir: &str,
+        place: crate::test_kinds::Place,
+        owner: Option<&str>,
+    ) -> Option<(Target, Vec<String>)> {
+        use crate::test_kinds::Place;
+        if place == Place::Tests {
+            let root = owner?;
+            let rel = if dir.is_empty() { root } else { &root[dir.len() + 1..] };
+            let rel = rel.strip_prefix("tests/")?;
+            let name = rel.strip_suffix("/main.rs").or_else(|| rel.strip_suffix(".rs"))?;
+            return Some((Target::Test(name.to_string()), self.module_path(root, file)?));
+        }
+        let lib = if dir.is_empty() {
+            "src/lib.rs".to_string()
+        } else {
+            format!("{dir}/src/lib.rs")
+        };
+        if self.stored.contains_key(&lib) {
+            if let Some(path) = self.module_path(&lib, file) {
+                return Some((Target::Lib, path));
+            }
+        }
+        self.binaries
+            .iter()
+            .filter(|(_, _, bin_dir)| bin_dir == dir)
+            .find_map(|(name, root, _)| {
+                let path = self.module_path(root, file)?;
+                Some((Target::Bin(name.clone()), path))
+            })
+    }
 }
 
 /// The tests of the compiled files of the tree at `top`, in path and line order. A file in the module
@@ -715,12 +792,14 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         }
     }
     let mut mentions: std::collections::BTreeMap<String, bool> = Default::default();
+    let mut owners: std::collections::BTreeMap<String, String> = Default::default();
     for root in &built.test_roots {
         let mention = built.binary_mention(root);
         for file in built.module_tree(root) {
             if !places.contains_key(&file) {
                 places.insert(file.clone(), Place::Tests);
-                mentions.insert(file, mention);
+                mentions.insert(file.clone(), mention);
+                owners.insert(file, root.clone());
             }
         }
     }
@@ -733,8 +812,27 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         let Ok(source) = std::fs::read_to_string(top.join(&file)) else {
             continue;
         };
+        let dir = stapel_index::graph::package_dir(&file, &built.package_dirs).unwrap_or("");
+        let package = built
+            .package_dirs
+            .iter()
+            .find(|p| p.dir == dir)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        let (target, module) = match built.target_of(&file, dir, place, owners.get(&file).map(String::as_str)) {
+            Some((target, module)) => (Some(target), module),
+            None => (None, Vec::new()),
+        };
         for detail in rust_tests::test_details(&source) {
+            let libtest: Vec<&str> = module
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::once(detail.name.as_str()))
+                .collect();
             found.push(FoundTest {
+                libtest: libtest.join("::"),
+                package: package.clone(),
+                target: target.clone(),
                 path: file.clone(),
                 line: detail.line,
                 name: detail.name,

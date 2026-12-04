@@ -1,7 +1,7 @@
 //! `stapel pyramid` (STP-51): the count of the tests of the repository per level and per technique.
 
 use crate::fail::Fail;
-use crate::index::FoundTest;
+use crate::index::{FoundTest, Target};
 use crate::test_kinds::{self, Rule};
 
 /// Whether the conditions of `rule` hold for `test`; all of them must.
@@ -65,17 +65,19 @@ fn default_check() -> stapel_core::config::Check {
     }
 }
 
-/// The build of the tests with `--no-run` under one cargo slot; the output of cargo goes to stderr.
-fn build(top: &std::path::Path, check: &stapel_core::config::Check) -> Result<(), Fail> {
-    let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
-        .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
-    let _lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
-    let mut cmd = std::process::Command::new(&cargo);
+/// The build of the tests with `--no-run`, under the cargo slot `lock`; the output of cargo goes to stderr.
+fn build(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    cargo: &std::path::Path,
+    lock: &Option<crate::cargo::CargoLock>,
+) -> Result<(), Fail> {
+    let mut cmd = std::process::Command::new(cargo);
     cmd.args(["test", "--workspace", "--no-run"]).current_dir(top);
     if let Some(jobs) = check.jobs {
         cmd.arg("-j").arg(jobs.to_string());
     }
-    if _lock.is_some() {
+    if lock.is_some() {
         cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
     }
     let to_stderr = crate::out::stderr_duplicate()
@@ -92,6 +94,53 @@ fn build(top: &std::path::Path, check: &stapel_core::config::Check) -> Result<()
     }
 }
 
+/// One run per cargo target that holds tests, with all their libtest names and `--exact`; the settings
+/// `jobs` and `test_threads` of `[check]` are passed as `stapel check` does. The output of a run is not
+/// read yet and its status is not judged (later steps of STP-53).
+fn run_targets(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    cargo: &std::path::Path,
+    lock: &Option<crate::cargo::CargoLock>,
+    tests: &[FoundTest],
+) -> Result<(), Fail> {
+    let mut runs: std::collections::BTreeMap<(&str, &Target), Vec<&str>> = Default::default();
+    for test in tests {
+        if let Some(target) = &test.target {
+            runs.entry((test.package.as_str(), target))
+                .or_default()
+                .push(test.libtest.as_str());
+        }
+    }
+    for ((package, target), mut names) in runs {
+        names.sort_unstable();
+        names.dedup();
+        let mut cmd = std::process::Command::new(cargo);
+        cmd.args(["test", "-p", package]).current_dir(top);
+        match target {
+            Target::Lib => cmd.arg("--lib"),
+            Target::Bin(name) => cmd.arg("--bin").arg(name),
+            Target::Test(name) => cmd.arg("--test").arg(name),
+        };
+        if let Some(jobs) = check.jobs {
+            cmd.arg("-j").arg(jobs.to_string());
+        }
+        cmd.args(["--", "--exact"]).args(&names);
+        if let Some(threads) = check.test_threads {
+            cmd.arg(format!("--test-threads={threads}"));
+        }
+        if lock.is_some() {
+            cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        cmd.status()
+            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+    }
+    Ok(())
+}
+
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
@@ -100,7 +149,12 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let tests = crate::index::compiled_tests(&top)?;
     if time {
         let check = check_settings(&top)?;
-        build(&top, &check)?;
+        let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
+            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+        // One slot for the build and all runs.
+        let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+        build(&top, &check, &cargo, &lock)?;
+        run_targets(&top, &check, &cargo, &lock, &tests)?;
     }
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
