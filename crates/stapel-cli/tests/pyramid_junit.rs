@@ -711,3 +711,71 @@ fn unreadable_report() {
     alone(&stdout);
     assert!(!stderr.contains("warning"), "no report file, no warning: {stderr}");
 }
+
+#[test]
+fn report_text() {
+    fn golden(name: &str) -> String {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden")
+            .join(name);
+        std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    let files = [
+        ("e2e/a.test.ts", "it('e2e one', () => {});\n"),
+        (
+            "src/gold.test.ts",
+            "it('gold one', () => { expect(1).toMatchSnapshot(); });\n",
+        ),
+        (
+            "src/prop.test.ts",
+            "it('prop one', () => { fc.assert(fc.property(fc.integer(), () => true)); });\n",
+        ),
+        ("src/sys.test.ts", "it('sys one', () => { spawn('x'); });\n"),
+        ("src/unit.test.ts", "it('unit one', () => {});\n"),
+        ("tests/lib.test.ts", "it('lib one', () => {});\n"),
+    ];
+    for (rel, body) in files {
+        write(dir, rel, body);
+        git_in(dir, &["add", rel]);
+    }
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    write(
+        dir,
+        "junit.xml",
+        "<?xml version=\"1.0\"?>\n<testsuites><testsuite name=\"s\">\n\
+         <testcase classname=\"c\" name=\"unit one\" time=\"0.1\"/>\n\
+         <testcase classname=\"c\" name=\"back\" time=\"0.1\" file=\"sub/c.test.ts\"/>\n\
+         <testcase classname=\"c\" name=\"lost\" time=\"0.1\"/>\n\
+         </testsuite></testsuites>\n",
+    );
+    let stdout = |args: &[&str]| -> String {
+        let out = stapel(dir)
+            .arg("pyramid")
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+    assert_eq!(stdout(&[]), golden("pyramid_junit_report.txt"));
+    assert_eq!(stdout(&["--list"]), golden("pyramid_junit_list.txt"));
+}
