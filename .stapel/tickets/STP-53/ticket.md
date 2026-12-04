@@ -321,6 +321,11 @@ Route: full (tag `interface`), auto.
     test in `src/shared.rs` (run as `--bin abc`), and a `#[path = "x_impl.rs"] mod x;` with a test `t`
     (libtest name `x::t`); the GREEN orders binaries by name and names a module by its declared `mod`
     name.
+15. Fix step, code review round 2 (CR2-1, XR2-1, XR2-5; tests `pyramid_time::failed_tests`,
+    `pyramid_time::junit_failures`): the RED adds a run where test `a` fails and its `---- a stdout ----`
+    block holds `test b ... FAILED` while `b` passes (only `a` is failed), and checks that the summary
+    line counts failed junit test cases; the GREEN reads the libtest test lines through
+    `stapel_core::runner::own_lines` and counts failed junit cases in the summary.
 
 ## Review
 
@@ -335,13 +340,14 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 4 | 5 | 0 | defer 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 8 | 5 | 0 | defer 2, no-change 2, patch 9 |
+| code-review | 2 | external, reviewer | 0 | 2 | 6 | 0 | defer 4, patch 4 |
 | dependency | STP-52:c0de9fe6:ae4bbd2a | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | e073841 | 2026-12-04T17:27:42Z | pass 9 |
+| head | pass | de029e5 | 2026-12-04T18:24:21Z | cached 9, pass 4 |
 <!-- stapel:review:end -->
 
 ## Summary
