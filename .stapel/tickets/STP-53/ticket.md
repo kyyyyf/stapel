@@ -294,6 +294,22 @@ Route: full (tag `interface`), auto.
 10. Junit failures (AC-12; test `pyramid_time::junit_failures`): the RED adds the test; the GREEN counts
    failure and error elements and refuses a non-zero exit, a missing report, a missing command and the
    time limit as AC-12 says.
+11. Fix step, code review round 1 (CR1-1; test `pyramid_time::tests_not_run`): the RED adds a
+    `#[should_panic]` test whose run prints `test <name> - should panic ... ok` (counted, not
+    `not-run`); the GREEN strips ` - should panic` from a test name of a libtest line.
+12. Fix step, code review round 1 (CR1-2, XR1-1, XR1-5; test `pyramid_time::time_of_each_kind`): the RED
+    adds a run whose captured output of a failing test holds `test result: ok. … finished in 30.00s`
+    before its own `finished in 0.40s` line (the time is 0.4 s); the GREEN reads the libtest lines
+    through `stapel_core::runner::own_lines` and takes the last `finished in` line.
+13. Fix step, code review round 1 (CR1-3, XR1-3, drift-3; test `pyramid_time::junit_failures`): the RED
+    asserts no `exited` line when a report with a `failure` element comes with exit 1, and, at the junit
+    time limit, ` incomplete` on the `unfound` line and on no level or technique line; the GREEN prints
+    the `exited` line only with no failure or error element and marks only `unfound` at the limit.
+14. Fix step, code review round 1 (XR1-4, XR1-2; test `pyramid_time::targets_and_libtest_names`): the RED
+    adds a package whose `src/main.rs` (bin `abc`) and `src/bin/zz.rs` both declare `mod shared;` with a
+    test in `src/shared.rs` (run as `--bin abc`), and a `#[path = "x_impl.rs"] mod x;` with a test `t`
+    (libtest name `x::t`); the GREEN orders binaries by name and names a module by its declared `mod`
+    name.
 
 ## Review
 
@@ -307,6 +323,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 4 | 5 | 0 | defer 1, patch 10 |
+| code-review | 1 | drift, external, reviewer | 0 | 8 | 5 | 0 | defer 2, no-change 2, patch 9 |
 | dependency | STP-52:c0de9fe6:ae4bbd2a | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
