@@ -246,3 +246,108 @@ fn typescript_library_missing() {
     assert!(!stderr.contains("rust"), "stderr: {stderr}");
     assert!(stdout.contains("unit 0"), "stdout: {stdout}");
 }
+
+#[test]
+fn rule_file_by_runner() {
+    const CARGO_RULES: &str = ".stapel/config/test-kinds/cargo.toml";
+    const JUNIT_RULES_FILE: &str = ".stapel/config/test-kinds/junit.toml";
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+
+    // `stapel init` wrote both files; each lists the known names, and the junit one is the shipped asset.
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/junit.toml");
+    let shipped = std::fs::read_to_string(&shipped)
+        .unwrap_or_else(|e| panic!("{}: {e}", shipped.display()));
+    let installed = std::fs::read_to_string(dir.join(JUNIT_RULES_FILE))
+        .unwrap_or_else(|e| panic!("init wrote no {JUNIT_RULES_FILE}: {e}"));
+    assert_eq!(installed, shipped);
+    let known = |text: &str, key: &str, names: &[&str]| {
+        let table: toml::Table = text.parse().unwrap();
+        let list: Vec<&str> = table[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        for name in names {
+            assert!(list.contains(name), "{key} lacks {name}: {list:?}");
+        }
+    };
+    let levels = ["unit", "component", "library-api", "system", "e2e"];
+    let techniques = ["example", "golden", "property-based"];
+    let cargo_text = std::fs::read_to_string(dir.join(CARGO_RULES)).unwrap();
+    for text in [&installed, &cargo_text] {
+        known(text, "levels", &levels);
+        known(text, "techniques", &techniques);
+    }
+
+    let toml_path = dir.join(".stapel/stapel.toml");
+    let plain = std::fs::read_to_string(&toml_path).unwrap();
+    let junit = format!(
+        "{plain}\n[check]\nrunner = \"junit\"\ncommand = \"true {{file}}\"\nreport = \"junit.xml\"\n"
+    );
+    let pyramid = || {
+        let mut command = stapel(dir);
+        command
+            .args(["pyramid", "--list"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD");
+        command
+    };
+
+    // A junit project with only `junit.toml`: that one is read.
+    std::fs::write(&toml_path, &junit).unwrap();
+    std::fs::remove_file(dir.join(CARGO_RULES)).unwrap();
+    pyramid().assert().success();
+
+    // A junit project with only `cargo.toml`: exit 2, the refusal names `junit.toml`, not the other.
+    std::fs::write(dir.join(CARGO_RULES), &cargo_text).unwrap();
+    std::fs::remove_file(dir.join(JUNIT_RULES_FILE)).unwrap();
+    let out = pyramid().assert().code(2);
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(stderr.contains(JUNIT_RULES_FILE), "stderr: {stderr}");
+    assert!(!stderr.contains("cargo.toml"), "stderr: {stderr}");
+    assert_eq!(String::from_utf8(out.get_output().stdout.clone()).unwrap(), "");
+
+    // A cargo project (no runner) with only `cargo.toml`: that one is read.
+    std::fs::write(&toml_path, &plain).unwrap();
+    pyramid().assert().success();
+
+    // A cargo project with only `junit.toml`: exit 2, the refusal names `cargo.toml`, not the other.
+    std::fs::write(dir.join(JUNIT_RULES_FILE), &installed).unwrap();
+    std::fs::remove_file(dir.join(CARGO_RULES)).unwrap();
+    let out = pyramid().assert().code(2);
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(stderr.contains(CARGO_RULES), "stderr: {stderr}");
+    assert!(!stderr.contains("junit.toml"), "stderr: {stderr}");
+
+    // A changed rule in `junit.toml` gives another kind with no code change.
+    std::fs::write(&toml_path, &junit).unwrap();
+    write(
+        dir,
+        JUNIT_RULES_FILE,
+        "levels = [\"unit\", \"e2e\"]\n\
+         techniques = [\"example\"]\n\n\
+         [[level]]\nname = \"e2e\"\npath = \"src/**\"\n\n\
+         [[level]]\nname = \"unit\"\n\n\
+         [[technique]]\nname = \"example\"\n",
+    );
+    write(dir, "src/a.test.ts", "it('in src', () => {});\n");
+    write(dir, "b.test.ts", "it('outside', () => {});\n");
+    git_in(dir, &["add", "src/a.test.ts", "b.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let out = pyramid().assert().success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    assert!(stdout.contains("e2e example src/a.test.ts:1 in src"), "stdout: {stdout}");
+    assert!(stdout.contains("unit example b.test.ts:1 outside"), "stdout: {stdout}");
+}
