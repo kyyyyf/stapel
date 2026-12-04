@@ -689,7 +689,7 @@ fn tests_not_run() {
     write(
         dir,
         "src/lib.rs",
-        "#[test]\nfn u() {}\n#[test]\nfn g() { golden(\"z\"); }\n",
+        "#[test]\nfn u() {}\n#[test]\nfn g() { golden(\"z\"); }\n#[test]\n#[should_panic]\nfn zs() { panic!(); }\n",
     );
     write(dir, "tests/api.rs", "#[test]\nfn plain() {}\n");
     std::fs::remove_file(dir.join("tests/gold.rs")).unwrap();
@@ -698,7 +698,7 @@ fn tests_not_run() {
     write(
         folder,
         "out-u",
-        "running 1 test\ntest u ... ignored\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n",
+        "running 2 tests\ntest u ... ignored\ntest zs - should panic ... ok\n\ntest result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s\n",
     );
     write(
         folder,
@@ -720,7 +720,7 @@ fn tests_not_run() {
             .unwrap_or_else(|| panic!("no line {prefix:?} in: {stdout}"))
             .to_string()
     };
-    let unit = line_of("level unit 2 ");
+    let unit = line_of("level unit 3 ");
     assert!(unit.ends_with(" not-run 2"), "line: {unit}");
     for prefix in ["technique example ", "technique golden "] {
         let line = line_of(prefix);
