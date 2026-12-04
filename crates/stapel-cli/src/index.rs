@@ -863,14 +863,24 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
 /// line order. No Rust file is read, and the library of a language that has no test file is not asked.
 pub(crate) fn junit_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
     let built = build(top, true)?;
-    let mut found = Vec::new();
-    for (file, entry) in &built.stored {
+    let ts_test_file = |file: &str| {
         let extension = Path::new(file).extension().and_then(|e| e.to_str());
-        let is_test = stapel_index::adapters()
+        stapel_index::adapters()
             .iter()
             .find(|a| extension.is_some_and(|e| a.extensions.contains(&e)))
-            .is_some_and(|a| stapel_index::resolver_is_test_file(a.resolver, file));
-        if !is_test {
+            .is_some_and(|a| {
+                a.library == "typescript" && stapel_index::resolver_is_test_file(a.resolver, file)
+            })
+    };
+    // Only the `typescript` library stops the count, and only when a TS test file is stored.
+    if built.failed.iter().any(|(name, _)| *name == "typescript")
+        && file_list(top)?.iter().any(|f| ts_test_file(f))
+    {
+        built.failure_of(|name| name == "typescript")?;
+    }
+    let mut found = Vec::new();
+    for (file, entry) in &built.stored {
+        if !ts_test_file(file) {
             continue;
         }
         for row in entry["ts_tests"].as_array().into_iter().flatten() {
