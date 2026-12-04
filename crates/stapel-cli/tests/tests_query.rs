@@ -325,7 +325,20 @@ fn tests_not_found() {
             "{file}, stderr: {err}"
         );
         assert!(!err.contains("no tests of"), "{file}, stderr: {err}");
-        assert!(!err.contains("not an indexed"), "{file}, stderr: {err}");
+        // A PATH no adapter owns prints its own line first, then the library line (step 20).
+        assert_eq!(
+            err.contains("not an indexed"),
+            file == "README.md",
+            "{file}, stderr: {err}"
+        );
+        if file == "README.md" {
+            assert!(
+                err.contains(
+                    "stapel: not an indexed Rust file: README.md\nstapel: no grammar library for rust: run stapel grammar build\n"
+                ),
+                "{file}, stderr: {err}"
+            );
+        }
         assert_eq!(stdout_of(out), "", "{file}");
     }
 }

@@ -314,6 +314,49 @@ fn failed_library_paths() {
 }
 
 #[test]
+fn failed_library_refusals() {
+    let line = "stapel: no grammar library for typescript: run stapel grammar build";
+    let (repo, scratch) = tree(&[("b.ts", "function f() {}\n")]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    let folder = build_both(dir, scratch.path());
+    for record in of_library(&folder, "typescript-") {
+        if record.extension().is_some_and(|e| e == "json") {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "text\n").unwrap();
+
+    // Each refusal prints its own line, then the library line, and exits 2.
+    let cases: [(&[&str], &str); 3] = [
+        (&["src/nope.rs"], "not an indexed Rust file: src/nope.rs"),
+        (&["README.md"], "not an indexed Rust file: README.md"),
+        (
+            &["src/a.rs", "README.md"],
+            "not an indexed Rust file: README.md",
+        ),
+    ];
+    for query in ["tests", "impact"] {
+        for (paths, refusal) in cases {
+            // `q tests` takes one PATH.
+            if query == "tests" && paths.len() > 1 {
+                continue;
+            }
+            let mut args = vec!["q", query];
+            args.extend_from_slice(paths);
+            let (_, err) = run(dir, &home, &args, 2);
+            assert!(
+                err.contains(&format!("{refusal}\n{line}\n")),
+                "q {query} {paths:?}, stderr: {err}"
+            );
+            assert_eq!(err.matches(line).count(), 1, "q {query} {paths:?}: {err}");
+        }
+    }
+}
+
+#[test]
 fn refused_library_stops_its_language() {
     let (repo, scratch) = tree(&[
         ("a.rs", RUST_A),
