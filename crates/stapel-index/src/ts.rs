@@ -56,6 +56,9 @@ pub fn fold(dir: &str, rel: &str) -> Option<String> {
 
 /// The candidates of the path `p`, in order.
 pub fn candidates(p: &str) -> Vec<String> {
+    if p.is_empty() {
+        return index_candidates(p);
+    }
     let mut list = Vec::new();
     for (from, to) in [
         (".js", [".ts", ".tsx"]),
@@ -74,10 +77,29 @@ pub fn candidates(p: &str) -> Vec<String> {
     for ext in ADDED {
         list.push(format!("{p}{ext}"));
     }
-    for ext in ADDED {
-        list.push(format!("{p}/index{ext}"));
-    }
+    list.extend(index_candidates(p));
     list
+}
+
+/// The `index` files of the folder `p`; the folder is the root when `p` is empty.
+fn index_candidates(p: &str) -> Vec<String> {
+    ADDED
+        .iter()
+        .map(|ext| {
+            if p.is_empty() {
+                format!("index{ext}")
+            } else {
+                format!("{p}/index{ext}")
+            }
+        })
+        .collect()
+}
+
+/// The first `index` file of the folder `p` that is an indexed TS file.
+pub fn target_folder(files: &BTreeSet<&str>, p: &str) -> Option<String> {
+    index_candidates(p)
+        .into_iter()
+        .find(|c| files.contains(c.as_str()))
 }
 
 /// The first candidate of `p` that is an indexed TS file.
@@ -441,8 +463,21 @@ pub fn import_edges(
             if string.starts_with('/') || string.is_empty() {
                 continue;
             }
-            let found = if string.starts_with("./") || string.starts_with("../") {
-                fold(dir, string).and_then(|joined| target(&ts_files, &joined))
+            let relative = string == "." || string == ".." || string.starts_with("./") || string.starts_with("../");
+            let found = if relative {
+                // A string that ends with `/`, `/.` or `/..`, or is `.` or `..`, names a folder.
+                let folder = string.ends_with('/')
+                    || string.ends_with("/.")
+                    || string.ends_with("/..")
+                    || string == "."
+                    || string == "..";
+                fold(dir, string).and_then(|joined| {
+                    if folder {
+                        target_folder(&ts_files, &joined)
+                    } else {
+                        target(&ts_files, &joined)
+                    }
+                })
             } else {
                 owner.and_then(|(at, config)| alias_target(&ts_files, at, config, string))
             };
