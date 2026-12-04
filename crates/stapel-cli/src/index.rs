@@ -301,6 +301,15 @@ impl Built {
         }
     }
 
+    /// The empty answer `message` (exit 1); when a library failed, the refusal (exit 2) that holds
+    /// `message` first and then one line for each failed library.
+    fn empty_answer(&self, message: String) -> Fail {
+        match self.library_failure() {
+            Ok(()) => Fail::failed(message),
+            Err(refusal) => Fail::refused(format!("{message}\nstapel: {}", refusal.message)),
+        }
+    }
+
     /// Whether the file `rel` gets no answer for a failed library: one that library would have parsed,
     /// or one no adapter owns while a library failed.
     fn skipped_for_library(&self, rel: &str) -> bool {
@@ -986,20 +995,25 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
 
 fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
+    let mut skipped = false;
     for one in given {
         let not_indexed = || not_indexed_fail(one);
         let rel = top_relative(top, one).ok_or_else(not_indexed)?;
         if built.skipped_for_library(&rel) {
-            // A file of a failed library gets no answer.
-            if json {
-                say!("[]");
-            }
-            return built.library_failure();
+            // A file of a failed library gets no answer; the others still do.
+            skipped = true;
+            continue;
         }
         if !built.stored.contains_key(&rel) {
             return Err(not_indexed());
         }
         set.insert(rel);
+    }
+    if skipped && set.is_empty() {
+        if json {
+            say!("[]");
+        }
+        return built.library_failure();
     }
     let reaching: Vec<&String> = built
         .stored
@@ -1033,7 +1047,7 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         .filter(|file| !test_files.contains(**file))
         .collect();
     if dependents.is_empty() && tests.is_empty() {
-        return Err(Fail::failed(format!("nothing depends on {}", given.join(" "))));
+        return Err(built.empty_answer(format!("nothing depends on {}", given.join(" "))));
     }
     let mut objects: Vec<serde_json::Value> = Vec::new();
     for file in dependents {
@@ -1106,7 +1120,7 @@ fn tests_answer(top: &Path, built: &Built, given: &str, json: bool) -> Result<()
         }))
         .collect();
     if lines.is_empty() {
-        return Err(Fail::failed(format!("no tests of {given}")));
+        return Err(built.empty_answer(format!("no tests of {given}")));
     }
     if json {
         let objects: Vec<serde_json::Value> = lines
