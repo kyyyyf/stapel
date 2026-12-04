@@ -143,6 +143,43 @@ import \"\";\n";
 }
 
 #[test]
+fn dot_and_slash_imports() {
+    let tree = Tree::new(&[
+        ("index.ts", "export const root = 1;\n"),
+        ("src/index.ts", "export const src = 1;\n"),
+        ("src/a.ts", "export const a = 1;\n"),
+        ("src/a/index.ts", "export const a = 2;\n"),
+        // `.` is the folder of the file, `..` the folder above it.
+        ("src/a/t.ts", "import \".\";\nimport \"..\";\n"),
+        // `../` from `src/` folds to the root: the candidate is `index.ts`.
+        ("src/r.ts", "import \"../\";\n"),
+        // A trailing `/` names the folder: `src/a/index.ts`, not `src/a.ts`.
+        ("src/s.ts", "import \"./a/\";\n"),
+        // `.` is relative also with a `baseUrl`.
+        (
+            "pkg/tsconfig.json",
+            "{\"compilerOptions\": {\"baseUrl\": \"lib\"}}\n",
+        ),
+        ("pkg/m.ts", "import \".\";\n"),
+        ("pkg/index.ts", "export const p = 1;\n"),
+        ("pkg/lib/index.ts", "export const q = 1;\n"),
+    ]);
+    for (path, want) in [
+        ("index.ts", "dependent src/r.ts\n"),
+        ("src/index.ts", "dependent src/a/t.ts\n"),
+        ("src/a/index.ts", "dependent src/a/t.ts\ndependent src/s.ts\n"),
+        ("pkg/index.ts", "dependent pkg/m.ts\n"),
+    ] {
+        let (out, code) = tree.ask(&["impact", path]);
+        assert_eq!((out.as_str(), code), (want, 0), "q impact {path}");
+    }
+    for path in ["src/a.ts", "pkg/lib/index.ts"] {
+        let (out, code) = tree.ask(&["impact", path]);
+        assert_eq!((out.as_str(), code), ("", 1), "q impact {path}");
+    }
+}
+
+#[test]
 fn tsconfig_paths() {
     let root_config = "// the paths of the project\n\
 {\n\
