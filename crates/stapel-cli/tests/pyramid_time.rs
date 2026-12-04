@@ -950,12 +950,17 @@ fn junit_failures() {
          <testcase classname=\"c\" name=\"a\" time=\"0.5\"><failure message=\"x\"/></testcase>\\n\
          <testcase classname=\"c\" name=\"b\" time=\"1.0\"><error message=\"y\"/></testcase>\\n\
          <testcase classname=\"c\" name=\"c\" time=\"0.25\"/>\\n\
-         </testsuite></testsuites>\\n' > junit.xml\n",
+         </testsuite></testsuites>\\n' > junit.xml\n\
+         exit 1\n",
     );
-    let (stdout, _) = run(1);
+    let (stdout, stderr) = run(1);
     assert!(
         stdout.lines().any(|l| l == "unfound 3 1.8s failed 2"),
         "stdout: {stdout}"
+    );
+    assert!(
+        !stderr.contains("the junit command exited"),
+        "exited line with failure elements: {stderr}"
     );
 
     // A command that exits 3 with a clean report.
@@ -1001,11 +1006,24 @@ fn junit_failures() {
     // The time limit: a command that sleeps 15 s is stopped at 10 s.
     write(dir, "run.sh", "sleep 15\n");
     let started = std::time::Instant::now();
-    let (_, stderr) = run(1);
+    let (stdout, stderr) = run(1);
     assert!(
         started.elapsed() < std::time::Duration::from_secs(14),
         "took {:?}",
         started.elapsed()
+    );
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.starts_with("unfound ") && l.ends_with(" incomplete")),
+        "stdout: {stdout}"
+    );
+    assert!(
+        !stdout
+            .lines()
+            .any(|l| (l.starts_with("level ") || l.starts_with("technique ") || l.starts_with("no-"))
+                && l.ends_with(" incomplete")),
+        "stdout: {stdout}"
     );
     assert!(
         stderr
