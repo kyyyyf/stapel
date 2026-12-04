@@ -19,6 +19,11 @@ fn holds(rule: &Rule, test: &FoundTest) -> bool {
         && c.path
             .as_ref()
             .is_none_or(|glob| test_kinds::glob_matches(glob, &test.path))
+        && c.component.as_ref().is_none_or(|folders| {
+            folders
+                .iter()
+                .any(|f| test.path.strip_prefix(f.as_str()).is_some_and(|r| r.starts_with('/')))
+        })
         && c
             .string_contains
             .as_ref()

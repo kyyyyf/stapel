@@ -22,6 +22,8 @@ pub struct Conditions {
     pub call_prefix: Option<String>,
     pub string_contains: Option<String>,
     pub path: Option<String>,
+    /// `component = true`: the component folders the test file must be in; empty holds for no test.
+    pub component: Option<Vec<String>>,
 }
 
 /// Why `glob` is bad as the term Glob says, none when it is good.
@@ -124,6 +126,19 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
         .and_then(|text| stapel_core::config::Config::parse(&text).ok())
         .and_then(|config| config.pyramid);
     if let Some(pyramid) = project {
+        // `./` and a trailing `/` are dropped; the refusal of bad folders is step 13.
+        let folders: Vec<String> = pyramid
+            .components
+            .as_ref()
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .map(|f| {
+                let f = f.strip_prefix("./").unwrap_or(f);
+                f.strip_suffix('/').unwrap_or(f).to_string()
+            })
+            .collect();
         let named = |fail: Fail| {
             Fail::refused(
                 fail.message
@@ -143,6 +158,11 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
             let mut table = toml::Table::new();
             table.insert(key.to_string(), value);
             let mut first = rules(&table, key, own, junit).map_err(named)?;
+            for rule in &mut first {
+                if rule.conditions.component.is_some() {
+                    rule.conditions.component = Some(folders.clone());
+                }
+            }
             first.append(out);
             *out = first;
         }
@@ -225,7 +245,7 @@ fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<
         for k in rule.keys() {
             if !matches!(
                 k.as_str(),
-                "name" | "place" | "binary_mention" | "in_macro" | "call_prefix" | "string_contains" | "path"
+                "name" | "place" | "binary_mention" | "in_macro" | "call_prefix" | "string_contains" | "path" | "component"
             ) {
                 return Err(refuse(format!(
                     "the [[{key}]] rule {name} has the unknown condition {k}"
@@ -257,6 +277,9 @@ fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<
             Some(toml::Value::Boolean(b)) => Some(*b),
             Some(_) => return Err(refuse("binary_mention is not true or false")),
         };
+        if let Some(toml::Value::Boolean(true)) = rule.get("component") {
+            conditions.component = Some(Vec::new());
+        }
         conditions.in_macro = text_condition(rule, "in_macro")?;
         conditions.call_prefix = text_condition(rule, "call_prefix")?;
         conditions.string_contains = text_condition(rule, "string_contains")?;

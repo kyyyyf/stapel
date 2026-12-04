@@ -83,6 +83,9 @@ pub struct Pyramid {
     /// The `[[pyramid.technique]]` tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub technique: Option<toml::Value>,
+    /// The folders of the components, kept raw like the rule tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub components: Option<toml::Value>,
 }
 
 /// The slots of the cargo lock when `[cargo] slots` is absent.
