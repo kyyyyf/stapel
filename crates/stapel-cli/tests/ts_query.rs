@@ -462,7 +462,8 @@ fn nested_definitions() {
 }\n\
 namespace Outer {\n\
   function fNs() {}\n\
-  class CNs {}\n\
+  class CNs { mNs() {} }\n\
+  export class CNsExp { mNsExp() {} }\n\
   interface INs {}\n\
   type TNs = number;\n\
   enum ENs { A }\n\
@@ -479,12 +480,12 @@ export default function fDef() {}\n";
     let cases: &[(&str, &str)] = &[
         ("top", "nest.ts:1 function top\n"),
         ("Outer", "nest.ts:17 namespace Outer\n"),
-        ("obj", "nest.ts:26 variable obj\n"),
-        ("fExp", "nest.ts:27 function fExp\n"),
-        ("CExp", "nest.ts:28 class CExp\n"),
-        ("NExp", "nest.ts:29 namespace NExp\n"),
-        ("NDecl", "nest.ts:30 namespace NDecl\n"),
-        ("fDef", "nest.ts:31 function fDef\n"),
+        ("obj", "nest.ts:27 variable obj\n"),
+        ("fExp", "nest.ts:28 function fExp\n"),
+        ("CExp", "nest.ts:29 class CExp\n"),
+        ("NExp", "nest.ts:30 namespace NExp\n"),
+        ("NDecl", "nest.ts:31 namespace NDecl\n"),
+        ("fDef", "nest.ts:32 function fDef\n"),
     ];
     for (name, expected) in cases {
         let (out, code) = tree.ask(&["symbol", name]);
@@ -494,8 +495,49 @@ export default function fDef() {}\n";
     for name in [
         "fIn", "CIn", "IIn", "TIn", "EIn", "NIn", "fBlock", "CBlock", "IBlock", "TBlock",
         "EBlock", "NBlock", "fNs", "CNs", "INs", "TNs", "ENs", "NNs", "fNsExp", "mObj", "gObj",
+        "mIn", "mNs", "mNsExp", "CNsExp",
     ] {
         let (out, code) = tree.ask(&["symbol", name]);
         assert_eq!((out.as_str(), code), ("", 1), "q symbol {name}");
+    }
+}
+
+#[test]
+fn class_signatures() {
+    // A method signature in a class body (an overload, a `declare class`) gives a `method`; a top-level
+    // `declare const`, `let` or `var`, also after `export`, gives a `variable`.
+    let ts = "class Over {\n\
+  m(a: string): void;\n\
+  m(a: number): void;\n\
+  m(a: any) {}\n\
+}\n\
+declare class Amb {\n\
+  sig(): void;\n\
+}\n\
+export declare class AmbExp {\n\
+  sigExp(): void;\n\
+}\n\
+declare const dc: number;\n\
+declare let dl: number;\n\
+declare var dv: number;\n\
+export declare const edc: number;\n\
+export declare let edl: number;\n\
+export declare var edv: number;\n";
+    let tree = Tree::new(&[("sig.ts", ts)]);
+    let cases: &[(&str, &str)] = &[
+        ("m", "sig.ts:2 method m\nsig.ts:3 method m\nsig.ts:4 method m\n"),
+        ("sig", "sig.ts:7 method sig\n"),
+        ("sigExp", "sig.ts:10 method sigExp\n"),
+        ("dc", "sig.ts:12 variable dc\n"),
+        ("dl", "sig.ts:13 variable dl\n"),
+        ("dv", "sig.ts:14 variable dv\n"),
+        ("edc", "sig.ts:15 variable edc\n"),
+        ("edl", "sig.ts:16 variable edl\n"),
+        ("edv", "sig.ts:17 variable edv\n"),
+    ];
+    for (name, expected) in cases {
+        let (out, code) = tree.ask(&["symbol", name]);
+        assert_eq!(&out, expected, "q symbol {name}");
+        assert_eq!(code, 0, "q symbol {name}");
     }
 }
