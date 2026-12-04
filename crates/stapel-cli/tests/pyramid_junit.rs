@@ -156,3 +156,93 @@ fn tests_found() {
     .collect();
     assert_eq!(tests, expected, "stdout: {stdout}");
 }
+
+#[test]
+fn typescript_library_missing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    write(dir, ".stapel/config/test-kinds/junit.toml", JUNIT_RULES);
+    write(dir, ".stapel/config/test-kinds/cargo.toml", JUNIT_RULES);
+    let toml = dir.join(".stapel/stapel.toml");
+    let plain = std::fs::read_to_string(&toml).unwrap();
+    let junit = format!(
+        "{plain}\n[check]\nrunner = \"junit\"\ncommand = \"true {{file}}\"\nreport = \"junit.xml\"\n"
+    );
+    std::fs::write(&toml, &junit).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub fn f() {}\n#[test]\nfn u() {}\n");
+    write(dir, "a.test.ts", "it('ts works', () => {});\n");
+    git_in(dir, &["add", "a.test.ts", "Cargo.toml", "src/lib.rs"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let grammars = dir.join(".git/stapel/grammars");
+    let folder = std::fs::read_dir(&grammars)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let remove = |prefix: &str| {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let record = entry.unwrap().path();
+            let name = record.file_name().unwrap().to_string_lossy().to_string();
+            if name.starts_with(prefix) && name.ends_with(".json") {
+                std::fs::remove_file(record).unwrap();
+            }
+        }
+    };
+    let pyramid = || {
+        let mut command = stapel(dir);
+        command
+            .arg("pyramid")
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD");
+        command
+    };
+
+    // No `typescript` record under junit with a TS test file: refused, exit 2.
+    remove("typescript-");
+    let out = pyramid().assert().code(2);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("stapel: no grammar library for typescript: run stapel grammar build"),
+        "stderr: {stderr}"
+    );
+
+    // Under cargo the same missing record says nothing.
+    std::fs::write(&toml, &plain).unwrap();
+    let out = pyramid().assert().success();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(!stderr.contains("typescript"), "stderr: {stderr}");
+
+    // Under junit with no TS test file nothing is said either.
+    std::fs::write(&toml, &junit).unwrap();
+    std::fs::remove_file(dir.join("a.test.ts")).unwrap();
+    git_in(dir, &["rm", "--cached", "-q", "a.test.ts"]);
+    let out = pyramid().assert().success();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(!stderr.contains("typescript"), "stderr: {stderr}");
+
+    // No `rust` record under junit: no Rust test is read, exit 0.
+    remove("rust-");
+    let out = pyramid().assert().success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(!stderr.contains("rust"), "stderr: {stderr}");
+    assert!(stdout.contains("unit 0"), "stdout: {stdout}");
+}
