@@ -321,11 +321,11 @@ Route: full (tag `interface`), auto.
     test in `src/shared.rs` (run as `--bin abc`), and a `#[path = "x_impl.rs"] mod x;` with a test `t`
     (libtest name `x::t`); the GREEN orders binaries by name and names a module by its declared `mod`
     name.
-15. Fix step, code review round 2 (CR2-1, XR2-1, XR2-5; tests `pyramid_time::failed_tests`,
-    `pyramid_time::junit_failures`): the RED adds a run where test `a` fails and its `---- a stdout ----`
-    block holds `test b ... FAILED` while `b` passes (only `a` is failed), and checks that the summary
-    line counts failed junit test cases; the GREEN reads the libtest test lines through
-    `stapel_core::runner::own_lines` and counts failed junit cases in the summary.
+15. Fix step, code review round 2 (CR2-1, XR2-1; test `pyramid_time::failed_tests`): the RED adds a run
+    where test `a` fails and its `---- a stdout ----` block holds `test b ... FAILED` while `b` passes
+    (only `a` is failed); the GREEN reads the libtest test lines through `stapel_core::runner::own_lines`.
+16. Fix step, code review round 2 (XR2-5; test `pyramid_time::junit_failures`): the RED checks that the
+    summary line counts the failed junit test cases; the GREEN counts them there.
 
 ## Review
 
