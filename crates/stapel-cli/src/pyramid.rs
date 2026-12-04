@@ -1,7 +1,7 @@
 //! `stapel pyramid` (STP-51): the count of the tests of the repository per level and per technique.
 
 use crate::fail::Fail;
-use crate::index::FoundTest;
+use crate::index::{FoundTest, Target};
 use crate::test_kinds::{self, Rule};
 
 /// Whether the conditions of `rule` hold for `test`; all of them must.
@@ -28,11 +28,505 @@ fn level_of<'a>(rules: &'a [Rule], test: &FoundTest) -> Option<&'a str> {
         .map(|rule| rule.name.as_str())
 }
 
-/// Reads the rule file, which comes before the index, and prints the counts.
-pub fn run(list: bool) -> Result<(), Fail> {
+/// The `[check]` section of the project's `stapel.toml`; the default one when the project has none.
+fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
+    let Some(root) = stapel_core::guard::stapel_root(top) else {
+        return Ok(default_check());
+    };
+    let path = root.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| Fail::failed(format!("{}: {e}", path.display())))?;
+    let config = stapel_core::config::Config::parse(&text)
+        .map_err(|e| Fail::failed(format!(".stapel/stapel.toml: {e}")))?;
+    let check = config.check.unwrap_or_else(default_check);
+    if let Some(cargo) = check.cargo.as_deref() {
+        stapel_core::config::validate_cargo(cargo, &root)
+            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+    }
+    Ok(check)
+}
+
+fn default_check() -> stapel_core::config::Check {
+    stapel_core::config::Check {
+        runner: "cargo".into(),
+        timeout_secs: 3600,
+        cargo: None,
+        command: None,
+        report: None,
+        tests: None,
+        inputs: None,
+        level: None,
+        points: None,
+        suite_exclude: None,
+        jobs: None,
+        test_threads: None,
+        progress_secs: None,
+        project: None,
+    }
+}
+
+/// The build of the tests with `--no-run`, under the cargo slot `lock`; the output of cargo goes to stderr.
+fn build(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    cargo: &std::path::Path,
+    lock: &Option<crate::cargo::CargoLock>,
+    deadline: std::time::Instant,
+) -> Result<bool, Fail> {
+    let mut cmd = std::process::Command::new(cargo);
+    cmd.args(["test", "--workspace", "--locked", "--no-run"])
+        .current_dir(top);
+    if let Some(jobs) = check.jobs {
+        cmd.arg("-j").arg(jobs.to_string());
+    }
+    if lock.is_some() {
+        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+    }
+    let to_stderr = crate::out::stderr_duplicate()
+        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(to_stderr));
+    let mut child = spawn_in_group(&mut cmd)?;
+    match wait_or_kill(&mut child, deadline) {
+        None => Ok(false),
+        Some(status) if status.success() => Ok(true),
+        Some(_) => Err(Fail::failed("pyramid: the build of the tests failed")),
+    }
+}
+
+/// Starts `cmd` in its own process group, so that a kill reaches what cargo started.
+fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
+    use std::os::unix::process::CommandExt;
+    cmd.process_group(0)
+        .spawn()
+        .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))
+}
+
+/// Waits for `child` until `deadline`; at the deadline the whole group of the child is killed and the
+/// result is none.
+fn wait_or_kill(
+    child: &mut std::process::Child,
+    deadline: std::time::Instant,
+) -> Option<std::process::ExitStatus> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => {
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", "--", &format!("-{}", child.id())])
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// One run per pair of level and technique and per cargo target that holds tests of the pair, with their
+/// libtest names and `--exact`, each name in one run only; the settings `jobs` and `test_threads` of
+/// `[check]` are passed as `stapel check` does. Returns the time of each run with the indexes of its pair
+/// (level, technique; the list length for none): the seconds of the libtest lines `finished in <x>s`,
+/// the wall time of the run when it prints none; the failed tests and the runs that exited non-zero.
+/// The runs of the tests, in run order: the key is the indexes of the pair, the package and the target.
+type Plan<'a> = std::collections::BTreeMap<(usize, usize, &'a str, &'a Target), Vec<&'a FoundTest>>;
+
+fn plan<'a>(kinds: &test_kinds::Kinds, tests: &'a [FoundTest]) -> Plan<'a> {
+    let mut sorted: Vec<&FoundTest> = tests.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.path
+            .as_bytes()
+            .cmp(b.path.as_bytes())
+            .then(a.line.cmp(&b.line))
+    });
+    // A pair is the index of its level (the list length for no level) and that of its technique.
+    let index = |list: &[String], found: Option<&str>| {
+        found
+            .and_then(|f| list.iter().position(|n| n == f))
+            .unwrap_or(list.len())
+    };
+    let mut taken: std::collections::BTreeSet<(&str, &Target, &str)> = Default::default();
+    let mut runs: Plan<'a> = Default::default();
+    for test in sorted {
+        let Some(target) = &test.target else { continue };
+        // A libtest name of a target is named in the run of the pair of its first test only.
+        if !taken.insert((test.package.as_str(), target, test.libtest.as_str())) {
+            continue;
+        }
+        let level = index(&kinds.levels, level_of(&kinds.level_rules, test));
+        let technique = index(&kinds.techniques, level_of(&kinds.technique_rules, test));
+        runs.entry((level, technique, test.package.as_str(), target))
+            .or_default()
+            .push(test);
+    }
+    runs
+}
+
+fn run_targets<'a>(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    cargo: &std::path::Path,
+    lock: &Option<crate::cargo::CargoLock>,
+    kinds: &test_kinds::Kinds,
+    tests: &'a [FoundTest],
+    deadline: std::time::Instant,
+) -> Result<Runs<'a>, Fail> {
+    let mut times = Vec::new();
+    let mut failed = Vec::new();
+    let mut not_run = Vec::new();
+    let mut exits = Vec::new();
+    let runs = plan(kinds, tests);
+    let keys: Vec<(usize, usize)> = runs.keys().map(|k| (k.0, k.1)).collect();
+    let mut limit = None;
+    let mut pending = Vec::new();
+    for (at, ((level, technique, package, target), mut members)) in runs.into_iter().enumerate() {
+        members.sort_by(|a, b| a.libtest.cmp(&b.libtest));
+        let shown = |list: &[String], at: usize, none: &str| {
+            list.get(at).map_or(none.to_string(), |n| n.clone())
+        };
+        let label = match target {
+            Target::Lib => "lib".to_string(),
+            Target::Bin(name) => format!("bin {name}"),
+            Target::Test(name) => format!("test {name}"),
+        };
+        let place = format!(
+            "{} {} {label}",
+            shown(&kinds.levels, level, "no-level"),
+            shown(&kinds.techniques, technique, "no-technique"),
+        );
+        if std::time::Instant::now() >= deadline {
+            limit = Some(format!("the run of {place}"));
+            pending = keys[at..].to_vec();
+            break;
+        }
+        let names: Vec<&str> = members.iter().map(|t| t.libtest.as_str()).collect();
+        let mut cmd = std::process::Command::new(cargo);
+        cmd.args(["test", "--locked"]).current_dir(top);
+        if let Some(jobs) = check.jobs {
+            cmd.arg("-j").arg(jobs.to_string());
+        }
+        cmd.args(["-p", package]);
+        match target {
+            Target::Lib => cmd.arg("--lib"),
+            Target::Bin(name) => cmd.arg("--bin").arg(name),
+            Target::Test(name) => cmd.arg("--test").arg(name),
+        };
+        cmd.arg("--");
+        if let Some(threads) = check.test_threads {
+            cmd.arg(format!("--test-threads={threads}"));
+        }
+        cmd.arg("--exact").args(&names);
+        if lock.is_some() {
+            cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let started = std::time::Instant::now();
+        let mut child = spawn_in_group(&mut cmd)?;
+        let mut pipe = child.stdout.take().expect("piped");
+        let reader = std::thread::spawn(move || {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            bytes
+        });
+        let status = wait_or_kill(&mut child, deadline);
+        let bytes = reader.join().unwrap_or_default();
+        let Some(status) = status else {
+            limit = Some(format!("the run of {place}"));
+            pending = keys[at..].to_vec();
+            break;
+        };
+        let wall = started.elapsed().as_secs_f64();
+        let output = std::process::Output {
+            status,
+            stdout: bytes,
+            stderr: Vec::new(),
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let seconds = finished_in(&stdout).unwrap_or(wall);
+        times.push((level, technique, seconds));
+        // The tests with a `FAILED` line failed; in a run that exits non-zero so did each test with no
+        // line at all.
+        let exited_ok = output.status.success();
+        let (reported, failed_names, ignored_names) = test_lines(&stdout);
+        for test in &members {
+            let name = test.libtest.as_str();
+            if failed_names.contains(name) || (!exited_ok && !reported.contains(name)) {
+                failed.push((level, technique, *test));
+            } else if ignored_names.contains(name) || (exited_ok && !reported.contains(name)) {
+                // Ignored, or not reported by a run that exits 0: not run, which is no failure.
+                not_run.push((level, technique));
+            }
+        }
+        if !exited_ok {
+            let code = output
+                .status
+                .code()
+                .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
+            exits.push(format!("pyramid: the run of {place} exited {code}"));
+        }
+    }
+    Ok(Runs {
+        times,
+        failed,
+        not_run,
+        exits,
+        limit,
+        pending,
+        unfound: None,
+        unfound_failed: 0,
+    })
+}
+
+/// The libtest lines `test <name> ... <status>` of `output`: the names that have such a line, and those
+/// whose status is `FAILED`. Any other line, whatever words it holds, is no such line, and the captured
+/// output of failing tests is left out.
+fn test_lines(
+    output: &str,
+) -> (
+    std::collections::BTreeSet<&str>,
+    std::collections::BTreeSet<&str>,
+    std::collections::BTreeSet<&str>,
+) {
+    let mut reported = std::collections::BTreeSet::new();
+    let mut failed = std::collections::BTreeSet::new();
+    let mut ignored = std::collections::BTreeSet::new();
+    for line in stapel_core::runner::own_lines(output) {
+        let Some(rest) = line.strip_prefix("test ") else {
+            continue;
+        };
+        let Some((name, status)) = rest.split_once(" ... ") else {
+            continue;
+        };
+        // libtest prints `<name> - should panic` for a `#[should_panic]` test.
+        let name = name.strip_suffix(" - should panic").unwrap_or(name);
+        reported.insert(name);
+        if status.trim_end() == "FAILED" {
+            failed.insert(name);
+        }
+        // `ignored` may carry a reason: `ignored, reason`.
+        let status = status.trim_end();
+        if status == "ignored" || status.starts_with("ignored, ") {
+            ignored.insert(name);
+        }
+    }
+    (reported, failed, ignored)
+}
+
+/// What the runs of `run_targets` found.
+struct Runs<'a> {
+    /// The time of each run with the indexes of its pair.
+    times: Vec<(usize, usize, f64)>,
+    /// Each failed test with the indexes of its pair.
+    failed: Vec<(usize, usize, &'a FoundTest)>,
+    /// The pair of each test that was not run (ignored, or not reported by a run that exits 0).
+    not_run: Vec<(usize, usize)>,
+    /// The line for each run that exited non-zero.
+    exits: Vec<String>,
+    /// Where the time limit stopped the work (`the build`, `the run of <place>`), none when it did not.
+    limit: Option<String>,
+    /// The pairs of the runs that did not finish or did not start.
+    pending: Vec<(usize, usize)>,
+    /// Under junit: the count and summed time of the test cases of the report that no found test matches.
+    unfound: Option<(usize, f64)>,
+    /// Under junit: how many test cases of the report have a `failure` or `error` element.
+    unfound_failed: usize,
+}
+
+/// The run of a junit project (STP-53): the old report is removed, the command of `[check] command` runs
+/// once with the word `{file}` left out, and each test case of the report is counted as unfound with its
+/// `time` (a junit test has no kind yet).
+fn run_junit<'a>(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    lock: &Option<crate::cargo::CargoLock>,
+    deadline: std::time::Instant,
+) -> Result<Runs<'a>, Fail> {
+    let (Some(command), Some(report)) = (check.command.as_deref(), check.report.as_deref()) else {
+        return Err(Fail::refused(
+            "pyramid: [check] command and report are needed for the junit runner",
+        ));
+    };
+    let mut runs = Runs {
+        times: Vec::new(),
+        failed: Vec::new(),
+        not_run: Vec::new(),
+        exits: Vec::new(),
+        limit: None,
+        pending: Vec::new(),
+        unfound: Some((0, 0.0)),
+        unfound_failed: 0,
+    };
+    let path = top.join(report);
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Fail::failed(format!("pyramid: {report}: {e}"))),
+    }
+    let words: Vec<&str> = command
+        .split(' ')
+        .filter(|w| !w.is_empty() && *w != "{file}")
+        .collect();
+    let Some((program, rest)) = words.split_first() else {
+        return Err(Fail::refused("pyramid: check.command is empty"));
+    };
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(rest)
+        .current_dir(top)
+        .env("JEST_JUNIT_REPORT_TEST_SUITE_ERRORS", "true");
+    if lock.is_some() {
+        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+    }
+    let to_stderr = crate::out::stderr_duplicate()
+        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
+    let to_stderr_too = to_stderr
+        .try_clone()
+        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(to_stderr))
+        .stderr(std::process::Stdio::from(to_stderr_too));
+    let mut child = {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0)
+            .spawn()
+            .map_err(|e| Fail::refused(format!("pyramid: the command did not start: {e}")))?
+    };
+    let Some(status) = wait_or_kill(&mut child, deadline) else {
+        runs.limit = Some("the junit run".to_string());
+        return Ok(runs);
+    };
+    let suites = match std::fs::read(&path) {
+        Ok(bytes) => stapel_core::junit::read_report(&bytes)
+            .map_err(|e| format!("pyramid: the report {report}: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("pyramid: {report}: no report"))
+        }
+        Err(e) => Err(format!("pyramid: the report {report}: {e}")),
+    };
+    let has_failure = suites.as_ref().is_ok_and(|suites| {
+        suites
+            .iter()
+            .flat_map(|s| s.cases.iter())
+            .any(|c| c.outcome == stapel_core::junit::Outcome::Failed)
+    });
+    if !status.success() && !has_failure {
+        let code = status
+            .code()
+            .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
+        runs.exits
+            .push(format!("pyramid: the junit command exited {code}"));
+    }
+    match suites {
+        Ok(suites) => {
+            let mut count = 0;
+            let mut sum = 0.0;
+            let mut failed = 0;
+            for case in suites.iter().flat_map(|s| s.cases.iter()) {
+                count += 1;
+                sum += case.time;
+                if case.outcome == stapel_core::junit::Outcome::Failed {
+                    failed += 1;
+                }
+            }
+            runs.unfound = Some((count, sum));
+            runs.unfound_failed = failed;
+        }
+        Err(e) => runs.exits.push(e),
+    }
+    Ok(runs)
+}
+
+/// The seconds of the last libtest line `test result: … finished in <x>s` of `output`, with the captured
+/// output of failing tests left out; none when it has no such line.
+fn finished_in(output: &str) -> Option<f64> {
+    stapel_core::runner::own_lines(output)
+        .filter(|l| l.starts_with("test result:"))
+        .filter_map(|line| {
+            let (_, tail) = line.rsplit_once("finished in ")?;
+            tail.trim().strip_suffix('s')?.parse::<f64>().ok()
+        })
+        .last()
+}
+
+/// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
+/// are built first (STP-53).
+pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
+    let mut runs = None;
+    let mut limit_secs = 0;
+    if time {
+        let check = check_settings(&top)?;
+        if check.runner == "junit" {
+            // One slot for the command; no cargo runs.
+            let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+            runs = Some(run_junit(&top, &check, &lock, deadline)?);
+        } else {
+            let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
+                .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+            // One slot for the build and all runs.
+            let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+            // The time limit counts from here, so the wait for the slot is outside it.
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+            runs = Some(if build(&top, &check, &cargo, &lock, deadline)? {
+                run_targets(&top, &check, &cargo, &lock, &kinds, &tests, deadline)?
+            } else {
+                Runs {
+                    times: Vec::new(),
+                    failed: Vec::new(),
+                    not_run: Vec::new(),
+                    exits: Vec::new(),
+                    limit: Some("the build".to_string()),
+                    pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
+                    unfound: None,
+                    unfound_failed: 0,
+                }
+            });
+        }
+        limit_secs = check.timeout_secs;
+    }
+    let times: &[(usize, usize, f64)] = runs.as_ref().map_or(&[], |r| &r.times);
+    // The text after a count: the summed time of the runs of the kind and the count of its failed tests,
+    // with `--time`.
+    let spent = |pick: &dyn Fn(&(usize, usize)) -> bool| -> String {
+        if time {
+            let sum = times
+                .iter()
+                .filter(|t| pick(&(t.0, t.1)))
+                .fold(0.0_f64, |acc, t| acc + t.2);
+            let count = runs
+                .as_ref()
+                .map_or(0, |r| r.failed.iter().filter(|f| pick(&(f.0, f.1))).count());
+            let open = runs
+                .as_ref()
+                .is_some_and(|r| r.pending.iter().any(|p| pick(p)));
+            let skipped = runs
+                .as_ref()
+                .map_or(0, |r| r.not_run.iter().filter(|p| pick(p)).count());
+            let tail = if open { " incomplete" } else { "" };
+            let mut text = format!(" {sum:.1}s");
+            if count > 0 {
+                text.push_str(&format!(" failed {count}"));
+            }
+            if skipped > 0 {
+                text.push_str(&format!(" not-run {skipped}"));
+            }
+            text.push_str(tail);
+            text
+        } else {
+            String::new()
+        }
+    };
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -62,29 +556,75 @@ pub fn run(list: bool) -> Result<(), Fail> {
             );
         }
     }
-    for level in &kinds.levels {
+    for (at, level) in kinds.levels.iter().enumerate() {
         let count = levelled
             .iter()
             .filter(|(_, l, _)| *l == Some(level.as_str()))
             .count();
-        say!("level {level} {count}");
+        say!("level {level} {count}{}", spent(&|t| t.0 == at));
     }
-    for technique in &kinds.techniques {
+    for (at, technique) in kinds.techniques.iter().enumerate() {
         let count = levelled
             .iter()
             .filter(|(_, _, t)| *t == Some(technique.as_str()))
             .count();
-        say!("technique {technique} {count}");
+        say!("technique {technique} {count}{}", spent(&|t| t.1 == at));
     }
     let unlevelled: Vec<&FoundTest> = levelled
         .iter()
         .filter(|(_, l, _)| l.is_none())
         .map(|(test, _, _)| *test)
         .collect();
-    say!("no-level {}", unlevelled.len());
-    say!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
+    say!(
+        "no-level {}{}",
+        unlevelled.len(),
+        spent(&|t| t.0 == kinds.levels.len())
+    );
+    say!(
+        "no-technique {}{}",
+        levelled.iter().filter(|(_, _, t)| t.is_none()).count(),
+        spent(&|t| t.1 == kinds.techniques.len())
+    );
+    if let Some(((count, sum), failed)) = runs
+        .as_ref()
+        .and_then(|r| r.unfound.map(|u| (u, r.unfound_failed)))
+    {
+        let tail = if failed > 0 {
+            format!(" failed {failed}")
+        } else {
+            String::new()
+        };
+        let open = if runs.as_ref().is_some_and(|r| r.limit.is_some()) {
+            " incomplete"
+        } else {
+            ""
+        };
+        say!("unfound {count} {sum:.1}s{tail}{open}");
+    }
     for test in unlevelled {
         say!("unlevelled {}:{} {}", test.path, test.line, test.name);
+    }
+    if let Some(runs) = &runs {
+        for (_, _, test) in &runs.failed {
+            warn!("failed: {}:{} {}", test.path, test.line, test.libtest);
+        }
+        for line in &runs.exits {
+            warn!("stapel: {line}");
+        }
+        if let Some(place) = &runs.limit {
+            warn!("stapel: pyramid: time limit of {limit_secs} s reached in {place}");
+        }
+        if !runs.failed.is_empty()
+            || !runs.exits.is_empty()
+            || runs.limit.is_some()
+            || runs.unfound_failed > 0
+        {
+            return Err(Fail::failed(format!(
+                "pyramid: {} tests failed, {} runs failed",
+                runs.failed.len() + runs.unfound_failed,
+                runs.exits.len()
+            )));
+        }
     }
     Ok(())
 }

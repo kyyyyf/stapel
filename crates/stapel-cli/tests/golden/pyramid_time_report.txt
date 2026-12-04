@@ -1,0 +1,11 @@
+level unit 1 <t>
+level component 0 <t>
+level library-api 1 <t>
+level system 1 <t>
+level e2e 0 <t>
+technique example 2 <t>
+technique golden 1 <t>
+technique property-based 1 <t>
+no-level 1 <t>
+no-technique 0 <t>
+unlevelled tests/gold.rs:2 gold

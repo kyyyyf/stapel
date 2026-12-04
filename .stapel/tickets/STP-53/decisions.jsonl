@@ -1,0 +1,16 @@
+{"v":1,"id":"d-8b4a35d06409","at":"2026-12-04T11:51:12Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:453723c7924bc203e21e0f8a32e6c1061d263a1aa77b8d8c251d5b050173b6ae","via":"grant"}
+{"v":1,"id":"d-0aa6a0fdda71","at":"2026-12-04T11:51:12Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:ae4bbd2a99fb191f1a9fc18ca5d3d1c9f3de08333e89cf28eb8b11ac34dd9137","via":"grant"}
+{"v":1,"id":"d-c31aa98b6aa9","at":"2026-12-04T11:51:12Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:fb5cb4b21ab9d58825334387964c415f29f882a4a4f2c0a1c248b1b94101e016","via":"grant"}
+{"v":1,"id":"d-7df30d5f831a","at":"2026-12-04T11:51:12Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:aeb0d0d8e13c90136a6364af108b4c2ceb370e87ec46aa3a1c21dd7c4d579631","via":"grant"}
+{"v":1,"id":"d-3c85135c84f6","at":"2026-12-04T11:51:12Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:f23eeb5d6be0046b917e1b2c05759c3d5d8d4a3e9619b82c56f73f5f7541e52d","via":"grant"}
+{"v":1,"id":"d-26a3f896e93a","at":"2026-12-04T17:48:04Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:85464c274474c49c94856a9a68fd7c5c030fa8a5784ec72b8f0739671f9c1f7f","via":"grant"}
+{"v":1,"id":"d-4ecb293535c4","at":"2026-12-04T17:48:04Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:aeb0d0d8e13c90136a6364af108b4c2ceb370e87ec46aa3a1c21dd7c4d579631","via":"grant"}
+{"v":1,"id":"d-37e6699eed70","at":"2026-12-04T17:48:04Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:f23eeb5d6be0046b917e1b2c05759c3d5d8d4a3e9619b82c56f73f5f7541e52d","via":"grant"}
+{"v":1,"id":"d-e335998425f7","at":"2026-12-04T18:07:34Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:74ccf43677e8c6a4c9bdc3664c915621f4b4881f2762c79f72e889a50e3e8652","via":"grant"}
+{"v":1,"id":"d-71f0f6d20c15","at":"2026-12-04T18:07:34Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:46648aef0a63c50c24bce49ec20dd3cdfdce8f2d3cffb85dd2384b24ff5f92de","via":"grant"}
+{"v":1,"id":"d-7969dd455c0b","at":"2026-12-04T18:07:34Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:aeb0d0d8e13c90136a6364af108b4c2ceb370e87ec46aa3a1c21dd7c4d579631","via":"grant"}
+{"v":1,"id":"d-a90eb5301a02","at":"2026-12-04T18:07:34Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:46a329d00b15c6fd0e809ec4c2e4f4d2170418ae360750aaa9c2d0f8dc371fb7","via":"grant"}
+{"v":1,"id":"d-784a6efc16c3","at":"2026-12-04T18:39:05Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:7dd4c93da89a16a56f972a28b8ceb4c0f09b4fc9447bf3096e82cc9a01c621eb","via":"grant"}
+{"v":1,"id":"d-e27ebc86694f","at":"2026-12-04T18:39:05Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:aeb0d0d8e13c90136a6364af108b4c2ceb370e87ec46aa3a1c21dd7c4d579631","via":"grant"}
+{"v":1,"id":"d-ebfa73407c2d","at":"2026-12-04T18:39:05Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:1c6139123c0f652d438cc60124b02d9e7cf42497d509c9184f725219cca926d1","via":"grant"}
+{"v":1,"id":"d-e57288e315fe","at":"2026-12-04T19:13:05Z","by":"kyyyyf","action":"close","reason":"stapel pyramid --time prints the run time of each level and technique for cargo and the unfound time for junit, every criterion is proved by a passing check and no HIGH or MEDIUM finding is open."}
