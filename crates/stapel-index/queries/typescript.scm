@@ -46,9 +46,66 @@
 ]))
 (program (module name: [(identifier) (nested_identifier)] @name) @namespace)
 (class name: (type_identifier) @name) @class
-(class_body (method_definition name: (property_identifier) @name) @method)
-(class_body (abstract_method_signature name: (property_identifier) @name) @method)
-(interface_body (method_signature name: (property_identifier) @name) @method)
+(program [
+  (class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (abstract_class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (interface_declaration body: (interface_body (method_signature name: (property_identifier) @name) @method))
+])
+(program (export_statement declaration: [
+  (class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (abstract_class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (interface_declaration body: (interface_body (method_signature name: (property_identifier) @name) @method))
+]))
+(program (ambient_declaration [
+  (class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (abstract_class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (interface_declaration body: (interface_body (method_signature name: (property_identifier) @name) @method))
+]))
+(program (export_statement declaration: (ambient_declaration [
+  (class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (abstract_class_declaration body: (class_body [
+    (method_definition name: (property_identifier) @name) @method
+    (method_signature name: (property_identifier) @name) @method
+    (abstract_method_signature name: (property_identifier) @name) @method
+  ]))
+  (interface_declaration body: (interface_body (method_signature name: (property_identifier) @name) @method))
+])))
+(program (ambient_declaration [
+  (lexical_declaration (variable_declarator name: (identifier) @name) @variable)
+  (variable_declaration (variable_declarator name: (identifier) @name) @variable)
+]))
+(program (export_statement declaration: (ambient_declaration [
+  (lexical_declaration (variable_declarator name: (identifier) @name) @variable)
+  (variable_declaration (variable_declarator name: (identifier) @name) @variable)
+])))
 (program (lexical_declaration (variable_declarator name: (identifier) @name) @variable))
 (program (variable_declaration (variable_declarator name: (identifier) @name) @variable))
 (program (export_statement declaration: (lexical_declaration (variable_declarator name: (identifier) @name) @variable)))
