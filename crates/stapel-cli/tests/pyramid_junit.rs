@@ -526,3 +526,121 @@ fn report_cases() {
         "no unfound line is printed: {stdout}"
     );
 }
+
+#[test]
+fn each_templates() {
+    /// The lines before the `level` lines of `pyramid --list`, and the whole output, of a junit fixture
+    /// with the stored `files` and the report of the cases `names`.
+    fn listed(files: &[(&str, &str)], names: &[&str]) -> (Vec<String>, String) {
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let repo = stapel_repo();
+        let dir = repo.path();
+        let toml = dir.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&toml).unwrap();
+        text.push_str(
+            "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+        );
+        std::fs::write(&toml, text).unwrap();
+        for (file, body) in files {
+            write(dir, file, body);
+            git_in(dir, &["add", file]);
+        }
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let mut report = String::from("<?xml version=\"1.0\"?>\n<testsuites><testsuite name=\"s\">\n");
+        for name in names {
+            report.push_str(&format!("<testcase classname=\"c\" name=\"{name}\" time=\"0.1\"/>\n"));
+        }
+        report.push_str("</testsuite></testsuites>\n");
+        write(dir, "junit.xml", &report);
+        let out = stapel(dir)
+            .args(["pyramid", "--list"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let at = stdout
+            .find("level ")
+            .unwrap_or_else(|| panic!("no level line in: {stdout}"));
+        (stdout[..at].lines().map(str::to_string).collect(), stdout)
+    }
+    let count = |lines: &[String], needle: &str| lines.iter().filter(|l| l.contains(needle)).count();
+
+    // AC-9: three cases for the first template, none for the second.
+    let (lines, stdout) = listed(
+        &[(
+            "a.test.ts",
+            "test.each([[1, 2], [2, 3], [3, 4]])('adds %i and %i', () => {});\n\
+             it.each([1])('unused %s', () => {});\n",
+        )],
+        &["adds 1 and 2", "adds 2 and 3", "adds 3 and 4"],
+    );
+    assert_eq!(count(&lines, "a.test.ts:1 "), 3, "{stdout}");
+    assert_eq!(count(&lines, "a.test.ts:2 "), 1, "{stdout}");
+    assert_eq!(lines.len(), 4, "{stdout}");
+    assert!(stdout.contains("level unit 4"), "{stdout}");
+
+    // A plain test of equal name goes before a template; of two templates the first matches.
+    let (lines, stdout) = listed(
+        &[(
+            "a.test.ts",
+            "it('adds 1 and 2', () => {});\n\
+             it.each([1])('adds %i and %i', () => {});\n\
+             it.each([1])('adds %i and %i', () => {});\n",
+        )],
+        &["adds 1 and 2", "adds 5 and 6", "adds 7 and 8"],
+    );
+    assert_eq!(count(&lines, "a.test.ts:1 "), 1, "{stdout}");
+    assert_eq!(count(&lines, "a.test.ts:2 "), 2, "{stdout}");
+    assert_eq!(count(&lines, "a.test.ts:3 "), 1, "{stdout}");
+    assert_eq!(lines.len(), 4, "{stdout}");
+    assert!(!stdout.contains("-:-"), "{stdout}");
+
+    // `describe.each` makes its tests template tests.
+    let (lines, stdout) = listed(
+        &[(
+            "a.test.ts",
+            "describe.each([1, 2])('%s', () => {\n  it('works', () => {});\n});\n",
+        )],
+        &["1 works", "2 works"],
+    );
+    assert_eq!(count(&lines, "a.test.ts:2 "), 2, "{stdout}");
+    assert_eq!(lines.len(), 2, "{stdout}");
+
+    // `$a`, `$a.b`, `${a}` and `%%` in titles.
+    let (lines, stdout) = listed(
+        &[(
+            "a.test.ts",
+            "it.each([1])('hi $a', () => {});\n\
+             it.each([1])('v $a.b', () => {});\n\
+             it.each([1])(`t ${a}`, () => {});\n\
+             it.each([1])('100%% of %s', () => {});\n",
+        )],
+        &["hi 1", "v x", "t y", "100% of 5"],
+    );
+    for line in 1..=4 {
+        assert_eq!(count(&lines, &format!("a.test.ts:{line} ")), 1, "{stdout}");
+    }
+    assert_eq!(lines.len(), 4, "{stdout}");
+    assert!(!stdout.contains("-:-"), "{stdout}");
+
+    // 30 wildcards against a long name with no match end with no match.
+    let title = "%s".repeat(30) + "b";
+    let long = "a".repeat(5000);
+    let (lines, stdout) = listed(
+        &[("a.test.ts", &format!("it.each([1])('{title}', () => {{}});\n"))],
+        &[&long],
+    );
+    assert_eq!(count(&lines, "a.test.ts:1 "), 1, "{stdout}");
+    assert_eq!(count(&lines, "-:- "), 1, "{stdout}");
+    assert_eq!(lines.len(), 2, "{stdout}");
+}
