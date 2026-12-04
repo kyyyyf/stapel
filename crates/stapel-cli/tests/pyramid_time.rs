@@ -59,7 +59,9 @@ fn write(dir: &Path, rel: &str, text: &str) {
 /// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. In a run, the first
 /// name after `--exact` is its marker: the file `folder/out-<marker>` is printed on stdout, and the file
 /// `folder/sleep-<marker>` makes the run take 1 s, and the file `folder/exit-<marker>` makes the run exit
-/// with the code it holds after its output. Returns its path.
+/// with the code it holds after its output. While the file `folder/long-build` exists the build sleeps 15 s,
+/// and while `folder/long-run` exists each run sleeps 15 s, then each logs a line starting with `late`; a
+/// stand-in that was killed logs none. Returns its path.
 fn standin(folder: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(folder).unwrap();
@@ -68,6 +70,7 @@ fn standin(folder: &Path) -> PathBuf {
          echo \"$*\" >> '{d}/log'\n\
          case \" $* \" in\n\
          \x20 *\" --no-run \"*)\n\
+         \x20   if [ -e '{d}/long-build' ]; then sleep 15; echo late-build >> '{d}/log'; fi\n\
          \x20   if [ -e '{d}/fail-build' ]; then echo 'error: could not compile pkg' >&2; exit 101; fi ;;\n\
          esac\n\
          N=; S=0\n\
@@ -77,6 +80,7 @@ fn standin(folder: &Path) -> PathBuf {
          done\n\
          if [ -n \"$N\" ]; then\n\
          \x20 if [ -e '{d}/sleep-'\"$N\" ]; then sleep 1; fi\n\
+         \x20 if [ -e '{d}/long-run' ]; then sleep 15; echo \"late-run $N\" >> '{d}/log'; fi\n\
          \x20 if [ -e '{d}/out-'\"$N\" ]; then cat '{d}/out-'\"$N\"; fi\n\
          \x20 if [ -e '{d}/exit-'\"$N\" ]; then exit \"$(cat '{d}/exit-'\"$N\")\"; fi\n\
          fi\n\
@@ -585,4 +589,82 @@ fn failed_tests() {
         .collect();
     assert_eq!(named.len(), 1, "stderr: {stderr}");
     assert!(named[0].ends_with(" exited 101"), "stderr: {stderr}");
+}
+
+#[test]
+fn time_limit() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    assert!(text.contains("timeout_secs = 3600"));
+    std::fs::write(&toml, text.replace("timeout_secs = 3600", "timeout_secs = 10")).unwrap();
+    let run = || -> (String, String, std::time::Duration) {
+        let started = std::time::Instant::now();
+        let out = stapel(dir)
+            .args(["pyramid", "--time"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(1);
+        (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+            started.elapsed(),
+        )
+    };
+    // Each kind with a count has a run that did not finish or did not start: ` incomplete`.
+    let all_incomplete = |stdout: &str| {
+        let mut seen = 0;
+        for line in stdout
+            .lines()
+            .filter(|l| l.starts_with("level ") || l.starts_with("technique "))
+        {
+            let count = line.split(' ').nth(2).unwrap();
+            assert_eq!(line.ends_with(" incomplete"), count != "0", "line: {line}");
+            seen += 1;
+        }
+        assert!(seen > 0, "stdout: {stdout}");
+    };
+
+    // The first run sleeps 15 s: stopped at 10 s, no further run.
+    write(folder, "long-run", "");
+    let (stdout, stderr, took) = run();
+    assert!(took < std::time::Duration::from_secs(14), "took {took:?}");
+    all_incomplete(&stdout);
+    let lines: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.starts_with("stapel: pyramid: time limit of "))
+        .collect();
+    assert_eq!(
+        lines,
+        ["stapel: pyramid: time limit of 10 s reached in the run of unit example lib"],
+        "stderr: {stderr}"
+    );
+    let log = log_lines(folder);
+    assert_eq!(log.len(), 2, "the build and one run: {log:?}");
+    assert!(log[0].contains("--no-run") && log[1].contains("--lib"), "{log:?}");
+
+    // The build sleeps 15 s: stopped, no run at all.
+    std::fs::remove_file(folder.join("long-run")).unwrap();
+    std::fs::remove_file(folder.join("log")).unwrap();
+    write(folder, "long-build", "");
+    let (stdout, stderr, took) = run();
+    assert!(took < std::time::Duration::from_secs(14), "took {took:?}");
+    all_incomplete(&stdout);
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l == "stapel: pyramid: time limit of 10 s reached in the build"),
+        "stderr: {stderr}"
+    );
+    let log = log_lines(folder);
+    assert_eq!(log.len(), 1, "the build only: {log:?}");
+
+    // The stand-ins were killed: after their sleep ended, none logged a later line.
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    let log = log_lines(folder);
+    assert!(!log.iter().any(|l| l.starts_with("late")), "log: {log:?}");
 }
