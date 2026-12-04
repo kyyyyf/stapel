@@ -905,6 +905,15 @@ fn not_indexed_fail(given: &str) -> Fail {
     ))
 }
 
+/// A refusal with the library line after it while a library failed: the refusal holds both, its own line
+/// first, and exits 2.
+fn with_library_line(built: &Built, fail: Fail) -> Fail {
+    match built.library_failure() {
+        Err(refusal) => Fail::refused(format!("{}\nstapel: {}", fail.message, refusal.message)),
+        Ok(()) => fail,
+    }
+}
+
 /// The `unit` lines of the file `rel`: its inline test modules and the module files of its test modules.
 fn unit_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
     let mut lines: Vec<(String, Option<u64>, u8)> = Vec::new();
@@ -1038,20 +1047,10 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
     // A PATH no adapter owns, in a set where another PATH got an answer or none because of a failed
     // library, is not indexed; alone it is dropped as before.
     if let Some(one) = unowned.first() {
-        if skipped || !set.is_empty() {
-            not_indexed.get_or_insert_with(|| not_indexed_fail(one));
-        } else {
-            skipped = true;
-        }
+        not_indexed.get_or_insert_with(|| not_indexed_fail(one));
     }
     if let Some(fail) = not_indexed {
-        // With a library line to print, the refusal holds both, the not-indexed line first.
-        return Err(match built.library_failure() {
-            Err(refusal) if skipped => {
-                Fail::refused(format!("{}\nstapel: {}", fail.message, refusal.message))
-            }
-            _ => fail,
-        });
+        return Err(with_library_line(built, fail));
     }
     if skipped && set.is_empty() {
         if json {
@@ -1143,14 +1142,17 @@ pub fn tests(given: &str, json: bool) -> Result<(), Fail> {
 }
 
 fn tests_answer(top: &Path, built: &Built, given: &str, json: bool) -> Result<(), Fail> {
-    let not_indexed = || not_indexed_fail(given);
+    let not_indexed = || with_library_line(built, not_indexed_fail(given));
     let rel = top_relative(top, given).ok_or_else(not_indexed)?;
     if built.skipped_for_library(&rel) {
-        // A file of a failed library gets no answer.
-        if json {
-            say!("[]");
+        if built.owned_by_failed(&rel) == Some(true) {
+            // A file of a failed library gets no answer.
+            if json {
+                say!("[]");
+            }
+            return built.library_failure();
         }
-        return built.library_failure();
+        return Err(not_indexed());
     }
     if !built.stored.contains_key(&rel) {
         return Err(not_indexed());
