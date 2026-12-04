@@ -446,6 +446,7 @@ Findings:
 | code-review | 3 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 1, no-change 5, patch 4 |
 | code-review | 4 | drift, external, reviewer | 0 | 2 | 5 | 0 | no-change 2, patch 5 |
 | code-review | 5 | reviewer | 0 | 0 | 3 | 0 | no-change 2, patch 1 |
+| code-review | merge:68417807 | drift, external, reviewer | 0 | 0 | 7 | 0 | defer 2, no-change 5 |
 | dependency | STP-51:104daa17:880a0508 | depends | 0 | 1 | 0 | 0 | patch 1 |
 | dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
 
@@ -477,4 +478,6 @@ Choices for the person to overrule (agent, during the build and review):
   `typescript` library is not a state `grammar build` makes (CR1-4, XR1-7).
 
 Deferred, for the person: SR1-21 (generated `.js` bundles parsed as sources), SR1-22 (a tsconfig with only
-`extends`), DR3-2 (a tracked `tsconfig.json` deleted in the working tree lets the one above give aliases).
+`extends`), DR3-2 (a tracked `tsconfig.json` deleted in the working tree lets the one above give aliases); DRM-1 and
+XRM-1 (the STP-51 External states row and the `compiled_tests` doc comment still say any failed library
+refuses `stapel pyramid`; only `rust` does).
