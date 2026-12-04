@@ -840,3 +840,67 @@ fn takes_a_cargo_slot() {
     let log = log_lines(&folder);
     assert!(log[0].contains("--no-run"), "log: {log:?}");
 }
+
+#[test]
+fn junit_times() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // The `[check]` of the fixture becomes a junit one whose command is a shell script: it fails when
+    // the old report is still there or when it gets an argument, and it logs the slot mark it sees.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let text = text
+        .replace(
+            "runner = \"cargo\"",
+            "runner = \"junit\"\ncommand = \"sh run.sh {file}\"\nreport = \"junit.xml\"",
+        )
+        .replace(&format!("cargo = \"{}\"\n", cargo.display()), "");
+    assert!(!text.contains(&cargo.display().to_string()));
+    std::fs::write(&toml, text).unwrap();
+    write(
+        dir,
+        "run.sh",
+        "[ ! -e junit.xml ] || exit 7\n\
+         [ \"$#\" = 0 ] || exit 8\n\
+         echo \"run $STAPEL_CARGO_LOCK_HELD\" >> ran.log\n\
+         printf '<testsuites><testsuite name=\"s\">\\n\
+         <testcase classname=\"c\" name=\"a\" time=\"0.5\"/>\\n\
+         <testcase classname=\"c\" name=\"b\" time=\"1.3\"/>\\n\
+         </testsuite></testsuites>\\n' > junit.xml\n",
+    );
+    write(
+        dir,
+        "junit.xml",
+        "<testsuites><testsuite name=\"old\"><testcase classname=\"c\" name=\"old\" time=\"9.0\"/></testsuite></testsuites>\n",
+    );
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+
+    // No cargo ran; the command ran once, under a slot, and the old report is gone.
+    assert_eq!(log_lines(folder), Vec::<String>::new());
+    let ran = std::fs::read_to_string(dir.join("ran.log")).unwrap();
+    let ran: Vec<&str> = ran.lines().collect();
+    assert_eq!(ran.len(), 1, "ran: {ran:?}");
+    assert!(ran[0].len() > "run ".len(), "no slot mark: {ran:?}");
+
+    // Every level and technique has the time 0, the test cases are all unfound.
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("no-technique "))
+        .unwrap_or_else(|| panic!("no no-technique line in: {stdout}"));
+    assert_eq!(lines[at + 1], "unfound 2 1.8s", "stdout: {stdout}");
+    for line in lines.iter().filter(|l| {
+        l.starts_with("level ") || l.starts_with("technique ") || l.starts_with("no-")
+    }) {
+        assert!(line.ends_with(" 0.0s"), "line {line:?} in: {stdout}");
+    }
+    assert!(!stdout.contains("9.0s"), "old report read: {stdout}");
+}
