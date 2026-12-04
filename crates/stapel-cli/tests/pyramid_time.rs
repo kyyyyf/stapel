@@ -56,7 +56,9 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// The `[check] cargo` stand-in in `folder`: it appends its arguments to `folder/log`; while the file
-/// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. Returns its path.
+/// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. In a run, the first
+/// name after `--exact` is its marker: the file `folder/out-<marker>` is printed on stdout, and the file
+/// `folder/sleep-<marker>` makes the run take 1 s. Returns its path.
 fn standin(folder: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(folder).unwrap();
@@ -67,6 +69,15 @@ fn standin(folder: &Path) -> PathBuf {
          \x20 *\" --no-run \"*)\n\
          \x20   if [ -e '{d}/fail-build' ]; then echo 'error: could not compile pkg' >&2; exit 101; fi ;;\n\
          esac\n\
+         N=; S=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then N=\"$a\"; S=0; fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ -n \"$N\" ]; then\n\
+         \x20 if [ -e '{d}/sleep-'\"$N\" ]; then sleep 1; fi\n\
+         \x20 if [ -e '{d}/out-'\"$N\" ]; then cat '{d}/out-'\"$N\"; fi\n\
+         fi\n\
          exit 0\n",
         d = folder.display()
     );
@@ -373,5 +384,110 @@ fn runs_per_pair_and_target() {
             "test --locked -p pkg --test sys -- --exact sys",
             "test --locked -p pkg --test gold -- --exact gold",
         ])
+    );
+}
+
+#[test]
+fn time_of_each_kind() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // The shipped rules: a test of `tests/api.rs` with no mention of the binary is `library-api`.
+    write(dir, RULE_FILE, &shipped_rules());
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn g() { golden(\"z\"); }\n",
+    );
+    write(dir, "tests/api.rs", "#[test]\nfn plain() {}\n");
+    std::fs::remove_file(dir.join("tests/gold.rs")).unwrap();
+    let finished = |secs: &str| -> String {
+        format!(
+            "running 1 test\ntest x ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in {secs}s\n"
+        )
+    };
+    // The pair `unit` `golden` takes 2.50 s, `unit` `example` 0.30 s, `system` `example` 1.00 s; the run
+    // of `library-api` `example` prints no `finished in` line and takes 1 s.
+    write(folder, "out-g", &finished("2.50"));
+    write(folder, "out-u", &finished("0.30"));
+    write(folder, "out-sys", &finished("1.00"));
+    write(folder, "sleep-plain", "");
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    for want in [
+        "level unit 2 2.8s",
+        "technique golden 1 2.5s",
+        "level system 1 1.0s",
+    ] {
+        assert!(lines.contains(&want), "want {want:?} in: {stdout}");
+    }
+    let example = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("technique example 3 "))
+        .unwrap_or_else(|| panic!("no example line in: {stdout}"));
+    let secs: f64 = example
+        .strip_suffix('s')
+        .and_then(|t| t.parse().ok())
+        .unwrap_or_else(|| panic!("bad time {example:?}"));
+    assert!(secs >= 2.3, "example time {example}");
+}
+
+/// `text` with each time (one or more digits, a point, one digit and `s`, as a word) replaced by `<t>`.
+fn masked(text: &str) -> String {
+    let is_time = |w: &str| -> bool {
+        let Some(body) = w.strip_suffix('s') else {
+            return false;
+        };
+        let Some((whole, frac)) = body.split_once('.') else {
+            return false;
+        };
+        !whole.is_empty()
+            && whole.bytes().all(|b| b.is_ascii_digit())
+            && frac.len() == 1
+            && frac.bytes().all(|b| b.is_ascii_digit())
+    };
+    text.lines()
+        .map(|line| {
+            line.split(' ')
+                .map(|w| if is_time(w) { "<t>" } else { w })
+                .collect::<Vec<_>>()
+                .join(" ")
+                + "\n"
+        })
+        .collect()
+}
+
+#[test]
+fn report_text() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, _cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let stdout = |args: &[&str]| -> String {
+        let out = stapel(dir)
+            .arg("pyramid")
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+    let report = golden("pyramid_time_report.txt");
+    assert_eq!(masked(&stdout(&["--time"])), report);
+
+    // With `--list` the per-test lines of STP-51 come first, unchanged.
+    let list = golden("pyramid_list.txt");
+    let per_test = &list[..list.find("level unit").unwrap()];
+    assert!(!per_test.is_empty());
+    assert_eq!(
+        masked(&stdout(&["--list", "--time"])),
+        format!("{per_test}{report}")
     );
 }
