@@ -224,6 +224,9 @@ enum Command {
         /// First print one line per test: level, technique, path:line and name.
         #[arg(long)]
         list: bool,
+        /// Run the tests of each level and technique and print the run time of each.
+        #[arg(long)]
+        time: bool,
     },
     /// Ask the code index of this working tree.
     #[command(subcommand)]
@@ -501,7 +504,7 @@ fn main() -> ExitCode {
             command: GrammarCommand::Build,
         } => return fail::finish(grammar::build()),
         Command::Index => return fail::finish(index::run()),
-        Command::Pyramid { list } => return fail::finish(pyramid::run(list)),
+        Command::Pyramid { list, time } => return fail::finish(pyramid::run(list, time)),
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))
         },

@@ -28,11 +28,80 @@ fn level_of<'a>(rules: &'a [Rule], test: &FoundTest) -> Option<&'a str> {
         .map(|rule| rule.name.as_str())
 }
 
-/// Reads the rule file, which comes before the index, and prints the counts.
-pub fn run(list: bool) -> Result<(), Fail> {
+/// The `[check]` section of the project's `stapel.toml`; the default one when the project has none.
+fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
+    let Some(root) = stapel_core::guard::stapel_root(top) else {
+        return Ok(default_check());
+    };
+    let path = root.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| Fail::failed(format!("{}: {e}", path.display())))?;
+    let config = stapel_core::config::Config::parse(&text)
+        .map_err(|e| Fail::failed(format!(".stapel/stapel.toml: {e}")))?;
+    let check = config.check.unwrap_or_else(default_check);
+    if let Some(cargo) = check.cargo.as_deref() {
+        stapel_core::config::validate_cargo(cargo, &root)
+            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+    }
+    Ok(check)
+}
+
+fn default_check() -> stapel_core::config::Check {
+    stapel_core::config::Check {
+        runner: "cargo".into(),
+        timeout_secs: 3600,
+        cargo: None,
+        command: None,
+        report: None,
+        tests: None,
+        inputs: None,
+        level: None,
+        points: None,
+        suite_exclude: None,
+        jobs: None,
+        test_threads: None,
+        progress_secs: None,
+        project: None,
+    }
+}
+
+/// The build of the tests with `--no-run` under one cargo slot; the output of cargo goes to stderr.
+fn build(top: &std::path::Path, check: &stapel_core::config::Check) -> Result<(), Fail> {
+    let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
+        .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+    let _lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+    let mut cmd = std::process::Command::new(&cargo);
+    cmd.args(["test", "--workspace", "--no-run"]).current_dir(top);
+    if let Some(jobs) = check.jobs {
+        cmd.arg("-j").arg(jobs.to_string());
+    }
+    if _lock.is_some() {
+        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+    }
+    let to_stderr = crate::out::stderr_duplicate()
+        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::from(to_stderr));
+    let status = cmd
+        .status()
+        .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Fail::failed("pyramid: the build of the tests failed"))
+    }
+}
+
+/// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
+/// are built first (STP-53).
+pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
+    if time {
+        let check = check_settings(&top)?;
+        build(&top, &check)?;
+    }
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
