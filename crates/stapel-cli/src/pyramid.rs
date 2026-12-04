@@ -345,8 +345,6 @@ fn run_junit<'a>(
     top: &std::path::Path,
     check: &stapel_core::config::Check,
     lock: &Option<crate::cargo::CargoLock>,
-    kinds: &test_kinds::Kinds,
-    tests: &'a [FoundTest],
     deadline: std::time::Instant,
 ) -> Result<Runs<'a>, Fail> {
     let (Some(command), Some(report)) = (check.command.as_deref(), check.report.as_deref()) else {
@@ -400,16 +398,8 @@ fn run_junit<'a>(
     };
     let Some(status) = wait_or_kill(&mut child, deadline) else {
         runs.limit = Some("the junit run".to_string());
-        runs.pending = plan(kinds, tests).keys().map(|k| (k.0, k.1)).collect();
         return Ok(runs);
     };
-    if !status.success() {
-        let code = status
-            .code()
-            .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
-        runs.exits
-            .push(format!("pyramid: the junit command exited {code}"));
-    }
     let suites = match std::fs::read(&path) {
         Ok(bytes) => stapel_core::junit::read_report(&bytes)
             .map_err(|e| format!("pyramid: the report {report}: {e}")),
@@ -418,6 +408,19 @@ fn run_junit<'a>(
         }
         Err(e) => Err(format!("pyramid: the report {report}: {e}")),
     };
+    let has_failure = suites.as_ref().is_ok_and(|suites| {
+        suites
+            .iter()
+            .flat_map(|s| s.cases.iter())
+            .any(|c| c.outcome == stapel_core::junit::Outcome::Failed)
+    });
+    if !status.success() && !has_failure {
+        let code = status
+            .code()
+            .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
+        runs.exits
+            .push(format!("pyramid: the junit command exited {code}"));
+    }
     match suites {
         Ok(suites) => {
             let mut count = 0;
@@ -465,7 +468,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
             let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
             let deadline =
                 std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
-            runs = Some(run_junit(&top, &check, &lock, &kinds, &tests, deadline)?);
+            runs = Some(run_junit(&top, &check, &lock, deadline)?);
         } else {
             let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
                 .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
@@ -590,7 +593,12 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         } else {
             String::new()
         };
-        say!("unfound {count} {sum:.1}s{tail}");
+        let open = if runs.as_ref().is_some_and(|r| r.limit.is_some()) {
+            " incomplete"
+        } else {
+            ""
+        };
+        say!("unfound {count} {sum:.1}s{tail}{open}");
     }
     for test in unlevelled {
         say!("unlevelled {}:{} {}", test.path, test.line, test.name);
