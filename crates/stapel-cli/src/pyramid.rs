@@ -73,7 +73,8 @@ fn build(
     lock: &Option<crate::cargo::CargoLock>,
 ) -> Result<(), Fail> {
     let mut cmd = std::process::Command::new(cargo);
-    cmd.args(["test", "--workspace", "--no-run"]).current_dir(top);
+    cmd.args(["test", "--workspace", "--locked", "--no-run"])
+        .current_dir(top);
     if let Some(jobs) = check.jobs {
         cmd.arg("-j").arg(jobs.to_string());
     }
@@ -94,41 +95,64 @@ fn build(
     }
 }
 
-/// One run per cargo target that holds tests, with all their libtest names and `--exact`; the settings
-/// `jobs` and `test_threads` of `[check]` are passed as `stapel check` does. The output of a run is not
+/// One run per pair of level and technique and per cargo target that holds tests of the pair, with their
+/// libtest names and `--exact`, each name in one run only; the settings `jobs` and `test_threads` of
+/// `[check]` are passed as `stapel check` does. The output of a run is not
 /// read yet and its status is not judged (later steps of STP-53).
 fn run_targets(
     top: &std::path::Path,
     check: &stapel_core::config::Check,
     cargo: &std::path::Path,
     lock: &Option<crate::cargo::CargoLock>,
+    kinds: &test_kinds::Kinds,
     tests: &[FoundTest],
 ) -> Result<(), Fail> {
-    let mut runs: std::collections::BTreeMap<(&str, &Target), Vec<&str>> = Default::default();
-    for test in tests {
-        if let Some(target) = &test.target {
-            runs.entry((test.package.as_str(), target))
-                .or_default()
-                .push(test.libtest.as_str());
+    let mut sorted: Vec<&FoundTest> = tests.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.path
+            .as_bytes()
+            .cmp(b.path.as_bytes())
+            .then(a.line.cmp(&b.line))
+    });
+    // A pair is the index of its level (the list length for no level) and that of its technique.
+    let index = |list: &[String], found: Option<&str>| {
+        found
+            .and_then(|f| list.iter().position(|n| n == f))
+            .unwrap_or(list.len())
+    };
+    let mut taken: std::collections::BTreeSet<(&str, &Target, &str)> = Default::default();
+    let mut runs: std::collections::BTreeMap<(usize, usize, &str, &Target), Vec<&str>> =
+        Default::default();
+    for test in sorted {
+        let Some(target) = &test.target else { continue };
+        // A libtest name of a target is named in the run of the pair of its first test only.
+        if !taken.insert((test.package.as_str(), target, test.libtest.as_str())) {
+            continue;
         }
+        let level = index(&kinds.levels, level_of(&kinds.level_rules, test));
+        let technique = index(&kinds.techniques, level_of(&kinds.technique_rules, test));
+        runs.entry((level, technique, test.package.as_str(), target))
+            .or_default()
+            .push(test.libtest.as_str());
     }
-    for ((package, target), mut names) in runs {
+    for ((_, _, package, target), mut names) in runs {
         names.sort_unstable();
-        names.dedup();
         let mut cmd = std::process::Command::new(cargo);
-        cmd.args(["test", "-p", package]).current_dir(top);
+        cmd.args(["test", "--locked"]).current_dir(top);
+        if let Some(jobs) = check.jobs {
+            cmd.arg("-j").arg(jobs.to_string());
+        }
+        cmd.args(["-p", package]);
         match target {
             Target::Lib => cmd.arg("--lib"),
             Target::Bin(name) => cmd.arg("--bin").arg(name),
             Target::Test(name) => cmd.arg("--test").arg(name),
         };
-        if let Some(jobs) = check.jobs {
-            cmd.arg("-j").arg(jobs.to_string());
-        }
-        cmd.args(["--", "--exact"]).args(&names);
+        cmd.arg("--");
         if let Some(threads) = check.test_threads {
             cmd.arg(format!("--test-threads={threads}"));
         }
+        cmd.arg("--exact").args(&names);
         if lock.is_some() {
             cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
         }
@@ -154,7 +178,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         // One slot for the build and all runs.
         let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
         build(&top, &check, &cargo, &lock)?;
-        run_targets(&top, &check, &cargo, &lock, &tests)?;
+        run_targets(&top, &check, &cargo, &lock, &kinds, &tests)?;
     }
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
