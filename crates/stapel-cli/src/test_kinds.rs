@@ -117,7 +117,7 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
     // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
     let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
     let text = std::fs::read_to_string(top.join(file)).map_err(|e| named(refuse(e)))?;
-    parse(&text).map_err(named)
+    parse(&text, runner == "junit").map_err(named)
 }
 
 fn check_name(name: &str) -> Result<(), Fail> {
@@ -146,6 +146,9 @@ fn names(table: &toml::Table, key: &str) -> Result<Vec<String>, Fail> {
     let array = value
         .as_array()
         .ok_or_else(|| refuse(format!("{key} is not an array")))?;
+    if array.is_empty() {
+        return Err(refuse(format!("{key} is empty")));
+    }
     let mut out = Vec::new();
     for item in array {
         let name = item
@@ -166,7 +169,7 @@ fn text_condition(table: &toml::Table, key: &str) -> Result<Option<String>, Fail
     }
 }
 
-fn rules(table: &toml::Table, key: &str, own: &[String]) -> Result<Vec<Rule>, Fail> {
+fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<Vec<Rule>, Fail> {
     let Some(value) = table.get(key) else {
         return Ok(Vec::new());
     };
@@ -196,6 +199,16 @@ fn rules(table: &toml::Table, key: &str, own: &[String]) -> Result<Vec<Rule>, Fa
             ) {
                 return Err(refuse(format!(
                     "the [[{key}]] rule {name} has the unknown condition {k}"
+                )));
+            }
+        }
+        if junit {
+            if let Some(k) = ["place", "in_macro", "binary_mention"]
+                .into_iter()
+                .find(|k| rule.contains_key(*k))
+            {
+                return Err(refuse(format!(
+                    "the [[{key}]] rule {name} has the condition {k}, which the junit runner does not know"
                 )));
             }
         }
@@ -229,8 +242,8 @@ fn rules(table: &toml::Table, key: &str, own: &[String]) -> Result<Vec<Rule>, Fa
     Ok(out)
 }
 
-/// Checks the text of a rule file.
-pub fn parse(text: &str) -> Result<Kinds, Fail> {
+/// Checks the text of a rule file; `junit` is whether it is the rule file of the junit runner.
+pub fn parse(text: &str, junit: bool) -> Result<Kinds, Fail> {
     let table: toml::Table = text.parse().map_err(|e| refuse(e))?;
     for key in table.keys() {
         if !matches!(key.as_str(), "levels" | "techniques" | "level" | "technique") {
@@ -248,8 +261,8 @@ pub fn parse(text: &str) -> Result<Kinds, Fail> {
         }
         seen.push(name);
     }
-    let level_rules = rules(&table, "level", &levels)?;
-    let technique_rules = rules(&table, "technique", &techniques)?;
+    let level_rules = rules(&table, "level", &levels, junit)?;
+    let technique_rules = rules(&table, "technique", &techniques, junit)?;
     Ok(Kinds {
         levels,
         techniques,

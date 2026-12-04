@@ -172,7 +172,6 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
         include_str!("../assets/config/test-kinds/cargo.toml").into(),
         &mut plan,
     );
-    // Likewise: `created: .stapel/config/test-kinds/junit.toml`.
     plan_create(
         &root,
         ".stapel/config/test-kinds/junit.toml",
