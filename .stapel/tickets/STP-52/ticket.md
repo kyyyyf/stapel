@@ -178,6 +178,10 @@ dev-dependencies `stapel-grammar-rust` and the new `stapel-grammar-typescript`, 
 | Not indexed | a missing `.ts`, `.js` PATH; a `.rs` PATH (the STP-49 line) | `ts_query::not_indexed` |
 | Mixed tree | the STP-49 `impact_text` fixture plus `web/app.ts`; a mixed set; a coverage test | `ts_query::mixed_tree` |
 | Pyramid (fix step 11, DP-1, DP-3) | a cargo package with tests and a `.ts` file: no `typescript` record (count, exit 0, no line); no `rust` record (refused, exit 2); the fake cargo of `tests/pyramid.rs` writes the library of the crate it builds | `pyramid::typescript_library_missing` |
+| Resolver by entry (fix step 12) | each adapter names its resolver; `index.rs` names no language | `grammar_load::adapter_names_its_resolver` |
+| Failed library, empty and mixed (fix step 13) | no `typescript` record: a Rust PATH with no tests and no dependents; a mixed PATH set | `ts_index::failed_library_empty_and_mixed` |
+| Dot and slash imports (fix step 14) | `.`, `..`, `../` to the root, a trailing `/` | `ts_graph::dot_and_slash_imports` |
+| Nested definitions (fix step 15) | declarations in a function, block or namespace body; an object-literal method | `ts_query::nested_definitions` |
 
 ### Inputs
 
