@@ -1,0 +1,151 @@
+//! STP-54: the rules of `stapel pyramid`: the condition `path` and the glob of the term Glob. No test runs
+//! a nested cargo build (STP-4).
+
+mod common;
+
+use common::{git_repo, stapel};
+use std::path::{Path, PathBuf};
+
+const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+
+/// The shipped rule file, read at run time so that the asset is no build input of this test.
+fn shipped_rules() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
+/// of the manifest it runs in into the target folder of the build; returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The level of each test file in the output of `stapel pyramid --list`.
+fn levels_by_file(dir: &Path, home: &Path) -> Vec<(String, String)> {
+    let out = stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", home)
+        .assert()
+        .success();
+    let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let level = words.next()?;
+            let _technique = words.next()?;
+            let place = words.next()?;
+            let (file, _line) = place.rsplit_once(':')?;
+            Some((file.to_string(), level.to_string()))
+        })
+        .collect()
+}
+
+#[test]
+fn path_condition() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "mod ab;\nmod abc;\nmod d;\nmod e;\n#[test]\nfn top() {}\n");
+    write(dir, "src/ab.rs", "#[test]\nfn t_ab() {}\n");
+    write(dir, "src/abc.rs", "#[test]\nfn t_abc() {}\n");
+    write(dir, "src/d/mod.rs", "mod e;\n");
+    write(dir, "src/d/e.rs", "#[test]\nfn t_e() {}\n");
+    write(dir, "src/e.rs", "#[test]\nfn t_top_e() {}\n");
+    write(dir, "tests/guards/main.rs", "mod deep;\n#[test]\nfn g_main() {}\n");
+    write(dir, "tests/guards/deep.rs", "#[test]\nfn g_deep() {}\n");
+    write(dir, "tests/plain.rs", "#[test]\nfn plain() {}\n");
+    write(dir, "tests/ab.e2e.rs", "#[test]\nfn e2e_ab() {}\n");
+    let rule_path = dir.join(RULE_FILE);
+    std::fs::create_dir_all(rule_path.parent().unwrap()).unwrap();
+    std::fs::write(&rule_path, shipped_rules()).unwrap();
+    let build = stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    drop(build);
+
+    // The baseline of the shipped rules: `src/` is `unit`, `tests/` is `library-api`.
+    let base = levels_by_file(dir, &home);
+    let level_of = |list: &[(String, String)], file: &str| -> String {
+        list.iter()
+            .find(|(f, _)| f == file)
+            .unwrap_or_else(|| panic!("{file} not in {list:?}"))
+            .1
+            .clone()
+    };
+    assert_eq!(level_of(&base, "src/ab.rs"), "unit");
+    assert_eq!(level_of(&base, "tests/guards/deep.rs"), "library-api");
+
+    // Each glob gives the level `component` to the files it holds for, and the shipped level to the rest.
+    let cases: Vec<(&str, Vec<&str>)> = vec![
+        ("tests/guards/**", vec!["tests/guards/main.rs", "tests/guards/deep.rs"]),
+        ("**/*.e2e.*", vec!["tests/ab.e2e.rs"]),
+        ("src/*", vec!["src/lib.rs", "src/ab.rs", "src/abc.rs", "src/e.rs"]),
+        ("src/a?.rs", vec!["src/ab.rs"]),
+        ("**/e.rs", vec!["src/e.rs", "src/d/e.rs"]),
+        ("src/**/e.rs", vec!["src/e.rs", "src/d/e.rs"]),
+    ];
+    for (glob, held) in &cases {
+        // The rule with the path goes before the shipped level rules.
+        let first = shipped_rules().replacen(
+            "[[level]]",
+            &format!("[[level]]\nname = \"component\"\npath = \"{glob}\"\n\n[[level]]"),
+            1,
+        );
+        std::fs::write(&rule_path, &first).unwrap();
+        let list = levels_by_file(dir, &home);
+        for (file, shipped) in &base {
+            let want = if held.contains(&file.as_str()) {
+                "component"
+            } else {
+                shipped.as_str()
+            };
+            assert_eq!(level_of(&list, file), want, "{glob}: {file}");
+        }
+    }
+}
