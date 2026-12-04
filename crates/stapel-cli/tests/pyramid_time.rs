@@ -904,3 +904,110 @@ fn junit_times() {
     }
     assert!(!stdout.contains("9.0s"), "old report read: {stdout}");
 }
+
+#[test]
+fn junit_failures() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let text = text
+        .replace(
+            "runner = \"cargo\"",
+            "runner = \"junit\"\ncommand = \"sh run.sh {file}\"\nreport = \"junit.xml\"",
+        )
+        .replace(&format!("cargo = \"{}\"\n", cargo.display()), "")
+        .replace("timeout_secs = 3600", "timeout_secs = 10");
+    assert!(text.contains("timeout_secs = 10") && !text.contains("3600"));
+    std::fs::write(&toml, &text).unwrap();
+    let run = |code: i32| -> (String, String) {
+        let out = stapel(dir)
+            .args(["pyramid", "--time"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(code);
+        (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+        )
+    };
+    let old = "<testsuites><testsuite name=\"old\"><testcase classname=\"c\" name=\"old\" time=\"9.0\"/></testsuite></testsuites>\n";
+
+    // A `failure` and an `error` element: `unfound` gets the count of both.
+    write(
+        dir,
+        "run.sh",
+        "printf '<testsuites><testsuite name=\"s\">\\n\
+         <testcase classname=\"c\" name=\"a\" time=\"0.5\"><failure message=\"x\"/></testcase>\\n\
+         <testcase classname=\"c\" name=\"b\" time=\"1.0\"><error message=\"y\"/></testcase>\\n\
+         <testcase classname=\"c\" name=\"c\" time=\"0.25\"/>\\n\
+         </testsuite></testsuites>\\n' > junit.xml\n",
+    );
+    let (stdout, _) = run(1);
+    assert!(
+        stdout.lines().any(|l| l == "unfound 3 1.8s failed 2"),
+        "stdout: {stdout}"
+    );
+
+    // A command that exits 3 with a clean report.
+    write(
+        dir,
+        "run.sh",
+        "printf '<testsuites><testsuite name=\"s\">\\n\
+         <testcase classname=\"c\" name=\"a\" time=\"0.5\"/>\\n\
+         </testsuite></testsuites>\\n' > junit.xml\n\
+         exit 3\n",
+    );
+    let (stdout, stderr) = run(1);
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l == "stapel: pyramid: the junit command exited 3"),
+        "stderr: {stderr}"
+    );
+    assert!(stdout.lines().any(|l| l == "unfound 1 0.5s"), "stdout: {stdout}");
+
+    // A command that writes no report while an old one existed.
+    write(dir, "run.sh", "exit 0\n");
+    write(dir, "junit.xml", old);
+    let (stdout, stderr) = run(1);
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l == "stapel: pyramid: junit.xml: no report"),
+        "stderr: {stderr}"
+    );
+    assert!(!stdout.contains("9.0s"), "old report read: {stdout}");
+
+    // A command path that does not exist: exit 2.
+    std::fs::write(
+        &toml,
+        text.replace("sh run.sh {file}", "./no-such-program {file}"),
+    )
+    .unwrap();
+    let (_, stderr) = run(2);
+    assert!(stderr.contains("did not start"), "stderr: {stderr}");
+    std::fs::write(&toml, &text).unwrap();
+
+    // The time limit: a command that sleeps 15 s is stopped at 10 s.
+    write(dir, "run.sh", "sleep 15\n");
+    let started = std::time::Instant::now();
+    let (_, stderr) = run(1);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(14),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert!(
+        stderr
+            .lines()
+            .any(|l| l == "stapel: pyramid: time limit of 10 s reached in the junit run"),
+        "stderr: {stderr}"
+    );
+
+    // No cargo ran in any case.
+    assert_eq!(log_lines(folder), Vec::<String>::new());
+}
