@@ -621,7 +621,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         {
             return Err(Fail::failed(format!(
                 "pyramid: {} tests failed, {} runs failed",
-                runs.failed.len(),
+                runs.failed.len() + runs.unfound_failed,
                 runs.exits.len()
             )));
         }
