@@ -360,6 +360,19 @@ Route: full (tags `interface`, `data`), auto.
     the RED makes the fake cargo of `tests/pyramid.rs` write the library of the crate it builds, as step 1
     did for the other query tests, and adds the test; the GREEN makes `compiled_tests` refuse only for the
     `rust` library.
+12. Fix step of code review round 1 (DR1-1, XR1-8; R9; test `grammar_load::adapter_names_its_resolver`):
+    the adapter entry gains the field `resolver` (`rust` or `typescript`), and `index.rs` picks the import
+    edges of a file through the resolver its adapter names, with no call that names a language.
+13. Fix step (XR1-1, XR1-2; AC-4; test `ts_index::failed_library_empty_and_mixed`): with the `typescript`
+    record missing, `q tests a.rs` and `q impact a.rs` of a Rust file with no tests and no dependents
+    print their empty line, then the library line, and exit 2; `q impact src/a.rs web/util.ts` answers for
+    `src/a.rs`, gives no answer for `web/util.ts`, prints the library line and exits 2.
+14. Fix step (XR1-3, CR1-1, CR1-2, XR1-5; AC-10; test `ts_graph::dot_and_slash_imports`): the strings
+    `.` and `..` are relative like `./` and `../`; a folded path that is empty gives the candidates
+    `index.ts` … of the root; a string that ends with `/` tries only `P/index` candidates.
+15. Fix step (XR1-4; AC-7; test `ts_query::nested_definitions`): a function, class, interface, type,
+    enum or namespace inside a function, block or namespace body gives no definition; a method gives one
+    only in a class body, not in an object literal.
 
 ## Review
 
@@ -373,6 +386,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 12 | 9 | 0 | defer 2, patch 20 |
+| code-review | 1 | drift, external, reviewer | 0 | 5 | 15 | 0 | no-change 8, patch 12 |
 | dependency | STP-51:104daa17:880a0508 | depends | 0 | 1 | 0 | 0 | patch 1 |
 | dependency | STP-51:3fcf7cc8:b3576257 | depends | 0 | 0 | 0 | 2 | no-change 1, patch 1 |
 
@@ -380,7 +394,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | fail | 26949a2 | 2026-12-03T21:27:19Z | no-red 1, pass 8 |
+| head | pass | 718e1e1 | 2026-12-04T09:07:57Z | pass 10 |
 <!-- stapel:review:end -->
 
 ## Summary
