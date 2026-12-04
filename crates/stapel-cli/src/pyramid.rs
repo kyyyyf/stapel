@@ -97,8 +97,9 @@ fn build(
 
 /// One run per pair of level and technique and per cargo target that holds tests of the pair, with their
 /// libtest names and `--exact`, each name in one run only; the settings `jobs` and `test_threads` of
-/// `[check]` are passed as `stapel check` does. The output of a run is not
-/// read yet and its status is not judged (later steps of STP-53).
+/// `[check]` are passed as `stapel check` does. Returns the time of each run with the indexes of its pair
+/// (level, technique; the list length for none): the seconds of the libtest lines `finished in <x>s`,
+/// the wall time of the run when it prints none. The status of a run is not judged yet (a later step).
 fn run_targets(
     top: &std::path::Path,
     check: &stapel_core::config::Check,
@@ -106,7 +107,7 @@ fn run_targets(
     lock: &Option<crate::cargo::CargoLock>,
     kinds: &test_kinds::Kinds,
     tests: &[FoundTest],
-) -> Result<(), Fail> {
+) -> Result<Vec<(usize, usize, f64)>, Fail> {
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -114,6 +115,7 @@ fn run_targets(
             .cmp(b.path.as_bytes())
             .then(a.line.cmp(&b.line))
     });
+    let mut times = Vec::new();
     // A pair is the index of its level (the list length for no level) and that of its technique.
     let index = |list: &[String], found: Option<&str>| {
         found
@@ -135,7 +137,7 @@ fn run_targets(
             .or_default()
             .push(test.libtest.as_str());
     }
-    for ((_, _, package, target), mut names) in runs {
+    for ((level, technique, package, target), mut names) in runs {
         names.sort_unstable();
         let mut cmd = std::process::Command::new(cargo);
         cmd.args(["test", "--locked"]).current_dir(top);
@@ -157,12 +159,36 @@ fn run_targets(
             cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
         }
         cmd.stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
-        cmd.status()
+        let started = std::time::Instant::now();
+        let output = cmd
+            .output()
             .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+        let wall = started.elapsed().as_secs_f64();
+        let seconds = finished_in(&String::from_utf8_lossy(&output.stdout)).unwrap_or(wall);
+        times.push((level, technique, seconds));
     }
-    Ok(())
+    Ok(times)
+}
+
+/// The sum of the seconds of the libtest lines `test result: … finished in <x>s` of `output`; none when
+/// it has no such line.
+fn finished_in(output: &str) -> Option<f64> {
+    let mut sum = None;
+    for line in output.lines().filter(|l| l.starts_with("test result:")) {
+        let Some((_, tail)) = line.rsplit_once("finished in ") else {
+            continue;
+        };
+        if let Some(secs) = tail
+            .trim()
+            .strip_suffix('s')
+            .and_then(|s| s.parse::<f64>().ok())
+        {
+            *sum.get_or_insert(0.0) += secs;
+        }
+    }
+    sum
 }
 
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
@@ -171,6 +197,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
+    let mut times = Vec::new();
     if time {
         let check = check_settings(&top)?;
         let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
@@ -178,8 +205,20 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         // One slot for the build and all runs.
         let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
         build(&top, &check, &cargo, &lock)?;
-        run_targets(&top, &check, &cargo, &lock, &kinds, &tests)?;
+        times = run_targets(&top, &check, &cargo, &lock, &kinds, &tests)?;
     }
+    // The text after a count: the summed time of the runs of the kind, with `--time`.
+    let spent = |pick: &dyn Fn(&(usize, usize, f64)) -> bool| -> String {
+        if time {
+            let sum = times
+                .iter()
+                .filter(|t| pick(t))
+                .fold(0.0_f64, |acc, t| acc + t.2);
+            format!(" {sum:.1}s")
+        } else {
+            String::new()
+        }
+    };
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -209,27 +248,35 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
             );
         }
     }
-    for level in &kinds.levels {
+    for (at, level) in kinds.levels.iter().enumerate() {
         let count = levelled
             .iter()
             .filter(|(_, l, _)| *l == Some(level.as_str()))
             .count();
-        say!("level {level} {count}");
+        say!("level {level} {count}{}", spent(&|t| t.0 == at));
     }
-    for technique in &kinds.techniques {
+    for (at, technique) in kinds.techniques.iter().enumerate() {
         let count = levelled
             .iter()
             .filter(|(_, _, t)| *t == Some(technique.as_str()))
             .count();
-        say!("technique {technique} {count}");
+        say!("technique {technique} {count}{}", spent(&|t| t.1 == at));
     }
     let unlevelled: Vec<&FoundTest> = levelled
         .iter()
         .filter(|(_, l, _)| l.is_none())
         .map(|(test, _, _)| *test)
         .collect();
-    say!("no-level {}", unlevelled.len());
-    say!("no-technique {}", levelled.iter().filter(|(_, _, t)| t.is_none()).count());
+    say!(
+        "no-level {}{}",
+        unlevelled.len(),
+        spent(&|t| t.0 == kinds.levels.len())
+    );
+    say!(
+        "no-technique {}{}",
+        levelled.iter().filter(|(_, _, t)| t.is_none()).count(),
+        spent(&|t| t.1 == kinds.techniques.len())
+    );
     for test in unlevelled {
         say!("unlevelled {}:{} {}", test.path, test.line, test.name);
     }
