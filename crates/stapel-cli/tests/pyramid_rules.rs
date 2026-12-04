@@ -251,3 +251,64 @@ fn project_rules_first() {
         ]
     );
 }
+
+#[test]
+fn components() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn top() {}\n");
+    for name in ["core", "corex"] {
+        write(
+            dir,
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        );
+    }
+    write(dir, "crates/core/src/lib.rs", "mod a;\n");
+    write(dir, "crates/core/src/a.rs", "#[test]\nfn in_src() {}\n");
+    write(dir, "crates/core/tests/b.rs", "#[test]\nfn in_tests() {}\n");
+    write(dir, "crates/corex/src/lib.rs", "mod c;\n");
+    write(dir, "crates/corex/src/c.rs", "#[test]\nfn in_corex() {}\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let rule = "\n[[pyramid.level]]\nname = \"component\"\ncomponent = true\n";
+
+    // `./` and the trailing `/` of the folder are dropped; `crates/corex/` is no part of `crates/core/`.
+    let config = dir.join(".stapel/stapel.toml");
+    let plain = std::fs::read_to_string(&config).unwrap();
+    append_config(dir, &format!("\n[pyramid]\ncomponents = [\"./crates/core/\"]\n{rule}"));
+    let held = test_lines(dir, &home);
+    let level_of = |lines: &[String], file: &str| -> String {
+        let line = lines
+            .iter()
+            .find(|l| l.contains(&format!(" {file}:")))
+            .unwrap_or_else(|| panic!("{file} not in {lines:?}"));
+        line.split_whitespace().next().unwrap().to_string()
+    };
+    assert_eq!(level_of(&held, "crates/core/src/a.rs"), "component");
+    assert_eq!(level_of(&held, "crates/core/tests/b.rs"), "component");
+    assert_ne!(level_of(&held, "crates/corex/src/c.rs"), "component");
+    assert_ne!(level_of(&held, "src/lib.rs"), "component");
+
+    // The rule with no `components` key holds for no test.
+    std::fs::write(&config, format!("{plain}\n[pyramid]\n{rule}")).unwrap();
+    let none = test_lines(dir, &home);
+    assert_eq!(none.len(), 4, "{none:?}");
+    for line in &none {
+        assert_ne!(line.split_whitespace().next().unwrap(), "component", "{line}");
+    }
+}
