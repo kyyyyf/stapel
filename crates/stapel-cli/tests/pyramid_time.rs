@@ -58,7 +58,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 /// The `[check] cargo` stand-in in `folder`: it appends its arguments to `folder/log`; while the file
 /// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. In a run, the first
 /// name after `--exact` is its marker: the file `folder/out-<marker>` is printed on stdout, and the file
-/// `folder/sleep-<marker>` makes the run take 1 s. Returns its path.
+/// `folder/sleep-<marker>` makes the run take 1 s, and the file `folder/exit-<marker>` makes the run exit
+/// with the code it holds after its output. Returns its path.
 fn standin(folder: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(folder).unwrap();
@@ -77,6 +78,7 @@ fn standin(folder: &Path) -> PathBuf {
          if [ -n \"$N\" ]; then\n\
          \x20 if [ -e '{d}/sleep-'\"$N\" ]; then sleep 1; fi\n\
          \x20 if [ -e '{d}/out-'\"$N\" ]; then cat '{d}/out-'\"$N\"; fi\n\
+         \x20 if [ -e '{d}/exit-'\"$N\" ]; then exit \"$(cat '{d}/exit-'\"$N\")\"; fi\n\
          fi\n\
          exit 0\n",
         d = folder.display()
@@ -490,4 +492,97 @@ fn report_text() {
         masked(&stdout(&["--list", "--time"])),
         format!("{per_test}{report}")
     );
+}
+
+#[test]
+fn failed_tests() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    write(dir, RULE_FILE, &shipped_rules());
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn g() { golden(\"z\"); }\n",
+    );
+    write(dir, "tests/api.rs", "#[test]\nfn plain() {}\n");
+    std::fs::remove_file(dir.join("tests/gold.rs")).unwrap();
+    let run = || -> (String, String) {
+        let out = stapel(dir)
+            .args(["pyramid", "--time"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(1);
+        (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+        )
+    };
+    let line_of = |stdout: &str, prefix: &str| -> String {
+        stdout
+            .lines()
+            .find(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix:?} in: {stdout}"))
+            .to_string()
+    };
+
+    // The stand-in prints `FAILED` for `u`; the output of `g` holds a `FAILED` word, which counts for
+    // nothing. The run exits 0, so no run is named.
+    write(
+        folder,
+        "out-u",
+        "running 1 test\ntest u ... FAILED\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s\n",
+    );
+    write(
+        folder,
+        "out-g",
+        "running 1 test\nFAILED to match the golden file\ntest g ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.50s\n",
+    );
+    let (stdout, stderr) = run();
+    let unit = line_of(&stdout, "level unit 2 ");
+    assert!(unit.ends_with(" failed 1"), "line: {unit}");
+    let example = line_of(&stdout, "technique example ");
+    assert!(example.ends_with(" failed 1"), "line: {example}");
+    for prefix in ["technique golden ", "level system ", "level library-api "] {
+        let line = line_of(&stdout, prefix);
+        assert!(!line.contains("failed"), "line: {line}");
+    }
+    let failed: Vec<&str> = stderr.lines().filter(|l| l.starts_with("failed: ")).collect();
+    assert_eq!(failed.len(), 1, "stderr: {stderr}");
+    assert!(
+        failed[0].starts_with("failed: src/lib.rs:") && failed[0].ends_with(" u"),
+        "stderr: {stderr}"
+    );
+    assert!(!stderr.contains("exited"), "stderr: {stderr}");
+
+    // A run that exits 101 and prints a line for one of its two tests: the other one failed.
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn x() {}\n",
+    );
+    write(
+        folder,
+        "out-u",
+        "running 2 tests\ntest u ... ok\n",
+    );
+    write(folder, "exit-u", "101");
+    std::fs::remove_file(folder.join("out-g")).unwrap();
+    let (stdout, stderr) = run();
+    let unit = line_of(&stdout, "level unit 2 ");
+    assert!(unit.ends_with(" failed 1"), "line: {unit}");
+    let failed: Vec<&str> = stderr.lines().filter(|l| l.starts_with("failed: ")).collect();
+    assert_eq!(failed.len(), 1, "stderr: {stderr}");
+    assert!(
+        failed[0].starts_with("failed: src/lib.rs:") && failed[0].ends_with(" x"),
+        "stderr: {stderr}"
+    );
+    let named: Vec<&str> = stderr
+        .lines()
+        .filter(|l| l.starts_with("stapel: pyramid: the run of unit example "))
+        .collect();
+    assert_eq!(named.len(), 1, "stderr: {stderr}");
+    assert!(named[0].ends_with(" exited 101"), "stderr: {stderr}");
 }
