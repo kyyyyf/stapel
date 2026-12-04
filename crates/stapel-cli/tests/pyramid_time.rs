@@ -317,3 +317,61 @@ fn targets_and_libtest_names() {
         "log: {log:?}"
     );
 }
+
+#[test]
+fn runs_per_pair_and_target() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "jobs = 3\ntest_threads = 2");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // Two tests `x`: the first in line order is an example, the second one is a golden test.
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn g() { golden(\"z\"); }\n#[cfg(unix)]\n#[test]\nfn x() {}\n#[cfg(windows)]\n#[test]\nfn x() { golden(\"y\"); }\n",
+    );
+    let run = || {
+        stapel(dir)
+            .args(["pyramid", "--time"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+    };
+    let lines = |list: &[&str]| -> Vec<String> { list.iter().map(|l| l.to_string()).collect() };
+
+    // The build, then the pairs in report order, each target of a pair in a run of its own: the
+    // fixture rules make `prop` library-api, `sys` system, and `gold` has no level.
+    run();
+    assert_eq!(
+        log_lines(folder),
+        lines(&[
+            "test --workspace --locked --no-run -j 3",
+            "test --locked -j 3 -p pkg --lib -- --test-threads=2 --exact u x",
+            "test --locked -j 3 -p pkg --lib -- --test-threads=2 --exact g",
+            "test --locked -j 3 -p pkg --test api -- --test-threads=2 --exact prop",
+            "test --locked -j 3 -p pkg --test sys -- --test-threads=2 --exact sys",
+            "test --locked -j 3 -p pkg --test gold -- --test-threads=2 --exact gold",
+        ])
+    );
+
+    // Without `jobs` and `test_threads` neither flag is passed.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let text = text.replace("jobs = 3\ntest_threads = 2\n", "");
+    assert!(!text.contains("jobs"));
+    std::fs::write(&toml, text).unwrap();
+    std::fs::remove_file(folder.join("log")).unwrap();
+    run();
+    assert_eq!(
+        log_lines(folder),
+        lines(&[
+            "test --workspace --locked --no-run",
+            "test --locked -p pkg --lib -- --exact u x",
+            "test --locked -p pkg --lib -- --exact g",
+            "test --locked -p pkg --test api -- --exact prop",
+            "test --locked -p pkg --test sys -- --exact sys",
+            "test --locked -p pkg --test gold -- --exact gold",
+        ])
+    );
+}
