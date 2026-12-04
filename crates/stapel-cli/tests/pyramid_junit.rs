@@ -644,3 +644,70 @@ fn each_templates() {
     assert_eq!(count(&lines, "-:- "), 1, "{stdout}");
     assert_eq!(lines.len(), 2, "{stdout}");
 }
+
+#[test]
+fn unreadable_report() {
+    /// The stdout and stderr of `pyramid --list` in a junit fixture with the stored test file `a.test.ts`
+    /// and the report `junit.xml` of the given text (no report file with `None`).
+    fn run(report: Option<&str>) -> (String, String) {
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let repo = stapel_repo();
+        let dir = repo.path();
+        let toml = dir.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&toml).unwrap();
+        text.push_str(
+            "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+        );
+        std::fs::write(&toml, text).unwrap();
+        write(dir, "a.test.ts", "it('works', () => {});\n");
+        git_in(dir, &["add", "a.test.ts"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        if let Some(report) = report {
+            write(dir, "junit.xml", report);
+        }
+        let out = stapel(dir)
+            .args(["pyramid", "--list"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+        )
+    }
+    let alone = |stdout: &str| {
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(lines[0], "unit example a.test.ts:1 works", "{stdout}");
+        assert!(lines.contains(&"level unit 1"), "{stdout}");
+        assert!(!stdout.contains("-:-"), "{stdout}");
+    };
+
+    for (label, report) in [("not XML", "this is not a report\n"), ("empty", "")] {
+        let (stdout, stderr) = run(Some(report));
+        alone(&stdout);
+        let line = stderr
+            .lines()
+            .find(|l| l.contains("junit.xml"))
+            .unwrap_or_else(|| panic!("{label}: no warning in: {stderr}"));
+        assert!(line.starts_with("warning: junit.xml: "), "{label}: {line}");
+        assert!(
+            line.ends_with("; the report adds no tests"),
+            "{label}: {line}"
+        );
+        assert_eq!(stderr.lines().count(), 1, "{label}: {stderr}");
+    }
+
+    let (stdout, stderr) = run(None);
+    alone(&stdout);
+    assert!(!stderr.contains("warning"), "no report file, no warning: {stderr}");
+}
