@@ -228,6 +228,50 @@ fn missing_library_stops_its_language() {
 }
 
 #[test]
+fn failed_library_empty_and_mixed() {
+    let line = "stapel: no grammar library for typescript: run stapel grammar build";
+    let (repo, scratch) = tree(&[
+        ("a.rs", "fn a() {}\n"),
+        ("b.ts", "function f() {}\n"),
+    ]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    let folder = build_both(dir, scratch.path());
+    for record in of_library(&folder, "typescript-") {
+        if record.extension().is_some_and(|e| e == "json") {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+
+    // A Rust file with no tests and no dependents: the empty line, then the library line, exit 2.
+    let (out, err) = run(dir, &home, &["q", "tests", "a.rs"], 2);
+    assert_eq!(out, "");
+    assert!(
+        err.contains(&format!("stapel: no tests of a.rs\n{line}\n")),
+        "q tests, stderr: {err}"
+    );
+    let (out, err) = run(dir, &home, &["q", "impact", "a.rs"], 2);
+    assert_eq!(out, "");
+    assert!(
+        err.contains(&format!("stapel: nothing depends on a.rs\n{line}\n")),
+        "q impact, stderr: {err}"
+    );
+
+    // A mixed PATH set: the answer for the Rust file, none for the TS file, the library line, exit 2.
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("web")).unwrap();
+    std::fs::write(
+        dir.join("src/a.rs"),
+        "fn a() {}\n#[cfg(test)]\nmod tests {}\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("web/util.ts"), "export function u() {}\n").unwrap();
+    let (out, err) = run(dir, &home, &["q", "impact", "src/a.rs", "web/util.ts"], 2);
+    assert_eq!(out, "unit src/a.rs:3\n");
+    assert_eq!(err.matches(line).count(), 1, "stderr: {err}");
+}
+
+#[test]
 fn refused_library_stops_its_language() {
     let (repo, scratch) = tree(&[
         ("a.rs", RUST_A),
