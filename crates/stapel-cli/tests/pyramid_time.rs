@@ -227,3 +227,93 @@ fn build_failure() {
         "stderr: {stderr}"
     );
 }
+
+/// The runs of a log as `target flag -> libtest names`: a line after the build splits at ` -- `; the
+/// words before it name the target (`--lib`, `--bin <name>`, `--test <name>`), the words after it that
+/// start with no dash are the names. Each list is sorted; a name found twice is listed twice.
+fn runs_by_target(lines: &[String]) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut map: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for line in lines.iter().filter(|l| !l.contains("--no-run")) {
+        let (flags, names) = line.split_once(" -- ").unwrap_or((line.as_str(), ""));
+        let words: Vec<&str> = flags.split_whitespace().collect();
+        let target = words
+            .iter()
+            .position(|w| matches!(*w, "--lib" | "--bin" | "--test"))
+            .map(|i| match words[i] {
+                "--lib" => "--lib".to_string(),
+                flag => format!("{flag} {}", words.get(i + 1).copied().unwrap_or("")),
+            })
+            .unwrap_or_else(|| panic!("no target flag in the run line: {line}"));
+        map.entry(target).or_default().extend(
+            names
+                .split_whitespace()
+                .filter(|w| !w.starts_with('-'))
+                .map(str::to_string),
+        );
+    }
+    for names in map.values_mut() {
+        names.sort();
+    }
+    map
+}
+
+#[test]
+fn targets_and_libtest_names() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    write(
+        dir,
+        "src/lib.rs",
+        "mod t;\nmod cli;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn b() {}\n}\n",
+    );
+    write(
+        dir,
+        "src/t.rs",
+        "#[cfg(test)]\nmod inner {\n    #[test]\n    fn d() {}\n    mod tests {\n        #[test]\n        fn b() {}\n    }\n}\n",
+    );
+    write(dir, "src/cli.rs", "#[test]\nfn y() {}\n");
+    write(dir, "src/main.rs", "mod cli;\nfn main() {}\n#[test]\nfn m() {}\n");
+    write(dir, "tests/a.rs", "mod common;\n#[test]\nfn top() {}\n");
+    write(dir, "tests/common/mod.rs", "#[test]\nfn shared() {}\n");
+    let run = || {
+        let _ = stapel(dir)
+            .args(["pyramid", "--time"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert();
+    };
+    let strings = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+
+    // The library takes the file that both crate roots declare; the binary takes its own tests.
+    run();
+    let log = log_lines(folder);
+    assert!(log.first().is_some_and(|l| l.contains("--no-run")), "log: {log:?}");
+    let runs = runs_by_target(&log);
+    assert_eq!(
+        runs.get("--lib"),
+        Some(&strings(&["cli::y", "t::inner::d", "t::inner::tests::b", "tests::b"])),
+        "log: {log:?}"
+    );
+    assert_eq!(runs.get("--bin pkg"), Some(&strings(&["m"])), "log: {log:?}");
+    assert_eq!(
+        runs.get("--test a"),
+        Some(&strings(&["common::shared", "top"])),
+        "log: {log:?}"
+    );
+
+    // A package with only `src/main.rs`: its tests run in the binary, the file it declares too.
+    std::fs::remove_file(dir.join("src/lib.rs")).unwrap();
+    std::fs::remove_file(dir.join("src/t.rs")).unwrap();
+    std::fs::remove_file(folder.join("log")).unwrap();
+    run();
+    let log = log_lines(folder);
+    let runs = runs_by_target(&log);
+    assert_eq!(runs.get("--lib"), None, "log: {log:?}");
+    assert_eq!(
+        runs.get("--bin pkg"),
+        Some(&strings(&["cli::y", "m"])),
+        "log: {log:?}"
+    );
+}
