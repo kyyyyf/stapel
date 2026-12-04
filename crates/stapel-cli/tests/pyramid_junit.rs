@@ -444,3 +444,85 @@ fn techniques_of_junit_rules() {
     ];
     assert_eq!(listed, expected);
 }
+
+#[test]
+fn report_cases() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    write(dir, "a.test.ts", "it('works', () => {});\n");
+    write(dir, "b.test.ts", "it('works', () => {});\n");
+    git_in(dir, &["add", "a.test.ts", "b.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let top = dir.canonicalize().unwrap();
+    let report = format!(
+        "<?xml version=\"1.0\"?>\n<testsuites><testsuite name=\"s\">\n\
+         <testcase classname=\"works\" name=\"works\" time=\"0.1\"/>\n\
+         <testcase classname=\"works\" name=\"works\" time=\"0.1\" file=\"./b.test.ts\"/>\n\
+         <testcase classname=\"works\" name=\"works\" time=\"0.1\"/>\n\
+         <testcase classname=\"other\" name=\"other\" time=\"0.1\" file=\"{top}/e2e/o.test.ts\"/>\n\
+         <testcase classname=\"lost\" name=\"lost\" time=\"0.1\"/>\n\
+         <testcase classname=\"back\" name=\"back\" time=\"0.1\" file=\"sub\\c.test.ts\"/>\n\
+         <testcase classname=\"outside\" name=\"outside\" time=\"0.1\" file=\"/elsewhere/x.test.ts\"/>\n\
+         <testcase classname=\"notes\" name=\"notes\" time=\"0.1\" file=\"data/notes.txt\"/>\n\
+         </testsuite></testsuites>\n",
+        top = top.display()
+    );
+    write(dir, "junit.xml", &report);
+    let out = stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    let mut listed: Vec<&str> = lines
+        .iter()
+        .copied()
+        .take_while(|l| !l.starts_with("level "))
+        .collect();
+    listed.sort_unstable();
+    let mut expected = vec![
+        "unit example a.test.ts:1 works",
+        "unit example b.test.ts:1 works",
+        "- example -:- works",
+        "e2e example e2e/o.test.ts:- other",
+        "- example -:- lost",
+        "unit example sub/c.test.ts:- back",
+        "- example -:- outside",
+        "unit example data/notes.txt:- notes",
+    ];
+    expected.sort_unstable();
+    assert_eq!(listed, expected, "stdout: {stdout}");
+    for line in [
+        "level unit 4",
+        "level e2e 1",
+        "no-level 3",
+        "technique example 8",
+        "unlevelled -:- works",
+        "unlevelled -:- lost",
+        "unlevelled -:- outside",
+    ] {
+        assert!(lines.contains(&line), "no line {line:?} in: {stdout}");
+    }
+    assert!(
+        !stdout.contains("unfound"),
+        "no unfound line is printed: {stdout}"
+    );
+}
