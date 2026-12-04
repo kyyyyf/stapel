@@ -291,14 +291,50 @@ impl Reader<'_> {
                     }
                 }
                 let word = std::str::from_utf8(self.bytes.get(start..self.at)?).ok()?;
-                let valid = matches!(word, "true" | "false" | "null")
-                    || (!word.is_empty()
-                        && word.chars().next().is_some_and(|c| c == '-' || c.is_ascii_digit())
-                        && word.parse::<f64>().is_ok());
+                let valid = matches!(word, "true" | "false" | "null") || is_json_number(word);
                 valid.then_some(Json::Other)
             }
         }
     }
+}
+
+/// Whether `word` is a number of the JSON grammar: `-? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?`.
+fn is_json_number(word: &str) -> bool {
+    let b = word.as_bytes();
+    let digits = |at: &mut usize| {
+        let start = *at;
+        while b.get(*at).is_some_and(|c| c.is_ascii_digit()) {
+            *at += 1;
+        }
+        *at - start
+    };
+    let mut at = 0;
+    if b.first() == Some(&b'-') {
+        at += 1;
+    }
+    match b.get(at) {
+        Some(b'0') => at += 1,
+        Some(c) if c.is_ascii_digit() => {
+            digits(&mut at);
+        }
+        _ => return false,
+    }
+    if b.get(at) == Some(&b'.') {
+        at += 1;
+        if digits(&mut at) == 0 {
+            return false;
+        }
+    }
+    if matches!(b.get(at), Some(b'e' | b'E')) {
+        at += 1;
+        if matches!(b.get(at), Some(b'+' | b'-')) {
+            at += 1;
+        }
+        if digits(&mut at) == 0 {
+            return false;
+        }
+    }
+    at == b.len()
 }
 
 /// Parses `text` as JSON with comments; none when it is not, or when it is larger than the limit.
@@ -404,19 +440,29 @@ fn alias_target(files: &BTreeSet<&str>, dir: &str, config: &Tsconfig, string: &s
     }
     if let Some((_, targets, captured)) = best {
         for t in targets {
-            let Some(joined) = fold(&base, &t.replace('*', captured)) else {
+            let text = t.replace('*', captured);
+            let Some(joined) = fold(&base, &text) else {
                 continue;
             };
-            if let Some(found) = target(files, &joined) {
+            if let Some(found) = target_of(files, &joined, text.ends_with('/')) {
                 return Some(found);
             }
         }
     }
     if config.base_url.is_some() {
         let joined = fold(&base, string)?;
-        return target(files, &joined);
+        return target_of(files, &joined, string.ends_with('/'));
     }
     None
+}
+
+/// The target of `p`; only the `index` files of the folder `p` when `folder` is set.
+fn target_of(files: &BTreeSet<&str>, p: &str, folder: bool) -> Option<String> {
+    if folder {
+        target_folder(files, p)
+    } else {
+        target(files, p)
+    }
 }
 
 /// The import edges: for each TS file with import strings, the TS files its strings name. `strings`
