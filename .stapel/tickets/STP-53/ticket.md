@@ -211,8 +211,10 @@ AC-10, AC-12).
   takes a cargo slot, runs the build and the runs under one deadline, sums the times per kind and counts
   failed tests; `run_junit` runs the junit command once and sums the report times. Its libtest parse
   (`test_lines`, `finished_in`) is its own but reads lines through `stapel_core::runner::own_lines`, as
-  `check.rs` does; the junit command split and environment follow the suite run of `check.rs`, copied,
-  not shared. `main.rs` adds the flag.
+  `check.rs` does (since fix step 15 for `test_lines`); the junit command split and the jest variable
+  follow the suite run of `check.rs`, copied, not shared. Unlike `stapel check`, the cargo runs and the
+  junit command inherit the whole environment of the caller, not the allow list (XR2-2), since the times
+  are of the project as the person runs it. `main.rs` adds the flag.
 - `crates/stapel-index/src/graph.rs`: `mod_names` gives, for each `mod x;` edge, the names of the inline
   modules around it and the declared name `x` (fix step 14).
 
@@ -258,6 +260,8 @@ AC-10, AC-12).
   at 0.40 s, so `level unit` is 2.9 s (spec change of AC-4, numbers only).
 - 2026-12-04, agent (fix step 13, CR1-3, XR1-3): the `exited` line of junit comes only with no failure or
   error element; a junit time limit marks only the `unfound` line ` incomplete`.
+- 2026-12-04, agent (fix steps 15 and 16, CR2-1, XR2-1, XR2-5): a `test <name> ...` line inside captured
+  output counts for nothing; the summary line counts failed junit test cases.
 
 ## Proof
 
