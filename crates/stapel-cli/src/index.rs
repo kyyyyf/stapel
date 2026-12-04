@@ -138,6 +138,8 @@ struct Built {
     test_code_files: std::collections::BTreeSet<String>,
     /// The module file of each `mod x;`, by the file that declares it.
     mod_files: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// The module path each `mod x;` declares, by the declaring file and the module file.
+    mod_names: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
     /// The test roots of the packages, in path order.
     test_roots: Vec<String>,
     /// The binaries as `(name, file, package folder)` and the folders of the packages.
@@ -590,6 +592,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         }
     }
     let mod_files = stapel_index::graph::mod_files(&items, &manifests);
+    let mod_names = stapel_index::graph::mod_names(&items, &manifests);
     let test_modules = stapel_index::graph::test_module_files(&items, &manifests);
     let test_code_files = stapel_index::graph::test_code_file_set(&items, &manifests);
     let (test_roots, binaries, package_dirs) = {
@@ -656,6 +659,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         test_modules,
         test_code_files,
         mod_files,
+        mod_names,
         test_roots,
         binaries,
         package_dirs,
@@ -693,8 +697,8 @@ pub(crate) enum Target {
 }
 
 impl Built {
-    /// The module path of `file` from the crate root `root`: the names of the `mod` edges on the first
-    /// way found, where a `mod.rs` file is named by its folder and any other file by its stem.
+    /// The module path of `file` from the crate root `root`: the names the `mod` declarations give, on
+    /// the first way found.
     fn module_path(&self, root: &str, file: &str) -> Option<Vec<String>> {
         let mut seen: std::collections::BTreeSet<&str> = Default::default();
         let mut queue: std::collections::VecDeque<(&str, Vec<String>)> = Default::default();
@@ -706,12 +710,9 @@ impl Built {
             if at == file {
                 return Some(path);
             }
-            for child in self.mod_files.get(at).into_iter().flatten() {
-                let stem = child.strip_suffix(".rs").unwrap_or(child);
-                let stem = stem.strip_suffix("/mod").unwrap_or(stem);
-                let name = stem.rsplit('/').next().unwrap_or(stem);
+            for (child, names) in self.mod_names.get(at).into_iter().flatten() {
                 let mut next = path.clone();
-                next.push(name.to_string());
+                next.extend(names.iter().cloned());
                 queue.push_back((child, next));
             }
         }
@@ -746,9 +747,14 @@ impl Built {
                 return Some((Target::Lib, path));
             }
         }
-        self.binaries
+        let mut binaries: Vec<&(String, String, String)> = self
+            .binaries
             .iter()
             .filter(|(_, _, bin_dir)| bin_dir == dir)
+            .collect();
+        binaries.sort_by(|a, b| a.0.cmp(&b.0));
+        binaries
+            .into_iter()
             .find_map(|(name, root, _)| {
                 let path = self.module_path(root, file)?;
                 Some((Target::Bin(name.clone()), path))

@@ -285,6 +285,33 @@ pub fn mod_files(
     out
 }
 
+/// The module path of each `mod x;` edge as the declaring file writes it: the names of the inline modules
+/// that enclose the declaration, then its module name; by the declaring file and the module file.
+pub fn mod_names(
+    items: &BTreeMap<String, Vec<ModuleItem>>,
+    manifests: &BTreeMap<String, String>,
+) -> BTreeMap<String, BTreeMap<String, Vec<String>>> {
+    let files: BTreeSet<&str> = items.keys().map(String::as_str).collect();
+    let roots = mod_roots(items, &files, &crate_roots(&files, &packages(manifests)));
+    let mut out: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    for (file, list) in items {
+        for item in list.iter().filter(|i| i.kind == "mod") {
+            if let Some(target) =
+                module_file(&files, file, roots.contains(file), item)
+                    .filter(|target| target != file)
+            {
+                let mut path = item.chain.clone();
+                path.push(item.path.clone());
+                out.entry(file.clone())
+                    .or_default()
+                    .entry(target)
+                    .or_insert(path);
+            }
+        }
+    }
+    out
+}
+
 /// The files each file uses and declares: the `use` and path edges with the `mod` edges.
 pub fn imports(
     items: &BTreeMap<String, Vec<ModuleItem>>,
