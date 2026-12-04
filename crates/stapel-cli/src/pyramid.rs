@@ -280,6 +280,7 @@ fn run_targets<'a>(
         limit,
         pending,
         unfound: None,
+        unfound_failed: 0,
     })
 }
 
@@ -331,6 +332,8 @@ struct Runs<'a> {
     pending: Vec<(usize, usize)>,
     /// Under junit: the count and summed time of the test cases of the report that no found test matches.
     unfound: Option<(usize, f64)>,
+    /// Under junit: how many test cases of the report have a `failure` or `error` element.
+    unfound_failed: usize,
 }
 
 /// The run of a junit project (STP-53): the old report is removed, the command of `[check] command` runs
@@ -357,6 +360,7 @@ fn run_junit<'a>(
         limit: None,
         pending: Vec::new(),
         unfound: Some((0, 0.0)),
+        unfound_failed: 0,
     };
     let path = top.join(report);
     match std::fs::remove_file(&path) {
@@ -393,7 +397,7 @@ fn run_junit<'a>(
             .map_err(|e| Fail::refused(format!("pyramid: the command did not start: {e}")))?
     };
     let Some(status) = wait_or_kill(&mut child, deadline) else {
-        runs.limit = Some("the junit command".to_string());
+        runs.limit = Some("the junit run".to_string());
         runs.pending = plan(kinds, tests).keys().map(|k| (k.0, k.1)).collect();
         return Ok(runs);
     };
@@ -407,6 +411,9 @@ fn run_junit<'a>(
     let suites = match std::fs::read(&path) {
         Ok(bytes) => stapel_core::junit::read_report(&bytes)
             .map_err(|e| format!("pyramid: the report {report}: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("pyramid: {report}: no report"))
+        }
         Err(e) => Err(format!("pyramid: the report {report}: {e}")),
     };
     match suites {
@@ -421,11 +428,8 @@ fn run_junit<'a>(
                     failed += 1;
                 }
             }
-            if failed > 0 {
-                runs.exits
-                    .push(format!("pyramid: {failed} test cases of the report failed"));
-            }
             runs.unfound = Some((count, sum));
+            runs.unfound_failed = failed;
         }
         Err(e) => runs.exits.push(e),
     }
@@ -485,6 +489,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
                 limit: Some("the build".to_string()),
                 pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
                 unfound: None,
+                unfound_failed: 0,
             }
         });
         }
@@ -580,8 +585,16 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         levelled.iter().filter(|(_, _, t)| t.is_none()).count(),
         spent(&|t| t.1 == kinds.techniques.len())
     );
-    if let Some((count, sum)) = runs.as_ref().and_then(|r| r.unfound) {
-        say!("unfound {count} {sum:.1}s");
+    if let Some(((count, sum), failed)) = runs
+        .as_ref()
+        .and_then(|r| r.unfound.map(|u| (u, r.unfound_failed)))
+    {
+        let tail = if failed > 0 {
+            format!(" failed {failed}")
+        } else {
+            String::new()
+        };
+        say!("unfound {count} {sum:.1}s{tail}");
     }
     for test in unlevelled {
         say!("unlevelled {}:{} {}", test.path, test.line, test.name);
@@ -596,7 +609,11 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         if let Some(place) = &runs.limit {
             warn!("stapel: pyramid: time limit of {limit_secs} s reached in {place}");
         }
-        if !runs.failed.is_empty() || !runs.exits.is_empty() || runs.limit.is_some() {
+        if !runs.failed.is_empty()
+            || !runs.exits.is_empty()
+            || runs.limit.is_some()
+            || runs.unfound_failed > 0
+        {
             return Err(Fail::failed(format!(
                 "pyramid: {} tests failed, {} runs failed",
                 runs.failed.len(),
