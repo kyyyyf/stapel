@@ -109,14 +109,15 @@ pub const JUNIT_RULE_FILE: &str = ".stapel/config/test-kinds/junit.toml";
 /// Reads and checks the rule file of the runner (`junit` or else `cargo`) of the repository whose top
 /// folder is `top`; no other rule file is read.
 pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
-    // Until a project has `junit.toml` (STP-54 step 4 refuses its absence), a junit project reads `cargo.toml`.
-    let file = if runner == "junit" && top.join(JUNIT_RULE_FILE).is_file() {
+    let file = if runner == "junit" {
         JUNIT_RULE_FILE
     } else {
         RULE_FILE
     };
-    let text = std::fs::read_to_string(top.join(file)).map_err(|e| refuse(e))?;
-    parse(&text)
+    // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
+    let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
+    let text = std::fs::read_to_string(top.join(file)).map_err(|e| named(refuse(e)))?;
+    parse(&text).map_err(named)
 }
 
 fn check_name(name: &str) -> Result<(), Fail> {
