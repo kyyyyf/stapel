@@ -631,6 +631,24 @@ fn failed_tests() {
         .collect();
     assert_eq!(named.len(), 1, "stderr: {stderr}");
     assert!(named[0].ends_with(" exited 101"), "stderr: {stderr}");
+
+    // The run exits 0; the captured output of the failed `u` holds a line `test x ... FAILED`, which
+    // counts for nothing: only `u` failed.
+    std::fs::remove_file(folder.join("exit-u")).unwrap();
+    write(
+        folder,
+        "out-u",
+        "running 2 tests\ntest u ... FAILED\ntest x ... ok\n\nfailures:\n\n---- u stdout ----\ntest x ... FAILED\n\nfailures:\n    u\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s\n",
+    );
+    let (stdout, stderr) = run();
+    let unit = line_of(&stdout, "level unit 2 ");
+    assert!(unit.ends_with(" failed 1"), "line: {unit}");
+    let failed: Vec<&str> = stderr.lines().filter(|l| l.starts_with("failed: ")).collect();
+    assert_eq!(failed.len(), 1, "stderr: {stderr}");
+    assert!(
+        failed[0].starts_with("failed: src/lib.rs:") && failed[0].ends_with(" u"),
+        "stderr: {stderr}"
+    );
 }
 
 #[test]
