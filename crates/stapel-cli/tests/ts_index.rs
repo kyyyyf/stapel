@@ -357,6 +357,70 @@ fn failed_library_refusals() {
 }
 
 #[test]
+fn failed_library_json_and_order() {
+    let line = "stapel: no grammar library for typescript: run stapel grammar build";
+    let (repo, scratch) = tree(&[("b.ts", "function f() {}\n")]);
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    let folder = build_both(dir, scratch.path());
+    for record in of_library(&folder, "typescript-") {
+        if record.extension().is_some_and(|e| e == "json") {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "text\n").unwrap();
+
+    // The first bad PATH is named, not a later unindexed one.
+    let (out, err) = run(dir, &home, &["q", "impact", "README.md", "src/nope.rs"], 2);
+    assert_eq!(out, "");
+    assert!(
+        err.contains(&format!("not an indexed Rust file: README.md\n{line}\n")),
+        "stderr: {err}"
+    );
+    assert!(!err.contains("nope.rs"), "stderr: {err}");
+
+    // With --json every refusal and empty answer prints `[]` on stdout and keeps its lines on stderr.
+    let cases: [(&str, &[&str], String); 6] = [
+        (
+            "tests",
+            &["src/nope.rs"],
+            format!("not an indexed Rust file: src/nope.rs\n{line}\n"),
+        ),
+        (
+            "tests",
+            &["README.md"],
+            format!("not an indexed Rust file: README.md\n{line}\n"),
+        ),
+        ("tests", &["b.ts"], format!("{line}\n")),
+        (
+            "tests",
+            &["src/a.rs"],
+            format!("no tests of src/a.rs\n{line}\n"),
+        ),
+        (
+            "impact",
+            &["src/a.rs", "README.md"],
+            format!("not an indexed Rust file: README.md\n{line}\n"),
+        ),
+        (
+            "impact",
+            &["src/a.rs"],
+            format!("nothing depends on src/a.rs\n{line}\n"),
+        ),
+    ];
+    for (query, paths, expected) in cases {
+        let mut args = vec!["q", query];
+        args.extend_from_slice(paths);
+        args.push("--json");
+        let (out, err) = run(dir, &home, &args, 2);
+        assert_eq!(out, "[]\n", "q {query} {paths:?}, stderr: {err}");
+        assert!(err.contains(&expected), "q {query} {paths:?}, stderr: {err}");
+    }
+}
+
+#[test]
 fn refused_library_stops_its_language() {
     let (repo, scratch) = tree(&[
         ("a.rs", RUST_A),
