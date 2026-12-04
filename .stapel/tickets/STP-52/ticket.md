@@ -129,7 +129,7 @@ test line, dependent line, answer order):
 | AC-1 | WHEN `stapel grammar build` runs THE it builds the libraries `rust` and `typescript` in this order, writes the record `<library>-<version>.json` of each, and prints `built: rust <version> <path>` and `built: typescript <version> <path>`; the built-in lock of `typescript` holds the versions of the workspace's `Cargo.lock`. | `grammar_build::builds_both_libraries`, `grammar_build::typescript_lock_matches_the_workspace` |
 | AC-2 | IF the cargo build of one library fails THEN `stapel grammar build` prints its cargo output and `stapel: grammar build failed for <library>` on stderr, still builds the other library, writes its record and prints its `built:` line, and exits 1; IF both fail THEN both failure lines print, `rust` first. | `grammar_build::one_build_fails` |
 | AC-3 | WHEN the tree holds `a.rs`, `b.ts`, `c.tsx`, `d.js` and `e.py` and both libraries are built THE `stapel index` prints the count lines `<language>: <n> files, <m> symbols` of `rust` (1 file), `typescript` (1 file) and `tsx` (2 files), then `skipped: 1 files` and `syntax errors: 0 files`, in this order; a language has a count line only when its library loaded and the tree holds a file of it (a tree of only `d.js` prints no `typescript` line); the adapter table has the three languages and its query compiles against both TypeScript grammars. | `ts_index::counts_per_language`, `grammar_load::adapter_table_is_data` |
-| AC-4 | IF the `typescript` record is missing and the tree holds a TS file THEN `stapel index`, `stapel q symbol`, `stapel q refs`, `stapel q tests` and `stapel q impact` answer for the Rust files, count the TS files as skipped, print `stapel: no grammar library for typescript: run stapel grammar build` once and exit 2, and a TS PATH gets no answer; IF the tree holds no TS file THEN no such line and exit 0; IF both libraries fail THEN one line per library, `rust` first. | `ts_index::missing_library_stops_its_language` |
+| AC-4 | IF the `typescript` record is missing and the tree holds a TS file THEN `stapel index`, `stapel q symbol`, `stapel q refs`, `stapel q tests` and `stapel q impact` answer for the Rust files, count the TS files as skipped, print `stapel: no grammar library for typescript: run stapel grammar build` once and exit 2, and a TS PATH gets no answer; IF the tree holds no TS file THEN no such line and exit 0; IF both libraries fail THEN one line per library, `rust` first; `stapel pyramid` (STP-51) counts the Rust tests, prints no `typescript` line and exits 0, and refuses only for the `rust` library. | `ts_index::missing_library_stops_its_language`, `pyramid::typescript_library_missing` |
 | AC-5 | IF the `typescript` library's content hash differs from its record THEN the TS files are skipped and the line `stapel: grammar library <path> refused: content hash differs from its record; run stapel grammar build` names that library once, while the Rust files are indexed. | `ts_index::refused_library_stops_its_language` |
 | AC-6 | WHEN the stored index names another `typescript` library hash or query hash than the running stapel, or has no `typescript` query stamp THE the next query prints `index: <n> parsed` with n the count of TS files of both languages, and the Rust files keep their stored entries; WHEN the `rust` library hash changes THE only the Rust files are parsed again. | `ts_index::new_hash_reparses_its_language` |
 | AC-7 | WHEN a `.ts`, a `.tsx` and a `.js` file hold each form of the Kinds table THE `stapel q symbol` prints `<path>:<line> <kind> <name>` with the kind of that table, and no line for the forms with no definition. | `ts_query::symbols` |
@@ -177,6 +177,7 @@ dev-dependencies `stapel-grammar-rust` and the new `stapel-grammar-typescript`, 
 | Impact | the files of AC-13; a cycle `src/p.ts`, `src/q.ts`, `src/r.ts`; a set of two files | `ts_query::impact_of_files` |
 | Not indexed | a missing `.ts`, `.js` PATH; a `.rs` PATH (the STP-49 line) | `ts_query::not_indexed` |
 | Mixed tree | the STP-49 `impact_text` fixture plus `web/app.ts`; a mixed set; a coverage test | `ts_query::mixed_tree` |
+| Pyramid (fix step 11, DP-1, DP-3) | a cargo package with tests and a `.ts` file: no `typescript` record (count, exit 0, no line); no `rust` record (refused, exit 2); the fake cargo of `tests/pyramid.rs` writes the library of the crate it builds | `pyramid::typescript_library_missing` |
 
 ### Inputs
 
@@ -292,7 +293,10 @@ checked again on 2026-12-03.
   have no dependents and their union is empty (step 10).
 - 2026-12-03, agent: after step 1 the fake cargo of six STP-44 to STP-50 test files wrote only the Rust
   library; the fix (copy the library of the crate being built) went into the RED of step 1 by a fixup
-  rebase, and `index_query::missing_library` now removes only the Rust library.
+  rebase, and `index_query::missing_library` now removes only the Rust library and counts two libraries;
+  `cli::workspace_has_seven_members` lists the new member (first check, both in the RED of step 1).
+- 2026-12-04, agent: STP-51 closed and main was merged into STP-52 with no text conflict; `stapel
+  pyramid` counts only Rust tests, so it refuses only for the `rust` library (fix step 11, DP-1, DP-3).
 
 ## Proof
 
@@ -301,7 +305,7 @@ checked again on 2026-12-03.
 | AC-1 | `grammar_build::builds_both_libraries`, `grammar_build::typescript_lock_matches_the_workspace` |
 | AC-2 | `grammar_build::one_build_fails` |
 | AC-3 | `ts_index::counts_per_language`, `grammar_load::adapter_table_is_data` |
-| AC-4 | `ts_index::missing_library_stops_its_language` |
+| AC-4 | `ts_index::missing_library_stops_its_language`, `pyramid::typescript_library_missing` |
 | AC-5 | `ts_index::refused_library_stops_its_language` |
 | AC-6 | `ts_index::new_hash_reparses_its_language` |
 | AC-7 | `ts_query::symbols` |
@@ -352,6 +356,10 @@ Route: full (tags `interface`, `data`), auto.
    TypeScript not-indexed line.
 10. Mixed tree (AC-15; test `ts_query::mixed_tree`): a coverage commit, because the Rust answers do not
     change (the rule: a test that passes before any code goes in a commit of its own).
+11. Fix step after the merge of STP-51 (DP-1, DP-3; AC-4; test `pyramid::typescript_library_missing`):
+    the RED makes the fake cargo of `tests/pyramid.rs` write the library of the crate it builds, as step 1
+    did for the other query tests, and adds the test; the GREEN makes `compiled_tests` refuse only for the
+    `rust` library.
 
 ## Review
 
