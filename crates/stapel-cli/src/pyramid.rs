@@ -177,6 +177,7 @@ fn run_targets<'a>(
 ) -> Result<Runs<'a>, Fail> {
     let mut times = Vec::new();
     let mut failed = Vec::new();
+    let mut not_run = Vec::new();
     let mut exits = Vec::new();
     let runs = plan(kinds, tests);
     let keys: Vec<(usize, usize)> = runs.keys().map(|k| (k.0, k.1)).collect();
@@ -253,11 +254,14 @@ fn run_targets<'a>(
         // The tests with a `FAILED` line failed; in a run that exits non-zero so did each test with no
         // line at all.
         let exited_ok = output.status.success();
-        let (reported, failed_names) = test_lines(&stdout);
+        let (reported, failed_names, ignored_names) = test_lines(&stdout);
         for test in &members {
             let name = test.libtest.as_str();
             if failed_names.contains(name) || (!exited_ok && !reported.contains(name)) {
                 failed.push((level, technique, *test));
+            } else if ignored_names.contains(name) || (exited_ok && !reported.contains(name)) {
+                // Ignored, or not reported by a run that exits 0: not run, which is no failure.
+                not_run.push((level, technique));
             }
         }
         if !exited_ok {
@@ -271,6 +275,7 @@ fn run_targets<'a>(
     Ok(Runs {
         times,
         failed,
+        not_run,
         exits,
         limit,
         pending,
@@ -279,9 +284,16 @@ fn run_targets<'a>(
 
 /// The libtest lines `test <name> ... <status>` of `output`: the names that have such a line, and those
 /// whose status is `FAILED`. Any other line, whatever words it holds, is no such line.
-fn test_lines(output: &str) -> (std::collections::BTreeSet<&str>, std::collections::BTreeSet<&str>) {
+fn test_lines(
+    output: &str,
+) -> (
+    std::collections::BTreeSet<&str>,
+    std::collections::BTreeSet<&str>,
+    std::collections::BTreeSet<&str>,
+) {
     let mut reported = std::collections::BTreeSet::new();
     let mut failed = std::collections::BTreeSet::new();
+    let mut ignored = std::collections::BTreeSet::new();
     for line in output.lines() {
         let Some(rest) = line.strip_prefix("test ") else {
             continue;
@@ -293,8 +305,13 @@ fn test_lines(output: &str) -> (std::collections::BTreeSet<&str>, std::collectio
         if status.trim_end() == "FAILED" {
             failed.insert(name);
         }
+        // `ignored` may carry a reason: `ignored, reason`.
+        let status = status.trim_end();
+        if status == "ignored" || status.starts_with("ignored, ") {
+            ignored.insert(name);
+        }
     }
-    (reported, failed)
+    (reported, failed, ignored)
 }
 
 /// What the runs of `run_targets` found.
@@ -303,6 +320,8 @@ struct Runs<'a> {
     times: Vec<(usize, usize, f64)>,
     /// Each failed test with the indexes of its pair.
     failed: Vec<(usize, usize, &'a FoundTest)>,
+    /// The pair of each test that was not run (ignored, or not reported by a run that exits 0).
+    not_run: Vec<(usize, usize)>,
     /// The line for each run that exited non-zero.
     exits: Vec<String>,
     /// Where the time limit stopped the work (`the build`, `the run of <place>`), none when it did not.
@@ -352,6 +371,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
             Runs {
                 times: Vec::new(),
                 failed: Vec::new(),
+                not_run: Vec::new(),
                 exits: Vec::new(),
                 limit: Some("the build".to_string()),
                 pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
@@ -374,12 +394,19 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
             let open = runs
                 .as_ref()
                 .is_some_and(|r| r.pending.iter().any(|p| pick(p)));
+            let skipped = runs
+                .as_ref()
+                .map_or(0, |r| r.not_run.iter().filter(|p| pick(p)).count());
             let tail = if open { " incomplete" } else { "" };
+            let mut text = format!(" {sum:.1}s");
             if count > 0 {
-                format!(" {sum:.1}s failed {count}{tail}")
-            } else {
-                format!(" {sum:.1}s{tail}")
+                text.push_str(&format!(" failed {count}"));
             }
+            if skipped > 0 {
+                text.push_str(&format!(" not-run {skipped}"));
+            }
+            text.push_str(tail);
+            text
         } else {
             String::new()
         }
