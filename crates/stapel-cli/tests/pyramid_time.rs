@@ -1,0 +1,229 @@
+//! STP-53: `stapel pyramid --time`. The `[check] cargo` program of each fixture is a stand-in script
+//! that logs its arguments; no test runs a nested cargo build (STP-4).
+
+mod common;
+
+use common::{stapel, stapel_repo};
+use std::path::{Path, PathBuf};
+
+const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+
+/// The shipped rule file, read at run time so that the asset is no build input of this test.
+fn shipped_rules() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
+/// of the manifest it runs in into the target folder of the build (the grammar library, rust and
+/// typescript, as `pyramid.rs` has it); returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The `[check] cargo` stand-in in `folder`: it appends its arguments to `folder/log`; while the file
+/// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. Returns its path.
+fn standin(folder: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(folder).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \" $* \" in\n\
+         \x20 *\" --no-run \"*)\n\
+         \x20   if [ -e '{d}/fail-build' ]; then echo 'error: could not compile pkg' >&2; exit 101; fi ;;\n\
+         esac\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    let path = folder.join("cargo");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// The lines the stand-in logged, none when it never ran.
+fn log_lines(folder: &Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join("log"))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// The fixture of `pyramid::report_text` in a repository with `stapel init`, with the grammar library
+/// built; `[check] cargo` names the stand-in of `folder` and `extra` is added to `[check]`.
+fn fixture(scratch: &Path, extra: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let home = scratch.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.join("bin"));
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    write(
+        dir,
+        "tests/api.rs",
+        "proptest! {\n    #[test]\n    fn prop(x in 0..3u8) {}\n}\n",
+    );
+    write(dir, "tests/gold.rs", "#[test]\nfn gold() { golden(\"x\"); }\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    let api = "[[level]]\nname = \"library-api\"\nplace = \"tests\"\n";
+    let edited = shipped_rules().replace(api, &format!("{api}in_macro = \"proptest\"\n"));
+    assert_ne!(edited, shipped_rules());
+    write(dir, RULE_FILE, &edited);
+    let status = stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    drop(status);
+    let cargo = standin(&scratch.join("standin"));
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\n{extra}\n",
+        cargo.display()
+    ));
+    std::fs::write(&toml, text).unwrap();
+    (repo, home, cargo)
+}
+
+fn golden(name: &str) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+#[test]
+fn no_run_without_the_flag() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let stdout = |args: &[&str]| -> String {
+        let out = stapel(dir)
+            .arg("pyramid")
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    };
+
+    // Without the flag: the report of STP-51, and the stand-in never ran.
+    assert_eq!(stdout(&[]), golden("pyramid_report.txt"));
+    assert_eq!(stdout(&["--list"]), golden("pyramid_list.txt"));
+    assert_eq!(log_lines(folder), Vec::<String>::new());
+
+    // With the flag the stand-in runs, and its first run is the build with `--no-run`.
+    stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let log = log_lines(folder);
+    assert!(
+        log.first().is_some_and(|l| l.contains("--no-run")),
+        "log: {log:?}"
+    );
+
+    // An unknown flag is the clap error.
+    stapel(dir).args(["pyramid", "--nope"]).assert().code(2);
+}
+
+#[test]
+fn build_failure() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+
+    // The build exits 101: the cargo output, then the line, nothing on stdout, exit 1.
+    std::fs::write(folder.join("fail-build"), "").unwrap();
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(1);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(stdout, "");
+    let output_at = stderr.find("error: could not compile pkg");
+    let line_at = stderr.find("stapel: pyramid: the build of the tests failed");
+    assert!(
+        output_at.is_some() && line_at.is_some() && output_at < line_at,
+        "stderr: {stderr}"
+    );
+    assert_eq!(log_lines(folder).len(), 1, "one run, the build");
+
+    // `[check] cargo` names a file that does not exist: exit 2, the line, nothing on stdout.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let missing = scratch.path().join("standin/no-such-cargo");
+    let text = text.replace(
+        &format!("cargo = \"{}\"", cargo.display()),
+        &format!("cargo = \"{}\"", missing.display()),
+    );
+    std::fs::write(&toml, text).unwrap();
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(2);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("stapel: pyramid: cargo did not start: "),
+        "stderr: {stderr}"
+    );
+}
