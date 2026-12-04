@@ -71,7 +71,8 @@ fn build(
     check: &stapel_core::config::Check,
     cargo: &std::path::Path,
     lock: &Option<crate::cargo::CargoLock>,
-) -> Result<(), Fail> {
+    deadline: std::time::Instant,
+) -> Result<bool, Fail> {
     let mut cmd = std::process::Command::new(cargo);
     cmd.args(["test", "--workspace", "--locked", "--no-run"])
         .current_dir(top);
@@ -85,13 +86,44 @@ fn build(
         .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(to_stderr));
-    let status = cmd
-        .status()
-        .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(Fail::failed("pyramid: the build of the tests failed"))
+    let mut child = spawn_in_group(&mut cmd)?;
+    match wait_or_kill(&mut child, deadline) {
+        None => Ok(false),
+        Some(status) if status.success() => Ok(true),
+        Some(_) => Err(Fail::failed("pyramid: the build of the tests failed")),
+    }
+}
+
+/// Starts `cmd` in its own process group, so that a kill reaches what cargo started.
+fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
+    use std::os::unix::process::CommandExt;
+    cmd.process_group(0)
+        .spawn()
+        .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))
+}
+
+/// Waits for `child` until `deadline`; at the deadline the whole group of the child is killed and the
+/// result is none.
+fn wait_or_kill(
+    child: &mut std::process::Child,
+    deadline: std::time::Instant,
+) -> Option<std::process::ExitStatus> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => {
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", "--", &format!("-{}", child.id())])
+                    .stderr(std::process::Stdio::null())
+                    .status();
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
     }
 }
 
@@ -100,14 +132,10 @@ fn build(
 /// `[check]` are passed as `stapel check` does. Returns the time of each run with the indexes of its pair
 /// (level, technique; the list length for none): the seconds of the libtest lines `finished in <x>s`,
 /// the wall time of the run when it prints none; the failed tests and the runs that exited non-zero.
-fn run_targets<'a>(
-    top: &std::path::Path,
-    check: &stapel_core::config::Check,
-    cargo: &std::path::Path,
-    lock: &Option<crate::cargo::CargoLock>,
-    kinds: &test_kinds::Kinds,
-    tests: &'a [FoundTest],
-) -> Result<Runs<'a>, Fail> {
+/// The runs of the tests, in run order: the key is the indexes of the pair, the package and the target.
+type Plan<'a> = std::collections::BTreeMap<(usize, usize, &'a str, &'a Target), Vec<&'a FoundTest>>;
+
+fn plan<'a>(kinds: &test_kinds::Kinds, tests: &'a [FoundTest]) -> Plan<'a> {
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -115,9 +143,6 @@ fn run_targets<'a>(
             .cmp(b.path.as_bytes())
             .then(a.line.cmp(&b.line))
     });
-    let mut times = Vec::new();
-    let mut failed = Vec::new();
-    let mut exits = Vec::new();
     // A pair is the index of its level (the list length for no level) and that of its technique.
     let index = |list: &[String], found: Option<&str>| {
         found
@@ -125,8 +150,7 @@ fn run_targets<'a>(
             .unwrap_or(list.len())
     };
     let mut taken: std::collections::BTreeSet<(&str, &Target, &str)> = Default::default();
-    let mut runs: std::collections::BTreeMap<(usize, usize, &str, &Target), Vec<&FoundTest>> =
-        Default::default();
+    let mut runs: Plan<'a> = Default::default();
     for test in sorted {
         let Some(target) = &test.target else { continue };
         // A libtest name of a target is named in the run of the pair of its first test only.
@@ -139,8 +163,45 @@ fn run_targets<'a>(
             .or_default()
             .push(test);
     }
-    for ((level, technique, package, target), mut members) in runs {
+    runs
+}
+
+fn run_targets<'a>(
+    top: &std::path::Path,
+    check: &stapel_core::config::Check,
+    cargo: &std::path::Path,
+    lock: &Option<crate::cargo::CargoLock>,
+    kinds: &test_kinds::Kinds,
+    tests: &'a [FoundTest],
+    deadline: std::time::Instant,
+) -> Result<Runs<'a>, Fail> {
+    let mut times = Vec::new();
+    let mut failed = Vec::new();
+    let mut exits = Vec::new();
+    let runs = plan(kinds, tests);
+    let keys: Vec<(usize, usize)> = runs.keys().map(|k| (k.0, k.1)).collect();
+    let mut limit = None;
+    let mut pending = Vec::new();
+    for (at, ((level, technique, package, target), mut members)) in runs.into_iter().enumerate() {
         members.sort_by(|a, b| a.libtest.cmp(&b.libtest));
+        let shown = |list: &[String], at: usize, none: &str| {
+            list.get(at).map_or(none.to_string(), |n| n.clone())
+        };
+        let label = match target {
+            Target::Lib => "lib".to_string(),
+            Target::Bin(name) => format!("bin {name}"),
+            Target::Test(name) => format!("test {name}"),
+        };
+        let place = format!(
+            "{} {} {label}",
+            shown(&kinds.levels, level, "no-level"),
+            shown(&kinds.techniques, technique, "no-technique"),
+        );
+        if std::time::Instant::now() >= deadline {
+            limit = Some(format!("the run of {place}"));
+            pending = keys[at..].to_vec();
+            break;
+        }
         let names: Vec<&str> = members.iter().map(|t| t.libtest.as_str()).collect();
         let mut cmd = std::process::Command::new(cargo);
         cmd.args(["test", "--locked"]).current_dir(top);
@@ -165,10 +226,27 @@ fn run_targets<'a>(
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
         let started = std::time::Instant::now();
-        let output = cmd
-            .output()
-            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+        let mut child = spawn_in_group(&mut cmd)?;
+        let mut pipe = child.stdout.take().expect("piped");
+        let reader = std::thread::spawn(move || {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            bytes
+        });
+        let status = wait_or_kill(&mut child, deadline);
+        let bytes = reader.join().unwrap_or_default();
+        let Some(status) = status else {
+            limit = Some(format!("the run of {place}"));
+            pending = keys[at..].to_vec();
+            break;
+        };
         let wall = started.elapsed().as_secs_f64();
+        let output = std::process::Output {
+            status,
+            stdout: bytes,
+            stderr: Vec::new(),
+        };
         let stdout = String::from_utf8_lossy(&output.stdout);
         let seconds = finished_in(&stdout).unwrap_or(wall);
         times.push((level, technique, seconds));
@@ -187,25 +265,15 @@ fn run_targets<'a>(
                 .status
                 .code()
                 .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
-            let shown = |list: &[String], at: usize, none: &str| {
-                list.get(at).map_or(none.to_string(), |n| n.clone())
-            };
-            let target = match target {
-                Target::Lib => "lib".to_string(),
-                Target::Bin(name) => format!("bin {name}"),
-                Target::Test(name) => format!("test {name}"),
-            };
-            exits.push(format!(
-                "pyramid: the run of {} {} {target} exited {code}",
-                shown(&kinds.levels, level, "no-level"),
-                shown(&kinds.techniques, technique, "no-technique"),
-            ));
+            exits.push(format!("pyramid: the run of {place} exited {code}"));
         }
     }
     Ok(Runs {
         times,
         failed,
         exits,
+        limit,
+        pending,
     })
 }
 
@@ -237,6 +305,10 @@ struct Runs<'a> {
     failed: Vec<(usize, usize, &'a FoundTest)>,
     /// The line for each run that exited non-zero.
     exits: Vec<String>,
+    /// Where the time limit stopped the work (`the build`, `the run of <place>`), none when it did not.
+    limit: Option<String>,
+    /// The pairs of the runs that did not finish or did not start.
+    pending: Vec<(usize, usize)>,
 }
 
 /// The sum of the seconds of the libtest lines `test result: … finished in <x>s` of `output`; none when
@@ -265,14 +337,27 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let kinds = test_kinds::load(&top)?;
     let tests = crate::index::compiled_tests(&top)?;
     let mut runs = None;
+    let mut limit_secs = 0;
     if time {
         let check = check_settings(&top)?;
         let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
             .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
         // One slot for the build and all runs.
         let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
-        build(&top, &check, &cargo, &lock)?;
-        runs = Some(run_targets(&top, &check, &cargo, &lock, &kinds, &tests)?);
+        // The time limit counts from here, so the wait for the slot is outside it.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+        runs = Some(if build(&top, &check, &cargo, &lock, deadline)? {
+            run_targets(&top, &check, &cargo, &lock, &kinds, &tests, deadline)?
+        } else {
+            Runs {
+                times: Vec::new(),
+                failed: Vec::new(),
+                exits: Vec::new(),
+                limit: Some("the build".to_string()),
+                pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
+            }
+        });
+        limit_secs = check.timeout_secs;
     }
     let times: &[(usize, usize, f64)] = runs.as_ref().map_or(&[], |r| &r.times);
     // The text after a count: the summed time of the runs of the kind and the count of its failed tests,
@@ -286,10 +371,14 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
             let count = runs
                 .as_ref()
                 .map_or(0, |r| r.failed.iter().filter(|f| pick(&(f.0, f.1))).count());
+            let open = runs
+                .as_ref()
+                .is_some_and(|r| r.pending.iter().any(|p| pick(p)));
+            let tail = if open { " incomplete" } else { "" };
             if count > 0 {
-                format!(" {sum:.1}s failed {count}")
+                format!(" {sum:.1}s failed {count}{tail}")
             } else {
-                format!(" {sum:.1}s")
+                format!(" {sum:.1}s{tail}")
             }
         } else {
             String::new()
@@ -363,7 +452,10 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         for line in &runs.exits {
             warn!("stapel: {line}");
         }
-        if !runs.failed.is_empty() || !runs.exits.is_empty() {
+        if let Some(place) = &runs.limit {
+            warn!("stapel: pyramid: time limit of {limit_secs} s reached in {place}");
+        }
+        if !runs.failed.is_empty() || !runs.exits.is_empty() || runs.limit.is_some() {
             return Err(Fail::failed(format!(
                 "pyramid: {} tests failed, {} runs failed",
                 runs.failed.len(),
