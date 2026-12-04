@@ -88,12 +88,15 @@ file, module tree, test root, binary, binary mention, reach):
   `benches/`) is not compiled and holds no test.
 - **Test**: a function of a compiled file with the outer attribute `#[test]`, at the top level or inside
   an inline module at any depth, also inside the braces of `proptest! { … }`. Its **name** is the names of
-  its inline modules and its own name joined by `::` (`tests::deep::b`); its **line** is the line of its
+  its inline modules and its own name joined by `::` (`tests::deep::b`), counted from the file (fix step
+  9); its **line** is the line of its
   `fn`. A test of a file that several crate roots or test roots compile is one test: its place is `src`
   when a library or binary crate root compiles the file, else it belongs to the first of those test roots
   in the byte order of their paths.
-- **Text of a test**: its tokens from its first attribute to its closing brace, as STP-4 lexes them:
-  comments are dropped, string literals (raw strings included) are kept whole.
+- **Text of a test**: the tokens of its body, from the first `{` after `fn` that stands outside
+  parentheses and brackets to its closing brace, as STP-4 lexes them: comments are dropped, literals are
+  kept whole as written. Its attributes and its own name are no part of it (spec change of fix step 10,
+  XR1-2).
 - **Rule file**: `.stapel/config/test-kinds/cargo.toml` of the repository: the arrays `levels` and
   `techniques` (the names in report order), then the tables `[[level]]` and `[[technique]]`, each with a
   key `name` that must be a name of its own array and with conditions as further keys. The rules of a
@@ -115,7 +118,7 @@ file, module tree, test root, binary, binary mention, reach):
   space between tokens does not count: a call `golden(…)`, `golden ::<u8>(…)`, a method call
   `x.golden_a(…)`, a path call `a::golden(…)`; not `golden!(…)` and not `golden::f(…)`);
   `string_contains = "<s>"` (a string literal of the text of the test, raw and byte strings included,
-  holds `<s>`). A rule with no
+  holds `<s>` as written, quotes, prefix and escapes included; a char literal is no string literal). A rule with no
   condition always holds; a condition value may not be empty.
 - **No level**: a test that no level rule gives a level. A test that no technique rule gives a technique
   has the technique `-`. The level lines count the tests with a level; the technique lines count every
@@ -124,7 +127,7 @@ file, module tree, test root, binary, binary mention, reach):
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN `stapel init` runs in a repository with no `.stapel/config/test-kinds/cargo.toml` THE command creates the file equal to the one of this repository and prints `created: .stapel/config/test-kinds/cargo.toml`; IF the file exists with other text THEN init keeps it. | `init_process::installs_the_catalogues` |
-| AC-2 | IF the rule file is missing or is a folder, is not valid TOML, names a level or technique twice or in both lists, has a name that breaks the name form, a rule with no `name` or whose name is not in its own array (a `[[level]]` named `golden`), a condition key or a `place` value it does not know, or an empty condition value THEN `stapel pyramid` exits 2 with `stapel: test kinds: .stapel/config/test-kinds/cargo.toml: <reason>` and prints nothing on stdout; the rule file is read before the index. | `pyramid::rule_file_refusals` |
+| AC-2 | IF the rule file is missing or is a folder, is not valid TOML, names a level or technique twice or in both lists, has a name that breaks the name form, a rule with no `name` or whose name is not in its own array (a `[[level]]` named `golden`), a condition key or a `place` value it does not know, or an empty condition value (as built also: a top-level key other than the four, a missing array, a condition value of the wrong type; not tested here, XR1-4) THEN `stapel pyramid` exits 2 with `stapel: test kinds: .stapel/config/test-kinds/cargo.toml: <reason>` and prints nothing on stdout; the rule file is read before the index. | `pyramid::rule_file_refusals` |
 | AC-3 | WHEN a package holds `#[test]` functions at the top level of `src/lib.rs`, in `#[cfg(test)] mod tests { … }` and in a module inside it, in a `#[cfg(test)]` inline module of a test module file, in `proptest! { … }` of `tests/p.rs`, and in `src/cli.rs` that both `src/main.rs` and `src/lib.rs` declare, `tests/data/x.rs` and `examples/e.rs` hold `#[test] fn x()`, a function has `#[tokio::test]`, an `impl` block holds a `#[test]` method and `tests/big.rs` is over 1 MiB THE `stapel pyramid --list` prints one line per test of the compiled files, each once, and none for the others, and stderr holds `warning: 1 file skipped by the index; its tests are not counted`. | `pyramid::tests_found` |
 | AC-4 | WHEN `tests/s.rs` declares `mod common;` and `tests/common/mod.rs` holds `env!("CARGO_BIN_EXE_pkg")` of the binary `pkg` of the package, `tests/r.rs` calls `pkg::cli::run()` and `src/cli.rs` holds that mention, and `tests/l.rs` only calls `pkg::f()` THE `stapel pyramid` with the shipped rules gives the tests of `src/` the level `unit`, those of `tests/s.rs` and `tests/r.rs` the level `system` and those of `tests/l.rs` the level `library-api`; IF the mention names a binary of another package of the workspace or no binary THEN the tests are `library-api`. | `pyramid::levels_of_cargo_rules` |
 | AC-5 | WHEN tests call `golden("a.txt")`, `golden_measure()`, `x.golden_a()`, `a::golden()`, `golden::<u8>()` or `golden("e")` inside a closure, hold the string `"tests/golden/b.txt"`, `r"golden/c"` or `b"golden/f"`, stand in `proptest!` (one also calls `golden("d")`), or only call `not_golden()`, `golden::f()` or `golden!()` or hold `golden(` in a comment THE `stapel pyramid` with the shipped rules gives them `golden` for the first nine, `property-based` for the proptest tests and `example` for the rest. | `pyramid::techniques_of_cargo_rules` |
@@ -242,6 +245,11 @@ and 2 changes checked again on 2026-12-03.
   store, not `skipped` of the index, which also counts other files.
 - 2026-12-03, agent (step 6): `rust_tests::test_details` gives each test its enclosing macros, called
   words and string literals; `test_functions` and the STP-4 helpers keep their behaviour.
+- 2026-12-03, agent (fix step 9, XR1-1): `scan` carries the module prefix only for `test_details`, so a
+  test is named by its module path; the report prints through `say!` (CK1-1); the plural warning says
+  `their tests` (XR1-5).
+- 2026-12-03, agent (fix step 10, XR1-2, XR1-8, XR1-3): calls and strings come from the body of a test
+  only; a char literal is no string; `test_function_lines`, unused, is removed. Spec change of AC-5.
 
 ## Proof
 
@@ -316,15 +324,38 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 6 | 3 | 0 | defer 1, patch 10 |
 | spec-review | 2 | reviewer | 0 | 5 | 4 | 0 | patch 9 |
 | code-review | 1 | drift, external, reviewer | 3 | 2 | 6 | 0 | defer 3, patch 8 |
+| code-review | 2 | external, reviewer | 0 | 2 | 6 | 0 | defer 5, patch 3 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | ef002b0 | 2026-12-03T19:29:04Z | pass 8 |
-| head | fail | ef002b0 | 2026-12-03T19:37:58Z | cached 8 |
+| head | pass | 994dcae | 2026-12-03T21:10:39Z | cached 8, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
 
-TODO
+`stapel pyramid` gives every cargo test of a repository a level and a technique from the rule file
+`.stapel/config/test-kinds/cargo.toml`, which `stapel init` installs, and prints their counts and the
+tests with no level; `--list` prints each test. On this repository: 1338 tests, `unit 1`,
+`library-api 81`, `system 1256`; `example 1282`, `golden 51`, `property-based 5` (Review).
+
+- Built: 8 Plan steps and 2 fix steps of code review round 1; step 3 was split for its brief size; the
+  RED of step 3 was rewritten by a fixup so that the rule file is no build input of the test.
+- Checks: `stapel check STP-51` at the level `head` passed at 994dcae (1338 tests, suite 705 s).
+- Reviews: spec review rounds 1 and 2; code review rounds 1 (reviewer, external on opus, drift) and 2
+  (reviewer, external); no third round, since round 2 left no code finding with the fate patch.
+- Spec change during the build: AC-5 and the term Text of a test read calls and strings of the body only
+  (fix step 10).
+- Deferred, for the person to decide here or in ticket 3 of 5.2d: SR1-11 (custom cargo targets,
+  `#[tokio::test]`, `rstest`), XR1-4 (tests of the extra rule file refusals), XR1-6 (a `#[path]` file
+  outside `src/` gets `src`), XR1-7 (tests of `binary_mention = false`, the sort, `test_details` units, an
+  unknown technique rule name), CR2-2 (`b'"'` counts as a string), CR2-3 (`->` in a turbofish), CR2-4 (a
+  `mod` inside `proptest!`), XR2-2 (no test of the plural warning), XR2-4 (the module doc of
+  `rust_tests.rs` is stale).
+- Agent decisions to overrule if wrong: a test of a file that two roots compile counts once, with the
+  first root; `binary_mention` means a binary of the test root's package; `unlevelled` names the tests
+  with no level; a `#[test]` method in an `impl` is no test.
+- Parallel: STP-52 (the TypeScript adapter, another session) changes `stapel-index`; this ticket adds
+  `Built::binary_mention` and `compiled_tests` to `crates/stapel-cli/src/index.rs`, the likely merge point.
