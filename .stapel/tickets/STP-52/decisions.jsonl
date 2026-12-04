@@ -1,0 +1,18 @@
+{"v":1,"id":"d-0300e14d1718","at":"2026-12-03T18:45:40Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:8c785c7923f3d30f495e298b35af11e7c228e1d079bc1a5dd6de423be101b597","via":"grant"}
+{"v":1,"id":"d-f6ea9e17fb11","at":"2026-12-03T18:45:40Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:b357625705f339d6329555155e71fb1f9339b84d970238a38fec43632782329c","via":"grant"}
+{"v":1,"id":"d-7d33a161ee6b","at":"2026-12-03T18:45:40Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:680e9fc93d1e42c4d7aa7b7db5a41222f4589b44de1e3dca69a9e5e13a3b23bf","via":"grant"}
+{"v":1,"id":"d-56321ce2227e","at":"2026-12-03T18:45:40Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:7002999677e8087e9da2462bee3fbacc2f8f33a132e50838cb59e2e7cee7facd","via":"grant"}
+{"v":1,"id":"d-7cb79b1114a8","at":"2026-12-03T18:45:40Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:4650c6f948756087927150a1e8d8026bdba2ba1833f49ea659e53724115c4913","via":"grant"}
+{"v":1,"id":"d-495eb2c2c8c6","at":"2026-12-04T07:14:07Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:880a05082275534ed3eeeccc87a33e2d196baa1cd5d3ae8f59461174d35b0d35","via":"grant"}
+{"v":1,"id":"d-e55d36791f08","at":"2026-12-04T07:14:07Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:923c1c39cc2eb58ae0504c11367a7d090f09ab4a88cc3174c75203e6ac9ce46a","via":"grant"}
+{"v":1,"id":"d-574dd1fdd681","at":"2026-12-04T07:14:07Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:7002999677e8087e9da2462bee3fbacc2f8f33a132e50838cb59e2e7cee7facd","via":"grant"}
+{"v":1,"id":"d-db5eab6b82cb","at":"2026-12-04T07:14:07Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:4650c6f948756087927150a1e8d8026bdba2ba1833f49ea659e53724115c4913","via":"grant"}
+{"v":1,"id":"d-64d75dcbe39f","at":"2026-12-04T08:45:38Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:c0de9fe61b99da5d4d39a0023e0d1c87a7ff64959cf51758d5b11dc9505e543f","via":"grant"}
+{"v":1,"id":"d-6f1a1916684b","at":"2026-12-04T08:45:38Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:3d1e40461db687b68c7d1ccf864d080e054b54307b53cb59567edabc7e9422dc","via":"grant"}
+{"v":1,"id":"d-aa6275ee6fec","at":"2026-12-04T08:45:38Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:84568ea67cc4fb7bb011db9d075915b29d6f14d7faf9b87c1cd1c33cec25d2ea","via":"grant"}
+{"v":1,"id":"d-fc07965e6ea5","at":"2026-12-04T08:45:38Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:7d5b91cdfe2d9c79edb4b7a2178df3d8777129f80fbfdc64dd66f7b19bcaeb1c","via":"grant"}
+{"v":1,"id":"d-795d90d1e895","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:57a1d1aa1b7fdc8e59aa6c5d9d4d6564cef433f2d52e9b71791050ec0b4e9eb9","via":"grant"}
+{"v":1,"id":"d-10420c80b898","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:33a52bd7a32b334965f2627d69f6e09bb61575af29ead62260038bfe979e18f6","via":"grant"}
+{"v":1,"id":"d-305e917ca8af","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:611a1eee370d506e0d0160a809cc6f8f63e4de523f5593b9eee60ce422198f7e","via":"grant"}
+{"v":1,"id":"d-1dd8637672b0","at":"2026-12-04T12:09:46Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:cce73599107e07241f5a9c4aeb7fc6dfdb8c7d1428b683ee61406277e81a930b","via":"grant"}
+{"v":1,"id":"d-eb946b24cc81","at":"2026-12-04T12:22:35Z","by":"kyyyyf","action":"close","reason":"The TypeScript adapter indexes TS, TSX and JS files with import edges from relative paths and tsconfig paths, every criterion has a passing test, and five code review rounds plus the merge review left no HIGH or MEDIUM finding open."}

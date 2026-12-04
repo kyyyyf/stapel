@@ -15,8 +15,9 @@ fn shipped_rules() -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-/// target folder of the build; returns the `PATH` that has it first. No test runs a nested build (STP-4).
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
+/// of the manifest it runs in into the target folder of the build; returns the `PATH` that has it
+/// first. No test runs a nested build (STP-4).
 fn fake_cargo_path(bin: &Path) -> String {
     use std::os::unix::fs::PermissionsExt;
     let ext = if cfg!(target_os = "macos") {
@@ -29,20 +30,19 @@ fn fake_cargo_path(bin: &Path) -> String {
         .parent()
         .unwrap()
         .to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
     std::fs::create_dir_all(bin).unwrap();
     let script = format!(
         "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
          T=target\n\
          while [ $# -gt 0 ]; do\n\
          \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
          \x20 shift\n\
          done\n\
          mkdir -p \"$T/release\"\n\
-         cp '{lib}' \"$T/release/libstapel_grammar_rust.{ext}\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
          exit 0\n",
-        lib = library.display()
+        deps = deps.display()
     );
     let cargo = bin.join("cargo");
     std::fs::write(&cargo, script).unwrap();
@@ -261,6 +261,65 @@ fn no_grammar_library() {
         .env("HOME", &home)
         .assert()
         .code(2);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert_eq!(stdout, "");
+    assert!(
+        stderr.contains("stapel: no grammar library for rust: run stapel grammar build"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn typescript_library_missing() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub fn f() {}\n#[test]\nfn u() {}\n");
+    write(dir, "web/a.ts", "export function f() {}\n");
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+    let grammars = dir.join(".git/stapel/grammars");
+    let folder = std::fs::read_dir(&grammars)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let remove = |prefix: &str| {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let record = entry.unwrap().path();
+            let name = record.file_name().unwrap().to_string_lossy().to_string();
+            if name.starts_with(prefix) && name.ends_with(".json") {
+                std::fs::remove_file(record).unwrap();
+            }
+        }
+    };
+
+    // No `typescript` record: the Rust tests are counted, no `typescript` line, exit 0.
+    remove("typescript-");
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(!stdout.contains("typescript"), "stdout: {stdout}");
+    assert!(!stderr.contains("typescript"), "stderr: {stderr}");
+    assert!(stdout.contains('1'), "stdout: {stdout}");
+
+    // No `rust` record: refused, exit 2.
+    remove("rust-");
+    let out = stapel(dir).arg("pyramid").env("HOME", &home).assert().code(2);
     let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
     let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
     assert_eq!(stdout, "");

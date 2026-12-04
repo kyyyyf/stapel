@@ -6,12 +6,48 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The lock file of the wrapper crate, built in; it is the `Cargo.lock` of a build.
-const GRAMMAR_LOCK: &str = include_str!("../../stapel-grammar-rust/grammar.lock");
-/// The standalone manifest of the wrapper crate, built in; it is the `Cargo.toml` of a build.
-const STANDALONE_MANIFEST: &str = include_str!("../../stapel-grammar-rust/standalone.toml");
-/// The source of the wrapper crate, built in.
-const WRAPPER_SOURCE: &str = include_str!("../../stapel-grammar-rust/src/lib.rs");
+/// One grammar library with its built-in files (STP-52).
+struct Library {
+    /// The library name: the name of its record and of its adapters' `library`.
+    name: &'static str,
+    /// The file stem cargo gives the built library.
+    stem: &'static str,
+    /// The crate of the tree-sitter grammar, whose version in `lock` is the pin.
+    grammar_crate: &'static str,
+    /// The lock file of the wrapper crate; it is the `Cargo.lock` of a build.
+    lock: &'static str,
+    /// The standalone manifest of the wrapper crate; it is the `Cargo.toml` of a build.
+    manifest: &'static str,
+    /// The source of the wrapper crate.
+    source: &'static str,
+}
+
+/// The libraries in the order of their build and their lines.
+const LIBRARIES: [Library; 2] = [
+    Library {
+        name: "rust",
+        stem: "libstapel_grammar_rust",
+        grammar_crate: "tree-sitter-rust",
+        lock: include_str!("../../stapel-grammar-rust/grammar.lock"),
+        manifest: include_str!("../../stapel-grammar-rust/standalone.toml"),
+        source: include_str!("../../stapel-grammar-rust/src/lib.rs"),
+    },
+    Library {
+        name: "typescript",
+        stem: "libstapel_grammar_typescript",
+        grammar_crate: "tree-sitter-typescript",
+        lock: include_str!("../../stapel-grammar-typescript/grammar.lock"),
+        manifest: include_str!("../../stapel-grammar-typescript/standalone.toml"),
+        source: include_str!("../../stapel-grammar-typescript/src/lib.rs"),
+    },
+];
+
+fn library(name: &str) -> &'static Library {
+    LIBRARIES
+        .iter()
+        .find(|l| l.name == name)
+        .unwrap_or_else(|| unreachable!("no grammar library {name}"))
+}
 
 /// The library extension of this machine.
 const LIBRARY_EXTENSION: &str = if cfg!(target_os = "macos") {
@@ -20,17 +56,18 @@ const LIBRARY_EXTENSION: &str = if cfg!(target_os = "macos") {
     "so"
 };
 
-/// The version of the crate `tree-sitter-rust` in the built-in `grammar.lock`.
-pub fn pinned_version() -> String {
-    let mut lines = GRAMMAR_LOCK.lines();
+/// The version of the grammar crate of `library` in its built-in `grammar.lock`.
+pub fn pinned_version(library_name: &str) -> String {
+    let lib = library(library_name);
+    let mut lines = lib.lock.lines();
     while let Some(line) = lines.next() {
-        if line == "name = \"tree-sitter-rust\"" {
+        if line == format!("name = \"{}\"", lib.grammar_crate) {
             if let Some(version) = lines.next().and_then(|l| l.strip_prefix("version = \"")) {
                 return version.trim_end_matches('"').to_string();
             }
         }
     }
-    unreachable!("grammar.lock names tree-sitter-rust")
+    unreachable!("grammar.lock names {}", lib.grammar_crate)
 }
 
 /// The git common folder of the current folder, made absolute.
@@ -116,15 +153,34 @@ fn write_replacing_with(
     result
 }
 
-/// `stapel grammar build`.
+/// `stapel grammar build`: one cargo build per library in library order. A failed cargo build prints
+/// its output and stops only its library; the exit is 1 after the last library (STP-52).
 pub fn build() -> Result<(), Fail> {
     crate::index::toplevel()?;
     let common = common_dir()?;
     let grammars = common.join("stapel/grammars");
     let folder = grammars.join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(&grammars).map_err(|e| hinted_fail("cannot make", &grammars, e))?;
-    let pinned = pinned_version();
+    let mut failed = Vec::new();
+    for lib in &LIBRARIES {
+        if !build_one(lib, &grammars, &folder)? {
+            failed.push(lib.name);
+        }
+    }
+    // The last failure is the returned one, which `finish` prints; the earlier ones print here.
+    let Some(last) = failed.pop() else {
+        return Ok(());
+    };
+    for name in failed {
+        warn!("stapel: grammar build failed for {name}");
+    }
+    Err(Fail::failed(format!("grammar build failed for {last}")))
+}
 
+/// The build of one library, under one cargo slot. `Ok(false)` when its cargo build failed; the cargo
+/// output is printed then.
+fn build_one(lib: &Library, grammars: &Path, folder: &Path) -> Result<bool, Fail> {
+    let pinned = pinned_version(lib.name);
     let lock = crate::cargo::take("stapel grammar build").map_err(Fail::failed)?;
     let work = loop {
         let path = grammars.join(format!("build-{}-{}", std::process::id(), random_part()));
@@ -137,9 +193,9 @@ pub fn build() -> Result<(), Fail> {
     let dir = &work.0;
     std::fs::create_dir(dir.join("src")).map_err(|e| hinted_fail("cannot make", dir, e))?;
     for (rel, text) in [
-        ("Cargo.toml", STANDALONE_MANIFEST),
-        ("Cargo.lock", GRAMMAR_LOCK),
-        ("src/lib.rs", WRAPPER_SOURCE),
+        ("Cargo.toml", lib.manifest),
+        ("Cargo.lock", lib.lock),
+        ("src/lib.rs", lib.source),
     ] {
         let path = dir.join(rel);
         std::fs::write(&path, text).map_err(|e| hinted_fail("cannot write", &path, e))?;
@@ -156,31 +212,28 @@ pub fn build() -> Result<(), Fail> {
     }
     let output = cargo.output();
     drop(lock);
-    let failed = |output: Option<&std::process::Output>| {
-        if let Some(o) = output {
-            warn!("{}", String::from_utf8_lossy(&o.stdout).trim_end());
-            warn!("{}", String::from_utf8_lossy(&o.stderr).trim_end());
-        }
-        Fail::failed("grammar build failed for rust")
-    };
     let output = match output {
         Ok(o) => o,
         Err(e) => {
             warn!("cargo did not start: {e}");
-            return Err(failed(None));
+            return Ok(false);
         }
     };
     let built = target
         .join("release")
-        .join(format!("libstapel_grammar_rust.{LIBRARY_EXTENSION}"));
+        .join(format!("{}.{LIBRARY_EXTENSION}", lib.stem));
     let bytes = match std::fs::read(&built) {
         Ok(b) if output.status.success() => b,
-        _ => return Err(failed(Some(&output))),
+        _ => {
+            warn!("{}", String::from_utf8_lossy(&output.stdout).trim_end());
+            warn!("{}", String::from_utf8_lossy(&output.stderr).trim_end());
+            return Ok(false);
+        }
     };
 
     let digest = hex(&Sha256::digest(&bytes));
-    let file_name = format!("rust-{}.{LIBRARY_EXTENSION}", &digest[..16]);
-    std::fs::create_dir_all(&folder).map_err(|e| hinted_fail("cannot make", &folder, e))?;
+    let file_name = format!("{}-{}.{LIBRARY_EXTENSION}", lib.name, &digest[..16]);
+    std::fs::create_dir_all(folder).map_err(|e| hinted_fail("cannot make", folder, e))?;
     let library = folder.join(&file_name);
     let kept = std::fs::read(&library)
         .map(|old| hex(&Sha256::digest(&old)) == digest)
@@ -196,11 +249,11 @@ pub fn build() -> Result<(), Fail> {
     let mut text = serde_json::to_string_pretty(&record).unwrap();
     text.push('\n');
     write_replacing_with(
-        &folder.join(format!("rust-{pinned}.json")),
+        &folder.join(format!("{}-{pinned}.json", lib.name)),
         text.as_bytes(),
         hinted_fail,
     )?;
     drop(work);
-    say!("built: rust {pinned} {}", library.display());
-    Ok(())
+    say!("built: {} {pinned} {}", lib.name, library.display());
+    Ok(true)
 }

@@ -1,6 +1,7 @@
 //! Code index: language adapters, blast radius of a change.
 
 pub mod graph;
+pub mod ts;
 
 use std::path::Path;
 use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator};
@@ -10,19 +11,103 @@ pub struct Adapter {
     pub language: &'static str,
     pub extensions: &'static [&'static str],
     pub library: &'static str,
+    /// The function of the library that gives this language.
+    pub symbol: &'static str,
     pub query: &'static str,
+    /// The import resolver of this language: `rust` or `typescript`.
+    pub resolver: &'static str,
 }
 
-static ADAPTERS: [Adapter; 1] = [Adapter {
-    language: "rust",
-    extensions: &["rs"],
-    library: "rust",
-    query: include_str!("../queries/rust.scm"),
-}];
+/// The import edges the resolver named by an adapter finds, for the files it owns. The `rust` resolver
+/// gives none here: its edges come from the `mod` items and the manifests (`graph::edges`).
+pub fn resolve_imports(
+    resolver: &str,
+    files: &std::collections::BTreeSet<&str>,
+    strings: &std::collections::BTreeMap<String, Vec<String>>,
+    tsconfigs: &std::collections::BTreeMap<String, Option<String>>,
+) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+    match resolver {
+        "typescript" => ts::import_edges(files, strings, tsconfigs),
+        _ => std::collections::BTreeMap::new(),
+    }
+}
+
+/// Whether `name` is a resolver this crate knows.
+pub fn resolver_known(name: &str) -> bool {
+    matches!(name, "rust" | "typescript")
+}
+
+/// The file names (not paths) of the config files the resolver reads; none for an unknown resolver.
+pub fn resolver_config_names(resolver: &str) -> &'static [&'static str] {
+    match resolver {
+        "typescript" => &["tsconfig.json"],
+        _ => &[],
+    }
+}
+
+/// The largest size in bytes of a config file the resolver reads.
+pub fn resolver_config_limit(resolver: &str) -> u64 {
+    match resolver {
+        "typescript" => ts::MAX_TSCONFIG,
+        _ => 0,
+    }
+}
+
+/// Whether `path` is a source file of the resolver's language.
+pub fn resolver_owns(resolver: &str, path: &str) -> bool {
+    match resolver {
+        "rust" => path.ends_with(".rs"),
+        "typescript" => ts::is_ts_path(path),
+        _ => false,
+    }
+}
+
+/// Whether `path` is a test file of the resolver's language by file name alone; `rust` has none here.
+pub fn resolver_is_test_file(resolver: &str, path: &str) -> bool {
+    match resolver {
+        "typescript" => ts::is_test_file(path),
+        _ => false,
+    }
+}
+
+/// The name of the resolver's language family in a message.
+pub fn resolver_label(resolver: &str) -> &'static str {
+    match resolver {
+        "typescript" => "TypeScript or JavaScript",
+        _ => "Rust",
+    }
+}
+
+static ADAPTERS: [Adapter; 3] = [
+    Adapter {
+        language: "rust",
+        extensions: &["rs"],
+        library: "rust",
+        symbol: "stapel_grammar_language",
+        query: include_str!("../queries/rust.scm"),
+        resolver: "rust",
+    },
+    Adapter {
+        language: "typescript",
+        extensions: &["ts", "mts", "cts"],
+        library: "typescript",
+        symbol: "stapel_grammar_typescript",
+        query: include_str!("../queries/typescript.scm"),
+        resolver: "typescript",
+    },
+    Adapter {
+        language: "tsx",
+        extensions: &["tsx", "js", "jsx", "mjs", "cjs"],
+        library: "typescript",
+        symbol: "stapel_grammar_tsx",
+        query: include_str!("../queries/typescript.scm"),
+        resolver: "typescript",
+    },
+];
 
 /// The number of the extraction: raised when what is stored for a file changes, so that an old index
 /// is parsed again.
-pub const EXTRACTOR: u32 = 7;
+pub const EXTRACTOR: u32 = 8;
 
 /// The mention token for the binary named by the package of the file that holds the text:
 /// `env!("CARGO_PKG_NAME")` as the argument of `cargo_bin`, and `cargo_bin_cmd!()`. A binary name
@@ -116,14 +201,20 @@ pub struct Library {
 impl Library {
     /// Loads the library file and takes the language of its `stapel_grammar_language` function.
     pub fn open(path: &Path) -> Result<Library, String> {
+        Library::open_symbol(path, "stapel_grammar_language")
+    }
+
+    /// The same with the language of the function `symbol`, for a library that holds several.
+    pub fn open_symbol(path: &Path, symbol: &str) -> Result<Library, String> {
         // SAFETY: loading a library runs its initialisers; the file is one that `stapel grammar build`
         // made.
         let handle = unsafe { libloading::Library::new(path) }
             .map_err(|e| format!("cannot load: {e}"))?;
+        let name = format!("{symbol}\0");
         // SAFETY: the symbol has the signature of the function the grammar crate exports.
         let make: libloading::Symbol<unsafe extern "C" fn() -> *const ()> =
-            unsafe { handle.get(b"stapel_grammar_language\0") }
-                .map_err(|_| "no symbol stapel_grammar_language".to_string())?;
+            unsafe { handle.get(name.as_bytes()) }
+                .map_err(|_| format!("no symbol {symbol}"))?;
         let function: unsafe extern "C" fn() -> *const () = *make;
         // SAFETY: the function returns the pointer of a `TSLanguage` that lives as long as the library.
         let language = Language::from(unsafe { tree_sitter_language::LanguageFn::from_raw(function) });
@@ -165,6 +256,8 @@ pub struct Extract {
     pub definitions: Vec<Definition>,
     /// The references as `(line, name)`, in source order; a definition's own name is none.
     pub references: Vec<(usize, String)>,
+    /// The module strings of imports as `(line, string)`, in source order: only plain literals.
+    pub import_strings: Vec<(usize, String)>,
     pub has_errors: bool,
 }
 
@@ -214,13 +307,18 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
     let mut definitions: Vec<Definition> = Vec::new();
     let mut seen = std::collections::HashMap::<usize, usize>::new();
     let mut candidates: Vec<tree_sitter::Node> = Vec::new();
+    let mut imports: Vec<tree_sitter::Node> = Vec::new();
     while let Some(m) = matches.next() {
         let mut name = None;
         let mut kind = None;
         for capture in m.captures {
             let label = names[capture.index as usize];
-            if label == "ref" {
+            if label.starts_with('_') {
+                continue;
+            } else if label == "ref" {
                 candidates.push(capture.node);
+            } else if label == "import" {
+                imports.push(capture.node);
             } else if label == "name" {
                 name = Some(capture.node);
             } else {
@@ -261,7 +359,14 @@ pub fn extract(grammar: &Grammar, source: &[u8]) -> Result<Extract, String> {
         .collect();
     let mut modules = Vec::new();
     walk_modules(tree.root_node(), source, &mut Vec::new(), &mut modules);
+    imports.sort_by_key(|n| n.start_byte());
+    imports.dedup_by_key(|n| n.start_byte());
+    let import_strings = imports
+        .into_iter()
+        .map(|n| (n.start_position().row + 1, text(n, source)))
+        .collect();
     Ok(Extract {
+        import_strings,
         modules,
         definitions,
         references,
