@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-55",
+  "title": "The blast radius in the review pack",
+  "base": "c100e3edfc690d6075477b1594137c4aaca86f11",
+  "base_branch": "main",
+  "confirmations": []
+}
