@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "key": "STP-51",
+  "title": "Kinds and counts of tests for cargo",
+  "base": "20bc3ae5f494df1ef80bda3a9924e2169f277b24",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:14:58Z",
+      "hash": "sha256:7d303b09623ea7a3bd2c7b1953e9279cdc0d0d9c57ed35102f7658fb3223f18d",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:14:58Z",
+      "hash": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:14:58Z",
+      "hash": "sha256:90135fa5307bb04fbe7d171c2115e797075c82e0b51fb9fb94e02ca8e698063c",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:14:58Z",
+      "hash": "sha256:28cfcb86a0d55904e05583e94a5e6e2f5f51ea3f6e5e20eecaa84658c0ba32e4",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:90135fa5307bb04fbe7d171c2115e797075c82e0b51fb9fb94e02ca8e698063c",
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:14:58Z",
+      "hash": "sha256:7cea8ff98df6edf1bf10e08477041bdade6a056b9c26db95266e911252748c52",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:90135fa5307bb04fbe7d171c2115e797075c82e0b51fb9fb94e02ca8e698063c",
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:45:36Z",
+      "hash": "sha256:667b9c574a0cc7166c41adae42772de9048f7ad174b2db0dc8482447a9204fee",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 5, item 5.2d (ledger 2026-11-26, 2026-11-28 and 2026-12-03); ticket 1 of\n`.stapel/features/test-pyramid.md`, requirements R1 (the cargo part), R2 (the cargo rule set), R4 and R5\n(the counts part).\n\n### Frame\n\n**Problem.** No command says which kinds of tests a project has. The suite of this repository is almost\nonly system tests through the `stapel` binary (about 1373 tests under `crates/stapel-cli/tests/`, 72 under\n`crates/stapel-core/tests/`, 6 in `src/`), and nobody sees this number without counting by hand. Plan item\n5.2d needs a kind for each test first: the target, the guard, the lint and the suites of its later tickets\nall count kinds.\n\n**Plan item:** 5.2d.\n\n**Risk tags:** `interface` (a new command `stapel pyramid` and its output lines), `data` (a new rule file\nthat `stapel init` installs under `.stapel/config/`).\n\n**Non-goals.** The run time of a kind (ticket 2 of 5.2d); junit, TypeScript, project rules in\n`stapel.toml` and marks in a test (ticket 3); a target, a baseline or a guard (ticket 4); the Test plan of a\nticket (ticket 5); suites and CI runs (ticket 6); tests that a macro other than `proptest!` makes\n(`rstest`, `test-case`); doc tests, benches and examples; a `--json` output.\n\n**Promise (closed list).**\n\n1. Tests found: `stapel pyramid` reads the files of the index (STP-44: tracked files and untracked files\n   that git does not ignore) with no cargo run. A test is a function with the attribute `#[test]` in a\n   compiled file (the module tree of a library or binary crate root or of a test root), at the top level\n   or inside an inline module at any depth, also inside a `proptest! { … }` block; a file that several\n   crate roots or test roots compile gives its tests once. A file the index skips holds no test, and the\n   report prints a warning with the count of such files.\n2. Rules as data: the kinds come from the rule file `.stapel/config/test-kinds/cargo.toml`, which\n   `stapel init` installs from the binary like `coverage-taxonomy.yml`; the rules apply in file order and\n   the first that holds gives the kind; a changed rule in that file gives another kind with no code\n   change. A missing or invalid rule file is refused with an exit code and a message that names the file.\n3. Levels of the shipped cargo rules: a test in a file under a package's `src/` is `unit`; a test of a\n   test root is `system` when a file of its module tree or its reach holds a binary mention of a binary of\n   the package of the test root (as STP-50 `is_system_test` reads mentions); every other test of a test\n   root is `library-api`. The shipped rules give no test the levels `component` and `e2e`.\n4. Techniques of the shipped cargo rules, in this order: a test inside `proptest!` is `property-based`; a\n   test whose text calls a function whose name starts with `golden`, or holds a string literal with\n   `golden/`, is `golden`; every other test is `example`.\n5. No kind: a test that no level rule matches has no level and is named; the counts of the levels are\n   over the tests with a level, and the tests with no level are counted apart.\n6. The report: `stapel pyramid` prints one line per level and per technique with its count, every level\n   and technique of the rule file included with 0, then the count and the names of the tests with no\n   level; `stapel pyramid --list` first prints one line per test with its level and its technique, in the\n   byte order of paths and then line order.\n\nNot promised: a kind per test where the rule gives it per file (all tests of a system test root are\nsystem tests); the tests of a file that the index skips (over 1 MiB, STP-44); a `src/` file that a test root also compiles through `#[path]`;\npaths with white space in the output; the counts of this repository as a test.\n\n**Prior art.** STP-49 and STP-50 (`Built::is_system_test`, the binary mentions of a test root), STP-4\n(`rust_tests::test_functions`), `stapel init` and `.stapel/config/coverage-taxonomy.yml` (an installed\ndata file checked by `init_process`); the test pyramid of Cohn and the test sizes of Google (small, medium,\nlarge) as names of levels; `cargo nextest list` and `cargo test -- --list`, which need a build.\n\n**Size.** About 400 source and 500 test lines; 8 Plan steps (step 3 split for its brief size). Route: full, auto (risk tags).\n\n### Decisions\n\nTyped lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.\n\n- 2026-12-03: Decision (order, the human): plan item 5.2d is taken now as STP-51, before ticket 4 of plan\n  item 5.2 (the TypeScript adapter), which may run in parallel (ledger 2026-12-03).\n- 2026-12-03: Decision (finding tests, the human, recommended): the report parses the tracked files and\n  runs no cargo. Rejected: `cargo test -- --list`, which needs a build under a cargo slot on every run.\n- 2026-12-03: Decision (command, the human): the command is `stapel pyramid`. Rejected (recommended):\n  `stapel kinds`; `stapel q kinds`.\n- 2026-12-03: Decision (rule data, the human, recommended): the cargo rules are a file in the assets that\n  `stapel init` installs as `.stapel/config/test-kinds/cargo.toml`. Rejected: rules only inside the binary.\n- 2026-12-03: Decision (system level, the human, recommended): a test root is a system test root by the\n  binary mentions of the index (STP-49, STP-50) in its module tree and its reach. Rejected: text patterns\n  of the rule data in the test file alone, which miss the helper `stapel()` of `tests/common`.",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-03T18:45:36Z",
+      "hash": "sha256:29181eefcb0868d4961daab337c9a91cc1aa2f3092798e4839814abf15277871",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:90135fa5307bb04fbe7d171c2115e797075c82e0b51fb9fb94e02ca8e698063c",
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-03T19:26:29Z",
+      "hash": "sha256:96c3b5e47dc58854a6bac488d7825d7dcbab1d61ce8a96dee3664fafe5800409",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-03T19:26:29Z",
+      "hash": "sha256:28cfcb86a0d55904e05583e94a5e6e2f5f51ea3f6e5e20eecaa84658c0ba32e4",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:96c3b5e47dc58854a6bac488d7825d7dcbab1d61ce8a96dee3664fafe5800409",
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-03T19:26:29Z",
+      "hash": "sha256:29181eefcb0868d4961daab337c9a91cc1aa2f3092798e4839814abf15277871",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:96c3b5e47dc58854a6bac488d7825d7dcbab1d61ce8a96dee3664fafe5800409",
+        "spec": "sha256:3fcf7cc8cf5eeafd00774b64315e4f48386e25342d06a9158583aa68ea38b457"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-04T07:14:01Z",
+      "hash": "sha256:104daa17a854ed546596e3570a061ab81d3d6205d4a87c6243692ddc94d85a82",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms (the other terms are those of STP-44, STP-47, STP-49 and STP-50: indexed file, crate root, module\nfile, module tree, test root, binary, binary mention, reach):\n\n- **Package folder**: the folder of a `Cargo.toml` with a `[package]` table (STP-49).\n- **Compiled file**: an indexed file in the module tree of a library or binary crate root or of a test\n  root. A Rust file outside every such tree (a fixture under `tests/data/`, a file under `examples/` or\n  `benches/`) is not compiled and holds no test.\n- **Test**: a function of a compiled file with the outer attribute `#[test]`, at the top level or inside\n  an inline module at any depth, also inside the braces of `proptest! { … }`. Its **name** is the names of\n  its inline modules and its own name joined by `::` (`tests::deep::b`), counted from the file (fix step\n  9); its **line** is the line of its\n  `fn`. A test of a file that several crate roots or test roots compile is one test: its place is `src`\n  when a library or binary crate root compiles the file, else it belongs to the first of those test roots\n  in the byte order of their paths.\n- **Text of a test**: the tokens of its body, from the first `{` after `fn` that stands outside\n  parentheses and brackets to its closing brace, as STP-4 lexes them: comments are dropped, literals are\n  kept whole as written. Its attributes and its own name are no part of it (spec change of fix step 10,\n  XR1-2).\n- **Rule file**: `.stapel/config/test-kinds/cargo.toml` of the repository: the arrays `levels` and\n  `techniques` (the names in report order), then the tables `[[level]]` and `[[technique]]`, each with a\n  key `name` that must be a name of its own array and with conditions as further keys. The rules of a\n  kind apply in file order and the first whose conditions all hold gives the kind. The shipped file:\n  `levels = [\"unit\", \"component\", \"library-api\", \"system\", \"e2e\"]`, `techniques = [\"example\", \"golden\",\n  \"property-based\"]`; level rules `unit` (`place = \"src\"`), `system` (`place = \"tests\"`, `binary_mention\n  = true`), `library-api` (`place = \"tests\"`); technique rules `property-based` (`in_macro =\n  \"proptest\"`), `golden` (`call_prefix = \"golden\"`), `golden` (`string_contains = \"golden/\"`), `example`\n  (no condition). A\n  **name** of a level or technique is 1 to 32 characters of `a`–`z`, `0`–`9` and `-`, starts with a\n  letter and is not `no-level`; a name stands in only one of the two lists. A level with no rule counts 0.\n- **Conditions**: `place = \"src\"` (the test is in a file under the `src/` folder of a package folder and\n  in the module tree of a library or binary crate root) or `place = \"tests\"` (in the module tree of a\n  test root); `binary_mention = true` (a file of the module tree or of the reach of the test root holds a\n  binary mention of a binary of the package of the test root, as STP-50 `is_system_test` reads mentions;\n  `binary_mention = false` holds when there is none);\n  `in_macro = \"<name>\"` (the test stands inside `<name>! { … }`); `call_prefix = \"<p>\"` (the text of the\n  test holds a word that starts with `<p>` and is followed by `(`, or by a turbofish `::<…>` and `(`; white\n  space between tokens does not count: a call `golden(…)`, `golden ::<u8>(…)`, a method call\n  `x.golden_a(…)`, a path call `a::golden(…)`; not `golden!(…)` and not `golden::f(…)`);\n  `string_contains = \"<s>\"` (a string literal of the text of the test, raw and byte strings included,\n  holds `<s>` as written, quotes, prefix and escapes included; a char literal is no string literal). A rule with no\n  condition always holds; a condition value may not be empty.\n- **No level**: a test that no level rule gives a level. A test that no technique rule gives a technique\n  has the technique `-`. The level lines count the tests with a level; the technique lines count every\n  test, with or without a level; `no-technique` counts the tests with the technique `-`.\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN `stapel init` runs in a repository with no `.stapel/config/test-kinds/cargo.toml` THE command creates the file equal to the one of this repository and prints `created: .stapel/config/test-kinds/cargo.toml`; IF the file exists with other text THEN init keeps it. | `init_process::installs_the_catalogues` |\n| AC-2 | IF the rule file is missing or is a folder, is not valid TOML, names a level or technique twice or in both lists, has a name that breaks the name form, a rule with no `name` or whose name is not in its own array (a `[[level]]` named `golden`), a condition key or a `place` value it does not know, or an empty condition value (as built also: a top-level key other than the four, a missing array, a condition value of the wrong type; not tested here, XR1-4) THEN `stapel pyramid` exits 2 with `stapel: test kinds: .stapel/config/test-kinds/cargo.toml: <reason>` and prints nothing on stdout; the rule file is read before the index. | `pyramid::rule_file_refusals` |\n| AC-3 | WHEN a package holds `#[test]` functions at the top level of `src/lib.rs`, in `#[cfg(test)] mod tests { … }` and in a module inside it, in a `#[cfg(test)]` inline module of a test module file, in `proptest! { … }` of `tests/p.rs`, and in `src/cli.rs` that both `src/main.rs` and `src/lib.rs` declare, `tests/data/x.rs` and `examples/e.rs` hold `#[test] fn x()`, a function has `#[tokio::test]`, an `impl` block holds a `#[test]` method and `tests/big.rs` is over 1 MiB THE `stapel pyramid --list` prints one line per test of the compiled files, each once, and none for the others, and stderr holds `warning: 1 file skipped by the index; its tests are not counted`. | `pyramid::tests_found` |\n| AC-4 | WHEN `tests/s.rs` declares `mod common;` and `tests/common/mod.rs` holds `env!(\"CARGO_BIN_EXE_pkg\")` of the binary `pkg` of the package, `tests/r.rs` calls `pkg::cli::run()` and `src/cli.rs` holds that mention, and `tests/l.rs` only calls `pkg::f()` THE `stapel pyramid` with the shipped rules gives the tests of `src/` the level `unit`, those of `tests/s.rs` and `tests/r.rs` the level `system` and those of `tests/l.rs` the level `library-api`; IF the mention names a binary of another package of the workspace or no binary THEN the tests are `library-api`. | `pyramid::levels_of_cargo_rules` |\n| AC-5 | WHEN tests call `golden(\"a.txt\")`, `golden_measure()`, `x.golden_a()`, `a::golden()`, `golden::<u8>()` or `golden(\"e\")` inside a closure, hold the string `\"tests/golden/b.txt\"`, `r\"golden/c\"` or `b\"golden/f\"`, stand in `proptest!` (one also calls `golden(\"d\")`), or only call `not_golden()`, `golden::f()` or `golden!()` or hold `golden(` in a comment THE `stapel pyramid` with the shipped rules gives them `golden` for the first nine, `property-based` for the proptest tests and `example` for the rest. | `pyramid::techniques_of_cargo_rules` |\n| AC-6 | WHEN the rule file of a repository gives the place `tests` the level `component` in place of `library-api` THE `stapel pyramid` counts those tests as `component`, with no other change. | `pyramid::rules_are_data` |\n| AC-7 | WHEN the rule file has no level rule for the place `tests`, or no level rule at all THE `stapel pyramid` counts the tests with no level in the line `no-level <count>` and names each in a line `unlevelled <path>:<line> <name>`, the counts of the levels hold only the other tests, and the technique lines still count every test. | `pyramid::tests_with_no_level` |\n| AC-8 | WHEN a repository has tests of each level and technique and one with no level THE `stapel pyramid` prints the lines of the golden file `pyramid_report.txt`: `level <name> <count>` for each level in rule file order, `technique <name> <count>` for each technique, `no-level <count>`, `no-technique <count>`, then the `unlevelled` lines; `--list` prints the lines of `pyramid_list.txt`: first `<level> <technique> <path>:<line> <name>` per test in the byte order of paths and then line order, with `-` for no level, then the lines of `pyramid_report.txt`. | `pyramid::report_text` |\n| AC-9 | IF the repository has Rust files and no grammar library THEN `stapel pyramid` exits 2 with the refusal of `stapel q` (`no grammar library for rust: run stapel grammar build`). | `pyramid::no_grammar_library` |\n| AC-10 | WHEN `tests/common/mod.rs` holds `#[test] fn shared()` and both `tests/a.rs` (which holds a binary mention of the package's binary) and `tests/b.rs` (no mention) declare `mod common;` THE `stapel pyramid --list` prints `shared` once, with the level `system` of `tests/a.rs`. | `pyramid::shared_module_file` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-04T07:14:01Z",
+      "hash": "sha256:bfa58bfb515a67678d1db588b219393776f293c1afbfe8202b04798dd5b604f1",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:104daa17a854ed546596e3570a061ab81d3d6205d4a87c6243692ddc94d85a82"
+      },
+      "text": "### Facts\n\n- F-1: `crates/stapel-cli/src/index.rs` `Built` holds the test roots, the binaries, the module files of\n  each file and the stored mention tokens; `is_system_test(root, file)` reads the mentions of the module\n  tree and the reach of a root for the binaries of the root's package, but for one target file only.\n- F-2: `crates/stapel-core/src/rust_tests.rs` `test_functions` lexes top-level `#[test]` functions and\n  those in `proptest!`, not those inside a module; the index stores definitions with lines but no\n  attributes.\n- F-3: `crates/stapel-cli/src/init.rs` `plan_create` writes a file only when it is missing;\n  `installs_the_catalogues` checks the two catalogues of `.stapel/config/`.\n- F-4: this repository, by hand on 2026-12-03: 1373 `#[test]` in `crates/stapel-cli/tests/`, 72 in\n  `crates/stapel-core/tests/`, 6 in `src/`; proptest in 6 files; 23 test files name `golden`.\n- F-5: `file_list` in `crates/stapel-cli/src/index.rs` lists tracked files and untracked files that git\n  does not ignore.\n\n### Shape\n\n- `crates/stapel-cli/assets/config/test-kinds/cargo.toml`: the shipped rule file; `init.rs` installs it\n  with `plan_create`, and this repository gets it by `stapel init`.\n- `crates/stapel-cli/src/test_kinds.rs` (new; as built in `stapel-cli`, not `stapel-core`): the rule file\n  parsed with the `toml` crate (a new dependency of `stapel-cli`) and checked as AC-2 says.\n- `crates/stapel-core/src/rust_tests.rs`: a function that lists every test of a file with its module\n  path, line, the name of the macro it stands in, its called words and its string literals, descending\n  into inline modules.\n- `crates/stapel-cli/src/pyramid.rs` (new): reads the rule file, matches the rules against each test\n  (`holds`) and prints the report; `crates/stapel-cli/src/index.rs` gains `compiled_tests`, which builds\n  the index as `stapel q` does and walks the compiled files, and `Built::binary_mention` with\n  `Built::mention_tokens`, the latter taken out of `is_system_test` with no change of its answer.\n\n### Decisions (before the build)\n\n- 2026-12-03, agent: the levels are named `unit`, `component`, `library-api`, `system` and `e2e`; the\n  techniques `example`, `golden` and `property-based`, as R1 of the feature draft names them.\n- 2026-12-03, agent (SR1-6): a test in a file that two test roots compile counts once, with the level of\n  the first root in the byte order of paths, since the report counts test functions, not test binaries.\n- 2026-12-03, agent (SR1-1): `binary_mention` means a binary of the package of the test root, as STP-50\n  `is_system_test`; a test that runs the binary of another package is `library-api` until a project rule\n  of ticket 3 says otherwise.\n- 2026-12-03, agent (SR1-8): the lines that name tests with no level start with `unlevelled`, so that no\n  line shares the prefix of the count line `no-level`.\n\n### Decisions (as built)\n\n- 2026-12-03, agent (step 3): `tests/pyramid.rs` reads the shipped rule file and the golden files at run\n  time, not with `include_str!`, so that they are no build inputs of the test (STP-6 AC-4); the first\n  form made steps 1 to 3 `unverified`, and the RED of step 3 was rewritten by a fixup before step 4.\n- 2026-12-03, agent (step 4): a `#[test]` method inside an `impl` block is no test, since it stands\n  neither at the top level nor in an inline module (AC-3).\n- 2026-12-03, agent (step 4): the warning counts the Rust files of the file list that the index did not\n  store, not `skipped` of the index, which also counts other files.\n- 2026-12-03, agent (step 6): `rust_tests::test_details` gives each test its enclosing macros, called\n  words and string literals; `test_functions` and the STP-4 helpers keep their behaviour.\n- 2026-12-03, agent (fix step 9, XR1-1): `scan` carries the module prefix only for `test_details`, so a\n  test is named by its module path; the report prints through `say!` (CK1-1); the plural warning says\n  `their tests` (XR1-5).\n- 2026-12-03, agent (fix step 10, XR1-2, XR1-8, XR1-3): calls and strings come from the body of a test\n  only; a char literal is no string; `test_function_lines`, unused, is removed. Spec change of AC-5.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-04T07:14:01Z",
+      "hash": "sha256:28cfcb86a0d55904e05583e94a5e6e2f5f51ea3f6e5e20eecaa84658c0ba32e4",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:bfa58bfb515a67678d1db588b219393776f293c1afbfe8202b04798dd5b604f1",
+        "spec": "sha256:104daa17a854ed546596e3570a061ab81d3d6205d4a87c6243692ddc94d85a82"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `init_process::installs_the_catalogues` |\n| AC-2 | `pyramid::rule_file_refusals` |\n| AC-3 | `pyramid::tests_found` |\n| AC-4 | `pyramid::levels_of_cargo_rules` |\n| AC-5 | `pyramid::techniques_of_cargo_rules` |\n| AC-6 | `pyramid::rules_are_data` |\n| AC-7 | `pyramid::tests_with_no_level` |\n| AC-8 | `pyramid::report_text` |\n| AC-9 | `pyramid::no_grammar_library` |\n| AC-10 | `pyramid::shared_module_file` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-04T07:14:01Z",
+      "hash": "sha256:a923af70b1a14a2342f0dad1e51da8a4c5aa391be5fd28915dcc7d6e565d892a",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:bfa58bfb515a67678d1db588b219393776f293c1afbfe8202b04798dd5b604f1",
+        "spec": "sha256:104daa17a854ed546596e3570a061ab81d3d6205d4a87c6243692ddc94d85a82"
+      },
+      "text": "Route: full (tags `interface`, `data`), auto.\n\n1. Rule file installed (AC-1; test `init_process::installs_the_catalogues`): the RED adds the rule file to\n   the list of the test and edits it before the second init, so it fails; the GREEN adds the asset,\n   installs it in `init.rs` and runs `stapel init` in this repository.\n2. Rule file read (AC-2; test `pyramid::rule_file_refusals`): the RED adds the test; the GREEN adds the\n   command `stapel pyramid`, `test_kinds.rs` and its checks, and prints the zero counts.\n3. Levels by place (AC-6, AC-9; tests `pyramid::rules_are_data`, `pyramid::no_grammar_library`): the RED\n   adds the tests; the GREEN builds the index, lists the top-level `#[test]` functions of the compiled\n   files, applies the `place` rules of the rule file, counts the levels and prints `--list` with `-` as\n   the technique; until step 5 the condition `binary_mention` never holds. The tests of steps 3 to 7\n   compare sets of lines, not their order.\n4. Tests found (AC-3; test `pyramid::tests_found`): the RED adds the test; the GREEN finds the tests in\n   inline modules at any depth and in `proptest!`, gives a file of several roots its tests once, and\n   prints the warning on skipped files.\n5. System level (AC-4, AC-10; tests `pyramid::levels_of_cargo_rules`, `pyramid::shared_module_file`): the\n   RED adds the tests; the GREEN adds the condition `binary_mention`, the method of `Built` and the first\n   root of a shared file.\n6. Techniques (AC-5; test `pyramid::techniques_of_cargo_rules`): the RED adds the test; the GREEN adds the\n   conditions `in_macro`, `call_prefix` and `string_contains`.\n7. No level (AC-7; test `pyramid::tests_with_no_level`): the RED adds the test; the GREEN counts the tests\n   with no level apart in `no-level`, prints the `unlevelled` lines and counts techniques over every test.\n8. The report (AC-8; test `pyramid::report_text`): the RED adds the test and the golden files; the GREEN\n   adds what only this step gives: the `no-technique` line, the count lines after the `--list` lines, and\n   the byte order of paths and lines in `--list`.\n9. Fix step, code review round 1 (XR1-1, CR1-1, drift-1, CK1-1, XR1-5; test `pyramid::tests_found`): the\n   RED changes the expected names of the test to `tests::b`, `tests::deep::c` and `inner::d` and adds two\n   tests named `same` in sibling inline modules, printed as `m1::same` and `m2::same`; the GREEN gives a\n   test the names of its inline modules joined by `::`, prints the report through `say!` of `out.rs` (the\n   suite test `closed_pipe::no_print_macros_outside_out`) and says `their tests` in the plural warning.\n10. Fix step, code review round 1 (XR1-2, XR1-8, XR1-3; test `pyramid::techniques_of_cargo_rules`): the RED\n    adds a test `fn golden_report_matches()` under `#[golden_case(1)]` with no golden call (`example`) and\n    a rule file case where `string_contains = \"\\\"\"` does not hold for a char literal `'\"'`; the GREEN reads\n    the calls and the strings of the body of a test only, counts only string literal tokens, and removes\n    the unused `rust_tests::test_function_lines`; its message says `spec change: AC-5, calls and strings\n    of the body only`.",
+      "via": "grant"
+    }
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-04T07:26:36Z",
+    "reason": "stapel pyramid gives every cargo test a level and a technique from the installed rule file and prints their counts; all ten steps pass at HEAD and the head check passed with 1338 tests."
+  }
+}

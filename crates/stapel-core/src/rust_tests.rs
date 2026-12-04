@@ -213,11 +213,35 @@ fn scan(
     start: usize,
     end: usize,
     top: bool,
+    modules: bool,
+    prefix: Option<&str>,
     out: &mut Vec<(String, usize, usize)>,
 ) {
     let mut i = start;
     while i < end {
         let t = &tokens[i];
+        // An inline module `mod name { … }`, when its tests count (STP-51), at any depth.
+        if modules
+            && top
+            && t.kind == Kind::Word
+            && t.text == "mod"
+            && tokens.get(i + 1).is_some_and(|t| t.kind == Kind::Word)
+            && tokens.get(i + 2).is_some_and(|t| is(t, '{'))
+        {
+            let close = close_brace(tokens, i + 2);
+            let inner = prefix.map(|p| format!("{p}{}::", tokens[i + 1].text));
+            scan(
+                tokens,
+                i + 3,
+                close.saturating_sub(1),
+                true,
+                true,
+                inner.as_deref(),
+                out,
+            );
+            i = close;
+            continue;
+        }
         // `proptest! {` or `proptest::proptest! {` at top level.
         let qualified = t.kind == Kind::Word
             && t.text == "proptest"
@@ -234,7 +258,15 @@ fn scan(
             && tokens.get(m + 2).is_some_and(|t| is(t, '{'))
         {
             let close = close_brace(tokens, m + 2);
-            scan(tokens, m + 3, close.saturating_sub(1), false, out);
+            scan(
+                tokens,
+                m + 3,
+                close.saturating_sub(1),
+                false,
+                modules,
+                prefix,
+                out,
+            );
             i = close;
             continue;
         }
@@ -280,7 +312,7 @@ fn scan(
                 && tokens[k].text == "fn"
                 && tokens[k + 1].kind == Kind::Word
             {
-                let name = tokens[k + 1].text.clone();
+                let name = format!("{}{}", prefix.unwrap_or(""), tokens[k + 1].text);
                 // The body is the first `{` outside parentheses and brackets; a `;` there means
                 // no body.
                 let mut b = k + 2;
@@ -318,10 +350,130 @@ fn scan(
 pub fn test_functions(src: &str) -> Vec<(String, String)> {
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, false, None, &mut ranges);
     ranges
         .into_iter()
         .map(|(name, a, b)| (name, join(&tokens[a..b])))
+        .collect()
+}
+
+/// A test function with what `stapel pyramid` reads of it (STP-51).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestDetail {
+    pub name: String,
+    /// The line of its `fn`, counted from 1.
+    pub line: usize,
+    /// The names of the macros `name! { … }` whose block holds the test.
+    pub macros: Vec<String>,
+    /// The names that the test calls: a word followed by `(` or by `::<…>(`.
+    pub calls: Vec<String>,
+    /// The string literals of the test, as written (quotes and prefix included).
+    pub strings: Vec<String>,
+}
+
+/// The index after the `>` that closes the `<` at `open`, if the angle brackets are balanced.
+fn close_angle(tokens: &[Token], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (k, t) in tokens.iter().enumerate().skip(open) {
+        if is(t, '<') {
+            depth += 1;
+        } else if is(t, '>') {
+            depth -= 1;
+            if depth == 0 {
+                return Some(k + 1);
+            }
+        } else if is(t, ';') || is(t, '{') || is(t, '}') {
+            return None;
+        }
+    }
+    None
+}
+
+/// The test functions of a file with their lines and their facts, in file order; tests inside inline
+/// modules count.
+pub fn test_details(src: &str) -> Vec<TestDetail> {
+    let tokens = lex(src);
+    // The token ranges of the blocks `name! { … }`.
+    let mut blocks: Vec<(String, usize, usize)> = Vec::new();
+    for i in 0..tokens.len() {
+        if tokens[i].kind == Kind::Word
+            && tokens.get(i + 1).is_some_and(|t| is(t, '!'))
+            && tokens.get(i + 2).is_some_and(|t| is(t, '{'))
+        {
+            blocks.push((tokens[i].text.clone(), i + 2, close_brace(&tokens, i + 2)));
+        }
+    }
+    let mut ranges = Vec::new();
+    scan(&tokens, 0, tokens.len(), true, true, Some(""), &mut ranges);
+    let mut newlines = Vec::new();
+    for (i, ch) in src.chars().enumerate() {
+        if ch == '\n' {
+            newlines.push(i);
+        }
+    }
+    ranges
+        .into_iter()
+        .filter(|(_, a, b)| a < b)
+        .map(|(name, a, b)| {
+            let at = tokens[a..b]
+                .iter()
+                .find(|t| t.kind == Kind::Word && t.text == "fn")
+                .map_or(tokens[a].start, |t| t.start);
+            let mut macros: Vec<String> = Vec::new();
+            for (m, open, close) in &blocks {
+                if *open < a && b <= *close && !macros.contains(m) {
+                    macros.push(m.clone());
+                }
+            }
+            let mut calls = Vec::new();
+            let mut strings = Vec::new();
+            // The body starts at the first `{` outside parentheses and brackets after the `fn`.
+            let fn_at = (a..b)
+                .find(|k| tokens[*k].kind == Kind::Word && tokens[*k].text == "fn")
+                .unwrap_or(a);
+            let mut open = 0usize;
+            let mut body = b;
+            for k in fn_at..b {
+                if is(&tokens[k], '(') || is(&tokens[k], '[') {
+                    open += 1;
+                } else if is(&tokens[k], ')') || is(&tokens[k], ']') {
+                    open = open.saturating_sub(1);
+                } else if open == 0 && is(&tokens[k], '{') {
+                    body = k;
+                    break;
+                }
+            }
+            for k in body..b {
+                let t = &tokens[k];
+                // A string literal token holds a double quote and does not start as a char literal.
+                if t.kind == Kind::Literal && t.text.contains('"') && !t.text.starts_with('\'') {
+                    strings.push(t.text.clone());
+                } else if t.kind == Kind::Word {
+                    let next = k + 1;
+                    let called = if tokens.get(next).is_some_and(|t| is(t, '(')) {
+                        true
+                    } else if tokens.get(next).is_some_and(|t| is(t, ':'))
+                        && tokens.get(next + 1).is_some_and(|t| is(t, ':'))
+                        && tokens.get(next + 2).is_some_and(|t| is(t, '<'))
+                    {
+                        close_angle(&tokens, next + 2)
+                            .is_some_and(|e| tokens.get(e).is_some_and(|t| is(t, '(')))
+                    } else {
+                        false
+                    };
+                    if called {
+                        calls.push(t.text.clone());
+                    }
+                }
+            }
+            TestDetail {
+                name,
+                line: newlines.partition_point(|n| *n < at) + 1,
+                macros,
+                calls,
+                strings,
+            }
+        })
         .collect()
 }
 
@@ -330,7 +482,7 @@ fn test_spans(src: &str) -> Vec<(String, String, usize, usize)> {
     let c: Vec<char> = src.chars().collect();
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, false, None, &mut ranges);
     ranges
         .into_iter()
         .filter(|(_, a, b)| a < b)
@@ -366,7 +518,7 @@ pub fn with_tests_from(base: &str, newer: &str, names: &[String]) -> String {
 pub fn helper_text(src: &str) -> String {
     let tokens = lex(src);
     let mut ranges = Vec::new();
-    scan(&tokens, 0, tokens.len(), true, &mut ranges);
+    scan(&tokens, 0, tokens.len(), true, false, None, &mut ranges);
     let mut keep = vec![true; tokens.len()];
     for (_, a, b) in ranges {
         keep[a..b].iter_mut().for_each(|k| *k = false);
