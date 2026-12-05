@@ -298,3 +298,86 @@ fn changed_set() {
         assert!(stdout.contains("dependent src/a.rs"), "{stdout}");
     }
 }
+
+/// The test files `tests/t1.rs` to `tests/t{n}.rs`; each reaches `src/b.rs`.
+fn many_tests(n: usize) -> Vec<(String, String)> {
+    (1..=n)
+        .map(|i| (format!("tests/t{i}.rs"), "use demo::b::f;\n".to_string()))
+        .collect()
+}
+
+/// The lines of the fenced block of `section`.
+fn block_of(section: &str) -> Vec<&str> {
+    let open = section.find("```\n").expect("no fenced block") + 4;
+    let close = open + section[open..].find("```\n").expect("block not closed");
+    section[open..close].lines().collect()
+}
+
+#[test]
+fn line_limit() {
+    // (extra test files, the key line, lines listed, lines left out)
+    let cases: [(usize, Option<&str>, usize, usize); 4] = [
+        (3, Some("radius_lines = 2"), 2, 3),
+        (3, Some("radius_lines = 0"), 0, 5),
+        (3, None, 5, 0),
+        (43, None, 40, 5),
+    ];
+    for (extra, key, listed, left) in cases {
+        let files = many_tests(extra);
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let fx = Fixture::with_base(&refs);
+        if let Some(key) = key {
+            let path = fx.wt.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, format!("{text}\n[review]\n{key}\n")).unwrap();
+        }
+        fx.commit(&[("src/b.rs", "pub fn f() {}\npub fn g() {}\n")]);
+        fx.start("1").code(0);
+        let radius = fx.radius(1);
+        let lines: Vec<&str> = radius.lines().collect();
+        let total = listed + left;
+        assert_eq!(lines.len(), total, "{key:?}: {radius}");
+        let mut ordered: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|l| !l.starts_with("dependent "))
+            .collect();
+        ordered.extend(lines.iter().copied().filter(|l| l.starts_with("dependent ")));
+        let pack = fx.pack(1);
+        let section = section_of(&pack);
+        assert_eq!(block_of(section), ordered[..listed], "{key:?}: {section}");
+        let left_out = format!("- left out: {left} of {total} lines\n");
+        if left == 0 {
+            assert!(!section.contains("left out"), "{key:?}: {section}");
+        } else {
+            assert!(section.contains(&format!("```\n{left_out}")), "{key:?}: {section}");
+        }
+    }
+}
+
+#[test]
+fn radius_lines_setting() {
+    let repo = common::repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    for value in ["-1", "10001", "\"4\"", "1.5"] {
+        std::fs::write(&path, format!("{base}\n[review]\nradius_lines = {value}\n")).unwrap();
+        let out = stapel(dir).arg("next").output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "radius_lines = {value}: {out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("review.radius_lines must be a whole number from 0 to 10000"),
+            "radius_lines = {value}: {stderr}"
+        );
+    }
+    std::fs::write(&path, format!("{base}\n[review]\nother = 1\n")).unwrap();
+    let out = stapel(dir).arg("next").output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown field"), "{out:?}");
+    for value in ["0", "40", "10000"] {
+        std::fs::write(&path, format!("{base}\n[review]\nradius_lines = {value}\n")).unwrap();
+        let out = stapel(dir).arg("status").output().unwrap();
+        assert!(out.status.success(), "radius_lines = {value}: {out:?}");
+    }
+}
