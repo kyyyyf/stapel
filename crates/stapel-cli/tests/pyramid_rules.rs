@@ -506,3 +506,130 @@ fn marks_in_typescript() {
         assert_eq!(kinds_of(name), "unit example", "{name}");
     }
 }
+
+#[test]
+fn unknown_mark() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    // The `unknown-mark` lines of `stapel pyramid`, which must be the last lines of its output.
+    let unknown = |dir: &Path| -> Vec<String> {
+        let out = stapel(dir)
+            .args(["pyramid"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let all: Vec<String> = text
+            .lines()
+            .filter(|l| l.starts_with("unknown-mark"))
+            .map(str::to_string)
+            .collect();
+        let tail: Vec<String> = text.lines().rev().take(all.len()).map(str::to_string).collect();
+        assert!(
+            tail.iter().all(|l| l.starts_with("unknown-mark")),
+            "unknown-mark lines are not last in: {text}"
+        );
+        all
+    };
+    // `unknown-mark <place>:<line> <text>` for each text, the line being the first line of the source
+    // that holds the text.
+    let expected = |place: &str, source: &str, texts: &[&str]| -> Vec<String> {
+        texts
+            .iter()
+            .map(|t| {
+                let at = source.lines().position(|l| l.trim() == *t).unwrap();
+                format!("unknown-mark {place}:{} {t}", at + 1)
+            })
+            .collect()
+    };
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    let rust = "#[test]\nfn plain() {}\n\
+         // stapel: level=component  technique=golden\n#[test]\nfn fine() {}\n\
+         // stapel: level=huge\n#[test]\nfn huge() {}\n\
+         // stapel: technique=\n#[test]\nfn no_value() {}\n\
+         // stapel: lvl=unit\n#[test]\nfn other_form() {}\n\
+         // stapel: level=unit level=e2e\n#[test]\nfn twice() {}\n\
+         // stapel: level=component\n\n#[test]\nfn blank_between() {}\n\
+         // stapel: technique=golden\nfn no_test() {}\n\
+         // stapel:\n#[test]\nfn empty_mark() {}\n\
+         fn quoted() { let _s = \"\n// stapel: level=huge\n\"; }\n\
+         fn raw() { let _r = r#\"\n// stapel: level=huge\n\"#; }\n\
+         /*\n// stapel: level=huge\n*/\n\
+         #[test]\nfn last() {}\n";
+    write(dir, "src/lib.rs", rust);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    assert_eq!(
+        unknown(dir),
+        expected(
+            "src/lib.rs",
+            rust,
+            &[
+                "// stapel: level=huge",
+                "// stapel: technique=",
+                "// stapel: lvl=unit",
+                "// stapel: level=unit level=e2e",
+                "// stapel: level=component",
+                "// stapel: technique=golden",
+                "// stapel:",
+            ]
+        )
+    );
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    append_config(
+        dir,
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    let ts = "it('plain', () => {});\n\
+         // stapel: level=component\nit('fine', () => {});\n\
+         // stapel: level=huge\nit('huge', () => {});\n\
+         // stapel: lvl=unit\nit('other_form', () => {});\n\
+         // stapel: technique=\nit('no_value', () => {});\n\
+         // stapel: level=unit technique=golden technique=example\nit('twice', () => {});\n\
+         // stapel: technique=property-based\n\nit('blank_between', () => {});\n\
+         // stapel: level=e2e\ndescribe('d', () => {\n  it('inner', () => {});\n});\n\
+         const s = `\n// stapel: level=huge\n`;\n\
+         /*\n// stapel: level=huge\n*/\n\
+         it('last', () => {});\n";
+    write(dir, "src/a.test.ts", ts);
+    common::git_in(dir, &["add", "src/a.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    assert_eq!(
+        unknown(dir),
+        expected(
+            "src/a.test.ts",
+            ts,
+            &[
+                "// stapel: level=huge",
+                "// stapel: lvl=unit",
+                "// stapel: technique=",
+                "// stapel: level=unit technique=golden technique=example",
+                "// stapel: technique=property-based",
+                "// stapel: level=e2e",
+            ]
+        )
+    );
+}
