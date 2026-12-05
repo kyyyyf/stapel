@@ -205,10 +205,21 @@ fn diff(root: &Path, extra: &[&str], base: &str, head: &str) -> Result<Vec<u8>, 
     Ok(out.stdout)
 }
 
-/// The paths that `base..head` changes, in byte order.
-fn changed_paths(root: &Path, base: &str, head: &str) -> Result<Vec<String>, Fail> {
+/// The paths that `base..head` changes with rename detection off, in byte order: the paths that still
+/// exist, and the removed ones.
+fn changed_paths(
+    root: &Path,
+    base: &str,
+    head: &str,
+) -> Result<(Vec<String>, Vec<String>), Fail> {
     let out = Command::new("git")
-        .args(["diff", "--name-only", "-z", &format!("{base}..{head}")])
+        .args([
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            &format!("{base}..{head}"),
+        ])
         .current_dir(root)
         .output()
         .map_err(|e| Fail::failed(format!("git diff: {e}")))?;
@@ -218,14 +229,19 @@ fn changed_paths(root: &Path, base: &str, head: &str) -> Result<Vec<String>, Fai
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
-    let mut paths: Vec<String> = out
-        .stdout
-        .split(|b| *b == 0)
-        .filter(|p| !p.is_empty())
-        .map(|p| String::from_utf8_lossy(p).into_owned())
-        .collect();
-    paths.sort();
-    Ok(paths)
+    let mut fields = out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty());
+    let (mut kept, mut removed) = (Vec::new(), Vec::new());
+    while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
+        let path = String::from_utf8_lossy(path).into_owned();
+        if status == b"D" {
+            removed.push(path);
+        } else {
+            kept.push(path);
+        }
+    }
+    kept.sort();
+    removed.sort();
+    Ok((kept, removed))
 }
 
 /// The lines of the section `## Blast radius` and the text of `radius.md` of the round (STP-55).
@@ -235,12 +251,18 @@ fn radius_texts(
     base: &str,
     head: &str,
 ) -> Result<(String, String), Fail> {
-    let changed = changed_paths(root, base, head)?;
+    let (changed, removed) = changed_paths(root, base, head)?;
     let radius = crate::index::radius(root, &changed);
     let mut section = format!(
-        "- changed: {} indexed, {} unknown, 0 removed, {} not indexed\n",
-        radius.indexed, radius.unknown, radius.not_indexed
+        "- changed: {} indexed, {} unknown, {} removed, {} not indexed\n",
+        radius.indexed,
+        radius.unknown,
+        removed.len(),
+        radius.not_indexed
     );
+    for path in &removed {
+        section.push_str(&format!("- removed: {path}\n"));
+    }
     let file;
     if radius.indexed == 0 {
         file = "- no changed path is indexed\n".to_string();
