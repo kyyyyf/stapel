@@ -312,3 +312,89 @@ fn components() {
         assert_ne!(line.split_whitespace().next().unwrap(), "component", "{line}");
     }
 }
+
+#[test]
+fn project_rule_refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn top() {}\n");
+    write(dir, "crates/core/src/lib.rs", "\n");
+    write(dir, "afile.txt", "x\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let config = dir.join(".stapel/stapel.toml");
+    let plain = std::fs::read_to_string(&config).unwrap();
+    let junit = "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n";
+
+    let level = |rule: &str| format!("\n[[pyramid.level]]\n{rule}");
+    let technique = |rule: &str| format!("\n[[pyramid.technique]]\n{rule}");
+    let components = |list: &str| format!("\n[pyramid]\ncomponents = {list}\n");
+    // Each bad setting: the text before it, the text of it and the key the refusal names.
+    let cases: Vec<(&str, String, &str)> = vec![
+        ("", level("name = \"huge\"\n"), "pyramid.level"),
+        ("", technique("name = \"huge\"\n"), "pyramid.technique"),
+        ("", level("name = \"unit\"\npattern = \"x\"\n"), "pyramid.level"),
+        ("", technique("name = \"golden\"\npattern = \"x\"\n"), "pyramid.technique"),
+        ("", level("name = \"unit\"\npath = \"\"\n"), "pyramid.level"),
+        ("", level("name = \"unit\"\npath = \"/a\"\n"), "pyramid.level"),
+        ("", level("name = \"unit\"\npath = \"a/../b\"\n"), "pyramid.level"),
+        ("", level("name = \"unit\"\npath = \"a/[b]\"\n"), "pyramid.level"),
+        ("", technique("name = \"golden\"\npath = \"a/[b]\"\n"), "pyramid.technique"),
+        ("", level("name = \"unit\"\ncomponent = false\n"), "pyramid.level"),
+        (junit, level("name = \"unit\"\nplace = \"src\"\n"), "pyramid.level"),
+        (junit, level("name = \"unit\"\nin_macro = \"m\"\n"), "pyramid.level"),
+        (
+            junit,
+            technique("name = \"golden\"\nbinary_mention = true\n"),
+            "pyramid.technique",
+        ),
+        ("", components("[\"\"]"), "pyramid.components"),
+        ("", components("[\"/abs\"]"), "pyramid.components"),
+        ("", components("[\"../x\"]"), "pyramid.components"),
+        ("", components("[\"afile.txt\"]"), "pyramid.components"),
+        ("", components("[\"nodir\"]"), "pyramid.components"),
+        ("", "\n[pyramid]\nlevel = 1\n".to_string(), "pyramid.level"),
+        ("", "\n[pyramid]\nfoo = 1\n".to_string(), "pyramid.foo"),
+    ];
+    for (before, extra, key) in &cases {
+        std::fs::write(&config, format!("{plain}{before}{extra}")).unwrap();
+        let out = stapel(dir)
+            .args(["pyramid", "--list"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        let out = out.get_output();
+        assert!(out.stdout.is_empty(), "{extra}: stdout {:?}", out.stdout);
+        let err = String::from_utf8(out.stderr.clone()).unwrap();
+        let want = format!("stapel: stapel.toml: {key}: ");
+        assert!(
+            err.lines()
+                .any(|l| l.starts_with(&want) && l.len() > want.len()),
+            "{extra}: want {want}<reason> in {err:?}"
+        );
+    }
+
+    // A folder with `./` and a trailing `/` is accepted.
+    std::fs::write(&config, format!("{plain}{}", components("[\"./crates/core/\"]"))).unwrap();
+    stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+}
