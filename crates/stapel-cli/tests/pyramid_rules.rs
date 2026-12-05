@@ -398,3 +398,111 @@ fn project_rule_refusals() {
         .assert()
         .success();
 }
+
+#[test]
+fn marks_in_rust() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn plain() {}\n\
+         // stapel: level=component\n#[test]\nfn above_attr() {}\n\
+         // stapel: level=component\n#[test]\n#[ignore]\nfn above_two() {}\n\
+         // stapel: level=component\n/// doc\n#[test]\nfn above_doc() {}\n\
+         \x20   // stapel: level=component\n#[test]\nfn indented() {}\n\
+         // stapel: level=component\r\n#[test]\nfn carriage() {}\n\
+         // stapel: level=component  technique=golden\n#[test]\nfn both() {}\n\
+         // stapel: level=component\n\n#[test]\nfn blank_between() {}\n\
+         // a note\n#[test]\nfn other_comment() {}\n\
+         fn quoted() { let _s = \"\n// stapel: level=component\n\"; }\n\
+         #[test]\nfn after_string() {}\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    let kinds_of = |name: &str| -> String {
+        let line = lines
+            .iter()
+            .find(|l| l.ends_with(&format!(" {name}")))
+            .unwrap_or_else(|| panic!("{name} not in {lines:?}"));
+        let mut words = line.split_whitespace();
+        format!("{} {}", words.next().unwrap(), words.next().unwrap())
+    };
+    for name in ["above_attr", "above_two", "above_doc", "indented", "carriage"] {
+        assert_eq!(kinds_of(name), "component example", "{name}");
+    }
+    assert_eq!(kinds_of("both"), "component golden");
+    for name in ["plain", "blank_between", "other_comment", "after_string"] {
+        assert_eq!(kinds_of(name), "unit example", "{name}");
+    }
+}
+
+#[test]
+fn marks_in_typescript() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    append_config(
+        dir,
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    write(
+        dir,
+        "src/a.test.ts",
+        "it('plain', () => {});\n\
+         // stapel: level=component\nit('above', () => {});\n\
+         \x20   // stapel: level=component\nit('indented', () => {});\n\
+         // stapel: level=component\r\nit('carriage', () => {});\n\
+         // stapel: level=component  technique=golden\nit('both', () => {});\n\
+         describe('d', () => {\n\
+         \x20 // stapel: level=component\n\
+         \x20 it('nested', () => {});\n\
+         });\n\
+         // stapel: level=component\n\nit('blank_between', () => {});\n\
+         // a note\nit('other_comment', () => {});\n\
+         const s = `\n// stapel: level=component\n`;\n\
+         it('after_template', () => {});\n",
+    );
+    common::git_in(dir, &["add", "src/a.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    let kinds_of = |name: &str| -> String {
+        let line = lines
+            .iter()
+            .find(|l| l.ends_with(&format!(" {name}")))
+            .unwrap_or_else(|| panic!("{name} not in {lines:?}"));
+        let mut words = line.split_whitespace();
+        format!("{} {}", words.next().unwrap(), words.next().unwrap())
+    };
+    for name in ["above", "indented", "carriage", "d nested"] {
+        assert_eq!(kinds_of(name), "component example", "{name}");
+    }
+    assert_eq!(kinds_of("both"), "component golden");
+    for name in ["plain", "blank_between", "other_comment", "after_template"] {
+        assert_eq!(kinds_of(name), "unit example", "{name}");
+    }
+}
