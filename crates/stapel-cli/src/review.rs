@@ -205,6 +205,66 @@ fn diff(root: &Path, extra: &[&str], base: &str, head: &str) -> Result<Vec<u8>, 
     Ok(out.stdout)
 }
 
+/// The paths that `base..head` changes, in byte order.
+fn changed_paths(root: &Path, base: &str, head: &str) -> Result<Vec<String>, Fail> {
+    let out = Command::new("git")
+        .args(["diff", "--name-only", "-z", &format!("{base}..{head}")])
+        .current_dir(root)
+        .output()
+        .map_err(|e| Fail::failed(format!("git diff: {e}")))?;
+    if !out.status.success() {
+        return Err(Fail::failed(format!(
+            "git diff failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    let mut paths: Vec<String> = out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
+    paths.sort();
+    Ok(paths)
+}
+
+/// The lines of the section `## Blast radius` and the text of `radius.md` of the round (STP-55).
+fn radius_texts(
+    root: &Path,
+    relative: &str,
+    base: &str,
+    head: &str,
+) -> Result<(String, String), Fail> {
+    let changed = changed_paths(root, base, head)?;
+    let radius = crate::index::radius(root, &changed);
+    let mut section = format!(
+        "- changed: {} indexed, {} unknown, 0 removed, {} not indexed\n",
+        radius.indexed, radius.unknown, radius.not_indexed
+    );
+    let file;
+    if radius.indexed == 0 {
+        file = "- no changed path is indexed\n".to_string();
+        section.push_str(&file);
+    } else if radius.lines.is_empty() {
+        file = "- nothing depends on the changed paths\n".to_string();
+        section.push_str(&file);
+    } else {
+        file = radius.lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+        let [d, u, t, s] = radius.kinds;
+        section.push_str(&format!(
+            "- radius: {d} dependent, {u} unit, {t} test, {s} system\n\
+             - full list: {relative}/radius.md\n\n```\n"
+        ));
+        let (dependents, tests) = radius.lines.split_at(d);
+        for line in tests.iter().chain(dependents) {
+            section.push_str(line);
+            section.push('\n');
+        }
+        section.push_str("```\n");
+    }
+    Ok((section, file))
+}
+
 /// Writes `diff.patch` and then `pack.md` into the review folder of the round.
 fn write_pack(
     root: &Path,
@@ -235,6 +295,8 @@ fn write_pack(
     let differs = (base != ticket_base).then_some(ticket_base);
     write("diff.patch", &diff(root, &[], base, head)?)?;
     let stat = diff(root, &["--stat=120", "--stat-graph-width=20"], base, head)?;
+    let (radius_section, radius_file) = radius_texts(root, &relative, base, head)?;
+    write("radius.md", radius_file.as_bytes())?;
     let ticket_md = ticket_dir.join("ticket.md");
     let text = stapel_core::ticket::read(&ticket_md).map_err(Fail::failed)?;
     let sections = stapel_core::ticket::parse(&text);
@@ -263,6 +325,7 @@ fn write_pack(
         head,
         folder: &relative,
         stat: &String::from_utf8_lossy(&stat),
+        radius: &radius_section,
         spec,
         findings: findings.as_deref(),
     });
