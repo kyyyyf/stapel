@@ -193,3 +193,44 @@ fn no_radius() {
     );
     assert_eq!(fx.radius(1), "- nothing depends on the changed paths\n");
 }
+
+#[test]
+fn same_as_impact() {
+    // Only `src/b.rs` and `src/c.rs` change, so they are the indexed changed paths. `src/a.rs` uses `b.rs`
+    // (a dependent), `tests/t.rs` reaches `b.rs`, and `c.rs` has an inline test module.
+    let fx = Fixture::new();
+    fx.commit(&[
+        ("src/b.rs", "pub fn f() {}\npub fn g() {}\n"),
+        (
+            "src/c.rs",
+            "pub fn h() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n",
+        ),
+    ]);
+    fx.start("1").code(0);
+    let out = stapel(&fx.wt)
+        .args(["q", "impact", "src/b.rs", "src/c.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert!(lines.iter().any(|l| l.starts_with("unit src/c.rs:")), "{stdout}");
+    assert!(lines.iter().any(|l| l.starts_with("test ")), "{stdout}");
+    assert!(lines.contains(&"dependent src/a.rs"), "{stdout}");
+    // `radius.md` is the stdout of `stapel q impact`, line for line.
+    assert_eq!(fx.radius(1), stdout);
+    // The block is the same lines in section order: unit, test and system lines, then dependent lines.
+    let mut ordered: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.starts_with("dependent "))
+        .collect();
+    ordered.extend(lines.iter().copied().filter(|l| l.starts_with("dependent ")));
+    let pack = fx.pack(1);
+    let section = section_of(&pack);
+    let open = section.find("```\n").expect("no fenced block") + 4;
+    let close = open + section[open..].find("```\n").expect("block not closed");
+    let block: Vec<&str> = section[open..close].lines().collect();
+    assert_eq!(block, ordered, "{section}");
+    assert!(!section.contains("left out"), "{section}");
+}
