@@ -280,6 +280,30 @@ AC-12).
 
 ### Decisions (as built)
 
+- 2026-12-05, agent: the planned RED of step 10 (`pyramid_junit::report_text`) passed at its base, so it
+  went in as the coverage step 10 with a `history:` line (its golden files are new test inputs), and the
+  time part became step 10b; confirmed by `stapel ok`. Its `golden` helper is nested in the test, since
+  `history:` excuses only test functions.
+- 2026-12-05, agent: `[pyramid]` is read by `test_kinds::load` from `stapel.toml` as raw TOML, not
+  through `Config::parse`, so an unknown `[pyramid]` key is refused (exit 2) instead of making the whole
+  file unread; the refusal keys are `pyramid.level`, `pyramid.technique`, `pyramid.components` and
+  `pyramid.<key>`.
+- 2026-12-05, agent: `component` is refused unless it is `true` in the rule files of the runner as well as
+  in project rules, one check for both.
+- 2026-12-05, agent: a component folder is normalised by dropping a leading `./` and a trailing `/`; then
+  an empty, absolute or `..` path, an empty segment, a file or a missing folder is refused as "not a folder
+  of the repository".
+- 2026-12-05, agent: Rust marks come from the lexer of `rust_tests.rs` (`TestDetail.mark`,
+  `mark_comments`), TS marks from `comment` nodes of the grammar (`TsTest.mark`, `Extract.ts_marks`); the
+  index extract version is 13; `ts_tests` rows hold `[line, name, calls, strings, template, mark,
+  mark_line]`.
+- 2026-12-05, agent: a `// stapel:` comment after code on the same line is above no test and prints
+  `unknown-mark`.
+- 2026-12-05, agent: under `--time` an unreadable report prints its warning twice (once for the report,
+  once for the times).
+- 2026-12-05, agent: outside the promise, the closed STP-53 ticket text was changed (c7561bf) so that the
+  full ticket lint passes: two fixture names lost their backticks.
+
 ## Proof
 
 | Criterion | Test |
@@ -356,7 +380,11 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 9 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 2 | 10 | 5 | 0 | defer 1, patch 16 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | pass | cc86325 | 2026-12-05T16:19:03Z | pass 15 |
 <!-- stapel:review:end -->
 
 ## Summary
