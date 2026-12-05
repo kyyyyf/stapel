@@ -20,6 +20,31 @@ pub struct TsTest {
     /// The line comment right above the call (its `//` included, trailing white space dropped); none when
     /// the line above holds no comment that stands alone on its line.
     pub mark: Option<String>,
+    /// The line (from 1) of the mark.
+    pub mark_line: Option<usize>,
+}
+
+/// The `//` comments of the program `root` that start with `// stapel:`, as `(line from 1, text)` with
+/// trailing white space dropped, in source order. Text of a template literal is no comment.
+pub fn mark_comments(root: Node, source: &[u8]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if node.kind() == "comment" {
+            let text = text(node, source);
+            if text
+                .strip_prefix("//")
+                .is_some_and(|rest| rest.trim_start().starts_with("stapel:"))
+            {
+                out.push((node.start_position().row + 1, text.trim_end().to_string()));
+            }
+            continue;
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    out.sort();
+    out
 }
 
 /// The `//` comment node that ends on the line right above `statement` and stands alone on its line.
@@ -261,13 +286,15 @@ fn walk(block: Node, source: &[u8], titles: &mut Vec<(String, bool)>, out: &mut 
                 if let Some(function) = args.find(|a| is_function(*a)) {
                     collect(function, source, &mut calls, &mut strings);
                 }
+                let mark = mark_above(statement, source);
                 out.push(TsTest {
                     line: call.start_position().row + 1,
                     name: parts.join(" "),
                     calls,
                     strings,
                     template,
-                    mark: mark_above(statement, source),
+                    mark_line: mark.as_ref().map(|_| statement.start_position().row),
+                    mark,
                 });
             }
             Kind::Describe => {

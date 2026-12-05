@@ -381,6 +381,26 @@ pub struct TestDetail {
     /// The line comment right above the test (above its doc comment lines and attributes), as written
     /// with its `//` and without trailing white space; none when the line above holds no such comment.
     pub mark: Option<String>,
+    /// The line (from 1) of the mark.
+    pub mark_line: Option<usize>,
+}
+
+/// The line comments of `src` that start with `// stapel:`, as `(line from 1, text)` with trailing white
+/// space dropped, in file order. Text inside literals and block comments is no comment.
+pub fn mark_comments(src: &str) -> Vec<(usize, String)> {
+    let (_, comments) = lex_with_comments(src);
+    let chars: Vec<char> = src.chars().collect();
+    comments
+        .into_iter()
+        .filter_map(|(start, end)| {
+            let text: String = chars[start..end].iter().collect();
+            let rest = text.strip_prefix("//")?.trim_start();
+            rest.starts_with("stapel:").then(|| {
+                let line = chars[..start].iter().filter(|c| **c == '\n').count() + 1;
+                (line, text.trim_end().to_string())
+            })
+        })
+        .collect()
 }
 
 /// The index after the `>` that closes the `<` at `open`, if the angle brackets are balanced.
@@ -508,7 +528,9 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
                 .and_then(|above| alone.get(&above))
                 .filter(|c| !c.starts_with("///"))
                 .cloned();
+            let mark_line = mark.as_ref().map(|_| row);
             TestDetail {
+                mark_line,
                 name,
                 line: newlines.partition_point(|n| *n < at) + 1,
                 macros,

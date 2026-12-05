@@ -132,6 +132,7 @@ fn with_report(
                 strings: Vec::new(),
                 template: false,
                 mark: None,
+                mark_line: None,
                 package: String::new(),
                 target: None,
                 libtest: name.to_string(),
@@ -297,6 +298,34 @@ fn mark_kinds(mark: &str) -> Option<(Option<&str>, Option<&str>)> {
         any = true;
     }
     any.then_some((level, technique))
+}
+
+/// The lines `unknown-mark <path>:<line> <text>` for each `// stapel:` comment that gives no kind: one
+/// above no test, one of another form, one that names a level or technique `kinds` does not know. In
+/// path and line order.
+fn unknown_marks(
+    kinds: &test_kinds::Kinds,
+    tests: &[FoundTest],
+    comments: &[crate::index::MarkComment],
+) -> Vec<String> {
+    let mut sorted: Vec<&crate::index::MarkComment> = comments.iter().collect();
+    sorted.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()).then(a.line.cmp(&b.line)));
+    sorted
+        .into_iter()
+        .filter(|c| {
+            let above_test = tests
+                .iter()
+                .any(|t| t.path == c.path && t.mark_line == Some(c.line));
+            let known = |list: &[String], name: Option<&str>| {
+                name.is_none_or(|n| list.iter().any(|k| k == n))
+            };
+            let good = mark_kinds(&c.text).is_some_and(|(level, technique)| {
+                known(&kinds.levels, level) && known(&kinds.techniques, technique)
+            });
+            !(above_test && good)
+        })
+        .map(|c| format!("unknown-mark {}:{} {}", c.path, c.line, c.text.trim()))
+        .collect()
 }
 
 /// The level of `test`: the one its mark names when `kinds` knows it, else the first level rule that holds.
@@ -750,11 +779,12 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let junit = runner_of(&top) == "junit";
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
-    let found = if junit {
+    let (found, comments) = if junit {
         crate::index::junit_tests(&top)?
     } else {
         crate::index::compiled_tests(&top)?
     };
+    let unknown = unknown_marks(&kinds, &found, &comments);
     let mut tests = found;
     let mut runs = None;
     let mut limit_secs = 0;
@@ -888,6 +918,9 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     );
     for test in unlevelled {
         say!("unlevelled {} {}", shown(test), test.name);
+    }
+    for line in &unknown {
+        say!("{line}");
     }
     if let Some(runs) = &runs {
         for (_, _, text) in &runs.failed {
