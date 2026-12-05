@@ -64,6 +64,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Fixture {
+        Fixture::with_base(&[])
+    }
+
+    /// The fixture with `extra` files in the base commit too.
+    fn with_base(extra: &[(&str, &str)]) -> Fixture {
         let repo = stapel_repo();
         let scratch = tempfile::tempdir().unwrap();
         let home = scratch.path().join("home");
@@ -80,6 +85,9 @@ impl Fixture {
         write(dir, "src/b.rs", "pub fn f() {}\n");
         write(dir, "src/e.rs", "fn e() {}\n");
         write(dir, "tests/t.rs", "use demo::b::f;\n");
+        for (rel, text) in extra {
+            write(dir, rel, text);
+        }
         git_in(dir, &["config", "user.email", "test-user.invalid"]);
         git_in(dir, &["add", "-A"]);
         git_in(dir, &["commit", "-q", "-m", "base"]);
@@ -233,4 +241,60 @@ fn same_as_impact() {
     let block: Vec<&str> = section[open..close].lines().collect();
     assert_eq!(block, ordered, "{section}");
     assert!(!section.contains("left out"), "{section}");
+}
+
+#[test]
+fn changed_set() {
+    let moved = "pub fn moved() {}\npub fn again() {}\npub fn third() {}\npub fn fourth() {}\n";
+    let base = [
+        ("src/o.rs", moved),
+        ("src/d.rs", "pub fn gone() {}\n"),
+        ("src/s p.rs", "pub fn s() {}\n"),
+        ("README.md", "one\n"),
+    ];
+    // The diff adds `src/n.rs`, changes `src/b.rs`, `README.md` and `src/s p.rs`, renames `src/o.rs` to
+    // `src/p.rs` and deletes `src/d.rs`; the second round of the check sets `diff.renames = copies`.
+    for copies in [false, true] {
+        let fx = Fixture::with_base(&base);
+        if copies {
+            git_in(&fx.wt, &["config", "diff.renames", "copies"]);
+        }
+        // The files of the ticket go into the base branch first, so they stay out of the diff.
+        git_in(&fx.wt, &["add", "-A", ".stapel/tickets"]);
+        git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: ticket"]);
+        git_in(fx._repo.path(), &["merge", "-q", "--ff-only", "ABC-1"]);
+        git_in(&fx.wt, &["rm", "-q", "src/o.rs", "src/d.rs"]);
+        let files = [
+            ("src/n.rs", "pub fn n() {}\n"),
+            ("src/b.rs", "pub fn f() {}\npub fn g() {}\n"),
+            ("src/p.rs", moved),
+            ("src/s p.rs", "pub fn s() {}\npub fn s2() {}\n"),
+            ("README.md", "two\n"),
+        ];
+        for (rel, text) in files {
+            write(&fx.wt, rel, text);
+            git_in(&fx.wt, &["add", "--", rel]);
+        }
+        git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        fx.start("1").code(0);
+        let pack = fx.pack(1);
+        let section = section_of(&pack);
+        let lines: Vec<&str> = section.lines().collect();
+        assert_eq!(
+            lines[2],
+            "- changed: 4 indexed, 0 unknown, 2 removed, 1 not indexed",
+            "{section}"
+        );
+        assert_eq!(lines[3], "- removed: src/d.rs", "{section}");
+        assert_eq!(lines[4], "- removed: src/o.rs", "{section}");
+        // The radius is that of `stapel q impact` on the four indexed paths.
+        let out = stapel(&fx.wt)
+            .args(["q", "impact", "src/n.rs", "src/b.rs", "src/p.rs", "src/s p.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0);
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        assert_eq!(fx.radius(1), stdout);
+        assert!(stdout.contains("dependent src/a.rs"), "{stdout}");
+    }
 }
