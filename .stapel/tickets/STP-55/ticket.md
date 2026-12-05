@@ -249,6 +249,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 2 | 8 | 5 | 0 | patch 15 |
+| dependency | STP-54:7ea5725d:73503125 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
