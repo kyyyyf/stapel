@@ -8,52 +8,40 @@ own measure).
 
 ### Frame
 
-**Problem.** A code reviewer and the drift agent get `pack.md` with the diff, its stat and the Spec. They
-have no Bash, so they cannot run `stapel q impact`, and they find the files and tests that depend on the
-changed code only by reading the code. A place that should have changed with the diff, or a test that
-should have run, is easy to miss.
+**Problem.** The reviewers and the drift agent get `pack.md` and have no Bash, so they cannot run
+`stapel q impact`; they find the files and tests that the diff reaches only by reading code, and miss some.
 
 **Plan item:** 5.3.
 
-**Risk tags:** `interface` (a new section of `pack.md`, a new file `radius.md` in the review folder, a new
-key `[review] radius_lines` of `stapel.toml`, and a new warning line of `stapel review start`).
+**Risk tags:** `interface` (a section of `pack.md`, the file `radius.md`, the key `[review] radius_lines`,
+warning lines of `stapel review start`).
 
-**Non-goals.** The radius in the pack of a merge round (`--round merge`), which stays as it is (the
-person, 2026-12-04); the tests of the radius that no Plan step names (ticket 2 of the feature); the places
-block in the Frame and the places in the brief (tickets 3 and 4); an MCP server; a radius more precise
-than `stapel q impact` gives (plan items 5.2f, 5.5); the radius of the old paths of deleted files.
+**Non-goals.** The radius in the merge pack (the person, 2026-12-04); tests of the radius that no Plan step
+names, the places block, the brief (tickets 2 to 4); an MCP server; a radius more precise than `stapel q
+impact` (5.2f, 5.5); the old paths of deleted files.
 
 **Promise (closed list).**
 
-1. The section: `stapel review start KEY --round N` writes a section `## Blast radius` into `pack.md`,
-   after the section `## Stat`. The reviewers and the drift agent read `pack.md` (the agent files of
-   `stapel init` say so in one line each).
-2. The changed set: the paths that `git diff` of the pack base and HEAD gives as added, changed or with a
-   changed type, with rename detection off, so a renamed file gives its new path. A deleted path, and the
-   old path of a renamed file, is listed in the section as removed with no radius. The radius is computed over the tree of HEAD, which is the working tree, since `review
-   start` refuses uncommitted and untracked changes.
-3. The radius: the lines that `stapel q impact` prints for the indexed paths of the changed set taken
-   together (`dependent`, `unit`, `test`, `system`), in its order. A changed path that no adapter owns
-   (a document, `Cargo.toml`) is counted in one line and not listed.
-4. The size: the section gives the count of each kind, then the first `[review] radius_lines` lines of the
-   radius (default 40; 0 gives only the counts). The full radius is always written to `radius.md` in the
-   review folder, and the section names its path and how many lines it left out.
-5. No radius: IF no changed path is indexed, or nothing depends on the changed set THEN the section says
-   so in one line. IF the index cannot answer (a grammar library missing or refused, an index failure)
-   THEN the section says `radius unknown: <reason>`, `review start` prints a warning line with the same
-   reason, the pack is still written and the command exits as it did before.
-6. The measure (R8): the Summary records the tokens by role of this ticket and the builder turns to the
-   first GREEN that passes `stapel check`, against STP-53.
+1. `stapel review start KEY --round N` writes the section `## Blast radius` into `pack.md` after `## Stat`;
+   the reviewer and drift agent files of `stapel init` point to it.
+2. The changed set is the diff of the pack base and HEAD with rename detection off; deleted paths are
+   listed as removed with no radius. The radius is computed on the working tree, which equals HEAD.
+3. The radius is what `stapel q impact` prints for the indexed changed paths together; other paths are
+   only counted.
+4. The section gives counts, then the first `[review] radius_lines` lines (default 40), tests first; the
+   full radius goes to `radius.md` at each run, and the section names it and the count cut.
+5. No indexed path or an empty radius gives one line. A missing or refused grammar library makes its
+   paths unknown; an index that cannot be built gives one unknown line. Unknown prints a warning and the
+   command exits as before.
+6. The Summary records the measure of R8 (tokens by role, builder turns to the first passing GREEN)
+   against STP-53.
 
-Not promised: the precision of `stapel q impact` (structural, by name and import graph); the files the
-index skips (over 1 MiB, syntax errors); the radius through a grammar library loaded for another worktree;
-a radius line count in the stat of the review block.
+Not promised: the precision of `stapel q impact`; files the index skips (counted not indexed); a bound on
+the index build time or on the number of removed lines.
 
-**Prior art.** STP-44 and STP-49 (`stapel q impact`, its lines and its failures); STP-27 (the review
-pack, its folder and the merge pack); STP-21 (the brief's size limit, a model for a line limit); the
-review block of STP-37 (counts first, details elsewhere).
+**Prior art.** STP-44 and STP-49 (`stapel q impact`); STP-27 (the review pack); STP-37 (counts first).
 
-**Size.** About 200 source and 400 test lines; 5 to 6 Plan steps. Route: full, auto (risk tag).
+**Size.** About 200 source and 400 test lines; 7 Plan steps. Route: full, auto (risk tag).
 
 ### Decisions
 
@@ -77,27 +65,30 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
 
 Terms:
 
-- **Pack base**: the base of the diff of `pack.md` (STP-27): the merge base with the base branch, or the
-  ticket base.
-- **Changed set**: the paths of `git diff --name-status -z --no-renames <pack base> <head>` with the status
-  `A`, `M` or `T`. A path with the status `D` is **removed**. Rename detection is off, so a renamed file is
-  a removed old path and an added new path.
-- **Indexed**: a path of the changed set that the index holds after its build over the working tree
-  (`stapel q`, STP-44); the other paths of the changed set are **not indexed**.
-- **Radius**: the lines that `stapel q impact` prints for the indexed paths taken together, in its order:
-  `dependent <path>`, `unit <path>[:<line>]`, `test <path>`, `system <path>`.
+- **Changed set**: the paths of `git diff --name-status -z --no-renames <pack base> <head>` (pack base of
+  STP-27) with status `A`, `M` or `T`; status `D` is **removed**.
+- **Indexed**: a changed path the index holds (STP-44); **unknown**: one whose grammar library is missing
+  or refused; **not indexed**: the others.
+- **Radius**: the lines of `stapel q impact` on the indexed paths, in its order. **Section order**: its
+  `unit`, `test` and `system` lines, then its `dependent` lines.
+- **Section**: `- changed: <i> indexed, <k> unknown, <r> removed, <u> not indexed`; `- removed: <path>`
+  per removed path in byte order; `- radius unknown for <k> paths: <reason>` when `<k>` > 0; then `- no
+  changed path is indexed`, or `- nothing depends on the changed paths`, or `- radius: <d> dependent, <n>
+  unit, <t> test, <s> system`, `- full list: <folder>/radius.md`, a fenced block of the first
+  `radius_lines` lines in section order and, when cut, `- left out: <c> of <m> lines`. `<folder>`:
+  `.stapel/scratch/review/<KEY>-r<N>`.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `stapel review start KEY --round N` runs on a ticket whose diff changes `src/b.rs`, which `src/a.rs` depends on and the test root `tests/t.rs` reaches THE `pack.md` holds the section `## Blast radius` between `## Stat` and `## Spec`, equal to the golden file `review_radius_pack.md` with the folder of the round in place of `<folder>`; `git status --porcelain` is empty after the run. | `review_radius::section_of_round_one` |
-| AC-2 | WHEN the indexed paths are `src/b.rs` and `src/c.rs` THE radius lines of the section and of `radius.md` are, in order, the stdout lines of `stapel q impact src/b.rs src/c.rs` run in the same tree. | `review_radius::same_as_impact` |
-| AC-3 | WHEN the diff adds `src/n.rs`, changes `src/b.rs`, renames `src/o.rs` to `src/p.rs`, deletes `src/d.rs` and changes `README.md` and `a b.rs` with a space THE count line says `- changed: 4 indexed, 2 removed, 1 not indexed`, one line `- removed: <path>` follows for `src/d.rs` and `src/o.rs` in byte order, and the radius is that of `src/n.rs`, `src/b.rs`, `src/p.rs` and `a b.rs`. | `review_radius::changed_set` |
-| AC-4 | WHEN the radius has more lines than `[review] radius_lines` THE section lists the first `radius_lines` lines and then `- left out: <n> lines, see radius.md`; with `radius_lines = 0` it lists no radius line and gives the left-out line; without the key the limit is 40; `radius.md` in the folder of the round always holds every line. | `review_radius::line_limit` |
-| AC-5 | IF `[review] radius_lines` is negative, above 10000 or not a whole number, or `[review]` holds another key THEN every `stapel` command that loads `stapel.toml` exits 1 with `review.radius_lines must be a whole number from 0 to 10000` (or the unknown field error of the config load). | `review_radius::radius_lines_setting` |
-| AC-6 | IF no path of the changed set is indexed THEN the section holds the count line and `- no changed path is indexed`; IF the radius of the indexed paths is empty THEN it holds `- nothing depends on the changed paths`; in both cases `radius.md` holds the same line and the command exits 0. | `review_radius::no_radius` |
-| AC-7 | IF the grammar library of the language of an indexed path is missing or refused (STP-44) THEN the section holds `- radius unknown for <n> paths: <reason>` with the reason line of `stapel q`, the radius of the other paths follows, `stapel review start` prints `stapel: review: radius unknown for <n> paths: <reason>` on stderr, writes `pack.md` and exits 0. | `review_radius::radius_unknown` |
+| AC-1 | WHEN `stapel review start KEY --round N` runs on a ticket whose diff changes `src/b.rs`, which `src/a.rs` depends on and the test root `tests/t.rs` reaches THE `pack.md` holds the section `## Blast radius` between `## Stat` and `## Spec`, equal to the golden file `review_radius_pack.md` with the folder of the round in place of `<folder>`: the count line, the kind line `- radius: 1 dependent, 0 unit, 1 test, 0 system`, the full-list line and the block with `test tests/t.rs` before `dependent src/a.rs`; `<folder>/radius.md` holds the radius lines in the order of `stapel q impact`; `git status --porcelain` is empty after the run, and a second run of the round writes the same section and `radius.md`. | `review_radius::section_of_round_one` |
+| AC-2 | WHEN the indexed paths are `src/b.rs` and `src/c.rs` THE lines of `radius.md` are, in order, the stdout lines of `stapel q impact src/b.rs src/c.rs` run in the same tree, and the lines of the block are the same lines in section order. | `review_radius::same_as_impact` |
+| AC-3 | WHEN the diff adds `src/n.rs`, changes `src/b.rs`, renames `src/o.rs` to `src/p.rs`, deletes `src/d.rs` and changes `README.md` and `src/s p.rs` with a space THE count line says `- changed: 4 indexed, 0 unknown, 2 removed, 1 not indexed`, one line `- removed: <path>` follows for `src/d.rs` and `src/o.rs` in byte order, and the radius is that of `stapel q impact` on `src/n.rs`, `src/b.rs`, `src/p.rs` and `src/s p.rs`; the same holds with `diff.renames = copies` in the git config. | `review_radius::changed_set` |
+| AC-4 | WHEN the radius has more lines than `[review] radius_lines` THE block holds the first `radius_lines` lines in section order and the line `- left out: <c> of <m> lines` follows; with `radius_lines = 0` the block is empty and the left-out line says `<m> of <m>`; without the key the limit is 40; when the radius fits there is no left-out line; `radius.md` holds every line each time. | `review_radius::line_limit` |
+| AC-5 | IF `[review] radius_lines` is negative, above 10000 or not a whole number, or `[review]` holds another key THEN every `stapel` command that loads `stapel.toml` exits 1 with `review.radius_lines must be a whole number from 0 to 10000` for each bad value, a string and a float included (or the unknown field error of the config load for another key). | `review_radius::radius_lines_setting` |
+| AC-6 | IF no path of the changed set is indexed and none is unknown THEN the section holds the count line, the removed lines and `- no changed path is indexed`; IF the radius of the indexed paths is empty THEN it holds `- nothing depends on the changed paths` in place of the kind line, the full-list line and the block; in both cases `radius.md` holds that one line and the command exits 0. | `review_radius::no_radius` |
+| AC-7 | IF the grammar library of the language of a changed path is missing or refused (STP-44) THEN the count line counts that path as unknown, the section holds `- radius unknown for <n> paths: <reason>` with the reason line of `stapel q`, the rest of the section is that of the other paths, `stapel review start` prints `stapel: review: radius unknown for <n> paths: <reason>` on stderr, writes `pack.md` and exits 0; IF the index cannot be built at all THEN the section and `radius.md` are the one line `- radius unknown: <reason>` and stderr has `stapel: review: radius unknown: <reason>`; no other `index:` line is printed. | `review_radius::radius_unknown` |
 | AC-8 | WHEN `stapel review start KEY --round merge` writes the merge pack THE merge pack holds no section `## Blast radius` and the folder holds no `radius.md`; a pack of round 2 holds the section as round 1 does. | `review_radius::merge_pack_unchanged` |
-| AC-9 | WHEN `stapel init` installs the agents THE files `stapel-reviewer.md`, `stapel-external-reviewer.md` and `stapel-drift.md` say in one line that the section `Blast radius` of `pack.md` lists the files and tests the diff reaches, and that the full list is in `radius.md`. | `review_radius::agents_read_the_radius` |
+| AC-9 | WHEN `stapel init` installs the agents THE files `stapel-reviewer.md`, `stapel-external-reviewer.md` and `stapel-drift.md` each hold one line with the words `Blast radius`, `pack.md` and `radius.md` that says the section lists the files and tests the diff reaches and that the full list is in `radius.md`. | `review_radius::agents_read_the_radius` |
 
 ## Test plan
 
@@ -113,16 +104,23 @@ a diff with no indexed path. Light tests: `stapel cargo test -j 4 -p stapel-cli 
 
 | Category | Cases | Tests |
 |---|---|---|
-| Section | the fixture of AC-1, round 1: the section against the golden file, its place after `## Stat`, a clean `git status` after the run; a second run of the round gives the same section | `review_radius::section_of_round_one` |
+| Section | the fixture of AC-1 in a linked worktree of the fixture repository, round 1: the section against the golden file, its place after `## Stat`, `radius.md`, a clean `git status` after the run; a second run of the round gives the same section and `radius.md` | `review_radius::section_of_round_one` |
 | Same answer | two changed files with a shared dependent and an inline test module: section lines and `radius.md` lines against the stdout of `stapel q impact` | `review_radius::same_as_impact` |
 | Changed set | the diff of AC-3: the count line, the `removed` lines, the radius of the four paths; `diff.renames = copies` in the git config changes nothing | `review_radius::changed_set` |
 | Limit | a radius of 5 lines with `radius_lines = 2`, `0`, absent (all 5 listed), and a radius of 45 lines with the key absent (40 listed, `left out: 5`); `radius.md` full each time | `review_radius::line_limit` |
 | Setting | `radius_lines = -1`, `10001`, `"4"`, `1.5`, and `[review] other = 1`: exit 1 and the message, through `stapel next` | `review_radius::radius_lines_setting` |
 | No radius | a diff of only `.md` and `.txt` files; a diff of a Rust file nothing depends on and no test reaches | `review_radius::no_radius` |
-| Unknown | the grammar library removed from the common folder; a library file of another content (STP-44 refusal): the section line, the stderr line, exit 0, `pack.md` written; a diff of a Rust and a `.txt` file with no library: the count line still counts the `.txt` path | `review_radius::radius_unknown` |
+| Unknown | the grammar library removed from the common folder; a library file of another content (STP-44 refusal): the section line, the stderr line, exit 0, `pack.md` written; a diff of a Rust and a `.txt` file with no library: `- changed: 0 indexed, 1 unknown, 0 removed, 1 not indexed`; a tracked regular file at `.stapel/index`, so the index folder cannot be made: the one line `- radius unknown: <reason>` in the section and in `radius.md`; a first run with a radius and a second run of the same round after the library is removed: `radius.md` holds only the unknown text | `review_radius::radius_unknown` |
 | Merge and round 2 | a merge of a closed ticket's base branch into the ticket branch, `--round merge`: no section, no `radius.md`; round 2 after round 1 findings: the section | `review_radius::merge_pack_unchanged` |
 | Agents | `stapel init` in a fixture, then the three agent files read at run time | `review_radius::agents_read_the_radius` |
-| Old packs | the golden files of round 1 and round 2 with `- changed: 0 indexed, 0 removed, 2 not indexed` and `- no changed path is indexed` | `review::pack_of_round_one`, `review::pack_of_round_two` |
+| Old packs | the golden files of round 1 and round 2 with `- changed: 0 indexed, 0 unknown, 0 removed, 2 not indexed` and `- no changed path is indexed` | `review::pack_of_round_one`, `review::pack_of_round_two` |
+
+Old fixtures (SR1-13): the other tests that run `review start` (`review.rs`, `depends.rs`,
+`new_branch.rs`, `review_block.rs`, `next*.rs`, `parallel.rs`, `init_process.rs`) have their own
+repository with no grammar library in its common folder, so a `.rs` path in their diff is unknown and
+step 5 adds a stderr line for it. Each step that changes the output runs these test files; a test that
+asserts the whole stderr or the whole `pack.md` and breaks is changed in the RED of that step and named in
+its Plan step with a `history:` line.
 
 ### Inputs
 
@@ -141,6 +139,9 @@ a diff with no indexed path. Light tests: `stapel cargo test -j 4 -p stapel-cli 
 | git | dirty tree | refused by `review start` before the radius (STP-27) | `review::refuses_a_dirty_tree` |
 | git | merge history: a base branch merged into the ticket | the pack base of STP-27; the merge pack gets no radius | `review_radius::merge_pack_unchanged` |
 | git | submodules: a changed gitlink | not promised | — |
+| git | linked worktrees | the radius uses the top folder of the worktree that `review start` runs in, and the grammar library of the common folder (STP-44) | `review_radius::section_of_round_one` (its fixture is a linked worktree) |
+| git | shallow clone: no merge base | the pack base falls back to the ticket base as for `diff.patch` (STP-27); not promised further | — |
+| git | paths with glob characters | not promised | — |
 | stapel index | grammar library missing or refused | `radius unknown for <n> paths`, exit 0 | `review_radius::radius_unknown` |
 | stapel index | an index written by another stapel version | rebuilt by the build (STP-44); not promised here | — |
 | os | case-insensitive file systems | not promised | — |
@@ -175,7 +176,9 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
 - `crates/stapel-cli/src/review.rs`: `write_pack` reads the changed set, calls `index::radius`, writes
   `radius.md` and passes the section text to `Pack`.
 - `crates/stapel-core/src/review.rs`: `Pack` gains the section text, placed after the stat.
-- `crates/stapel-core/src/config.rs`: `Config` gains `review` with `radius_lines`.
+- `crates/stapel-core/src/config.rs`: `Config` gains `review` with `radius_lines`, kept as read (a TOML
+  value, as `cargo.slots`), so a string, a float or a negative number is refused by `Config::validate`
+  with the one message of AC-5 (SR1-7).
 - `crates/stapel-cli/assets/agents/reviewer.md` and `drift.md`: one line each.
 
 ### Decisions (before the build)
@@ -184,6 +187,14 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
   start` refuses a dirty tree; the review copy has no index.
 - 2026-12-04, agent: rename detection is off for the changed set, so a renamed file is counted the same
   way under any git configuration.
+- 2026-12-04, agent (SR1-11): the block lists the test lines before the dependent lines, so a cut keeps
+  the tests a reviewer most needs; `radius.md` keeps the order of `stapel q impact`.
+- 2026-12-04, agent (SR1-6): `radius.md` is written at each run of a round; `review start` already
+  removes the folder of the round before the copy, so no file of an earlier run stays.
+- 2026-12-04, agent (SR1-10): `index::radius` prints no `index: <n> parsed` line; only the unknown
+  warnings go to stderr.
+- 2026-12-04, agent (SR1-15): the Rust adapter owns every tracked `.rs` file by its extension, inside a
+  crate or not (STP-44); AC-3 uses `src/s p.rs`, which the test first finds with `stapel q impact`.
 
 ### Decisions (as built)
 
@@ -210,15 +221,18 @@ Route: full (tag `interface`), auto.
 1. The section (AC-1, AC-6; tests `review_radius::section_of_round_one`, `review_radius::no_radius`,
    `review::pack_of_round_one`, `review::pack_of_round_two`): the RED adds the test file with its fixture,
    the golden file, and the section of no indexed path to the two old golden files; the GREEN splits
-   `impact_answer`, adds `index::radius`, writes the section and `radius.md`.
+   `impact_answer`, adds `index::radius`, writes the section and `radius.md`. It uses `git diff
+   --name-only -z` (no removed paths), no line limit, and counts failed-library paths and a failed build
+   as not indexed; steps 3, 4 and 5 replace these, so their tests fail at RED.
 2. The same answer as `stapel q impact` (AC-2; test `review_radius::same_as_impact`): a coverage test, one
    commit, since step 1 takes the lines from the code of `stapel q impact`.
 3. The changed set (AC-3; test `review_radius::changed_set`): the RED adds the test; the GREEN reads the
-   diff with `--name-status -z --no-renames`, counts and lists removed and not indexed paths.
+   diff with `--name-status -z --no-renames`, counts and lists removed paths.
 4. The line limit (AC-4, AC-5; tests `review_radius::line_limit`, `review_radius::radius_lines_setting`):
-   the RED adds the tests; the GREEN adds `[review] radius_lines` and cuts the list.
-5. Radius unknown (AC-7; test `review_radius::radius_unknown`): the RED adds the test; the GREEN writes
-   the unknown line for the paths of a failed library and prints the warning.
+   the RED adds the tests; the GREEN adds `[review] radius_lines` and cuts the block.
+5. Radius unknown (AC-7; test `review_radius::radius_unknown`): the RED adds the test and changes any old
+   test of the old-fixtures list whose whole stderr now gets the warning; the GREEN counts unknown paths,
+   writes the unknown lines and prints the warnings.
 6. The merge pack (AC-8; test `review_radius::merge_pack_unchanged`): a coverage test, one commit.
 7. The agents (AC-9; test `review_radius::agents_read_the_radius`): the RED adds the test; the GREEN adds
    the line to `reviewer.md` and `drift.md` and runs `stapel init` in this repository.
@@ -226,6 +240,18 @@ Route: full (tag `interface`), auto.
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | external | 2 | 8 | 5 | 0 | patch 15 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
