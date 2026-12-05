@@ -518,7 +518,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "ts_tests": found
                     .ts_tests
                     .iter()
-                    .map(|t| serde_json::json!([t.line, t.name, t.calls, t.strings, t.template]))
+                    .map(|t| serde_json::json!([t.line, t.name, t.calls, t.strings, t.template, t.mark]))
                     .collect::<Vec<_>>(),
             }),
         );
@@ -689,6 +689,8 @@ pub(crate) struct FoundTest {
     pub strings: Vec<String>,
     /// Whether the name holds a template title (a TS `.each` test).
     pub template: bool,
+    /// The mark line right above the test, as written (STP-54).
+    pub mark: Option<String>,
     /// The package of the file, the cargo target that compiles it (none when no crate root of its own
     /// package does) and the libtest name of the test (STP-53).
     pub package: String,
@@ -856,6 +858,7 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
                 calls: detail.calls,
                 strings: detail.strings,
                 template: false,
+                mark: detail.mark,
             });
         }
     }
@@ -908,6 +911,7 @@ pub(crate) fn junit_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
                 calls: list(&row[2]),
                 strings: list(&row[3]),
                 template: row[4].as_bool().unwrap_or(false),
+                mark: row[5].as_str().map(str::to_string),
                 package: String::new(),
                 target: None,
                 libtest: name.to_string(),

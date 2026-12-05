@@ -131,6 +131,7 @@ fn with_report(
                 calls: Vec::new(),
                 strings: Vec::new(),
                 template: false,
+                mark: None,
                 package: String::new(),
                 target: None,
                 libtest: name.to_string(),
@@ -152,8 +153,8 @@ fn pair_of(kinds: &test_kinds::Kinds, test: &FoundTest) -> (usize, usize) {
             .unwrap_or(list.len())
     };
     (
-        index(&kinds.levels, level_of(&kinds.level_rules, test)),
-        index(&kinds.techniques, level_of(&kinds.technique_rules, test)),
+        index(&kinds.levels, level_for(kinds, test)),
+        index(&kinds.techniques, technique_for(kinds, test)),
     )
 }
 
@@ -275,6 +276,48 @@ fn shown(test: &FoundTest) -> String {
     } else {
         format!("{path}:{}", test.line)
     }
+}
+
+/// The level and the technique that a mark line `// stapel: level=<name> technique=<name>` gives: one
+/// pair or both, in any order, each key once, pairs apart by white space; none for any other text.
+fn mark_kinds(mark: &str) -> Option<(Option<&str>, Option<&str>)> {
+    let rest = mark.trim().strip_prefix("//")?.trim_start().strip_prefix("stapel:")?;
+    let (mut level, mut technique) = (None, None);
+    let mut any = false;
+    for pair in rest.split_whitespace() {
+        let (key, value) = pair.split_once('=')?;
+        let slot = match key {
+            "level" => &mut level,
+            "technique" => &mut technique,
+            _ => return None,
+        };
+        if value.is_empty() || slot.replace(value).is_some() {
+            return None;
+        }
+        any = true;
+    }
+    any.then_some((level, technique))
+}
+
+/// The level of `test`: the one its mark names when `kinds` knows it, else the first level rule that holds.
+fn level_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
+    test.mark
+        .as_deref()
+        .and_then(mark_kinds)
+        .and_then(|(level, _)| level)
+        .filter(|name| kinds.levels.iter().any(|n| n == name))
+        .or_else(|| level_of(&kinds.level_rules, test))
+}
+
+/// The technique of `test`: the one its mark names when `kinds` knows it, else the first technique rule
+/// that holds.
+fn technique_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
+    test.mark
+        .as_deref()
+        .and_then(mark_kinds)
+        .and_then(|(_, technique)| technique)
+        .filter(|name| kinds.techniques.iter().any(|n| n == name))
+        .or_else(|| level_of(&kinds.technique_rules, test))
 }
 
 /// The level of `test`: the first level rule that holds, in file order.
@@ -423,8 +466,8 @@ fn plan<'a>(kinds: &test_kinds::Kinds, tests: &'a [FoundTest]) -> Plan<'a> {
         if !taken.insert((test.package.as_str(), target, test.libtest.as_str())) {
             continue;
         }
-        let level = index(&kinds.levels, level_of(&kinds.level_rules, test));
-        let technique = index(&kinds.techniques, level_of(&kinds.technique_rules, test));
+        let level = index(&kinds.levels, level_for(kinds, test));
+        let technique = index(&kinds.techniques, technique_for(kinds, test));
         runs.entry((level, technique, test.package.as_str(), target))
             .or_default()
             .push(test);
@@ -798,8 +841,8 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         .map(|test| {
             (
                 test,
-                level_of(&kinds.level_rules, test),
-                level_of(&kinds.technique_rules, test),
+                level_for(&kinds, test),
+                technique_for(&kinds, test),
             )
         })
         .collect();

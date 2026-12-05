@@ -23,8 +23,15 @@ struct Token {
 }
 
 fn lex(src: &str) -> Vec<Token> {
+    lex_with_comments(src).0
+}
+
+/// The tokens and the character ranges of the line comments (`//` up to the end of the line, the line
+/// feed excluded) that the lexer saw outside literals and block comments.
+fn lex_with_comments(src: &str) -> (Vec<Token>, Vec<(usize, usize)>) {
     let c: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
+    let mut comments = Vec::new();
     let mut i = 0;
     let word = |ch: char| ch.is_alphanumeric() || ch == '_';
     while i < c.len() {
@@ -32,9 +39,11 @@ fn lex(src: &str) -> Vec<Token> {
         if ch.is_whitespace() {
             i += 1;
         } else if ch == '/' && c.get(i + 1) == Some(&'/') {
+            let start = i;
             while i < c.len() && c[i] != '\n' {
                 i += 1;
             }
+            comments.push((start, i));
         } else if ch == '/' && c.get(i + 1) == Some(&'*') {
             let mut depth = 0usize;
             while i < c.len() {
@@ -129,7 +138,7 @@ fn lex(src: &str) -> Vec<Token> {
             i += 1;
         }
     }
-    out
+    (out, comments)
 }
 
 /// The end of a raw string literal (`r"…"`, `r#"…"#`, `br"…"`) starting at `i`, if one does.
@@ -369,6 +378,9 @@ pub struct TestDetail {
     pub calls: Vec<String>,
     /// The string literals of the test, as written (quotes and prefix included).
     pub strings: Vec<String>,
+    /// The line comment right above the test (above its doc comment lines and attributes), as written
+    /// with its `//` and without trailing white space; none when the line above holds no such comment.
+    pub mark: Option<String>,
 }
 
 /// The index after the `>` that closes the `<` at `open`, if the angle brackets are balanced.
@@ -392,7 +404,26 @@ fn close_angle(tokens: &[Token], open: usize) -> Option<usize> {
 /// The test functions of a file with their lines and their facts, in file order; tests inside inline
 /// modules count.
 pub fn test_details(src: &str) -> Vec<TestDetail> {
-    let tokens = lex(src);
+    let (tokens, comments) = lex_with_comments(src);
+    let chars: Vec<char> = src.chars().collect();
+    // The line comments that stand alone on their line, by line (from 0): the text of the comment.
+    let mut alone: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
+    {
+        let mut starts = vec![0usize];
+        starts.extend(
+            chars
+                .iter()
+                .enumerate()
+                .filter(|(_, ch)| **ch == '\n')
+                .map(|(i, _)| i + 1),
+        );
+        for (s, e) in &comments {
+            let row = starts.partition_point(|n| n <= s) - 1;
+            if chars[starts[row]..*s].iter().all(|ch| ch.is_whitespace()) {
+                alone.insert(row, chars[*s..*e].iter().collect::<String>().trim_end().to_string());
+            }
+        }
+    }
     // The token ranges of the blocks `name! { … }`.
     let mut blocks: Vec<(String, usize, usize)> = Vec::new();
     for i in 0..tokens.len() {
@@ -466,12 +497,24 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
                     }
                 }
             }
+            // The first line of the test is the line of its first token; the doc comment lines right
+            // above it belong to it.
+            let mut row = newlines.partition_point(|n| *n < tokens[a].start);
+            while row > 0 && alone.get(&(row - 1)).is_some_and(|c| c.starts_with("///")) {
+                row -= 1;
+            }
+            let mark = row
+                .checked_sub(1)
+                .and_then(|above| alone.get(&above))
+                .filter(|c| !c.starts_with("///"))
+                .cloned();
             TestDetail {
                 name,
                 line: newlines.partition_point(|n| *n < at) + 1,
                 macros,
                 calls,
                 strings,
+                mark,
             }
         })
         .collect()

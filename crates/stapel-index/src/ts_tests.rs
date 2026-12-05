@@ -17,6 +17,28 @@ pub struct TsTest {
     /// Whether a title of the name is a template title: a title of a `.each` call or a template literal
     /// that holds a placeholder.
     pub template: bool,
+    /// The line comment right above the call (its `//` included, trailing white space dropped); none when
+    /// the line above holds no comment that stands alone on its line.
+    pub mark: Option<String>,
+}
+
+/// The `//` comment node that ends on the line right above `statement` and stands alone on its line.
+fn mark_above(statement: Node, source: &[u8]) -> Option<String> {
+    let comment = statement.prev_sibling().filter(|c| c.kind() == "comment")?;
+    let row = statement.start_position().row;
+    let text = text(comment, source);
+    if comment.end_position().row + 1 != row
+        || comment.start_position().row != comment.end_position().row
+        || !text.starts_with("//")
+    {
+        return None;
+    }
+    let line_start = comment.start_byte() - comment.start_position().column;
+    let before = std::str::from_utf8(&source[line_start..comment.start_byte()]).ok()?;
+    before
+        .chars()
+        .all(char::is_whitespace)
+        .then(|| text.trim_end().to_string())
 }
 
 /// Whether `title` holds a placeholder: `%s`, `%d`, `%i`, `%p`, `%j`, `%o`, `%#`, `$` and an identifier,
@@ -245,6 +267,7 @@ fn walk(block: Node, source: &[u8], titles: &mut Vec<(String, bool)>, out: &mut 
                     calls,
                     strings,
                     template,
+                    mark: mark_above(statement, source),
                 });
             }
             Kind::Describe => {
