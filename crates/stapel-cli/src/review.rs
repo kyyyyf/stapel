@@ -133,6 +133,7 @@ pub fn start(key: Option<&str>, round: Round) -> Result<(), Fail> {
             base,
             state.base_branch.as_deref(),
             &head,
+            config.radius_lines(),
         )?;
     } else {
         let Some(base_branch) = &state.base_branch else {
@@ -250,6 +251,7 @@ fn radius_texts(
     relative: &str,
     base: &str,
     head: &str,
+    limit: usize,
 ) -> Result<(String, String), Fail> {
     let (changed, removed) = changed_paths(root, base, head)?;
     let radius = crate::index::radius(root, &changed);
@@ -278,11 +280,15 @@ fn radius_texts(
              - full list: {relative}/radius.md\n\n```\n"
         ));
         let (dependents, tests) = radius.lines.split_at(d);
-        for line in tests.iter().chain(dependents) {
+        for line in tests.iter().chain(dependents).take(limit) {
             section.push_str(line);
             section.push('\n');
         }
         section.push_str("```\n");
+        let total = radius.lines.len();
+        if total > limit {
+            section.push_str(&format!("- left out: {} of {total} lines\n", total - limit));
+        }
     }
     Ok((section, file))
 }
@@ -296,6 +302,7 @@ fn write_pack(
     ticket_base: &str,
     base_branch: Option<&str>,
     head: &str,
+    radius_lines: usize,
 ) -> Result<(), Fail> {
     let relative = format!(".stapel/scratch/review/{key}-r{round}");
     let folder = root.join(&relative);
@@ -317,7 +324,7 @@ fn write_pack(
     let differs = (base != ticket_base).then_some(ticket_base);
     write("diff.patch", &diff(root, &[], base, head)?)?;
     let stat = diff(root, &["--stat=120", "--stat-graph-width=20"], base, head)?;
-    let (radius_section, radius_file) = radius_texts(root, &relative, base, head)?;
+    let (radius_section, radius_file) = radius_texts(root, &relative, base, head, radius_lines)?;
     write("radius.md", radius_file.as_bytes())?;
     let ticket_md = ticket_dir.join("ticket.md");
     let text = stapel_core::ticket::read(&ticket_md).map_err(Fail::failed)?;

@@ -67,6 +67,33 @@ pub struct Config {
     /// `[cargo]` (STP-42 AC-1): the number of cargo lock slots; absent means 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo: Option<CargoSettings>,
+    /// `[review]` (STP-55 AC-5): the lines of the blast radius in `pack.md`; absent means 40.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewSettings>,
+}
+
+/// The lines of the blast radius block when `[review] radius_lines` is absent.
+pub const DEFAULT_RADIUS_LINES: usize = 40;
+
+/// `[review]`: the review pack settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewSettings {
+    /// Kept as read, so a float or a string is refused by `Config::validate` with one message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius_lines: Option<toml::Value>,
+}
+
+impl Config {
+    /// The lines of the blast radius block, 40 when `[review] radius_lines` is absent.
+    pub fn radius_lines(&self) -> usize {
+        self.review
+            .as_ref()
+            .and_then(|r| r.radius_lines.as_ref())
+            .and_then(|v| v.as_integer())
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(DEFAULT_RADIUS_LINES)
+    }
 }
 
 /// The slots of the cargo lock when `[cargo] slots` is absent.
@@ -422,6 +449,11 @@ impl Config {
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {
             if !slots.as_integer().is_some_and(|n| (1..=16).contains(&n)) {
                 return Err("cargo.slots must be a whole number from 1 to 16".into());
+            }
+        }
+        if let Some(lines) = self.review.as_ref().and_then(|r| r.radius_lines.as_ref()) {
+            if !lines.as_integer().is_some_and(|n| (0..=10000).contains(&n)) {
+                return Err("review.radius_lines must be a whole number from 0 to 10000".into());
             }
         }
         if let Some(process) = &self.process {
