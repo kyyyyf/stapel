@@ -123,38 +123,76 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
     let mut kinds = parse(&text, junit).map_err(named)?;
     let project = stapel_core::guard::stapel_root(top)
         .and_then(|root| std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok())
-        .and_then(|text| stapel_core::config::Config::parse(&text).ok())
-        .and_then(|config| config.pyramid);
-    if let Some(pyramid) = project {
-        // `./` and a trailing `/` are dropped; the refusal of bad folders is step 13.
-        let folders: Vec<String> = pyramid
-            .components
-            .as_ref()
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str())
-            .map(|f| {
-                let f = f.strip_prefix("./").unwrap_or(f);
-                f.strip_suffix('/').unwrap_or(f).to_string()
-            })
-            .collect();
-        let named = |fail: Fail| {
-            Fail::refused(
-                fail.message
-                    .replacen(RULE_FILE, ".stapel/stapel.toml [pyramid]", 1),
-            )
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|table| match table.get("pyramid") {
+            Some(toml::Value::Table(pyramid)) => Some(pyramid.clone()),
+            _ => None,
+        });
+    if let Some(mut pyramid) = project {
+        let project_fault = |key: &str, reason: &str| {
+            Fail::refused(format!("stapel.toml: pyramid.{key}: {reason}"))
         };
+        if let Some(key) = pyramid
+            .keys()
+            .find(|k| !matches!(k.as_str(), "level" | "technique" | "components"))
+        {
+            return Err(project_fault(key, "unknown key of [pyramid]"));
+        }
+        let mut folders: Vec<String> = Vec::new();
+        if let Some(value) = pyramid.remove("components") {
+            let list = value
+                .as_array()
+                .ok_or_else(|| project_fault("components", "is not an array of folders"))?;
+            for item in list {
+                let entry = item
+                    .as_str()
+                    .ok_or_else(|| project_fault("components", "holds a value that is not a string"))?;
+                // `./` and a trailing `/` are dropped.
+                let f = entry.strip_prefix("./").unwrap_or(entry);
+                let f = f.strip_suffix('/').unwrap_or(f);
+                if f.is_empty() {
+                    return Err(project_fault("components", "a folder is empty"));
+                }
+                if f.starts_with('/') {
+                    return Err(project_fault("components", &format!("{entry:?} is an absolute path")));
+                }
+                if f.split('/').any(|s| s.is_empty() || s == "..") {
+                    return Err(project_fault(
+                        "components",
+                        &format!("{entry:?} holds an empty or .. segment"),
+                    ));
+                }
+                if !top.join(f).is_dir() {
+                    return Err(project_fault(
+                        "components",
+                        &format!("{entry:?} is not a folder of the repository"),
+                    ));
+                }
+                folders.push(f.to_string());
+            }
+        }
         for (key, value, own, out) in [
-            ("level", pyramid.level, &kinds.levels, &mut kinds.level_rules),
+            (
+                "level",
+                pyramid.remove("level"),
+                &kinds.levels,
+                &mut kinds.level_rules,
+            ),
             (
                 "technique",
-                pyramid.technique,
+                pyramid.remove("technique"),
                 &kinds.techniques,
                 &mut kinds.technique_rules,
             ),
         ] {
             let Some(value) = value else { continue };
+            let named = |fail: Fail| {
+                Fail::refused(fail.message.replacen(
+                    &format!("test kinds: {RULE_FILE}:"),
+                    &format!("stapel.toml: pyramid.{key}:"),
+                    1,
+                ))
+            };
             let mut table = toml::Table::new();
             table.insert(key.to_string(), value);
             let mut first = rules(&table, key, own, junit).map_err(named)?;
@@ -277,8 +315,10 @@ fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<
             Some(toml::Value::Boolean(b)) => Some(*b),
             Some(_) => return Err(refuse("binary_mention is not true or false")),
         };
-        if let Some(toml::Value::Boolean(true)) = rule.get("component") {
-            conditions.component = Some(Vec::new());
+        match rule.get("component") {
+            None => {}
+            Some(toml::Value::Boolean(true)) => conditions.component = Some(Vec::new()),
+            Some(_) => return Err(refuse("component is not true")),
         }
         conditions.in_macro = text_condition(rule, "in_macro")?;
         conditions.call_prefix = text_condition(rule, "call_prefix")?;
