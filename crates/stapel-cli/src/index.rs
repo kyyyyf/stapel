@@ -1184,21 +1184,44 @@ pub struct Radius {
     pub lines: Vec<String>,
     /// How many of `lines` are `dependent`, `unit`, `test` and `system` lines.
     pub kinds: [usize; 4],
+    /// The reason line of `stapel q` when `unknown` > 0.
+    pub reason: Option<String>,
+    /// The reason when the index cannot be built at all.
+    pub unavailable: Option<String>,
 }
 
-/// The radius of `changed` (paths relative to `top`, in byte order). A path of a failed library and a
-/// failed build count as not indexed.
+/// The radius of `changed` (paths relative to `top`, in byte order). A path of a failed library is
+/// unknown; when the index cannot be built, `unavailable` holds the reason.
 pub fn radius(top: &Path, changed: &[String]) -> Radius {
-    let none = Radius {
+    let mut none = Radius {
         indexed: 0,
         unknown: 0,
         not_indexed: changed.len(),
         lines: Vec::new(),
         kinds: [0; 4],
+        reason: None,
+        unavailable: None,
     };
-    let Ok(built) = build(top, true) else {
-        return none;
+    let built = match build(top, true) {
+        Ok(built) => built,
+        Err(fail) => {
+            none.unavailable = Some(fail.message);
+            return none;
+        }
     };
+    let unknown = changed
+        .iter()
+        .filter(|rel| built.owned_by_failed(rel) == Some(true))
+        .count();
+    if unknown > 0 {
+        let reasons: Vec<String> = match built.library_failure() {
+            Err(refusal) => refusal.message.split("\nstapel: ").map(str::to_string).collect(),
+            Ok(()) => Vec::new(),
+        };
+        none.reason = Some(reasons.join("; "));
+    }
+    none.unknown = unknown;
+    none.not_indexed = changed.len() - unknown;
     let set: std::collections::BTreeSet<String> = changed
         .iter()
         .filter(|rel| !built.skipped_for_library(rel) && built.stored.contains_key(*rel))
@@ -1220,10 +1243,12 @@ pub fn radius(top: &Path, changed: &[String]) -> Radius {
     }
     Radius {
         indexed: set.len(),
-        unknown: 0,
-        not_indexed: changed.len() - set.len(),
+        unknown,
+        not_indexed: changed.len() - unknown - set.len(),
         lines,
         kinds,
+        reason: none.reason,
+        unavailable: None,
     }
 }
 

@@ -255,6 +255,21 @@ fn radius_texts(
 ) -> Result<(String, String), Fail> {
     let (changed, removed) = changed_paths(root, base, head)?;
     let radius = crate::index::radius(root, &changed);
+    if let Some(reason) = &radius.unavailable {
+        let line = format!("- radius unknown: {reason}\n");
+        warn!("stapel: review: radius unknown: {reason}");
+        return Ok((line.clone(), line));
+    }
+    let unknown_line = radius
+        .reason
+        .as_ref()
+        .map(|reason| format!("- radius unknown for {} paths: {reason}\n", radius.unknown));
+    if let Some(reason) = &radius.reason {
+        warn!(
+            "stapel: review: radius unknown for {} paths: {reason}",
+            radius.unknown
+        );
+    }
     let mut section = format!(
         "- changed: {} indexed, {} unknown, {} removed, {} not indexed\n",
         radius.indexed,
@@ -265,6 +280,7 @@ fn radius_texts(
     for path in &removed {
         section.push_str(&format!("- removed: {path}\n"));
     }
+    section.push_str(unknown_line.as_deref().unwrap_or(""));
     let file;
     if radius.indexed == 0 {
         file = "- no changed path is indexed\n".to_string();
@@ -290,6 +306,7 @@ fn radius_texts(
             section.push_str(&format!("- left out: {} of {total} lines\n", total - limit));
         }
     }
+    let file = format!("{}{file}", unknown_line.as_deref().unwrap_or(""));
     Ok((section, file))
 }
 
