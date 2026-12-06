@@ -528,6 +528,72 @@ fn report_cases() {
 }
 
 #[test]
+fn case_file_pairing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"junit\"\ncommand = \"sh run.sh {file}\"\nreport = \"junit.xml\"\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    // The level of each file tells which test a case took: e2e, library-api, unit, system.
+    for (rel, body) in [
+        ("e2e/a.test.ts", "it('works', () => {});\n"),
+        ("tests/b.test.ts", "it('works', () => {});\n"),
+        ("s/c.test.ts", "it('also', () => {});\n"),
+        ("s/d.test.ts", "it('also', () => { spawn('x'); });\n"),
+        ("p/plain.test.ts", "it('same 1', () => {});\n"),
+        ("e2e/tpl.test.ts", "it.each([1])('same %i', () => {});\n"),
+    ] {
+        write(dir, rel, body);
+        git_in(dir, &["add", rel]);
+    }
+    // Each case of a pair has its own time. The case with a file comes after the case with none.
+    write(
+        dir,
+        "run.sh",
+        "printf '<testsuites><testsuite name=\"s\">\\n\
+         <testcase classname=\"c\" name=\"works\" time=\"0.1\"/>\\n\
+         <testcase classname=\"c\" name=\"works\" time=\"0.2\" file=\"./tests/b.test.ts\"/>\\n\
+         <testcase classname=\"c\" name=\"also\" time=\"0.4\"/>\\n\
+         <testcase classname=\"c\" name=\"also\" time=\"0.8\" file=\"./s/c.test.ts\"/>\\n\
+         <testcase classname=\"c\" name=\"same 1\" time=\"1.6\"/>\\n\
+         </testsuite></testsuites>\\n' > junit.xml\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    // `works` of b took the case with its file; a took the case with none. `also` of c took the case with
+    // its file although the case with none comes first; d took the case with none. The plain test `same 1`
+    // took its case before the template `same %i`, which has none.
+    for line in [
+        "level unit 2 2.4s",
+        "level library-api 1 0.2s",
+        "level system 1 0.4s",
+        "level e2e 2 0.1s",
+    ] {
+        assert!(lines.contains(&line), "no line {line:?} in: {stdout}");
+    }
+}
+
+#[test]
 fn each_templates() {
     /// The lines before the `level` lines of `pyramid --list`, and the whole output, of a junit fixture
     /// with the stored `files` and the report of the cases `names`.
