@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "key": "STP-56",
+  "title": "Rust test parse fixes and stale pyramid docs",
+  "base": "514cbcff4471b08675c9358e81ec9577461cc244",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-06T11:54:26Z",
+      "hash": "sha256:a1994240a11bc316bc752dd63fb319c72b4dbf3e7623b2d4a87104ac93f6f590",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 5, item 5.2d; the decision of the STP-54 Frame (2026-12-04): the eight\ndeferred LOW findings of STP-51 on the Rust test parse (CR2-2, CR2-3, CR2-4, XR1-6, SR1-11, XR1-7, XR2-2,\nXR2-4) and DRM-1 of STP-52.\n\n### Frame\n\n**Problem.** `stapel pyramid` misreads some Rust tests: a byte char `b'\"'` may count as a string, `->`\ninside a turbofish ends it, a `mod` inside `proptest!` is not entered, and `#[tokio::test]` gives no test.\nThe term place of STP-51 and the docs of `rust_tests.rs` and `compiled_tests` do not say what the code\ndoes, and some behaviours have no test.\n\n**Plan item:** 5.2d.\n\n**Risk tags:** none.\n\n**Non-goals.** Custom cargo targets (`[[test]] path`, `autotests = false`, `harness = false`), `rstest`\nand `test-case` (SR1-11, still deferred); the tests that `stapel check` reads as step tests (STP-4\n`test_functions`, `helper_text`, `with_tests_from`), which stay as they are; the text of the closed\nSTP-51 ticket; new report lines.\n\n**Promise (closed list).** For `stapel pyramid` under cargo:\n\n1. Strings (CR2-2): a byte char `b'\"'` or `b'\\''` in a test body is no string for `string_contains`.\n2. Turbofish (CR2-3): a `->` inside a turbofish does not close it, so `golden::<fn() -> u8>(…)` is a call\n   of `golden`.\n3. Modules in `proptest!` (CR2-4): a test in an inline `mod` inside `proptest! { … }` is a test, named with\n   its module path.\n4. Attributes (SR1-11 in part): a function whose attribute is a path of two or more words joined by `::`\n   whose last word is `test`, with or without arguments (`#[tokio::test]`, `#[tokio::test(flavor =\n   \"multi_thread\")]`, `#[async_std::test]`), is a test.\n5. Place (XR1-6): the term place `src` means a file of the module tree of a library or binary crate root,\n   in any folder; a `#[path]` file outside `src/` that such a root compiles is `src`. The code stays.\n6. Tests of present behaviour (XR1-7, XR2-2): `binary_mention = false`, the byte order of the paths of\n   two test roots that compile one file, `test_details` cases, an unknown technique rule name, and the\n   plural warning `2 files skipped by the index; their tests are not counted`.\n7. Docs (XR2-4, DRM-1): the module doc of `rust_tests.rs` and the doc of `compiled_tests` say what the\n   code does; only the `rust` grammar library refuses the count.\n\nNot promised: attributes with one word other than `test`; a `->` outside a turbofish in a call's generic\narguments; macros other than `proptest!` that hold a `mod`; the counts of this repository.\n\n**Prior art.** STP-51 (`stapel pyramid`, `rust_tests::test_details`, `compiled_tests`), STP-52 (the\ngrammar library refusal), STP-54 (rule file refusals, marks).\n\n**Size.** About 40 source and 300 test lines; 5 Plan steps. Route: light, auto.\n\n### Decisions\n\nTyped lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.\n\n- 2026-12-04: Decision (scope, the human, at the STP-54 Frame): the eight deferred Rust LOWs of STP-51 and\n  DRM-1 of STP-52 form this ticket.\n- 2026-12-06: Decision (XR1-6, the human, recommended): the definition changes, not the code: a file of\n  the module tree of a library or binary crate root has the place `src` in any folder. Rejected: a file\n  outside `src/` gets the place `tests` or no place.\n- 2026-12-06: Decision (SR1-11, the human, recommended): attributes `#[<path>::test]` give a test;\n  `[[test]] path`, `autotests = false`, `harness = false` and `rstest` stay not promised. Rejected:\n  attributes and `[[test]]` targets; nothing.\n- 2026-12-06: Decision (DRM-1, the human, recommended): the doc of `compiled_tests` is corrected and this\n  ticket's External states table records that only the `rust` library refuses; the closed STP-51 ticket is\n  not edited. Rejected: editing STP-51.\n- 2026-12-06: Decision (agent): the new attributes count only for `stapel pyramid`; the step tests of\n  `stapel check` keep plain `#[test]`, so the check of earlier tickets does not change.",
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-06T11:54:26Z",
+      "hash": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms are those of STP-51, STP-53 and STP-54 (test, place, level, technique, rule file, mark), with two\nchanges:\n\n- **Test** (promise item 4): a function of a compiled file with the outer attribute `#[test]` or an\n  attribute whose path is two or more words joined by `::` with the last word `test`, with or without\n  arguments in parentheses; at the top level, in an inline module at any depth, or inside `proptest! { … }`\n  and the inline modules in it (item 3).\n- **Place `src`** (item 5): the file is in the module tree of a library or binary crate root, in any\n  folder; else **place `tests`**: the file is in the module tree of a test root.\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN the body of a test holds the byte chars `b'\"'` and `b'\\''` and the char `'\"'` and no string literal THE `rust_tests::test_details` gives the test no string. | `rust_tests::byte_chars_are_no_strings` |\n| AC-2 | WHEN the body of a test calls `golden::<fn() -> u8>(x)` and `other::<Vec<u8>>(y)` THE `rust_tests::test_details` gives the calls `golden` and `other`. | `rust_tests::arrow_in_turbofish` |\n| AC-3 | WHEN `proptest! { … }` holds `mod m { #[test] fn p(x in 0..3u8) {} }` and a `#[test] fn q` beside it THE `rust_tests::test_details` gives the tests `m::p` and `q`, both with the macro `proptest`. | `rust_tests::modules_in_proptest` |\n| AC-4 | WHEN functions carry `#[tokio::test]`, `#[tokio::test(flavor = \"multi_thread\")]`, `#[async_std::test]`, `#[tokio::main]`, `#[test_case(1)]` and `#[my_test]` THE `rust_tests::test_details` gives tests for the first three only, `rust_tests::test_functions` gives none of them, and `stapel pyramid --list` lists the `#[tokio::test]` function of `src/lib.rs` as a `unit` test. | `rust_tests::path_test_attributes`, `pyramid::tests_found` |\n| AC-5 | WHEN `src/lib.rs` declares `#[path = \"../extra/x.rs\"] mod x;` and `extra/x.rs` holds a `#[test]` function THE `stapel pyramid --list` prints that test at the level `unit`. | `pyramid::path_module_outside_src` |\n| AC-6 | WHEN the rule file has a level rule `binary_mention = false` before the rule `library-api` THE `stapel pyramid` gives that level to the tests of a test root with no binary mention and not to those of a test root with one. | `pyramid::binary_mention_false` |\n| AC-7 | WHEN one module file is compiled by `tests/B.rs`, which mentions a binary of the package, and by `tests/a.rs`, which does not THE `stapel pyramid --list` prints its test once at the level `system`, since `tests/B.rs` comes first in byte order. | `pyramid::shared_module_byte_order` |\n| AC-8 | WHEN two Rust files are over 1 MiB THE `stapel pyramid` prints the skip warning of STP-51 AC-3 in its plural form, with the count 2 and the word their. | `pyramid::plural_skip_warning` |\n| AC-9 | WHEN a test inside `proptest! { … }` has a doc comment line, a mark line above it, two attributes, a call in its signature and calls and strings in its body THE `rust_tests::test_details` gives the line of its `fn`, the macro `proptest`, the calls and strings of the body only, the mark and the line of the mark. | `rust_tests::details_of_a_test` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-06T11:54:26Z",
+      "hash": "sha256:b92889a0fca082f80ce535b4634339309c23904e2c8cfaf59732680a3d0bf452",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
+      },
+      "text": "### Facts\n\n- F-1: `crates/stapel-core/src/rust_tests.rs` `scan` finds tests for `test_functions`, `helper_text`,\n  `with_tests_from` (`modules = false`) and for `test_details` (`modules = true`); it enters an inline\n  `mod` only with `top`, which is false inside `proptest!`.\n- F-2: `close_angle` counts every `>` token, so the `>` of `->` closes a turbofish early.\n- F-3: the lexer reads `b'\"'` as the word `b` and the char literal `'\"'`, which `test_details` already\n  keeps out of the strings; AC-1 is a coverage test.\n- F-4: `crates/stapel-cli/src/index.rs` `compiled_tests` gives `src` to every file of a library or binary\n  module tree; its doc still says that any grammar library refuses.\n\n### Shape\n\n- `crates/stapel-core/src/rust_tests.rs`: with `modules` the attribute check of `scan` also takes a path\n  ending in `test`; the `mod` branch also holds inside `proptest!`; `close_angle` skips a `>` right after\n  `-`; the module doc says what a test is and what each function reads.\n- `crates/stapel-cli/src/index.rs`: the doc of `compiled_tests` names only the `rust` library and the term\n  place `src`.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-06T11:54:26Z",
+      "hash": "sha256:0a4b1a39dd1ed2ca76bb72de1d7ce065f23e2e3bb1dacbf2be45f17408608c16",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:b92889a0fca082f80ce535b4634339309c23904e2c8cfaf59732680a3d0bf452",
+        "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `rust_tests::byte_chars_are_no_strings` |\n| AC-2 | `rust_tests::arrow_in_turbofish` |\n| AC-3 | `rust_tests::modules_in_proptest` |\n| AC-4 | `rust_tests::path_test_attributes`, `pyramid::tests_found` |\n| AC-5 | `pyramid::path_module_outside_src` |\n| AC-6 | `pyramid::binary_mention_false` |\n| AC-7 | `pyramid::shared_module_byte_order` |\n| AC-8 | `pyramid::plural_skip_warning` |\n| AC-9 | `rust_tests::details_of_a_test` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-06T11:54:26Z",
+      "hash": "sha256:6eef5b6639185153ed52496d4acae6d3b55bd3b33da969875d64379d16ac6ede",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:b92889a0fca082f80ce535b4634339309c23904e2c8cfaf59732680a3d0bf452",
+        "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
+      },
+      "text": "Route: light (about 40 source lines, no risk tags), auto.\n\n1. Coverage of the parse (AC-1, AC-9; tests `rust_tests::byte_chars_are_no_strings`,\n   `rust_tests::details_of_a_test`): one coverage commit, since the code already does it.\n2. Turbofish and proptest modules (AC-2, AC-3; tests `rust_tests::arrow_in_turbofish`,\n   `rust_tests::modules_in_proptest`): the RED adds the tests; the GREEN changes `close_angle` and the\n   `mod` branch of `scan`.\n3. Path attributes (AC-4; tests `rust_tests::path_test_attributes`, `pyramid::tests_found`): the RED adds\n   the test and changes the STP-51 case of `pyramid::tests_found`; the GREEN takes the attributes with\n   `modules` and corrects the docs of `rust_tests.rs` and `compiled_tests` (promise item 7).\n4. Coverage of the pyramid (AC-5 to AC-8; tests `pyramid::path_module_outside_src`,\n   `pyramid::binary_mention_false`, `pyramid::shared_module_byte_order`, `pyramid::plural_skip_warning`):\n   one coverage commit.",
+      "via": "grant"
+    }
+  ]
+}
