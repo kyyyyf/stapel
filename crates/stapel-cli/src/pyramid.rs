@@ -328,24 +328,29 @@ fn unknown_marks(
         .collect()
 }
 
-/// The level of `test`: the one its mark names when `kinds` knows it, else the first level rule that holds.
+/// The kinds of the mark of `test` when it gives some and `kinds` knows every name it gives.
+fn known_mark<'a>(
+    kinds: &test_kinds::Kinds,
+    test: &'a FoundTest,
+) -> Option<(Option<&'a str>, Option<&'a str>)> {
+    let (level, technique) = test.mark.as_deref().and_then(mark_kinds)?;
+    let known = |list: &[String], name: Option<&str>| name.is_none_or(|n| list.iter().any(|k| k == n));
+    (known(&kinds.levels, level) && known(&kinds.techniques, technique)).then_some((level, technique))
+}
+
+/// The level of `test`: the one its mark names when `kinds` knows every name of the mark, else the first
+/// level rule that holds.
 fn level_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
-    test.mark
-        .as_deref()
-        .and_then(mark_kinds)
+    known_mark(kinds, test)
         .and_then(|(level, _)| level)
-        .filter(|name| kinds.levels.iter().any(|n| n == name))
         .or_else(|| level_of(&kinds.level_rules, test))
 }
 
-/// The technique of `test`: the one its mark names when `kinds` knows it, else the first technique rule
-/// that holds.
+/// The technique of `test`: the one its mark names when `kinds` knows every name of the mark, else the
+/// first technique rule that holds.
 fn technique_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
-    test.mark
-        .as_deref()
-        .and_then(mark_kinds)
+    known_mark(kinds, test)
         .and_then(|(_, technique)| technique)
-        .filter(|name| kinds.techniques.iter().any(|n| n == name))
         .or_else(|| level_of(&kinds.technique_rules, test))
 }
 
