@@ -406,7 +406,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | pass | cc86325 | 2026-12-05T16:19:03Z | pass 15 |
+| steps | pass | 35dae8d | 2026-12-06T08:08:12Z | cached 15, pass 5 |
 <!-- stapel:review:end -->
 
 ## Summary
