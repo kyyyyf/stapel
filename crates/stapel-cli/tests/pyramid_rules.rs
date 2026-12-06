@@ -314,6 +314,65 @@ fn components() {
 }
 
 #[test]
+fn component_in_rule_file() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn top() {}\n");
+    for name in ["core", "corex"] {
+        write(
+            dir,
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        );
+    }
+    write(dir, "crates/core/src/lib.rs", "mod a;\n");
+    write(dir, "crates/core/src/a.rs", "#[test]\nfn in_src() {}\n");
+    write(dir, "crates/core/tests/b.rs", "#[test]\nfn in_tests() {}\n");
+    write(dir, "crates/corex/src/lib.rs", "mod c;\n");
+    write(dir, "crates/corex/src/c.rs", "#[test]\nfn in_corex() {}\n");
+    let shipped = shipped_rules();
+    let at = shipped.find("[[level]]").unwrap();
+    write(
+        dir,
+        RULE_FILE,
+        &format!(
+            "{}[[level]]\nname = \"component\"\ncomponent = true\n\n{}",
+            &shipped[..at],
+            &shipped[at..]
+        ),
+    );
+    append_config(dir, "\n[pyramid]\ncomponents = [\"crates/core\"]\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    let level_of = |file: &str| -> String {
+        let line = lines
+            .iter()
+            .find(|l| l.contains(&format!(" {file}:")))
+            .unwrap_or_else(|| panic!("{file} not in {lines:?}"));
+        line.split_whitespace().next().unwrap().to_string()
+    };
+    assert_eq!(level_of("crates/core/src/a.rs"), "component");
+    assert_eq!(level_of("crates/core/tests/b.rs"), "component");
+    assert_eq!(level_of("crates/corex/src/c.rs"), "unit");
+    assert_eq!(level_of("src/lib.rs"), "unit");
+}
+
+#[test]
 fn project_rule_refusals() {
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
