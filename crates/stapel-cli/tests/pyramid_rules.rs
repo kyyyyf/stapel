@@ -567,6 +567,103 @@ fn marks_in_typescript() {
 }
 
 #[test]
+fn mark_before_project_rule() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let rule = "\n[[pyramid.level]]\nname = \"system\"\npath = \"src/**\"\n";
+    // The kinds of each test and the `unknown-mark` lines of `stapel pyramid`.
+    let report = |dir: &Path| -> (Vec<String>, Vec<String>) {
+        let out = stapel(dir)
+            .args(["pyramid"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let unknown = text
+            .lines()
+            .filter(|l| l.starts_with("unknown-mark"))
+            .map(str::to_string)
+            .collect();
+        (test_lines(dir, &home), unknown)
+    };
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn plain() {}\n\
+         // stapel: level=component\n#[test]\nfn marked() {}\n\
+         let x = 1; // stapel: level=component\n#[test]\nfn after_code() {}\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    append_config(dir, rule);
+    let (lines, unknown) = report(dir);
+    assert_eq!(
+        lines,
+        [
+            "system example src/lib.rs:2 plain",
+            "component example src/lib.rs:5 marked",
+            "system example src/lib.rs:8 after_code",
+        ]
+    );
+    assert_eq!(
+        unknown,
+        ["unknown-mark src/lib.rs:6 // stapel: level=component"]
+    );
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    append_config(
+        dir,
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    append_config(dir, rule);
+    write(
+        dir,
+        "src/a.test.ts",
+        "it('plain', () => {});\n\
+         // stapel: level=component\nit('marked', () => {});\n\
+         const x = 1; // stapel: level=component\nit('after_code', () => {});\n",
+    );
+    common::git_in(dir, &["add", "src/a.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let (lines, unknown) = report(dir);
+    assert_eq!(
+        lines,
+        [
+            "system example src/a.test.ts:1 plain",
+            "component example src/a.test.ts:3 marked",
+            "system example src/a.test.ts:5 after_code",
+        ]
+    );
+    assert_eq!(
+        unknown,
+        ["unknown-mark src/a.test.ts:4 // stapel: level=component"]
+    );
+}
+
+#[test]
 fn unknown_mark() {
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
