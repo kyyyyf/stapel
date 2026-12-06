@@ -80,7 +80,7 @@ Terms:
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `stapel review start KEY --round N` runs on a ticket whose diff changes `src/b.rs`, which `src/a.rs` depends on and the test root `tests/t.rs` reaches THE `pack.md` holds the section `## Blast radius` between `## Stat` and `## Spec`, equal to the golden file `review_radius_pack.md` with the folder of the round in place of `<folder>`: the count line, the kind line `- radius: 1 dependent, 0 unit, 1 test, 0 system`, the full-list line and the block with `test tests/t.rs` before `dependent src/a.rs`; `<folder>/radius.md` holds the radius lines in the order of `stapel q impact`; `git status --porcelain` is empty after the run, and a second run of the round writes the same section and `radius.md`. | `review_radius::section_of_round_one` |
+| AC-1 | WHEN `stapel review start KEY --round N` runs on a ticket whose diff changes `src/b.rs`, which `src/a.rs` depends on and the test root `tests/t.rs` reaches THE `pack.md` holds the section `## Blast radius` between `## Stat` and `## Spec`, equal to the golden file `review_radius_pack.md` with the folder of the round in place of `<folder>`: the count line, the kind line `- radius: 1 dependent, 0 unit, 1 test, 0 system`, the full-list line and the block with `test tests/t.rs` before `dependent src/a.rs`; `<folder>/radius.md` holds the radius lines in the order of `stapel q impact`; after the run `git status --porcelain` shows only the Review block of the ticket's `ticket.md` that `review start` already rewrites (STP-39), and a second run of the round writes the same section and `radius.md`. | `review_radius::section_of_round_one` |
 | AC-2 | WHEN the indexed paths are `src/b.rs` and `src/c.rs` THE lines of `radius.md` are, in order, the stdout lines of `stapel q impact src/b.rs src/c.rs` run in the same tree, and the lines of the block are the same lines in section order. | `review_radius::same_as_impact` |
 | AC-3 | WHEN the diff adds `src/n.rs`, changes `src/b.rs`, renames `src/o.rs` to `src/p.rs`, deletes `src/d.rs` and changes `README.md` and `src/s p.rs` with a space THE count line says `- changed: 4 indexed, 0 unknown, 2 removed, 1 not indexed`, one line `- removed: <path>` follows for `src/d.rs` and `src/o.rs` in byte order, and the radius is that of `stapel q impact` on `src/n.rs`, `src/b.rs`, `src/p.rs` and `src/s p.rs`; the same holds with `diff.renames = copies` in the git config. | `review_radius::changed_set` |
 | AC-4 | WHEN the radius has more lines than `[review] radius_lines` THE block holds the first `radius_lines` lines in section order and the line `- left out: <c> of <m> lines` follows; with `radius_lines = 0` the block is empty and the left-out line says `<m> of <m>`; without the key the limit is 40; when the radius fits there is no left-out line; `radius.md` holds every line each time. | `review_radius::line_limit` |
@@ -105,7 +105,7 @@ a diff with no indexed path. Light tests: `stapel cargo test -j 4 -p stapel-cli 
 | Category | Cases | Tests |
 |---|---|---|
 | Section | the fixture of AC-1 in a linked worktree of the fixture repository, round 1: the section against the golden file, its place after `## Stat`, `radius.md`, a clean `git status` after the run; a second run of the round gives the same section and `radius.md` | `review_radius::section_of_round_one` |
-| Same answer | two changed files with a shared dependent and an inline test module: section lines and `radius.md` lines against the stdout of `stapel q impact` | `review_radius::same_as_impact` |
+| Same answer | two changed files, one with a dependent and one with an inline test module: section lines and `radius.md` lines against the stdout of `stapel q impact` | `review_radius::same_as_impact` |
 | Changed set | the diff of AC-3: the count line, the `removed` lines, the radius of the four paths; `diff.renames = copies` in the git config changes nothing | `review_radius::changed_set` |
 | Limit | a radius of 5 lines with `radius_lines = 2`, `0`, absent (all 5 listed), and a radius of 45 lines with the key absent (40 listed, `left out: 5`); `radius.md` full each time | `review_radius::line_limit` |
 | Setting | `radius_lines = -1`, `10001`, `"4"`, `1.5`, and `[review] other = 1`: exit 1 and the message, through `stapel next` | `review_radius::radius_lines_setting` |
@@ -198,7 +198,25 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
 
 ### Decisions (as built)
 
-None yet.
+- 2026-12-05, agent (step 1, intent_gap of the builder): `review start` already rewrites the Review
+  block of the ticket's `ticket.md` (STP-39), so AC-1 checks that this is the only change `git status`
+  shows (spec change of AC-1, wording only).
+- 2026-12-05, agent (step 1): `index.rs` splits `impact_answer`; the shared reach is `reach_of`, and
+  `index::radius(top, changed)` returns a `Radius` with the counts `indexed`, `unknown`, `not_indexed`,
+  the counts of each kind, the lines, the reason of failed libraries and the reason when the index cannot
+  be built. It prints no `index:` line.
+- 2026-12-05, agent (step 2): the fixture of `review_radius::same_as_impact` has one dependent of
+  `src/b.rs` and an inline test module in `src/c.rs`, not a dependent shared by both: a shared one needs a
+  change of a base file, which would make it a changed path itself.
+- 2026-12-05, agent (step 3): `review_radius::changed_set` merges the ticket files into the base branch
+  first, so the diff holds only the paths of AC-3.
+- 2026-12-05, agent (after step 4, DP-1): the field `review` of `struct Config` and `ReviewSettings` sit
+  next to `[worktree]`, away from the `pyramid` field of STP-54, so the branches merge with no conflict.
+- 2026-12-05, agent (step 5): with unknown paths, `radius.md` starts with the line `- radius unknown for
+  <k> paths: <reason>`, then the radius of the other paths; with no indexed path left the section gives
+  the unknown line and `- no changed path is indexed`.
+- 2026-12-05, agent: the ticket text of STP-53 is changed as STP-54 changed it (`cli::y` and
+  `pyramid::report_text` no longer read as test names), since `ticket_drift` failed on main.
 
 ## Proof
 
@@ -251,7 +269,11 @@ Findings:
 | spec-review | 1 | external | 2 | 8 | 5 | 0 | patch 15 |
 | dependency | STP-54:7ea5725d:73503125 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | b8a1183 | 2026-12-06T08:05:52Z | pass 5 |
 <!-- stapel:review:end -->
 
 ## Summary
