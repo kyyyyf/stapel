@@ -540,3 +540,21 @@ fn merge_pack_unchanged() {
     assert_eq!(section_of(&fx.pack(2)), first);
     assert!(fx.folder(2).join("radius.md").is_file());
 }
+
+// AC-9: after `stapel init` the three agent files that read `pack.md` each hold one line that names the
+// section `Blast radius`, `pack.md` and `radius.md`, and says it lists the files and tests the diff reaches.
+#[test]
+fn agents_read_the_radius() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    for name in ["stapel-reviewer", "stapel-external-reviewer", "stapel-drift"] {
+        let text = std::fs::read_to_string(dir.join(format!(".claude/agents/{name}.md"))).unwrap();
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains("Blast radius")).collect();
+        assert_eq!(lines.len(), 1, "{name}: {lines:?}");
+        let line = lines[0];
+        assert!(line.contains("pack.md"), "{name}: {line}");
+        assert!(line.contains("radius.md"), "{name}: {line}");
+        assert!(line.contains("files") && line.contains("tests"), "{name}: {line}");
+    }
+}
