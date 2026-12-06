@@ -503,3 +503,40 @@ fn radius_lines_setting() {
         assert!(out.status.success(), "radius_lines = {value}: {out:?}");
     }
 }
+
+#[test]
+fn merge_pack_unchanged() {
+    let fx = Fixture::new();
+    let found = "{\"id\":\"R1-1\",\"stage\":\"code-review\",\"round\":1,\"severity\":\"LOW\",\"claim\":\"A claim.\",\"fate\":\"fixed\"}\n";
+    fx.commit(&[
+        ("src/b.rs", "pub fn f() {}\npub fn g() {}\n"),
+        (".stapel/tickets/ABC-1/findings.jsonl", found),
+    ]);
+    // The base branch gains the close of another ticket; the ticket branch merges it.
+    let main = fx._repo.path();
+    let base = git_in(main, &["symbolic-ref", "--short", "HEAD"]).trim().to_string();
+    let rel = ".stapel/tickets/ABC-0/state.json";
+    write(
+        main,
+        rel,
+        "{\"key\":\"ABC-0\",\"closed\":{\"by\":\"test-user\",\"at\":\"2026-01-02T10:00:00Z\",\"reason\":\"done\"}}",
+    );
+    git_in(main, &["add", rel]);
+    git_in(main, &["commit", "-q", "-m", "close"]);
+    git_in(&fx.wt, &["merge", "-q", "--no-edit", &base]);
+
+    fx.start("merge").code(0);
+    let folder = fx.wt.join(".stapel/scratch/review/ABC-1-rmerge");
+    let pack = std::fs::read_to_string(folder.join("pack.md")).unwrap();
+    assert!(folder.join("merge.patch").is_file());
+    assert!(!pack.contains("## Blast radius"), "{pack}");
+    assert!(!folder.join("radius.md").exists());
+
+    // Round 2 holds the section as round 1 does.
+    fx.start("1").code(0);
+    let first = fx.pack(1);
+    fx.start("2").code(0);
+    let first = section_of(&first).replace("ABC-1-r1", "ABC-1-r2");
+    assert_eq!(section_of(&fx.pack(2)), first);
+    assert!(fx.folder(2).join("radius.md").is_file());
+}
