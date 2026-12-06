@@ -425,8 +425,48 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | 35dae8d | 2026-12-06T08:08:12Z | cached 15, pass 5 |
+| head | pass | 2e90eac | 2026-12-06T08:32:12Z | cached 20 |
 <!-- stapel:review:end -->
 
 ## Summary
 
-TODO
+`stapel pyramid` picks the rule file of the runner (`cargo.toml` or `junit.toml`, no fallback) and, under
+junit, counts the TS tests of the jest test files: the parsed tests and the report cases that no parsed
+test matches, with plain names before `.each` templates and cases with a file first. `stapel init` ships
+junit rules for e2e, system, library-api and unit, and property-based and golden. `stapel.toml` may add
+project rules (`[[pyramid.level]]`, `[[pyramid.technique]]`, a `path` glob, `[pyramid] components` with
+`component = true`) ahead of the shipped rules, and a line `// stapel: level=… technique=…` right above a
+test gives its kinds ahead of all rules; a bad mark prints `unknown-mark`. Under `--time` the junit times,
+failures and not-run cases go to the kind lines and the `unfound` line of STP-53 is gone.
+
+- Built: 15 Plan steps (step 10 a coverage commit with a `history:` line, its time part as step 10b),
+  5 fix steps and 2 coverage steps of code review round 1 (steps 16 and 20 split for the brief size).
+- Checks: the step checks after step 15 and after the fix steps; the full check before the close passed
+  (1403 tests, suite 811 s).
+- Reviews: spec review rounds 1 and 2; code review round 1 (reviewer, external on opus, drift) and
+  round 2 (reviewer, external on opus); no third round, since round 2 left no HIGH finding. Round 2's one
+  MEDIUM (XR2-1) was a spec gap: AC-18 now states the ` incomplete` lines of a stopped junit run.
+- Spec changes after code review: AC-14 also for a rule of the rule file; AC-17 `<text>` is the comment;
+  new AC-18 (` incomplete` under junit) and AC-19 (a `stapel.toml` that is not TOML or a `pyramid` that is
+  no table is refused; a key `Config` does not know changes neither runner nor report).
+- Outside the promise: the closed STP-53 ticket text lost two backticks (c7561bf), so the full ticket
+  lint passes on main too.
+- Deferred, for the person to decide here or in a later ticket of 5.2d:
+  - SR1-14 (a stale report from an earlier run is read), SR2-16 and XR1-9 (`xit`, `fit`, `xdescribe`,
+    `it.only.each`, `test.concurrent`, tagged-template tables, and the `%f` and `%$` placeholders);
+  - template edges: CR1-6/CR2-1 (`${` with no `}`), XR1-10/CR2-2 (placeholders in a `describe` title),
+    XR1-11 (escapes in titles);
+  - CR1-7, XR1-13, CR2-4 (Windows and `../` paths of a report case);
+  - CR1-8 (`exec` and `fork` prefixes catch `executeQuery`, `forkJoin`);
+  - XR1-12, CR2-5 (a glob with many `*` in one segment is exponential);
+  - XR2-2, CR2-3 (`--time` still reads `[check]` through `Config::parse`; a non-string runner or report
+    is read as none); CR1-5 (exit 1 under `--time` with an unreadable report, from STP-53);
+  - XR2-6 (a `.` component folder holds for no test), CR2-6 and XR2-7 (no junit test of a component
+    rule, no test of a mark against a project technique rule), CR1-9 (order of `failed:` lines),
+    XR1-15 (the TS walk also runs on Rust files).
+- Agent decisions to overrule if wrong: those of Design (before the build and as built), mainly
+  `place`, `in_macro` and `binary_mention` refused under junit; `call_prefix` stays a prefix; a junit
+  run stopped by the limit marks every kind ` incomplete`; `[pyramid]`, the runner and the report are
+  read from the raw TOML of `stapel.toml`; a `// stapel:` comment after code is an unknown mark.
+- Next: the ticket of 5.2d with the eight deferred Rust LOWs of STP-51 and DRM-1 of STP-52, as decided
+  at the Frame.
