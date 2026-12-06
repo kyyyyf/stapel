@@ -478,6 +478,78 @@ fn radius_unknown() {
 }
 
 #[test]
+fn unknown_beside_a_radius() {
+    use std::os::unix::fs::PermissionsExt;
+    let missing = "no grammar library for rust: run stapel grammar build";
+    let fx = Fixture::new();
+    // A TypeScript file and the test that imports it go into the base branch with the ticket files.
+    write(&fx.wt, "web/util.ts", "export function u() {}\n");
+    write(&fx.wt, "web/util.test.ts", "import { u } from './util';\n");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: base files"]);
+    git_in(fx._repo.path(), &["merge", "-q", "--ff-only", "ABC-1"]);
+    // The typescript library comes from the dev-dependency through a fake cargo of this test.
+    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let bin = fx._scratch.path().join("tsbin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    stapel(fx._repo.path())
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &fx.home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    // The rust library is removed; the typescript library stays.
+    let (records, _) = library_files(&fx);
+    assert!(!records.is_empty());
+    for record in records {
+        std::fs::remove_file(record).unwrap();
+    }
+    fx.commit(&[
+        ("src/b.rs", "pub fn f() {}\npub fn g() {}\n"),
+        ("web/util.ts", "export function u() {}\nexport function v() {}\n"),
+    ]);
+    let err = stderr_text(fx.start("1").code(0));
+    assert!(
+        err.contains(&format!("stapel: review: radius unknown for 1 paths: {missing}\n")),
+        "{err}"
+    );
+    let pack = fx.pack(1);
+    let section = section_of(&pack);
+    let lines: Vec<&str> = section.lines().collect();
+    assert_eq!(
+        lines[2],
+        "- changed: 1 indexed, 1 unknown, 0 removed, 0 not indexed",
+        "{section}"
+    );
+    assert_eq!(lines[3], format!("- radius unknown for 1 paths: {missing}"), "{section}");
+    assert!(lines[4].starts_with("- radius: "), "{section}");
+    assert_eq!(block_of(section), ["test web/util.test.ts"], "{section}");
+    assert_eq!(
+        fx.radius(1),
+        format!("- radius unknown for 1 paths: {missing}\ntest web/util.test.ts\n")
+    );
+}
+
+#[test]
 fn radius_lines_setting() {
     let repo = common::repo_with_ticket();
     let dir = repo.path();
