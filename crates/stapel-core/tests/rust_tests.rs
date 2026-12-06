@@ -86,3 +86,41 @@ proptest! {
     let literal = src.replace("not a comment", "not  a comment");
     assert_ne!(text_of(src, "raw"), text_of(&literal, "raw"));
 }
+
+// STP-56 AC-1 (CR2-2): byte chars and chars that hold a double quote are no strings.
+#[test]
+fn byte_chars_are_no_strings() {
+    let src = "#[test]\nfn t() {\n    let a = b'\"';\n    let b = b'\\'';\n    let c = '\"';\n}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].strings.is_empty(), "{found:?}");
+    let with_string = src.replace("let c = '\"';", "let c = '\"';\n    let d = \"x\";");
+    let found = stapel_core::rust_tests::test_details(&with_string);
+    assert_eq!(found[0].strings, ["\"x\""], "{found:?}");
+}
+
+// STP-56 AC-9 (XR1-7): the facts of one test: line, macros, calls and strings of the body, mark.
+#[test]
+fn details_of_a_test() {
+    let src = "use x::y;\n\
+               proptest! {\n\
+               \x20   // stapel: level=unit\n\
+               \x20   /// A doc line.\n\
+               \x20   #[test]\n\
+               \x20   #[ignore]\n\
+               \x20   fn d(v in strategy(3)) {\n\
+               \x20       helper(\"in body\");\n\
+               \x20       golden::<u8>(v);\n\
+               \x20   }\n\
+               }\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let d = &found[0];
+    assert_eq!(d.name, "d");
+    assert_eq!(d.line, 7);
+    assert_eq!(d.macros, ["proptest"]);
+    assert_eq!(d.calls, ["helper", "golden"]);
+    assert_eq!(d.strings, ["\"in body\""]);
+    assert_eq!(d.mark.as_deref(), Some("// stapel: level=unit"));
+    assert_eq!(d.mark_line, Some(3));
+}
