@@ -355,6 +355,128 @@ fn line_limit() {
     }
 }
 
+/// The library files of the fixture: `(record json files, library files)` of the common folder.
+fn library_files(fx: &Fixture) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut records, mut libraries) = (Vec::new(), Vec::new());
+    let root = fx._repo.path().join(".git/stapel/grammars");
+    for folder in std::fs::read_dir(root).unwrap() {
+        for entry in std::fs::read_dir(folder.unwrap().path()).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if !name.contains("rust") {
+                continue;
+            }
+            if name.ends_with(".json") {
+                records.push(path);
+            } else {
+                libraries.push(path);
+            }
+        }
+    }
+    (records, libraries)
+}
+
+/// The ticket files go into the base branch first, so they stay out of the diff.
+fn settle(fx: &Fixture) {
+    git_in(&fx.wt, &["add", "-A", ".stapel/tickets"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: ticket"]);
+    git_in(fx._repo.path(), &["merge", "-q", "--ff-only", "ABC-1"]);
+}
+
+fn stderr_text(assert: assert_cmd::assert::Assert) -> String {
+    String::from_utf8(assert.get_output().stderr.clone()).unwrap()
+}
+
+#[test]
+fn radius_unknown() {
+    let missing = "no grammar library for rust: run stapel grammar build";
+
+    // The library is removed: the path is unknown, the command still writes the pack and exits 0.
+    let fx = Fixture::new();
+    settle(&fx);
+    let (records, _) = library_files(&fx);
+    assert!(!records.is_empty());
+    for record in records {
+        std::fs::remove_file(record).unwrap();
+    }
+    fx.commit(&[("src/b.rs", "pub fn f() {}\npub fn g() {}\n"), ("more.txt", "b\n")]);
+    let err = stderr_text(fx.start("1").code(0));
+    assert!(
+        err.contains(&format!("stapel: review: radius unknown for 1 paths: {missing}\n")),
+        "{err}"
+    );
+    assert!(!err.lines().any(|l| l.starts_with("index:")), "{err}");
+    let pack = fx.pack(1);
+    let section = section_of(&pack);
+    let lines: Vec<&str> = section.lines().collect();
+    assert_eq!(
+        lines[2],
+        "- changed: 0 indexed, 1 unknown, 0 removed, 1 not indexed",
+        "{section}"
+    );
+    assert_eq!(lines[3], format!("- radius unknown for 1 paths: {missing}"), "{section}");
+    assert_eq!(lines[4], "- no changed path is indexed", "{section}");
+    assert!(fx.radius(1).contains(&format!("- radius unknown for 1 paths: {missing}\n")));
+
+    // A first run with a radius, a second run of the round after the library is removed.
+    let fx = Fixture::new();
+    fx.commit(&[("src/b.rs", "pub fn f() {}\npub fn g() {}\n")]);
+    fx.start("1").code(0);
+    assert!(fx.radius(1).contains("dependent src/a.rs"));
+    let (records, _) = library_files(&fx);
+    for record in records {
+        std::fs::remove_file(record).unwrap();
+    }
+    fx.start("1").code(0);
+    let radius = fx.radius(1);
+    assert!(radius.contains(&format!("- radius unknown for 1 paths: {missing}\n")), "{radius}");
+    assert!(!radius.contains("src/a.rs") && !radius.contains("tests/t.rs"), "{radius}");
+    assert!(!fx.pack(1).contains("src/a.rs"), "{}", fx.pack(1));
+
+    // A library file of another content: the refusal of STP-44 is the reason.
+    let fx = Fixture::new();
+    settle(&fx);
+    let (_, libraries) = library_files(&fx);
+    assert!(!libraries.is_empty());
+    for library in libraries {
+        std::fs::write(library, "other content\n").unwrap();
+    }
+    fx.commit(&[("src/b.rs", "pub fn f() {}\npub fn g() {}\n")]);
+    let err = stderr_text(fx.start("1").code(0));
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("stapel: review: radius unknown for 1 paths: grammar library "))
+        .unwrap_or_else(|| panic!("{err}"));
+    assert!(
+        line.ends_with("refused: content hash differs from its record; run stapel grammar build"),
+        "{line}"
+    );
+    let reason = line.strip_prefix("stapel: review: radius unknown for 1 paths: ").unwrap();
+    let pack = fx.pack(1);
+    let section = section_of(&pack);
+    assert!(section.contains(&format!("\n- radius unknown for 1 paths: {reason}\n")), "{section}");
+    assert!(section.contains("- changed: 0 indexed, 1 unknown, 0 removed, 0 not indexed\n"), "{section}");
+
+    // The index folder cannot be made: a regular file is tracked at `.stapel/index`.
+    let fx = Fixture::new();
+    write(&fx.wt, ".stapel/index", "not a folder\n");
+    git_in(&fx.wt, &["add", "-f", ".stapel/index"]);
+    fx.commit(&[("src/b.rs", "pub fn f() {}\npub fn g() {}\n")]);
+    let err = stderr_text(fx.start("1").code(0));
+    assert!(!err.lines().any(|l| l.starts_with("index:")), "{err}");
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("stapel: review: radius unknown: "))
+        .unwrap_or_else(|| panic!("{err}"));
+    let reason = line.strip_prefix("stapel: review: radius unknown: ").unwrap();
+    assert!(!reason.is_empty(), "{line}");
+    assert_eq!(
+        section_of(&fx.pack(1)),
+        format!("## Blast radius\n\n- radius unknown: {reason}\n\n")
+    );
+    assert_eq!(fx.radius(1), format!("- radius unknown: {reason}\n"));
+}
+
 #[test]
 fn radius_lines_setting() {
     let repo = common::repo_with_ticket();
