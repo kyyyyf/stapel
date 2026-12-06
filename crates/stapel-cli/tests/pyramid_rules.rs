@@ -726,3 +726,99 @@ fn half_known_mark() {
         ]
     );
 }
+
+#[test]
+fn mark_forms() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    // The level and technique of the test `name` in the lines of `stapel pyramid --list`.
+    let kinds_of = |lines: &[String], name: &str| -> String {
+        let line = lines
+            .iter()
+            .find(|l| l.ends_with(&format!(" {name}")))
+            .unwrap_or_else(|| panic!("{name} not in {lines:?}"));
+        let mut words = line.split_whitespace();
+        format!("{} {}", words.next().unwrap(), words.next().unwrap())
+    };
+    // The `unknown-mark` lines of `stapel pyramid`.
+    let unknown = |dir: &Path| -> Vec<String> {
+        let out = stapel(dir)
+            .args(["pyramid"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        text.lines()
+            .filter(|l| l.starts_with("unknown-mark"))
+            .map(str::to_string)
+            .collect()
+    };
+    let marks = [
+        "//stapel: level=component",
+        "//  stapel: level=component",
+        "// stapel:level=component",
+        "// stapel: level=component\ttechnique=golden",
+    ];
+    let names = ["no_space", "two_spaces", "no_value_space", "tab_pairs"];
+    // The `unknown-mark` lines expected for `marks` in `file`, each mark on every `step`-th line.
+    let expected = |file: &str, step: usize| -> Vec<String> {
+        marks
+            .iter()
+            .enumerate()
+            .map(|(i, mark)| format!("unknown-mark {file}:{} {mark}", 1 + step * i))
+            .collect()
+    };
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    let mut rust = String::new();
+    for (mark, name) in marks.iter().zip(names) {
+        rust.push_str(&format!("{mark}\n#[test]\nfn {name}() {{}}\n"));
+    }
+    write(dir, "src/lib.rs", &rust);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    for name in names {
+        assert_eq!(kinds_of(&lines, name), "unit example");
+    }
+    assert_eq!(unknown(dir), expected("src/lib.rs", 3));
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    append_config(
+        dir,
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    let mut ts = String::new();
+    for (mark, name) in marks.iter().zip(names) {
+        ts.push_str(&format!("{mark}\nit('{name}', () => {{}});\n"));
+    }
+    write(dir, "src/a.test.ts", &ts);
+    common::git_in(dir, &["add", "src/a.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    for name in names {
+        assert_eq!(kinds_of(&lines, name), "unit example");
+    }
+    assert_eq!(unknown(dir), expected("src/a.test.ts", 2));
+}
