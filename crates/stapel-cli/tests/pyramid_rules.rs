@@ -881,3 +881,65 @@ fn mark_forms() {
     }
     assert_eq!(unknown(dir), expected("src/a.test.ts", 2));
 }
+
+#[test]
+fn runner_of_raw_toml() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(dir, "e2e/a.test.ts", "it('plain', () => {});\n");
+    common::git_in(dir, &["add", "e2e/a.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let config = dir.join(".stapel/stapel.toml");
+    let plain = std::fs::read_to_string(&config).unwrap();
+    let junit = "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n";
+    // `stapel pyramid --list` that exits 2: its stdout is empty; returns its stderr.
+    let refused = |dir: &Path| -> String {
+        let out = stapel(dir)
+            .args(["pyramid", "--list"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        let out = out.get_output();
+        assert!(out.stdout.is_empty(), "stdout {:?}", out.stdout);
+        String::from_utf8(out.stderr.clone()).unwrap()
+    };
+
+    // A typo in `[check]` does not change the runner: the junit rules are read.
+    std::fs::write(&config, format!("{plain}{junit}tiemout_secs = 5\n")).unwrap();
+    let lines = test_lines(dir, &home);
+    assert!(
+        lines.iter().any(|l| l.starts_with("e2e ") && l.contains(" e2e/a.test.ts:")),
+        "no e2e test in {lines:?}"
+    );
+
+    // An unknown `[pyramid]` key is refused by name, with no `cargo.toml` to hide behind.
+    std::fs::remove_file(dir.join(RULE_FILE)).unwrap();
+    std::fs::write(&config, format!("{plain}{junit}\n[pyramid]\nfoo = 1\n")).unwrap();
+    let err = refused(dir);
+    assert!(
+        err.lines().any(|l| l.starts_with("stapel: stapel.toml: pyramid.foo: ")),
+        "{err:?}"
+    );
+
+    // A `stapel.toml` that is not TOML, and a `pyramid` that is no table.
+    std::fs::write(&config, "this is [not toml\n").unwrap();
+    let err = refused(dir);
+    assert!(err.lines().any(|l| l.starts_with("stapel: stapel.toml: ")), "{err:?}");
+    std::fs::write(&config, format!("pyramid = 5\n{plain}{junit}")).unwrap();
+    let err = refused(dir);
+    assert!(
+        err.lines().any(|l| l.starts_with("stapel: stapel.toml: pyramid: ")),
+        "{err:?}"
+    );
+}

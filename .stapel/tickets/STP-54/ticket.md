@@ -188,7 +188,7 @@ ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test).
 | Half-known marks (fix DR-1) | `level=component technique=huge` and `level=huge technique=golden`: unknown-mark and the kinds of the rules; in Rust and TS | `pyramid_rules::half_known_mark` |
 | Mark forms (fix DR-2) | `//stapel: level=component`, `//  stapel: level=component`, `// stapel:level=component`, a tab between pairs: unknown-mark, kinds of the rules; in Rust and TS | `pyramid_rules::mark_forms` |
 | Component in the rule file (fix CR1-1) | `cargo.toml` with a first level rule `component = true` and `[pyramid] components = ["crates/core"]`: tests of that folder get `component`, others their level | `pyramid_rules::component_in_rule_file` |
-| Runner of raw TOML (fix XR1-3) | junit with `[check] tiemout_secs = 5` and `cargo.toml` installed: junit rules read; junit with `[pyramid] foo = 1` and no `cargo.toml`: refusal `stapel.toml: pyramid.foo`; a `stapel.toml` that is not TOML and `pyramid = 5`: exit 2, nothing on stdout | pyramid_rules runner_of_raw_toml |
+| Runner of raw TOML (fix XR1-3) | junit with `[check] tiemout_secs = 5` and `cargo.toml` installed: junit rules read; junit with `[pyramid] foo = 1` and no `cargo.toml`: refusal `stapel.toml: pyramid.foo`; a `stapel.toml` that is not TOML and `pyramid = 5`: exit 2, nothing on stdout | `pyramid_rules::runner_of_raw_toml` |
 | Pairing and order (coverage, XR1-5, DR-5) | two `works` tests in a and b, one case `works` with `file="./b.test.ts"` and a distinct time: b gets it, a none; a case with a file before one without in the report; a plain test in one file and a template in another | pyramid_junit case_file_pairing |
 | Mark order (coverage, XR1-6, XR1-8) | a mark against a project rule; a `// stapel:` after code | pyramid_rules mark_before_project_rule |
 
@@ -377,7 +377,7 @@ Route: full (tags `interface`, `data`), auto.
     `// stapel:` with one space before `stapel:` and pairs apart by spaces.
 17. Fix (CR1-1; AC-14; test `pyramid_rules::component_in_rule_file`): the RED adds the test; the GREEN
     gives a `component` rule of the rule file the folders of `[pyramid] components`.
-18. Fix (XR1-14; AC-15; test pyramid_rules runner_of_raw_toml): the GREEN reads `[check] runner` from
+18. Fix (XR1-14; AC-15; test `pyramid_rules::runner_of_raw_toml`): the GREEN reads `[check] runner` from
     raw TOML and refuses a `stapel.toml` that is not TOML and a `[pyramid]` that is no table.
 19. Fix (XR1-2; AC-12; test `pyramid_time::junit_failures`): the RED changes the time-limit part of the
     test to expect ` incomplete` on every kind line; the GREEN marks every kind incomplete when the junit
