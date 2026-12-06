@@ -142,16 +142,18 @@ Terms (the others are those of STP-51 and STP-53: test, place, level, technique,
 | AC-5 | WHEN a rule has `path = "<glob>"` THE rule holds only for a test whose file path from the top folder matches the glob as the term Glob says (`src/*` not `src/a/b.rs`, `**/x.rs` also `x.rs`, `a?.rs` `ab.rs` not `abc.rs`), shown under the cargo runner; under junit the same condition gives the shipped levels of AC-6. | `pyramid_rules::path_condition` |
 | AC-6 | WHEN the shipped junit rules apply to tests in `e2e/a.test.ts`, `web/b.e2e.test.ts`, `test/c.test.ts` with a `spawn(` call, `tests/d.test.ts`, `src/__tests__/e.test.ts`, `src/f.spec.ts`, and `src/g.test.ts` with tests calling `fork(`, `execa(` and `spawnSync(` THE levels are `e2e`, `e2e`, `system`, `library-api`, `unit`, `unit`, and `system` for the three (a prefix match, so `forkJoin(` is `system` too). | `pyramid_junit::levels_of_junit_rules` |
 | AC-7 | WHEN junit tests call `fc.assert(`, `fc.property(`, `expect(x).toMatchSnapshot()`, `expect(x).toMatchInlineSnapshot()`, `child_process.execFile(` and nothing of these THE techniques are `property-based`, `property-based`, `golden`, `golden`, `example` and `example`, and the `execFile` test is `system`. | `pyramid_junit::techniques_of_junit_rules` |
-| AC-8 | WHEN `a.test.ts` and `b.test.ts` each hold a plain test `works`, the report has, in this order, `works` with no file, `works` with `file="./b.test.ts"` and a third `works`, and also a case `other` with an absolute `file` under the top folder and a case `lost` with neither THE case naming `b` matches the test of `b`, the first case that of `a`, the third and `other` are report-only tests (`other` with the kinds of its file), and `lost` has no level; `--list` prints `<level> <technique> <path>:- <name>` for `other` and `- example -:- lost`, and `unlevelled -:- lost`. | `pyramid_junit::report_cases` |
+| AC-8 | WHEN `a.test.ts` and `b.test.ts` each hold a plain test `works`, the report has, in this order, `works` with no file, `works` with `file="./b.test.ts"` and a third `works`, and also a case `other` with an absolute `file` under the top folder and a case `lost` with neither THE case naming `b` matches the test of `b`, the first case that of `a`, the third and `other` are report-only tests (`other` with the kinds of its file), and `lost` has no level; `--list` prints `<level> <technique> <path>:- <name>` for `other` and `- example -:- lost`, and `unlevelled -:- lost`. | `pyramid_junit::report_cases`, `pyramid_junit::case_file_pairing` |
 | AC-9 | WHEN a parsed `test.each(…)('adds %i and %i', …)` has three report cases `adds 1 and 2`, `adds 2 and 3`, `adds 3 and 4`, and a parsed `it.each` template has no report case THE first counts 3 tests and the second counts 1; a case matches at most one test, a plain test of equal name before a template, and of two templates the first in path and line order; a test under `describe.each('%s')` is a template test; a title of 30 `%s` against a case name of 5000 characters with no match ends with no match. | `pyramid_junit::each_templates` |
 | AC-10 | IF the file of `[check] report` cannot be read as a junit report THEN `stapel pyramid` prints `warning: <report>: <reason>; the report adds no tests` on stderr, counts the parsed tests alone and exits 0; with no report file it prints no warning. | `pyramid_junit::unreadable_report` |
 | AC-11 | WHEN `stapel pyramid` and `stapel pyramid --list` run on the junit fixture of the Test plan THE stdout equals the golden files `pyramid_junit_report.txt` and `pyramid_junit_list.txt`. | `pyramid_junit::report_text` |
 | AC-12 | WHEN `stapel pyramid --time` runs under junit THE time of each kind is the sum of the `time` attributes of the cases of its tests (a matched case for its parsed test, an unmatched case for its report-only test, 0 for a parsed test with no case), a case with a `failure` or `error` element counts one failed test, adds ` failed <n>` to both its level line and its technique line, prints `failed: <path>:<line> <case name>` on stderr (with `-` as in the term Report-only test) and makes the exit code 1, a `skipped` case adds ` not-run <n>` to both with no change of the exit code, and no line `unfound` is printed; the other exit codes of STP-53 AC-12 hold. | `pyramid_time::junit_times`, `pyramid_time::junit_failures` |
 | AC-13 | WHEN `stapel.toml` holds a `[[pyramid.level]]` with `name = "component"` and `path = "tests/guards/**"` THE tests under `tests/guards/` get the level `component` ahead of the shipped rule, the other tests keep their shipped level, and a `[[pyramid.technique]]` likewise gives its technique first. | `pyramid_rules::project_rules_first` |
-| AC-14 | WHEN `[pyramid] components = ["crates/core"]` and a project rule with `component = true` THE rule holds for the tests of files inside the fixture folder crates/core and for no other test. | `pyramid_rules::components` |
+| AC-14 | WHEN `[pyramid] components = ["crates/core"]` and a project rule or a rule of the rule file with `component = true` THE rule holds for the tests of files inside the fixture folder crates/core and for no other test. | `pyramid_rules::components`, `pyramid_rules::component_in_rule_file` |
 | AC-15 | IF a project rule names a level or technique that is no known name, has an unknown key, a bad glob (`""`, `/a`, `a/../b`, `a/[b]`), `component = false`, or under junit `place`, `in_macro` or `binary_mention`, or a component folder is bad (`""`, `/abs`, `../x`, a file, a missing folder), or `[pyramid]` has an unknown key THEN `stapel pyramid` exits 2, prints nothing on stdout and prints `stapel: stapel.toml: <key>: <reason>`. | `pyramid_rules::project_rule_refusals` |
-| AC-16 | WHEN a Rust test in `src/` and a TS test in `src/` have the mark `// stapel: level=component` (above `#[test]` for Rust) and a third has `// stapel: level=component technique=golden` THE first two get the level `component` ahead of the project and shipped rules, and the third also the technique `golden`; a mark above a `///` line and `#[test]`, an indented mark, a mark ending in `\r` and one with two spaces between its pairs also give their kinds. | `pyramid_rules::marks_in_rust`, `pyramid_rules::marks_in_typescript` |
-| AC-17 | IF a mark names a level or technique that is no known name, a line starting `// stapel:` has another form, or a mark is right above no test (two lines above, above a `describe`) THEN the report prints `unknown-mark <path>:<line> <text>`, `<text>` being the line with white space trimmed, after the `unlevelled` lines, the test gets its kinds from the rules, and the exit code stays 0; a `// stapel: level=huge` inside a Rust string, a raw string, a block comment or a TS template literal is no mark and prints nothing. | `pyramid_rules::unknown_mark` |
+| AC-16 | WHEN a Rust test in `src/` and a TS test in `src/` have the mark `// stapel: level=component` (above `#[test]` for Rust) and a third has `// stapel: level=component technique=golden` THE first two get the level `component` ahead of the project and shipped rules, and the third also the technique `golden`; a mark above a `///` line and `#[test]`, an indented mark, a mark ending in `\r` and one with two spaces between its pairs also give their kinds. | `pyramid_rules::marks_in_rust`, `pyramid_rules::marks_in_typescript`, `pyramid_rules::mark_before_project_rule` |
+| AC-17 | IF a mark names a level or technique that is no known name, a line starting `// stapel:` has another form, or a mark is right above no test (two lines above, above a `describe`) THEN the report prints `unknown-mark <path>:<line> <text>`, `<text>` being the comment with white space trimmed, after the `unlevelled` lines, the test gets its kinds from the rules, and the exit code stays 0; a `// stapel: level=huge` inside a Rust string, a raw string, a block comment or a TS template literal is no mark and prints nothing. | `pyramid_rules::unknown_mark`, `pyramid_rules::half_known_mark`, `pyramid_rules::mark_forms`, `pyramid_rules::mark_before_project_rule` |
+| AC-18 | WHEN the junit run of `stapel pyramid --time` is stopped by the time limit THE stdout ends every level and technique line, also one with count 0, in ` incomplete`, since a stopped junit run tells no kind that finished; the exit codes of STP-53 AC-12 hold. | `pyramid_time::junit_failures` |
+| AC-19 | IF `stapel.toml` is not TOML or its `pyramid` is no table THEN `stapel pyramid` exits 2, prints nothing on stdout and prints `stapel: stapel.toml: <reason>`; a key of `stapel.toml` that `Config` does not know changes neither the runner nor the report that `stapel pyramid` reads. | `pyramid_rules::runner_of_raw_toml` |
 
 ## Test plan
 
@@ -297,16 +299,29 @@ AC-12).
 - 2026-12-05, agent: `component` is refused unless it is `true` in the rule files of the runner as well as
   in project rules, one check for both.
 - 2026-12-05, agent: a component folder is normalised by dropping a leading `./` and a trailing `/`; then
-  an empty, absolute or `..` path, an empty segment, a file or a missing folder is refused as "not a folder
-  of the repository".
+  an empty folder, an absolute path and an empty or `..` segment are refused each with its own reason, and
+  a file or a missing folder as "not a folder of the repository".
 - 2026-12-05, agent: Rust marks come from the lexer of `rust_tests.rs` (`TestDetail.mark`,
   `mark_comments`), TS marks from `comment` nodes of the grammar (`TsTest.mark`, `Extract.ts_marks`); the
   index extract version is 13; `ts_tests` rows hold `[line, name, calls, strings, template, mark,
   mark_line]`.
 - 2026-12-05, agent: a `// stapel:` comment after code on the same line is above no test and prints
   `unknown-mark`.
-- 2026-12-05, agent: under `--time` an unreadable report prints its warning twice (once for the report,
-  once for the times).
+- 2026-12-05, agent: under `--time` an unreadable report prints its warning once and also the exit line
+  `stapel: pyramid: the report <report>: <reason>` of STP-53, so the exit code is 1 there.
+- 2026-12-06, agent (step 16, 16b): a mark gives its kinds only when its form is `// stapel: ` with pairs
+  apart by spaces and every name is known (`known_mark`); `//stapel:`, `// stapel:level=` and a tab
+  are another form.
+- 2026-12-06, agent (step 17): a `component` rule of the rule file of the runner gets the folders of
+  `[pyramid] components`, as a project rule does.
+- 2026-12-06, agent (step 18): `runner_of` and `with_report` read `[check] runner` and `[check] report`
+  from the raw TOML of `stapel.toml` (`test_kinds::project_table`); `--time` still reads `[check]`
+  through `Config::parse`, so a typo in `[check]` stops `--time` with exit 1 as before.
+- 2026-12-06, agent (step 19): a junit run stopped by the time limit marks every kind ` incomplete`
+  (AC-18), since the report of a stopped run tells no kind that finished; under cargo only the kinds
+  with an unfinished run get it, as in STP-53.
+- 2026-12-06, agent (step 20b): for a `// stapel:` comment after code, `<text>` of the `unknown-mark`
+  line is the comment alone (AC-17).
 - 2026-12-05, agent: outside the promise, the closed STP-53 ticket text was changed (c7561bf) so that the
   full ticket lint passes: two fixture names lost their backticks.
 
@@ -321,16 +336,18 @@ AC-12).
 | AC-5 | `pyramid_rules::path_condition` |
 | AC-6 | `pyramid_junit::levels_of_junit_rules` |
 | AC-7 | `pyramid_junit::techniques_of_junit_rules` |
-| AC-8 | `pyramid_junit::report_cases` |
+| AC-8 | `pyramid_junit::report_cases`, `pyramid_junit::case_file_pairing` |
 | AC-9 | `pyramid_junit::each_templates` |
 | AC-10 | `pyramid_junit::unreadable_report` |
 | AC-11 | `pyramid_junit::report_text` |
 | AC-12 | `pyramid_time::junit_times`, `pyramid_time::junit_failures` |
 | AC-13 | `pyramid_rules::project_rules_first` |
-| AC-14 | `pyramid_rules::components` |
+| AC-14 | `pyramid_rules::components`, `pyramid_rules::component_in_rule_file` |
 | AC-15 | `pyramid_rules::project_rule_refusals` |
-| AC-16 | `pyramid_rules::marks_in_rust`, `pyramid_rules::marks_in_typescript` |
-| AC-17 | `pyramid_rules::unknown_mark` |
+| AC-16 | `pyramid_rules::marks_in_rust`, `pyramid_rules::marks_in_typescript`, `pyramid_rules::mark_before_project_rule` |
+| AC-17 | `pyramid_rules::unknown_mark`, `pyramid_rules::half_known_mark`, `pyramid_rules::mark_forms`, `pyramid_rules::mark_before_project_rule` |
+| AC-18 | `pyramid_time::junit_failures` |
+| AC-19 | `pyramid_rules::runner_of_raw_toml` |
 
 ## Plan
 
@@ -401,6 +418,7 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 9 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 2 | 10 | 5 | 0 | defer 1, patch 16 |
 | code-review | 1 | drift, external, reviewer | 0 | 8 | 22 | 0 | defer 11, patch 19 |
+| code-review | 2 | external, reviewer | 0 | 1 | 12 | 0 | defer 9, patch 4 |
 
 Check runs:
 
