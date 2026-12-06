@@ -851,9 +851,10 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
             let count = runs
                 .as_ref()
                 .map_or(0, |r| r.failed.iter().filter(|f| pick(&(f.0, f.1))).count());
-            let open = runs
-                .as_ref()
-                .is_some_and(|r| r.pending.iter().any(|p| pick(p)));
+            // A stopped junit run leaves no kind with a known time: every kind line is incomplete.
+            let open = runs.as_ref().is_some_and(|r| {
+                r.pending.iter().any(|p| pick(p)) || (junit && r.limit.is_some())
+            });
             let skipped = runs
                 .as_ref()
                 .map_or(0, |r| r.not_run.iter().filter(|p| pick(p)).count());
