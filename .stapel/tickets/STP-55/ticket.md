@@ -279,7 +279,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | b8a1183 | 2026-12-06T08:05:52Z | pass 5 |
+| head | pass | a66f955 | 2026-12-06T12:03:17Z | cached 5 |
 <!-- stapel:review:end -->
 
 ## Summary
