@@ -172,6 +172,12 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
         include_str!("../assets/config/test-kinds/cargo.toml").into(),
         &mut plan,
     );
+    plan_create(
+        &root,
+        ".stapel/config/test-kinds/junit.toml",
+        include_str!("../assets/config/test-kinds/junit.toml").into(),
+        &mut plan,
+    );
     let is_local = config
         .repository
         .as_ref()

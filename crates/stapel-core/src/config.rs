@@ -67,6 +67,25 @@ pub struct Config {
     /// `[cargo]` (STP-42 AC-1): the number of cargo lock slots; absent means 3.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo: Option<CargoSettings>,
+    /// `[pyramid]` (STP-54 AC-13): rules of the project for `stapel pyramid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pyramid: Option<Pyramid>,
+}
+
+/// `[pyramid]`: the rule tables of the project, kept as raw TOML; the rule code of `stapel pyramid`
+/// checks them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pyramid {
+    /// The `[[pyramid.level]]` tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<toml::Value>,
+    /// The `[[pyramid.technique]]` tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub technique: Option<toml::Value>,
+    /// The folders of the components, kept raw like the rule tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub components: Option<toml::Value>,
 }
 
 /// The slots of the cargo lock when `[cargo] slots` is absent.
