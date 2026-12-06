@@ -64,7 +64,10 @@ fn with_report(
         (tests, none)
     };
     let mut tests = tests;
-    let Some(report) = check_settings(top)?.report else {
+    let report = test_kinds::project_table(top)?
+        .and_then(|mut table| table.remove("check"))
+        .and_then(|check| check.get("report").and_then(|r| r.as_str().map(str::to_string)));
+    let Some(report) = report else {
         return Ok(alone(tests));
     };
     let path = top.join(&report);
@@ -384,13 +387,13 @@ fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, F
     Ok(check)
 }
 
-/// The `[check] runner` of the project's `stapel.toml`; `cargo` when it has none or cannot be read.
-fn runner_of(top: &std::path::Path) -> String {
-    stapel_core::guard::stapel_root(top)
-        .and_then(|root| std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok())
-        .and_then(|text| stapel_core::config::Config::parse(&text).ok())
-        .and_then(|config| config.check)
-        .map_or_else(|| "cargo".to_string(), |check| check.runner)
+/// The `[check] runner` of the raw TOML of the project's `stapel.toml`; `cargo` when it has none. A
+/// `stapel.toml` that is not TOML is refused.
+fn runner_of(top: &std::path::Path) -> Result<String, Fail> {
+    let runner = test_kinds::project_table(top)?
+        .and_then(|mut table| table.remove("check"))
+        .and_then(|check| check.get("runner").and_then(|r| r.as_str().map(str::to_string)));
+    Ok(runner.unwrap_or_else(|| "cargo".to_string()))
 }
 
 fn default_check() -> stapel_core::config::Check {
@@ -786,7 +789,7 @@ fn finished_in(output: &str) -> Option<f64> {
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
-    let junit = runner_of(&top) == "junit";
+    let junit = runner_of(&top)? == "junit";
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
     let (found, comments) = if junit {
         crate::index::junit_tests(&top)?

@@ -108,6 +108,20 @@ fn refuse(reason: impl std::fmt::Display) -> Fail {
 /// The rule file of the junit runner, relative to the top folder of the repository.
 pub const JUNIT_RULE_FILE: &str = ".stapel/config/test-kinds/junit.toml";
 
+/// The raw TOML table of the project's `stapel.toml`; `None` when the repository has none, a refusal
+/// when the file cannot be read or is not TOML.
+pub fn project_table(top: &Path) -> Result<Option<toml::Table>, Fail> {
+    let Some(root) = stapel_core::guard::stapel_root(top) else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .map_err(|e| Fail::refused(format!("stapel.toml: {e}")))?;
+    let table = text
+        .parse::<toml::Table>()
+        .map_err(|e| Fail::refused(format!("stapel.toml: {}", e.message())))?;
+    Ok(Some(table))
+}
+
 /// Reads and checks the rule file of the runner (`junit` or else `cargo`) of the repository whose top
 /// folder is `top`; no other rule file is read.
 pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
@@ -121,13 +135,15 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
     let text = std::fs::read_to_string(top.join(file)).map_err(|e| named(refuse(e)))?;
     let junit = runner == "junit";
     let mut kinds = parse(&text, junit).map_err(named)?;
-    let project = stapel_core::guard::stapel_root(top)
-        .and_then(|root| std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok())
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .and_then(|table| match table.get("pyramid") {
-            Some(toml::Value::Table(pyramid)) => Some(pyramid.clone()),
-            _ => None,
-        });
+    let project = match project_table(top)?.and_then(|mut table| table.remove("pyramid")) {
+        Some(toml::Value::Table(pyramid)) => Some(pyramid),
+        Some(_) => {
+            return Err(Fail::refused(
+                "stapel.toml: pyramid: is not a table".to_string(),
+            ))
+        }
+        None => None,
+    };
     if let Some(mut pyramid) = project {
         let project_fault = |key: &str, reason: &str| {
             Fail::refused(format!("stapel.toml: pyramid.{key}: {reason}"))
