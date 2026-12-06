@@ -267,11 +267,12 @@ fn scan(
             && tokens.get(m + 2).is_some_and(|t| is(t, '{'))
         {
             let close = close_brace(tokens, m + 2);
+            // When modules count, an inline module inside the macro is entered too (STP-56 CR2-4).
             scan(
                 tokens,
                 m + 3,
                 close.saturating_sub(1),
-                false,
+                modules,
                 modules,
                 prefix,
                 out,
@@ -403,13 +404,20 @@ pub fn mark_comments(src: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// The Rust keywords that a `(` may follow; none of them is a call (STP-56: `fn() -> u8` is a type).
+const KEYWORDS: [&str; 16] = [
+    "fn", "if", "while", "match", "return", "in", "for", "let", "as", "mut", "ref", "move", "impl",
+    "dyn", "where", "else",
+];
+
 /// The index after the `>` that closes the `<` at `open`, if the angle brackets are balanced.
 fn close_angle(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (k, t) in tokens.iter().enumerate().skip(open) {
         if is(t, '<') {
             depth += 1;
-        } else if is(t, '>') {
+        } else if is(t, '>') && !(k > 0 && is(&tokens[k - 1], '-') && tokens[k - 1].end == t.start) {
+            // The `>` of `->` closes nothing (STP-56 CR2-3).
             depth -= 1;
             if depth == 0 {
                 return Some(k + 1);
@@ -499,7 +507,7 @@ pub fn test_details(src: &str) -> Vec<TestDetail> {
                 // A string literal token holds a double quote and does not start as a char literal.
                 if t.kind == Kind::Literal && t.text.contains('"') && !t.text.starts_with('\'') {
                     strings.push(t.text.clone());
-                } else if t.kind == Kind::Word {
+                } else if t.kind == Kind::Word && !KEYWORDS.contains(&t.text.as_str()) {
                     let next = k + 1;
                     let called = if tokens.get(next).is_some_and(|t| is(t, '(')) {
                         true
