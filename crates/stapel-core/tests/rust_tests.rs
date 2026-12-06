@@ -124,3 +124,24 @@ fn details_of_a_test() {
     assert_eq!(d.mark.as_deref(), Some("// stapel: level=unit"));
     assert_eq!(d.mark_line, Some(3));
 }
+
+// STP-56 AC-2 (CR2-3): a `->` inside a turbofish does not close it.
+#[test]
+fn arrow_in_turbofish() {
+    let src = "#[test]\nfn t() {\n    golden::<fn() -> u8>(x);\n    other::<Vec<u8>>(y);\n    let z = not::<u8>;\n}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].calls, ["golden", "other"], "{found:?}");
+}
+
+// STP-56 AC-3 (CR2-4): an inline module inside `proptest!` is entered.
+#[test]
+fn modules_in_proptest() {
+    let src = "proptest! {\n    mod m {\n        #[test]\n        fn p(x in 0..3u8) {}\n    }\n    #[test]\n    fn q(x in 0..3u8) {}\n}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    let names: Vec<&str> = found.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["m::p", "q"], "{found:?}");
+    for d in &found {
+        assert_eq!(d.macros, ["proptest"], "{found:?}");
+    }
+}
