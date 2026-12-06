@@ -134,6 +134,21 @@ fn arrow_in_turbofish() {
     assert_eq!(found[0].calls, ["golden", "other"], "{found:?}");
 }
 
+// STP-56 AC-4 (SR1-11): an attribute path that ends in `test` gives a test for the pyramid only.
+#[test]
+fn path_test_attributes() {
+    let src = "#[tokio::test]\nasync fn a() {}\n\
+               #[tokio::test(flavor = \"multi_thread\")]\nasync fn b() {}\n\
+               #[async_std::test]\nasync fn c() {}\n\
+               #[tokio::main]\nasync fn d() {}\n\
+               #[test_case(1)]\nfn e(x: u8) {}\n\
+               #[my_test]\nfn f() {}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    let names: Vec<&str> = found.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["a", "b", "c"], "{found:?}");
+    assert!(test_functions(src).is_empty(), "{:?}", test_functions(src));
+}
+
 // STP-56 AC-3 (CR2-4): an inline module inside `proptest!` is entered.
 #[test]
 fn modules_in_proptest() {

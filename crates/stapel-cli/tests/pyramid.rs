@@ -499,6 +499,8 @@ fn tests_found() {
         ("src/lib.rs:3", "a"),
         ("src/lib.rs:8", "tests::b"),
         ("src/lib.rs:11", "tests::deep::c"),
+        // STP-56 AC-4: `#[tokio::test]` gives a test.
+        ("src/lib.rs:22", "t"),
         ("src/lib.rs:25", "m1::same"),
         ("src/lib.rs:29", "m2::same"),
         ("src/t.rs:4", "inner::d"),
@@ -508,6 +510,12 @@ fn tests_found() {
     .map(|(p, n)| (p.to_string(), n.to_string()))
     .collect();
     assert_eq!(listed, want, "stdout: {stdout}");
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.starts_with("unit ") && l.ends_with(" src/lib.rs:22 t")),
+        "stdout: {stdout}"
+    );
     assert!(
         stderr.contains("warning: 1 file skipped by the index; its tests are not counted"),
         "stderr: {stderr}"
