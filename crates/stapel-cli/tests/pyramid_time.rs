@@ -1119,13 +1119,15 @@ fn junit_failures() {
         started.elapsed()
     );
     assert!(!stdout.contains("unfound"), "unfound line: {stdout}");
-    assert!(
-        !stdout
-            .lines()
-            .any(|l| (l.starts_with("level ") || l.starts_with("technique ") || l.starts_with("no-"))
-                && l.ends_with(" incomplete")),
-        "stdout: {stdout}"
-    );
+    // A run that was stopped leaves every kind line incomplete, also a line with count 0.
+    let kind_lines: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.starts_with("level ") || l.starts_with("technique ") || l.starts_with("no-"))
+        .collect();
+    assert!(!kind_lines.is_empty(), "stdout: {stdout}");
+    for line in kind_lines {
+        assert!(line.ends_with(" incomplete"), "line: {line}");
+    }
     assert!(
         stderr
             .lines()
