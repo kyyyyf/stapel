@@ -89,11 +89,16 @@ fn write_rules(dir: &Path, text: &str) {
 
 /// `stapel pyramid` must refuse: exit 2, nothing on stdout, and the message that names the rule file.
 fn assert_refused(dir: &Path, case: &str) {
+    assert_refused_naming(dir, RULE_FILE, case);
+}
+
+/// Like `assert_refused`, the message naming the rule file `file`.
+fn assert_refused_naming(dir: &Path, file: &str, case: &str) {
     let out = stapel(dir).arg("pyramid").assert().code(2);
     let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
     let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
     assert_eq!(stdout, "", "{case}: stdout");
-    let prefix = format!("stapel: test kinds: {RULE_FILE}: ");
+    let prefix = format!("stapel: test kinds: {file}: ");
     assert!(
         stderr.starts_with(&prefix) && stderr.trim_end().len() > prefix.len(),
         "{case}: stderr {stderr:?}"
@@ -159,11 +164,102 @@ fn rule_file_refusals() {
             "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[technique]]\ncall_prefix = \"golden\"\n"
                 .to_string(),
         ),
+        (
+            "levels empty",
+            "levels = []\ntechniques = [\"example\"]\n".to_string(),
+        ),
+        (
+            "techniques empty",
+            "levels = [\"unit\"]\ntechniques = []\n".to_string(),
+        ),
+        (
+            "no techniques",
+            "levels = [\"unit\"]\n".to_string(),
+        ),
+        (
+            "unknown top-level key",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\ncolour = 1\n".to_string(),
+        ),
+        (
+            "name is a number",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[level]]\nname = 1\n".to_string(),
+        ),
+        (
+            "binary_mention is a string",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[level]]\nname = \"unit\"\nbinary_mention = \"yes\"\n"
+                .to_string(),
+        ),
+        (
+            "technique not listed",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[technique]]\nname = \"golden\"\n"
+                .to_string(),
+        ),
+        (
+            "glob empty",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[level]]\nname = \"unit\"\npath = \"\"\n"
+                .to_string(),
+        ),
+        (
+            "glob dot slash",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[level]]\nname = \"unit\"\npath = \"./a\"\n"
+                .to_string(),
+        ),
+        (
+            "glob bracket",
+            "levels = [\"unit\"]\ntechniques = [\"example\"]\n[[technique]]\nname = \"example\"\npath = \"a/[b]\"\n"
+                .to_string(),
+        ),
     ];
     for (case, text) in &cases {
         let repo = git_repo();
         write_rules(repo.path(), text);
         assert_refused(repo.path(), case);
+    }
+
+    // The same refusals of the rule file of the junit runner name `junit.toml`; there the conditions
+    // `place`, `in_macro` and `binary_mention` are refused too.
+    let junit_file = ".stapel/config/test-kinds/junit.toml";
+    let head = "levels = [\"unit\"]\ntechniques = [\"example\"]\n";
+    let junit_cases: Vec<(&str, String)> = vec![
+        ("junit levels empty", "levels = []\ntechniques = [\"example\"]\n".to_string()),
+        ("junit techniques empty", "levels = [\"unit\"]\ntechniques = []\n".to_string()),
+        ("junit no techniques", "levels = [\"unit\"]\n".to_string()),
+        ("junit unknown key", format!("{head}colour = 1\n")),
+        ("junit name is a number", format!("{head}[[level]]\nname = 1\n")),
+        (
+            "junit binary_mention is a string",
+            format!("{head}[[level]]\nname = \"unit\"\nbinary_mention = \"yes\"\n"),
+        ),
+        (
+            "junit technique not listed",
+            format!("{head}[[technique]]\nname = \"golden\"\n"),
+        ),
+        ("junit glob empty", format!("{head}[[level]]\nname = \"unit\"\npath = \"\"\n")),
+        ("junit glob dot slash", format!("{head}[[level]]\nname = \"unit\"\npath = \"./a\"\n")),
+        (
+            "junit glob bracket",
+            format!("{head}[[technique]]\nname = \"example\"\npath = \"a/[b]\"\n"),
+        ),
+        ("junit place", format!("{head}[[level]]\nname = \"unit\"\nplace = \"src\"\n")),
+        (
+            "junit in_macro",
+            format!("{head}[[technique]]\nname = \"example\"\nin_macro = \"m\"\n"),
+        ),
+        (
+            "junit binary_mention",
+            format!("{head}[[level]]\nname = \"unit\"\nbinary_mention = true\n"),
+        ),
+    ];
+    for (case, text) in &junit_cases {
+        let repo = common::stapel_repo();
+        let toml = repo.path().join(".stapel/stapel.toml");
+        let mut config = std::fs::read_to_string(&toml).unwrap();
+        config.push_str(
+            "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+        );
+        std::fs::write(&toml, config).unwrap();
+        write(repo.path(), junit_file, text);
+        assert_refused_naming(repo.path(), junit_file, case);
     }
 
     // The rule file is missing, and so is the grammar library: the rule file message.

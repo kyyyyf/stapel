@@ -515,6 +515,16 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
                 "modules": modules,
                 "mentions": mentions,
                 "import_strings": found.import_strings,
+                "ts_tests": found
+                    .ts_tests
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!([
+                            t.line, t.name, t.calls, t.strings, t.template, t.mark, t.mark_line
+                        ])
+                    })
+                    .collect::<Vec<_>>(),
+                "ts_marks": found.ts_marks,
             }),
         );
     }
@@ -670,6 +680,7 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
 }
 
 /// A test of a compiled file (STP-51): the file, the line of its `fn`, its name and its place.
+#[derive(Clone)]
 pub(crate) struct FoundTest {
     pub path: String,
     pub line: usize,
@@ -681,11 +692,25 @@ pub(crate) struct FoundTest {
     pub macros: Vec<String>,
     pub calls: Vec<String>,
     pub strings: Vec<String>,
+    /// Whether the name holds a template title (a TS `.each` test).
+    pub template: bool,
+    /// The mark line right above the test, as written (STP-54).
+    pub mark: Option<String>,
+    /// The line of the mark.
+    pub mark_line: Option<usize>,
     /// The package of the file, the cargo target that compiles it (none when no crate root of its own
     /// package does) and the libtest name of the test (STP-53).
     pub package: String,
     pub target: Option<Target>,
     pub libtest: String,
+}
+
+/// A line comment that starts with `// stapel:`: the file, the line and the text without trailing white
+/// space (STP-54).
+pub(crate) struct MarkComment {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
 }
 
 /// A cargo target that holds tests, in the order the runs take: library, binaries, test roots.
@@ -765,8 +790,9 @@ impl Built {
 /// The tests of the compiled files of the tree at `top`, in path and line order. A file in the module
 /// tree of a library or binary crate root has the place `src`; else it has the place `tests` and belongs
 /// to the first test root, in path order, whose module tree holds it. The index is brought up to date
-/// first; a missing or refused grammar library is the refusal of `stapel q`.
-pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
+/// first; a missing or refused grammar library is the refusal of `stapel q`. The second value holds the
+/// `// stapel:` line comments of the files read.
+pub(crate) fn compiled_tests(top: &Path) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
     use crate::test_kinds::Place;
     let built = build(top, true)?;
     // Only the `rust` library stops the count; a failed `typescript` library says nothing here.
@@ -810,6 +836,7 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
         }
     }
     let mut found = Vec::new();
+    let mut comments = Vec::new();
     for (file, place) in places {
         let binary_mention = mentions.get(&file).copied().unwrap_or(false);
         if !built.stored.contains_key(&file) {
@@ -847,11 +874,89 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<Vec<FoundTest>, Fail> {
                 macros: detail.macros,
                 calls: detail.calls,
                 strings: detail.strings,
+                template: false,
+                mark: detail.mark,
+                mark_line: detail.mark_line,
+            });
+        }
+        for (line, text) in rust_tests::mark_comments(&source) {
+            comments.push(MarkComment {
+                path: file.clone(),
+                line,
+                text,
             });
         }
     }
     found.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
-    Ok(found)
+    Ok((found, comments))
+}
+
+/// The tests of the stored TS test files of the tree at `top` under the junit runner (STP-54), in path and
+/// line order, and the `// stapel:` line comments of those files. No Rust file is read, and the library of
+/// a language that has no test file is not asked.
+pub(crate) fn junit_tests(top: &Path) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
+    let built = build(top, true)?;
+    let ts_test_file = |file: &str| {
+        let extension = Path::new(file).extension().and_then(|e| e.to_str());
+        stapel_index::adapters()
+            .iter()
+            .find(|a| extension.is_some_and(|e| a.extensions.contains(&e)))
+            .is_some_and(|a| {
+                a.library == "typescript" && stapel_index::resolver_is_test_file(a.resolver, file)
+            })
+    };
+    // Only the `typescript` library stops the count, and only when a TS test file is stored.
+    if built.failed.iter().any(|(name, _)| *name == "typescript")
+        && file_list(top)?.iter().any(|f| ts_test_file(f))
+    {
+        built.failure_of(|name| name == "typescript")?;
+    }
+    let mut found = Vec::new();
+    let mut comments = Vec::new();
+    for (file, entry) in &built.stored {
+        if !ts_test_file(file) {
+            continue;
+        }
+        for row in entry["ts_marks"].as_array().into_iter().flatten() {
+            if let (Some(line), Some(text)) = (row[0].as_u64(), row[1].as_str()) {
+                comments.push(MarkComment {
+                    path: file.clone(),
+                    line: line as usize,
+                    text: text.to_string(),
+                });
+            }
+        }
+        for row in entry["ts_tests"].as_array().into_iter().flatten() {
+            let (Some(line), Some(name)) = (row[0].as_u64(), row[1].as_str()) else {
+                continue;
+            };
+            let list = |at: &serde_json::Value| -> Vec<String> {
+                at.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            };
+            found.push(FoundTest {
+                path: file.clone(),
+                line: line as usize,
+                name: name.to_string(),
+                place: crate::test_kinds::Place::Src,
+                binary_mention: false,
+                macros: Vec::new(),
+                calls: list(&row[2]),
+                strings: list(&row[3]),
+                template: row[4].as_bool().unwrap_or(false),
+                mark: row[5].as_str().map(str::to_string),
+                mark_line: row[6].as_u64().map(|n| n as usize),
+                package: String::new(),
+                target: None,
+                libtest: name.to_string(),
+            });
+        }
+    }
+    found.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    Ok((found, comments))
 }
 
 /// `stapel index`: rebuilds the whole index and prints the counts.

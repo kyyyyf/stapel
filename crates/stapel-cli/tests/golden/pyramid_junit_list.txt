@@ -1,0 +1,19 @@
+- example -:- lost
+e2e example e2e/a.test.ts:1 e2e one
+unit golden src/gold.test.ts:1 gold one
+unit property-based src/prop.test.ts:1 prop one
+system example src/sys.test.ts:1 sys one
+unit example src/unit.test.ts:1 unit one
+unit example sub/c.test.ts:- back
+library-api example tests/lib.test.ts:1 lib one
+level unit 4
+level component 0
+level library-api 1
+level system 1
+level e2e 1
+technique example 6
+technique golden 1
+technique property-based 1
+no-level 1
+no-technique 0
+unlevelled -:- lost
