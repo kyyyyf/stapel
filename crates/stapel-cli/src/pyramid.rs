@@ -280,19 +280,23 @@ fn shown(test: &FoundTest) -> String {
 }
 
 /// The level and the technique that a mark line `// stapel: level=<name> technique=<name>` gives: one
-/// pair or both, in any order, each key once, pairs apart by white space; none for any other text.
+/// pair or both, in any order, each key once, pairs apart by spaces; the white space at both ends of the
+/// line is trimmed; none for any other text.
 fn mark_kinds(mark: &str) -> Option<(Option<&str>, Option<&str>)> {
-    let rest = mark.trim().strip_prefix("//")?.trim_start().strip_prefix("stapel:")?;
+    let rest = mark.trim().strip_prefix("// stapel: ")?;
     let (mut level, mut technique) = (None, None);
     let mut any = false;
-    for pair in rest.split_whitespace() {
+    for pair in rest.split(' ').filter(|p| !p.is_empty()) {
         let (key, value) = pair.split_once('=')?;
         let slot = match key {
             "level" => &mut level,
             "technique" => &mut technique,
             _ => return None,
         };
-        if value.is_empty() || slot.replace(value).is_some() {
+        if value.is_empty()
+            || value.contains(char::is_whitespace)
+            || slot.replace(value).is_some()
+        {
             return None;
         }
         any = true;
