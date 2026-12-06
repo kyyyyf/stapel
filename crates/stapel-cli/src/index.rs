@@ -788,9 +788,10 @@ impl Built {
 }
 
 /// The tests of the compiled files of the tree at `top`, in path and line order. A file in the module
-/// tree of a library or binary crate root has the place `src`; else it has the place `tests` and belongs
-/// to the first test root, in path order, whose module tree holds it. The index is brought up to date
-/// first; a missing or refused grammar library is the refusal of `stapel q`. The second value holds the
+/// tree of a library or binary crate root has the place `src`, in any folder (a `#[path]` file outside
+/// `src/` too, STP-56); else it has the place `tests` and belongs to the first test root, in byte order of
+/// the paths, whose module tree holds it. The index is brought up to date first; only a missing or
+/// refused `rust` grammar library is refused, as by `stapel q` (STP-52 DRM-1). The second value holds the
 /// `// stapel:` line comments of the files read.
 pub(crate) fn compiled_tests(top: &Path) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
     use crate::test_kinds::Place;

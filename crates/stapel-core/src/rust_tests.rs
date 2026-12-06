@@ -1,10 +1,14 @@
-//! Test functions of a Rust test file and their text as tokens (STP-4, "Step test").
+//! Test functions of a Rust file, read by a lexer; the file is never compiled, so a `}` or `//` inside
+//! a literal ends nothing. Tokens drop comments, white space between them becomes one space, and string,
+//! char and raw literals are kept byte for byte.
 //!
-//! A test is a top-level function with the attribute `#[test]`, also inside a top-level
-//! `proptest! { … }`. Its text runs from its first attribute to its closing brace as tokens:
-//! comments are dropped, whitespace between tokens becomes one space, and string, char and raw
-//! literals are kept byte for byte. The file is never compiled; this is a lexer, so a `}` or `//`
-//! inside a literal does not end anything.
+//! Two readings:
+//! - The step tests of `stapel check` (STP-4, "Step test": `test_functions`, `helper_text`,
+//!   `with_tests_from`): a function with the attribute `#[test]` at the top level or inside a
+//!   top-level `proptest! { … }`; its text runs from its first attribute to its closing brace.
+//! - The tests of `stapel pyramid` (STP-51, STP-56: `test_details`): also in inline modules at any
+//!   depth and inside `proptest!`, also with an attribute path that ends in `test` (`#[tokio::test]`);
+//!   its calls and strings are read from its body only.
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
@@ -216,6 +220,40 @@ fn join(tokens: &[Token]) -> String {
         .join(" ")
 }
 
+/// Whether the tokens inside `#[…]` are a path `a::…::test` of two or more words, followed by nothing or
+/// by arguments in parentheses.
+fn is_test_path(inner: &[Token]) -> bool {
+    let path_end = inner
+        .iter()
+        .position(|t| is(t, '('))
+        .unwrap_or(inner.len());
+    if path_end < inner.len() && !inner.last().is_some_and(|t| is(t, ')')) {
+        return false;
+    }
+    let path = &inner[..path_end];
+    // word (`::` word)*, each `::` as two `:` tokens.
+    let mut words = 0;
+    let mut k = 0;
+    while k < path.len() {
+        if path[k].kind != Kind::Word {
+            return false;
+        }
+        words += 1;
+        k += 1;
+        if k == path.len() {
+            break;
+        }
+        if !(is(&path[k], ':') && path.get(k + 1).is_some_and(|t| is(t, ':'))) {
+            return false;
+        }
+        k += 2;
+        if k == path.len() {
+            return false;
+        }
+    }
+    words >= 2 && path.last().is_some_and(|t| t.text == "test")
+}
+
 /// Ranges of test functions among the items of `tokens[start..end]`.
 fn scan(
     tokens: &[Token],
@@ -295,6 +333,11 @@ fn scan(
                 let after = close_bracket(tokens, open);
                 let inner = &tokens[open + 1..after.saturating_sub(1).max(open + 1)];
                 if inner.len() == 1 && inner[0].kind == Kind::Word && inner[0].text == "test" {
+                    test = true;
+                }
+                // When modules count (the pyramid), a path of two or more words ending in `test`,
+                // with or without arguments, also marks a test (STP-56 SR1-11): `#[tokio::test]`.
+                if modules && is_test_path(inner) {
                     test = true;
                 }
                 i = after;
