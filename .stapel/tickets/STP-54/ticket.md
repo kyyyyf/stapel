@@ -185,7 +185,7 @@ ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test).
 | Project refusals | `name = "huge"`, `pattern = "x"`, each bad glob and bad component folder of AC-15, `component = false`, `place`, `in_macro`, `binary_mention` in a project rule under junit, `[pyramid] level = 1`; `components = ["./crates/core/"]` accepted | `pyramid_rules::project_rule_refusals` |
 | Marks | a Rust test in `src/lib.rs` beside unit tests with a mark above `#[test]`, one above `#[test] #[ignore]`, one above `///` and `#[test]`, an indented one, one ending in `\r`; the same kinds of place in a TS `src/a.test.ts`; both pairs in one mark, with two spaces | `pyramid_rules::marks_in_rust`, `pyramid_rules::marks_in_typescript` |
 | Unknown marks | `level=huge`, `technique=`, `// stapel: lvl=unit`, `level=unit level=e2e`, a mark with an empty line before its test, a mark above a `describe`; mark text inside a Rust string, a raw string, a block comment and a TS template literal: nothing printed | `pyramid_rules::unknown_mark` |
-| Half-known marks (fix DR-1) | `level=component technique=huge` and `level=huge technique=golden`: unknown-mark and the kinds of the rules; in Rust and TS | pyramid_rules half_known_mark |
+| Half-known marks (fix DR-1) | `level=component technique=huge` and `level=huge technique=golden`: unknown-mark and the kinds of the rules; in Rust and TS | `pyramid_rules::half_known_mark` |
 | Mark forms (fix DR-2) | `//stapel: level=component`, `//  stapel: level=component`, `// stapel:level=component`, a tab between pairs: unknown-mark, kinds of the rules; in Rust and TS | pyramid_rules mark_forms |
 | Component in the rule file (fix CR1-1) | `cargo.toml` with a first level rule `component = true` and `[pyramid] components = ["crates/core"]`: tests of that folder get `component`, others their level | pyramid_rules component_in_rule_file |
 | Runner of raw TOML (fix XR1-3) | junit with `[check] tiemout_secs = 5` and `cargo.toml` installed: junit rules read; junit with `[pyramid] foo = 1` and no `cargo.toml`: refusal `stapel.toml: pyramid.foo`; a `stapel.toml` that is not TOML and `pyramid = 5`: exit 2, nothing on stdout | pyramid_rules runner_of_raw_toml |
@@ -371,7 +371,7 @@ Route: full (tags `interface`, `data`), auto.
     adds the tests; the GREEN reads marks as line comments and puts them first.
 15. Unknown marks (AC-17; test `pyramid_rules::unknown_mark`): the RED adds the test; the GREEN prints
     `unknown-mark` and skips text inside literals and block comments.
-16. Fix (DR-1; AC-17; test pyramid_rules half_known_mark): the RED adds the test; the GREEN uses a mark
+16. Fix (DR-1; AC-17; test `pyramid_rules::half_known_mark`): the RED adds the test; the GREEN uses a mark
     only when every name it gives is known.
 16b. Fix (DR-2; AC-17; test pyramid_rules mark_forms): the RED adds the test; the GREEN reads only
     `// stapel:` with one space before `stapel:` and pairs apart by spaces.

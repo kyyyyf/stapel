@@ -633,3 +633,96 @@ fn unknown_mark() {
         )
     );
 }
+
+#[test]
+fn half_known_mark() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    // The level and technique of the test `name` in the lines of `stapel pyramid --list`.
+    let kinds_of = |lines: &[String], name: &str| -> String {
+        let line = lines
+            .iter()
+            .find(|l| l.ends_with(&format!(" {name}")))
+            .unwrap_or_else(|| panic!("{name} not in {lines:?}"));
+        let mut words = line.split_whitespace();
+        format!("{} {}", words.next().unwrap(), words.next().unwrap())
+    };
+    // The `unknown-mark` lines of `stapel pyramid`.
+    let unknown = |dir: &Path| -> Vec<String> {
+        let out = stapel(dir)
+            .args(["pyramid"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let text = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        text.lines()
+            .filter(|l| l.starts_with("unknown-mark"))
+            .map(str::to_string)
+            .collect()
+    };
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "// stapel: level=component technique=huge\n#[test]\nfn known_level() {}\n\
+         // stapel: level=huge technique=golden\n#[test]\nfn known_technique() {}\n",
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    assert_eq!(kinds_of(&lines, "known_level"), "unit example");
+    assert_eq!(kinds_of(&lines, "known_technique"), "unit example");
+    assert_eq!(
+        unknown(dir),
+        vec![
+            "unknown-mark src/lib.rs:1 // stapel: level=component technique=huge".to_string(),
+            "unknown-mark src/lib.rs:4 // stapel: level=huge technique=golden".to_string(),
+        ]
+    );
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    append_config(
+        dir,
+        "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+    );
+    write(
+        dir,
+        "src/a.test.ts",
+        "// stapel: level=component technique=huge\nit('known_level', () => {});\n\
+         // stapel: level=huge technique=golden\nit('known_technique', () => {});\n",
+    );
+    common::git_in(dir, &["add", "src/a.test.ts"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lines = test_lines(dir, &home);
+    assert_eq!(kinds_of(&lines, "known_level"), "unit example");
+    assert_eq!(kinds_of(&lines, "known_technique"), "unit example");
+    assert_eq!(
+        unknown(dir),
+        vec![
+            "unknown-mark src/a.test.ts:1 // stapel: level=component technique=huge".to_string(),
+            "unknown-mark src/a.test.ts:3 // stapel: level=huge technique=golden".to_string(),
+        ]
+    );
+}
