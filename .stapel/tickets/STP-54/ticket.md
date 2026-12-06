@@ -185,6 +185,10 @@ ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test).
 | Project refusals | `name = "huge"`, `pattern = "x"`, each bad glob and bad component folder of AC-15, `component = false`, `place`, `in_macro`, `binary_mention` in a project rule under junit, `[pyramid] level = 1`; `components = ["./crates/core/"]` accepted | `pyramid_rules::project_rule_refusals` |
 | Marks | a Rust test in `src/lib.rs` beside unit tests with a mark above `#[test]`, one above `#[test] #[ignore]`, one above `///` and `#[test]`, an indented one, one ending in `\r`; the same kinds of place in a TS `src/a.test.ts`; both pairs in one mark, with two spaces | `pyramid_rules::marks_in_rust`, `pyramid_rules::marks_in_typescript` |
 | Unknown marks | `level=huge`, `technique=`, `// stapel: lvl=unit`, `level=unit level=e2e`, a mark with an empty line before its test, a mark above a `describe`; mark text inside a Rust string, a raw string, a block comment and a TS template literal: nothing printed | `pyramid_rules::unknown_mark` |
+| Mark forms (fix DR-1, DR-2) | `level=component technique=huge` and `level=huge technique=golden`: unknown-mark and the kinds of the rules; `//stapel: level=component`, `//  stapel: level=component`, `// stapel:level=component`, a tab between pairs: unknown-mark, kinds of the rules; in Rust and TS | pyramid_rules mark_forms |
+| Component in the rule file (fix CR1-1) | `cargo.toml` with a first level rule `component = true` and `[pyramid] components = ["crates/core"]`: tests of that folder get `component`, others their level | pyramid_rules component_in_rule_file |
+| Runner of raw TOML (fix XR1-3) | junit with `[check] tiemout_secs = 5` and `cargo.toml` installed: junit rules read; junit with `[pyramid] foo = 1` and no `cargo.toml`: refusal `stapel.toml: pyramid.foo`; a `stapel.toml` that is not TOML and `pyramid = 5`: exit 2, nothing on stdout | pyramid_rules runner_of_raw_toml |
+| Pairing and order (coverage, XR1-5, DR-5, XR1-6, XR1-8) | two `works` tests in a and b, one case `works` with `file="./b.test.ts"` and a distinct time: b gets it, a none; a case with a file before one without in the report; a plain test in one file and a template in another; a mark against a project rule; a `// stapel:` after code | pyramid_junit case_file_pairing, pyramid_rules mark_before_project_rule |
 
 ### Inputs
 
@@ -365,6 +369,20 @@ Route: full (tags `interface`, `data`), auto.
     adds the tests; the GREEN reads marks as line comments and puts them first.
 15. Unknown marks (AC-17; test `pyramid_rules::unknown_mark`): the RED adds the test; the GREEN prints
     `unknown-mark` and skips text inside literals and block comments.
+16. Fix (DR-1, DR-2; AC-16, AC-17; test pyramid_rules mark_forms): the RED adds the test; the GREEN
+    uses a mark only when its form is good and every name is known, and reads only `// stapel:` with one
+    space before `stapel:` and pairs apart by spaces.
+17. Fix (CR1-1; AC-14; test pyramid_rules component_in_rule_file): the RED adds the test; the GREEN
+    gives a `component` rule of the rule file the folders of `[pyramid] components`.
+18. Fix (XR1-3; AC-15; test pyramid_rules runner_of_raw_toml): the RED adds the test; the GREEN reads
+    `[check] runner` from the raw TOML of `stapel.toml` and refuses a file that is not TOML and a
+    `[pyramid]` that is no table with exit 2.
+19. Fix (XR1-2; AC-12; test `pyramid_time::junit_failures`): the RED changes the time-limit part of the
+    test to expect ` incomplete` on every kind line; the GREEN marks every kind incomplete when the junit
+    run is stopped.
+20. Coverage (XR1-5, DR-5, XR1-6, XR1-8; AC-8, AC-16, AC-17; tests pyramid_junit case_file_pairing,
+    pyramid_rules mark_before_project_rule): one commit adds the tests, which pass with the code of
+    the earlier steps.
 
 ## Review
 
