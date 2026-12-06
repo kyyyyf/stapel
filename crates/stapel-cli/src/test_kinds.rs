@@ -171,6 +171,15 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
                 folders.push(f.to_string());
             }
         }
+        for rule in kinds
+            .level_rules
+            .iter_mut()
+            .chain(kinds.technique_rules.iter_mut())
+        {
+            if rule.conditions.component.is_some() {
+                rule.conditions.component = Some(folders.clone());
+            }
+        }
         for (key, value, own, out) in [
             (
                 "level",
