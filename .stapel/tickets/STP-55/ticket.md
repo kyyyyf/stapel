@@ -70,7 +70,7 @@ Terms:
 - **Indexed**: a changed path the index holds (STP-44); **unknown**: one whose grammar library is missing
   or refused; **not indexed**: the others.
 - **Radius**: the lines of `stapel q impact` on the indexed paths, in its order. **Section order**: its
-  `unit`, `test` and `system` lines, then its `dependent` lines.
+  `unit`, `test` and `system` lines in the order of `stapel q impact`, then its `dependent` lines.
 - **Section**: `- changed: <i> indexed, <k> unknown, <r> removed, <u> not indexed`; `- removed: <path>`
   per removed path in byte order; `- radius unknown for <k> paths: <reason>` when `<k>` > 0; then `- no
   changed path is indexed`, or `- nothing depends on the changed paths`, or `- radius: <d> dependent, <n>
@@ -86,7 +86,7 @@ Terms:
 | AC-4 | WHEN the radius has more lines than `[review] radius_lines` THE block holds the first `radius_lines` lines in section order and the line `- left out: <c> of <m> lines` follows; with `radius_lines = 0` the block is empty and the left-out line says `<m> of <m>`; without the key the limit is 40; when the radius fits there is no left-out line; `radius.md` holds every line each time. | `review_radius::line_limit` |
 | AC-5 | IF `[review] radius_lines` is negative, above 10000 or not a whole number, or `[review]` holds another key THEN every `stapel` command that loads `stapel.toml` exits 1 with `review.radius_lines must be a whole number from 0 to 10000` for each bad value, a string and a float included (or the unknown field error of the config load for another key). | `review_radius::radius_lines_setting` |
 | AC-6 | IF no path of the changed set is indexed and none is unknown THEN the section holds the count line, the removed lines and `- no changed path is indexed`; IF the radius of the indexed paths is empty THEN it holds `- nothing depends on the changed paths` in place of the kind line, the full-list line and the block; in both cases `radius.md` holds that one line and the command exits 0. | `review_radius::no_radius` |
-| AC-7 | IF the grammar library of the language of a changed path is missing or refused (STP-44) THEN the count line counts that path as unknown, the section holds `- radius unknown for <n> paths: <reason>` with the reason line of `stapel q`, the rest of the section is that of the other paths, `stapel review start` prints `stapel: review: radius unknown for <n> paths: <reason>` on stderr, writes `pack.md` and exits 0; IF the index cannot be built at all THEN the section and `radius.md` are the one line `- radius unknown: <reason>` and stderr has `stapel: review: radius unknown: <reason>`; no other `index:` line is printed. | `review_radius::radius_unknown` |
+| AC-7 | IF the grammar library of the language of a changed path is missing or refused (STP-44) THEN the count line counts that path as unknown, the section holds `- radius unknown for <n> paths: <reason>` with the reason line of `stapel q`, the rest of the section is that of the other paths, `stapel review start` prints `stapel: review: radius unknown for <n> paths: <reason>` on stderr, writes `pack.md` and exits 0; IF the index cannot be built at all THEN the section and `radius.md` are the one line `- radius unknown: <reason>` and stderr has `stapel: review: radius unknown: <reason>`; no other `index:` line is printed. | `review_radius::radius_unknown`, `review_radius::unknown_beside_a_radius` |
 | AC-8 | WHEN `stapel review start KEY --round merge` writes the merge pack THE merge pack holds no section `## Blast radius` and the folder holds no `radius.md`; a pack of round 2 holds the section as round 1 does. | `review_radius::merge_pack_unchanged` |
 | AC-9 | WHEN `stapel init` installs the agents THE files `stapel-reviewer.md`, `stapel-external-reviewer.md` and `stapel-drift.md` each hold one line with the words `Blast radius`, `pack.md` and `radius.md` that says the section lists the files and tests the diff reaches and that the full list is in `radius.md`. | `review_radius::agents_read_the_radius` |
 
@@ -111,6 +111,7 @@ a diff with no indexed path. Light tests: `stapel cargo test -j 4 -p stapel-cli 
 | Setting | `radius_lines = -1`, `10001`, `"4"`, `1.5`, and `[review] other = 1`: exit 1 and the message, through `stapel next` | `review_radius::radius_lines_setting` |
 | No radius | a diff of only `.md` and `.txt` files; a diff of a Rust file nothing depends on and no test reaches | `review_radius::no_radius` |
 | Unknown | the grammar library removed from the common folder; a library file of another content (STP-44 refusal): the section line, the stderr line, exit 0, `pack.md` written; a diff of a Rust and a `.txt` file with no library: `- changed: 0 indexed, 1 unknown, 0 removed, 1 not indexed`; a tracked regular file at `.stapel/index`, so the index folder cannot be made: the one line `- radius unknown: <reason>` in the section and in `radius.md`; a first run with a radius and a second run of the same round after the library is removed: `radius.md` holds only the unknown text | `review_radius::radius_unknown` |
+| Unknown beside a radius (XR1-1) | a changed `.rs` file with the rust library removed beside a changed `.ts` file that a `.ts` test imports, with a working typescript library: `- changed: 1 indexed, 1 unknown, 0 removed, 0 not indexed`, the unknown line before the kind line and the block, and `radius.md` that starts with the unknown line and then holds the radius lines | `review_radius::unknown_beside_a_radius` |
 | Merge and round 2 | a merge of a closed ticket's base branch into the ticket branch, `--round merge`: no section, no `radius.md`; round 2 after round 1 findings: the section | `review_radius::merge_pack_unchanged` |
 | Agents | `stapel init` in a fixture, then the three agent files read at run time | `review_radius::agents_read_the_radius` |
 | Old packs | the golden files of round 1 and round 2 with `- changed: 0 indexed, 0 unknown, 0 removed, 2 not indexed` and `- no changed path is indexed` | `review::pack_of_round_one`, `review::pack_of_round_two` |
@@ -171,7 +172,7 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
 ### Shape
 
 - `crates/stapel-cli/src/index.rs`: `impact_answer` splits into a function that gives the radius lines of
-  a set of indexed paths and its printing; a new `pub(crate) fn radius` builds the index once and gives
+  a set of indexed paths and its printing; a new `pub fn radius` builds the index once and gives
   the indexed paths, the not indexed count, the paths of a failed library with the reason, and the lines.
 - `crates/stapel-cli/src/review.rs`: `write_pack` reads the changed set, calls `index::radius`, writes
   `radius.md` and passes the section text to `Pack`.
@@ -228,7 +229,7 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
 | AC-4 | `review_radius::line_limit` |
 | AC-5 | `review_radius::radius_lines_setting` |
 | AC-6 | `review_radius::no_radius` |
-| AC-7 | `review_radius::radius_unknown` |
+| AC-7 | `review_radius::radius_unknown`, `review_radius::unknown_beside_a_radius` |
 | AC-8 | `review_radius::merge_pack_unchanged` |
 | AC-9 | `review_radius::agents_read_the_radius` |
 
@@ -254,6 +255,9 @@ Route: full (tag `interface`), auto.
 6. The merge pack (AC-8; test `review_radius::merge_pack_unchanged`): a coverage test, one commit.
 7. The agents (AC-9; test `review_radius::agents_read_the_radius`): the RED adds the test; the GREEN adds
    the line to `reviewer.md` and `drift.md` and runs `stapel init` in this repository.
+8. Fix step, code review round 1 (XR1-1; test `review_radius::unknown_beside_a_radius`): a coverage
+   test, one commit with a `history:` line: an unknown `.rs` path beside an indexed `.ts` path with a
+   radius, through the typescript library of the dev-dependency.
 
 ## Review
 
@@ -267,7 +271,9 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 2 | 8 | 5 | 0 | patch 15 |
+| code-review | 1 | drift, external, reviewer | 0 | 1 | 9 | 0 | defer 2, no-change 7, patch 1 |
 | dependency | STP-54:7ea5725d:73503125 | depends | 0 | 0 | 1 | 0 | no-change 1 |
+| dependency | STP-54:7ea5725d:a057ae9e | depends | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs:
 
