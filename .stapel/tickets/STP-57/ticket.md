@@ -374,7 +374,7 @@ Findings:
 | spec-review | 2 | reviewer | 0 | 6 | 5 | 0 | defer 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 4 | 11 | 0 | open 4, patch 11 |
 | code-review | 2 | external, reviewer | 1 | 2 | 6 | 0 | open 3, patch 6 |
-| code-review | merge:7cc1277c | external, reviewer | 0 | 1 | 7 | 0 | open 6, patch 2 |
+| code-review | merge:7cc1277c | external, reviewer | 0 | 1 | 7 | 0 | defer 1, open 5, patch 2 |
 | dependency | STP-55:ddc688b3:317ff50a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
 Check runs:
