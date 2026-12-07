@@ -51,7 +51,7 @@ fn places_of(top: &Path, paths: &[String]) -> Result<Vec<String>, Fail> {
 }
 
 /// The block text: the lines from the begin marker to the end marker.
-fn block_of(top: &Path, places: &[String], limit: usize) -> String {
+fn block_of(top: &Path, places: &[String], limit: usize, loud: bool) -> String {
     let new = places.iter().filter(|p| !top.join(p).exists()).count();
     let existing_paths: Vec<String> = places
         .iter()
@@ -73,16 +73,20 @@ fn block_of(top: &Path, places: &[String], limit: usize) -> String {
     let plain = |reason: &str| reason.replace('\n', "; ");
     if let Some(reason) = &radius.unavailable {
         let reason = plain(reason);
-        warn!("stapel: places: radius unknown: {reason}");
+        if loud {
+            warn!("stapel: places: radius unknown: {reason}");
+        }
         text.push_str(&format!("- radius unknown: {reason}\n{END}\n"));
         return text;
     }
     if let Some(reason) = &radius.reason {
         let reason = plain(reason);
-        warn!(
-            "stapel: places: radius unknown for {} paths: {reason}",
-            radius.unknown
-        );
+        if loud {
+            warn!(
+                "stapel: places: radius unknown for {} paths: {reason}",
+                radius.unknown
+            );
+        }
         text.push_str(&format!(
             "- radius unknown for {} paths: {reason}\n",
             radius.unknown
@@ -113,6 +117,47 @@ fn block_of(top: &Path, places: &[String], limit: usize) -> String {
     text
 }
 
+/// The warning `stapel lint` prints for the block of `text`: none when the ticket has no block or the block
+/// equals a new computation of its places; the stale warning when it differs; the unreadable warning when
+/// its markers are broken or it holds no place line.
+pub fn lint_warning(top: &Path, radius_lines: usize, text: &str) -> Option<String> {
+    if !text.contains(BEGIN) && !text.contains(END) {
+        return None;
+    }
+    let unreadable = |cause: &str| {
+        Some(format!(
+            "stapel: lint: the places block cannot be read: {cause}"
+        ))
+    };
+    if let Err(cause) = crate::places_block::check_markers(text) {
+        return unreadable(&cause);
+    }
+    let from = text.find(BEGIN)?;
+    let to = text.find(END)? + END.len();
+    let after = &text[to..];
+    let to = to + after.find('\n').map_or(after.len(), |i| i + 1);
+    let block = &text[from..to];
+    let places: Vec<String> = block
+        .lines()
+        .filter_map(|l| {
+            l.strip_prefix("- place: ")
+                .or_else(|| l.strip_prefix("- new: "))
+        })
+        .map(str::to_string)
+        .collect();
+    if places.is_empty() {
+        return unreadable("it holds no place line");
+    }
+    if block_of(top, &places, radius_lines, false) == block {
+        None
+    } else {
+        Some(
+            "stapel: lint: the places block differs from the index; run stapel places again"
+                .to_string(),
+        )
+    }
+}
+
 pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     let (root, config) = repo::open().map_err(Fail::failed)?;
     let ticket = resolve(&root, Some(key)).map_err(Fail::refused)?;
@@ -138,7 +183,7 @@ pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     }
     crate::places_block::check_markers(&text).map_err(Fail::refused)?;
     let places = places_of(&root, paths)?;
-    let block = block_of(&root, &places, config.radius_lines());
+    let block = block_of(&root, &places, config.radius_lines(), true);
     let Some(new_text) = place(&text, &block) else {
         return Err(Fail::refused(format!("ticket {} has no Frame", ticket.key)));
     };
