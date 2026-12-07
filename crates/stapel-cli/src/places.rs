@@ -23,9 +23,26 @@ fn places_of(top: &Path, paths: &[String]) -> Result<Vec<String>, Fail> {
     };
     let mut places: Vec<String> = Vec::new();
     for path in paths {
+        if path.chars().any(char::is_control) {
+            return Err(Fail::refused(format!(
+                "path {path:?} holds a control character"
+            )));
+        }
+        if path.starts_with('/') {
+            return Err(Fail::refused(format!("path {path} is absolute")));
+        }
+        if path.split('/').any(|p| p == "..") {
+            return Err(Fail::refused(format!("path {path} has a '..' part")));
+        }
+        if path.split('/').all(|p| p.is_empty() || p == ".") {
+            return Err(Fail::refused(format!("path {path:?} is '.' or empty")));
+        }
         let mut parts = base.clone();
         parts.extend(path.split('/').filter(|p| !p.is_empty() && *p != ".").map(str::to_string));
         let place = parts.join("/");
+        if top.join(&place).is_dir() {
+            return Err(Fail::refused(format!("path {path} names a folder")));
+        }
         if !places.contains(&place) {
             places.push(place);
         }
@@ -99,6 +116,7 @@ fn block_of(top: &Path, places: &[String], limit: usize) -> String {
 pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     let (root, config) = repo::open().map_err(Fail::failed)?;
     let ticket = resolve(&root, Some(key)).map_err(Fail::refused)?;
+    stapel_core::tickets::match_branch(&root, Some(key)).map_err(Fail::refused)?;
     match &ticket.status {
         Status::Open(_) => {}
         Status::Closed(_) => {
@@ -115,6 +133,10 @@ pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     let file = ticket.dir.join("ticket.md");
     let text = std::fs::read_to_string(&file)
         .map_err(|e| Fail::failed(format!("cannot read {}: {e}", file.display())))?;
+    if crate::places_block::frame_range(&text).is_none() {
+        return Err(Fail::refused(format!("ticket {} has no Frame", ticket.key)));
+    }
+    crate::places_block::check_markers(&text).map_err(Fail::refused)?;
     let places = places_of(&root, paths)?;
     let block = block_of(&root, &places, config.radius_lines());
     let Some(new_text) = place(&text, &block) else {

@@ -43,6 +43,41 @@ pub fn frame_range(text: &str) -> Option<(usize, usize)> {
     start.map(|from| (from, text.len()))
 }
 
+/// Whether the markers of `text` are sound: none, or one begin line then one end line, both in the Frame.
+/// A marker is a whole line. Returns the cause when they are broken.
+pub fn check_markers(text: &str) -> Result<(), String> {
+    let frame = frame_range(text);
+    let mut begins: Vec<usize> = Vec::new();
+    let mut ends: Vec<usize> = Vec::new();
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if bare == BEGIN {
+            begins.push(offset);
+        } else if bare == END {
+            ends.push(offset);
+        }
+        offset += line.len();
+    }
+    if begins.is_empty() && ends.is_empty() {
+        return Ok(());
+    }
+    let broken = |why: &str| Err(format!("the places markers are broken: {why}"));
+    if begins.len() > 1 || ends.len() > 1 {
+        return broken("more than one block");
+    }
+    let (Some(b), Some(e)) = (begins.first(), ends.first()) else {
+        return broken("a lone marker");
+    };
+    if e < b {
+        return broken("the end marker comes first");
+    }
+    match frame {
+        Some((from, to)) if *b >= from && *e < to => Ok(()),
+        _ => broken("the block is outside the Frame"),
+    }
+}
+
 /// `text` with `block` (the lines from the begin marker to the end marker, each with its newline) put after
 /// the last non-empty line of the Frame, with one empty line before it and one after it. The text outside
 /// the block does not change. A ticket with no Frame gives none.
