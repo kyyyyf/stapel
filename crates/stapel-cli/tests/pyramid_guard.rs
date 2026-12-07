@@ -604,6 +604,37 @@ fn baseline_commit_keeps_check() {
     assert!(now.contains("check: stale"), "{now}");
 }
 
+// AC-9 (fix XR1-4, CR1-2, DR-1): a pass within the tolerance writes no baseline; a later commit of only
+// the baseline, set to the record's counts, makes the check stale.
+#[test]
+fn baseline_commit_needs_write() {
+    let f = fixture("[pyramid.target]\nunit = [50, 100]\n", Some((10, 10)), 9, 11, false);
+    let dir = f.repo.path();
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    let before = read(dir, "guards/pyramid.toml");
+    assert!(before.contains("unit = 10"), "{before}");
+    let counts = last_record(dir)["pyramid"]["counts"].clone();
+    assert_eq!(counts["unit"], 9, "{counts}");
+    assert_eq!(counts["system"], 11, "{counts}");
+    // The run wrote nothing; the baseline set to its counts, committed alone, is a change.
+    write(
+        dir,
+        "guards/pyramid.toml",
+        &before
+            .replace("unit = 10", "unit = 9")
+            .replace("system = 10", "system = 11"),
+    );
+    commit(dir, "ABC-1: the loosened baseline");
+    let out = stapel(dir)
+        .arg("status")
+        .env("HOME", &f.home)
+        .output()
+        .unwrap();
+    let now = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(now.contains("check: stale"), "{now}");
+}
+
 // AC-3, AC-8 (fix XR1-1): the `pyramid:` lines are on stdout and none is on stderr; the AC-7 warning is on
 // stderr only.
 #[test]
