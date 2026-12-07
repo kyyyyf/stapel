@@ -72,6 +72,7 @@ pub(crate) fn unnamed(lines: &[String], names: &BTreeSet<String>) -> (Vec<String
 /// when some line is unnamed.
 pub(crate) fn texts(
     relative: &str,
+    limit: usize,
     lines: &[String],
     names: &BTreeSet<String>,
 ) -> Option<(String, Option<String>)> {
@@ -88,11 +89,18 @@ pub(crate) fn texts(
         return Some((section, None));
     }
     section.push_str(&format!("- full list: {relative}/unnamed.md\n\n```\n"));
-    for line in &unnamed {
+    for line in unnamed.iter().take(limit) {
         section.push_str(line);
         section.push('\n');
     }
     section.push_str("```\n");
+    if unnamed.len() > limit {
+        section.push_str(&format!(
+            "- left out: {} of {} lines\n",
+            unnamed.len() - limit,
+            unnamed.len()
+        ));
+    }
     let file = format!("{count}{}", unnamed.iter().map(|l| format!("{l}\n")).collect::<String>());
     Some((section, Some(file)))
 }

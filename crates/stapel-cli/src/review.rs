@@ -308,7 +308,7 @@ fn radius_texts(
         }
     }
     let mut unnamed_file = None;
-    if let Some((lines, file)) = crate::unnamed::texts(relative, &radius.lines, names) {
+    if let Some((lines, file)) = crate::unnamed::texts(relative, limit, &radius.lines, names) {
         section.push_str(&lines);
         unnamed_file = file;
     }
