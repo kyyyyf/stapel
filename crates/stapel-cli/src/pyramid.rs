@@ -914,6 +914,17 @@ fn distance_of(count: i128, sum: i128, low: i64, high: i64) -> (i128, i128) {
     (below.max(above).max(0), sum)
 }
 
+/// A warning line on stderr for each level whose share is outside its range (AC-7).
+fn warn_outside(ranges: &[(String, i64, i64)], counts: &[i128]) {
+    let sum: i128 = counts.iter().sum();
+    for (at, (level, low, high)) in ranges.iter().enumerate() {
+        if distance_of(counts[at], sum, *low, *high).0 > 0 {
+            let share = counts[at] as f64 * 100.0 / sum as f64;
+            warn!("warning: pyramid: {level} share {share:.1} outside {low}-{high}");
+        }
+    }
+}
+
 fn shown_distance(d: (i128, i128)) -> String {
     format!("{:.1}", d.0 as f64 / d.1 as f64)
 }
@@ -1037,6 +1048,7 @@ pub fn guard(
             },
             None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
         }
+        warn_outside(&ranges, &counts);
         return (
             true,
             serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": []}),
@@ -1072,6 +1084,7 @@ pub fn guard(
         }
     }
     if worse.is_empty() {
+        warn_outside(&ranges, &counts);
         if grew || !shrank {
             say!("pyramid: pass");
         } else {
