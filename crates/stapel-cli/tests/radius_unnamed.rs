@@ -1386,3 +1386,115 @@ fn agents_read_unnamed() {
         assert!(!line.contains("Blast radius"), "{name}: {line}");
     }
 }
+
+#[test]
+fn unit_segment_next_to_name() {
+    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
+    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The unit lines of the text of `unnamed.md` of round 1 (empty when there is none), for a ticket
+    /// whose Plan names `name` in its test list. `src/c.rs` and `src/pkg.rs` have inline test modules
+    /// and use `src/a.rs`; the diff changes `src/a.rs`.
+    fn run(name: &str) -> Vec<String> {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "src/lib.rs", "pub mod a;\npub mod c;\npub mod pkg;\n");
+        write(dir, "src/a.rs", "pub fn f() {}\n");
+        let inline = "use crate::a;\n#[cfg(test)]\nmod tests {}\n";
+        write(dir, "src/c.rs", inline);
+        write(dir, "src/pkg.rs", inline);
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(
+            &wt,
+            "ABC-1",
+            "Spec",
+            "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | first criterion | `plain` |\n\n**Guarantees**\n\n- A widget stays whole.",
+        );
+        set_section(
+            &wt,
+            "ABC-1",
+            "Plan",
+            &format!("1. The first step (AC-1; test `{name}`): the change."),
+        );
+        write(&wt, "src/a.rs", "pub fn f() {}\npub fn g() {}\n");
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        stapel(&wt)
+            .args(["review", "start", "ABC-1", "--round", "1"])
+            .env("HOME", &home)
+            .assert()
+            .code(0);
+        std::fs::read_to_string(wt.join(".stapel/scratch/review/ABC-1-r1/unnamed.md"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.starts_with("unit "))
+            .map(str::to_string)
+            .collect()
+    }
+
+    // A segment before the one next to the test name does not name the file.
+    assert_eq!(
+        run("c::other::inline"),
+        vec!["unit src/c.rs:3".to_string(), "unit src/pkg.rs:3".to_string()]
+    );
+    // `pkg::c::inline` names `src/c.rs` by `c`, not `src/pkg.rs` by `pkg`.
+    assert_eq!(run("pkg::c::inline"), vec!["unit src/pkg.rs:3".to_string()]);
+}
