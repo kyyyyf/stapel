@@ -1,0 +1,186 @@
+//! STP-60: `stapel places KEY PATH...` writes the places block into the Frame.
+//! The library comes from the dev-dependency `stapel-grammar-rust`; a fake `cargo` on `PATH` copies it where
+//! `stapel grammar build` looks, so no test runs a nested cargo build (STP-4).
+
+mod common;
+
+use common::{git_in, set_section, stapel, stapel_repo};
+use std::path::{Path, PathBuf};
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+/// target folder of the build; returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
+         cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
+         exit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+const SPEC: &str = "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+| AC-1 | first criterion | `t::a` |\n\n**Guarantees**\n\n- A widget stays whole.";
+
+const FRAME: &str = "### Frame\n\n\
+    **Problem.** The thing.\n\n\
+    **Promise.** One item.\n\n\
+    ### Decisions\n\n\
+    - after the Frame.";
+
+/// The fixture: a repository with a Rust package (`tests/t.rs` reaches `src/b.rs`; `src/a.rs` uses it and is
+/// committed in the base only when `a_in_base`), the grammar library built in its common folder, and the
+/// linked worktree of ticket ABC-1 made by `stapel new`, with a Spec and a Frame, committed.
+struct Fixture {
+    _repo: tempfile::TempDir,
+    _scratch: tempfile::TempDir,
+    wt: PathBuf,
+    home: PathBuf,
+}
+
+impl Fixture {
+    fn new(a_in_base: bool) -> Fixture {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "src/lib.rs", "pub mod a;\npub mod b;\n");
+        if a_in_base {
+            write(dir, "src/a.rs", "use crate::b;\n");
+        }
+        write(dir, "src/b.rs", "pub fn f() {}\n");
+        write(dir, "tests/t.rs", "use demo::b::f;\n");
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(&wt, "ABC-1", "Spec", SPEC);
+        set_section(&wt, "ABC-1", "Description", FRAME);
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1: ticket"]);
+        Fixture {
+            _repo: repo,
+            _scratch: scratch,
+            wt,
+            home,
+        }
+    }
+
+    fn ticket(&self) -> String {
+        std::fs::read_to_string(self.wt.join(".stapel/tickets/ABC-1/ticket.md")).unwrap()
+    }
+}
+
+fn golden() -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/places_block.md"))
+        .unwrap()
+}
+
+#[test]
+fn writes_block() {
+    // `src/a.rs` is a new file that the commit does not hold.
+    let fx = Fixture::new(false);
+    write(&fx.wt, "src/a.rs", "use crate::b;\n");
+    let before = fx.ticket();
+    let out = stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    assert_eq!(
+        stdout,
+        "places: 1 places written to .stapel/tickets/ABC-1/ticket.md\n"
+    );
+    let anchor = "**Promise.** One item.\n\n### Decisions\n";
+    assert!(before.contains(anchor), "{before}");
+    let expected = before.replacen(
+        anchor,
+        &format!("**Promise.** One item.\n\n{}\n### Decisions\n", golden()),
+        1,
+    );
+    assert_eq!(fx.ticket(), expected);
+}
+
+#[test]
+fn same_as_pack() {
+    let fx = Fixture::new(true);
+    write(&fx.wt, "src/b.rs", "pub fn f() {}\npub fn g() {}\n");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+    stapel(&fx.wt)
+        .args(["review", "start", "ABC-1", "--round", "1"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    let pack = std::fs::read_to_string(
+        fx.wt.join(".stapel/scratch/review/ABC-1-r1/pack.md"),
+    )
+    .unwrap();
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    let ticket = fx.ticket();
+
+    // The block: from the `- radius:` line to the line before the end marker.
+    let from = ticket.find("- radius:").expect("no radius line in the block");
+    let to = ticket.find("<!-- stapel:places:end -->").expect("no end marker");
+    let block = &ticket[from..to];
+
+    // The pack: from the `- radius:` line to the closing fence, without the `- full list:` line.
+    let from = pack.find("- radius:").expect("no radius line in the pack");
+    let open = from + pack[from..].find("```\n").expect("no fence");
+    let close = open + 4 + pack[open + 4..].find("```\n").expect("fence not closed") + 4;
+    let section: String = pack[from..close]
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("- full list:"))
+        .collect();
+    assert_eq!(block, section);
+}
