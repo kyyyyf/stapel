@@ -96,7 +96,12 @@ Light tests: the test target `ticket_drift` of `stapel-cli` through `stapel carg
 
 ### Decisions (as built)
 
-None yet.
+- 2026-12-07, agent (step 1): the earlier tickets STP-1, STP-2 and STP-3 (`EARLIER_TICKETS`, which keep
+  their shape) still name tests in any cell for the rule "a test no ticket names"; the Proof table of
+  STP-2 has a result column after its tests. The other rules read the last cell for them too.
+- 2026-12-07, agent (step 1): the Test plan row "Integration" of STP-4 named
+  `hook::denies_machine_file_writes_even_with_build` only in its Cases cell; the name is added to its
+  Test cell. The meaning of the row does not change.
 
 ## Proof
 
