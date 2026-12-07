@@ -2291,10 +2291,11 @@ impl Runner<'_> {
         }
         let path = format!("{}/pyramid.toml", dir.strip_suffix('/').unwrap_or(dir));
         // `cat-file blob` refuses a folder, which counts as no baseline.
-        let baseline = git_text(self.root, &["cat-file", "blob", &format!("{}:{path}", self.head)])
-            .ok()
-            .map(|text| (path, text));
-        crate::pyramid::guard(&self.wt.path, baseline)
+        let baseline = git_text(self.root, &["cat-file", "blob", &format!("{}:{path}", self.head)]).ok();
+        let at_head = git_text(self.root, &["rev-parse", "HEAD"])
+            .is_ok_and(|h| h.trim() == self.head);
+        let target = self.root.join(&path);
+        crate::pyramid::guard(&self.wt.path, &path, baseline, at_head.then_some(target.as_path()))
     }
 
     /// Runs the guards in order with `sh -c` in the check copy, each after its tracked files were set

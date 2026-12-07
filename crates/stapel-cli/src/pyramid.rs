@@ -948,7 +948,9 @@ fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, Str
 /// passes and the record field `pyramid`.
 pub fn guard(
     copy: &std::path::Path,
-    baseline: Option<(String, String)>,
+    path: &str,
+    baseline: Option<String>,
+    write: Option<&std::path::Path>,
 ) -> (bool, serde_json::Value) {
     let error = |why: String| {
         say!("pyramid: fail: {why}");
@@ -997,9 +999,32 @@ pub fn guard(
         .flatten()
         .and_then(|t| t.get("pyramid")?.get("tolerance")?.as_integer())
         .unwrap_or(5);
-    let Some((path, text)) = baseline else {
-        // No baseline: the pass of AC-5; the write comes with its own step.
-        say!("pyramid: pass");
+    let Some(text) = baseline else {
+        // No baseline: the pass of AC-5, with the first baseline written when the tree is at HEAD.
+        let mut file = String::from("[levels]\n");
+        for (level, count) in kinds.levels.iter().zip(&counts) {
+            file.push_str(&format!("{level} = {count}\n"));
+        }
+        match write {
+            Some(target) => {
+                let linked = std::fs::symlink_metadata(target)
+                    .map(|m| m.file_type().is_symlink())
+                    .unwrap_or(false);
+                if linked {
+                    say!("pyramid: pass; baseline not written: a symlink");
+                } else {
+                    let made = target
+                        .parent()
+                        .map_or(Ok(()), std::fs::create_dir_all)
+                        .and_then(|()| std::fs::write(target, file));
+                    match made {
+                        Ok(()) => say!("pyramid: pass, baseline written to {path}; commit it"),
+                        Err(e) => say!("pyramid: pass; baseline not written: {e}"),
+                    }
+                }
+            }
+            None => say!("pyramid: pass; baseline not written: checked commit is not HEAD"),
+        }
         return (
             true,
             serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": []}),
