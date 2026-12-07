@@ -1109,6 +1109,25 @@ pub fn guard(
         }
     };
     let (sum_now, sum_then): (i128, i128) = (counts.iter().sum(), before.iter().sum());
+    if sum_then == 0 {
+        // A baseline of no tests with a level is no baseline (AC-18): the pass of AC-5.
+        let mut file = String::from("[levels]\n");
+        for (level, count) in kinds.levels.iter().zip(&counts) {
+            file.push_str(&format!("{level} = {count}\n"));
+        }
+        match write {
+            Some(target) => match store(target, &file) {
+                Ok(()) => say!("pyramid: pass, baseline written to {path}; commit it"),
+                Err(e) => say!("pyramid: pass; baseline not written: {e}"),
+            },
+            None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
+        }
+        warn_outside(&ranges, &counts);
+        return (
+            true,
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": []}),
+        );
+    }
     let mut worse: Vec<String> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
     let (mut grew, mut shrank) = (false, false);
