@@ -1,0 +1,1 @@
+{"id":"DEP-1","ticket":"STP-56","stage":"dependency","round":"STP-55:d6bf91fe:328b9add","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}

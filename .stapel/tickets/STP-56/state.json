@@ -34,7 +34,6 @@
       "depends_on": {
         "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
       },
-      "text": "### Facts\n\n- F-1: `crates/stapel-core/src/rust_tests.rs` `scan` finds tests for `test_functions`, `helper_text`,\n  `with_tests_from` (`modules = false`) and for `test_details` (`modules = true`); it enters an inline\n  `mod` only with `top`, which is false inside `proptest!`.\n- F-2: `close_angle` counts every `>` token, so the `>` of `->` closes a turbofish early.\n- F-3: the lexer reads `b'\"'` as the word `b` and the char literal `'\"'`, which `test_details` already\n  keeps out of the strings; AC-1 is a coverage test.\n- F-4: `crates/stapel-cli/src/index.rs` `compiled_tests` gives `src` to every file of a library or binary\n  module tree; its doc still says that any grammar library refuses.\n\n### Shape\n\n- `crates/stapel-core/src/rust_tests.rs`: with `modules` the attribute check of `scan` also takes a path\n  ending in `test`; the `mod` branch also holds inside `proptest!`; `close_angle` skips a `>` right after\n  `-`; the module doc says what a test is and what each function reads.\n- `crates/stapel-cli/src/index.rs`: the doc of `compiled_tests` names only the `rust` library and the term\n  place `src`.",
       "via": "grant"
     },
     {
@@ -47,7 +46,6 @@
         "design": "sha256:b92889a0fca082f80ce535b4634339309c23904e2c8cfaf59732680a3d0bf452",
         "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
       },
-      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `rust_tests::byte_chars_are_no_strings` |\n| AC-2 | `rust_tests::arrow_in_turbofish` |\n| AC-3 | `rust_tests::modules_in_proptest` |\n| AC-4 | `rust_tests::path_test_attributes`, `pyramid::tests_found` |\n| AC-5 | `pyramid::path_module_outside_src` |\n| AC-6 | `pyramid::binary_mention_false` |\n| AC-7 | `pyramid::shared_module_byte_order` |\n| AC-8 | `pyramid::plural_skip_warning` |\n| AC-9 | `rust_tests::details_of_a_test` |",
       "via": "grant"
     },
     {
@@ -58,6 +56,43 @@
       "normal_form": 1,
       "depends_on": {
         "design": "sha256:b92889a0fca082f80ce535b4634339309c23904e2c8cfaf59732680a3d0bf452",
+        "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-07T05:24:33Z",
+      "hash": "sha256:399396f39a8d1d3d23d49b1cd5939f9a9934572dd297501b5b83a04a1b681f3e",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
+      },
+      "text": "### Facts\n\n- F-1: `crates/stapel-core/src/rust_tests.rs` `scan` finds tests for `test_functions`, `helper_text`,\n  `with_tests_from` (`modules = false`) and for `test_details` (`modules = true`); it enters an inline\n  `mod` only with `top`, which is false inside `proptest!`.\n- F-2: `close_angle` counts every `>` token, so the `>` of `->` closes a turbofish early.\n- F-3: the lexer reads `b'\"'` as the word `b` and the char literal `'\"'`, which `test_details` already\n  keeps out of the strings; AC-1 is a coverage test.\n- F-4: `crates/stapel-cli/src/index.rs` `compiled_tests` gives `src` to every file of a library or binary\n  module tree; its doc still says that any grammar library refuses.\n\n### Shape\n\n- `crates/stapel-core/src/rust_tests.rs`: with `modules` the attribute check of `scan` also takes a path\n  ending in `test`; the `mod` branch also holds inside `proptest!`; `close_angle` skips a `>` right after\n  `-`; the module doc says what a test is and what each function reads.\n- `crates/stapel-cli/src/index.rs`: the doc of `compiled_tests` names only the `rust` library and the term\n  place `src`.\n\n### Decisions (as built)\n\n- 2026-12-06, agent (step 2): a Rust keyword before `(` is no call (`KEYWORDS` of `rust_tests.rs`: `fn`,\n  `if`, `while`, `match`, `return`, `in`, `for`, `let`, `as`, `mut`, `ref`, `move`, `impl`, `dyn`,\n  `where`, `else`), since the RED of AC-2 showed `fn` of `fn() -> u8` as a call. The `>` of `->` closes no\n  angle only when `-` stands right before it.\n- 2026-12-06, agent (step 2): inside `proptest!` the scan for the pyramid also enters a nested\n  `proptest!`; the step tests of `stapel check` stay as they were.\n- 2026-12-06, agent (steps 1 and 4): the coverage commits carry a `history:` line, since they add tests to\n  the test files of steps 2 and 3.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-07T05:24:33Z",
+      "hash": "sha256:0a4b1a39dd1ed2ca76bb72de1d7ce065f23e2e3bb1dacbf2be45f17408608c16",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:399396f39a8d1d3d23d49b1cd5939f9a9934572dd297501b5b83a04a1b681f3e",
+        "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `rust_tests::byte_chars_are_no_strings` |\n| AC-2 | `rust_tests::arrow_in_turbofish` |\n| AC-3 | `rust_tests::modules_in_proptest` |\n| AC-4 | `rust_tests::path_test_attributes`, `pyramid::tests_found` |\n| AC-5 | `pyramid::path_module_outside_src` |\n| AC-6 | `pyramid::binary_mention_false` |\n| AC-7 | `pyramid::shared_module_byte_order` |\n| AC-8 | `pyramid::plural_skip_warning` |\n| AC-9 | `rust_tests::details_of_a_test` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-07T05:24:33Z",
+      "hash": "sha256:6eef5b6639185153ed52496d4acae6d3b55bd3b33da969875d64379d16ac6ede",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:399396f39a8d1d3d23d49b1cd5939f9a9934572dd297501b5b83a04a1b681f3e",
         "spec": "sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7"
       },
       "text": "Route: light (about 40 source lines, no risk tags), auto.\n\n1. Coverage of the parse (AC-1, AC-9; tests `rust_tests::byte_chars_are_no_strings`,\n   `rust_tests::details_of_a_test`): one coverage commit, since the code already does it.\n2. Turbofish and proptest modules (AC-2, AC-3; tests `rust_tests::arrow_in_turbofish`,\n   `rust_tests::modules_in_proptest`): the RED adds the tests; the GREEN changes `close_angle` and the\n   `mod` branch of `scan`.\n3. Path attributes (AC-4; tests `rust_tests::path_test_attributes`, `pyramid::tests_found`): the RED adds\n   the test and changes the STP-51 case of `pyramid::tests_found`; the GREEN takes the attributes with\n   `modules` and corrects the docs of `rust_tests.rs` and `compiled_tests` (promise item 7).\n4. Coverage of the pyramid (AC-5 to AC-8; tests `pyramid::path_module_outside_src`,\n   `pyramid::binary_mention_false`, `pyramid::shared_module_byte_order`, `pyramid::plural_skip_warning`):\n   one coverage commit.",
