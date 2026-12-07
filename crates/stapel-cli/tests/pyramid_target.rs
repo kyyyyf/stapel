@@ -300,6 +300,40 @@ fn target_needs_check() {
     assert_refused(&out, "pyramid.target", "a target needs [check]", "pyramid");
 }
 
+// AC-2 (fix XMG-4): `[pyramid] target = 5` is refused with exit 2 and the reason `is not a table`.
+#[test]
+fn target_not_a_table() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let original = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    let extra = format!("{GUARDS}\n[pyramid]\ntarget = 5\n");
+    std::fs::write(dir.join(".stapel/stapel.toml"), format!("{original}{extra}")).unwrap();
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    assert_refused(&out, "pyramid.target", "is not a table", "pyramid");
+    for level in ["steps", "head", "full"] {
+        let out = stapel(dir)
+            .args(["check", "--level", level])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        assert_refused(
+            &out,
+            "pyramid.target",
+            "is not a table",
+            &format!("check --level {level}"),
+        );
+    }
+}
+
 // AC-2 (fix CMG-3, XMG-2): `stapel check` refuses the target before another fault of the same file.
 #[test]
 fn check_target_before_config() {
