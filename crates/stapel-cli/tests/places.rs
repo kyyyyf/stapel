@@ -697,6 +697,38 @@ fn brief_leaves_block_out() {
 }
 
 #[test]
+fn brief_broken_markers() {
+    let fx = Fixture::new(false);
+    set_section(&fx.wt, "ABC-1", "Plan", "Route: full, auto.\n\n1. One. Names AC-1.");
+    let begin = "<!-- stapel:places:begin -->";
+    let end = "<!-- stapel:places:end -->";
+    let cases: [(&str, String); 3] = [
+        ("lone begin", format!("{begin}\n- place: src/b.rs")),
+        ("end first", format!("{end}\n- place: src/b.rs\n{begin}")),
+        ("indented", format!("  {begin}\n- place: src/b.rs\n  {end}")),
+    ];
+    for (name, block) in cases {
+        let description = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n{block}\n\n**Promise.** One item.\n\n### Decisions\n\n- after the Frame."
+        );
+        set_section(&fx.wt, "ABC-1", "Description", &description);
+        let out = stapel(&fx.wt)
+            .args(["brief", "ABC-1", "1"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let brief = String::from_utf8(out).unwrap();
+        for line in block.lines() {
+            assert!(brief.lines().any(|l| l == line), "{name}: missing {line:?}\n{brief}");
+        }
+        assert!(brief.contains("**Promise.** One item."), "{name}: {brief}");
+    }
+}
+
+#[test]
 fn skill_names_places() {
     let repo = common::git_repo();
     let dir = repo.path();
