@@ -891,6 +891,161 @@ pub fn refuse_bad_target(top: &std::path::Path) -> Result<(), Fail> {
     read_target(top, &kinds).map(|_| ())
 }
 
+/// Whether the project names a target, so that `stapel check` has a pyramid guard; false for a project with
+/// no valid target (the refusals come before).
+pub fn has_target(top: &std::path::Path) -> bool {
+    let Ok(junit) = runner_of(top).map(|r| r == "junit") else {
+        return false;
+    };
+    test_kinds::load(top, if junit { "junit" } else { "cargo" })
+        .ok()
+        .and_then(|kinds| read_target(top, &kinds).ok())
+        .is_some_and(|target| target.is_some())
+}
+
+/// The distance of a level with `count` tests of `sum` from its range, in points, as a fraction
+/// `(numerator, denominator)` so that comparisons are exact.
+fn distance_of(count: i128, sum: i128, low: i64, high: i64) -> (i128, i128) {
+    if sum == 0 {
+        return (0, 1);
+    }
+    let below = i128::from(low) * sum - 100 * count;
+    let above = 100 * count - i128::from(high) * sum;
+    (below.max(above).max(0), sum)
+}
+
+fn shown_distance(d: (i128, i128)) -> String {
+    format!("{:.1}", d.0 as f64 / d.1 as f64)
+}
+
+/// The counts of the baseline file text: one count for each level of `kinds`, an absent level 0.
+fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, String> {
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        e.message().to_string()
+    })?;
+    let levels = match table.get("levels") {
+        None => return Ok(vec![0; kinds.levels.len()]),
+        Some(v) => v.as_table().ok_or("levels is not a table")?,
+    };
+    if let Some(name) = levels.keys().find(|k| !kinds.levels.contains(k)) {
+        return Err(format!("{name} is no level"));
+    }
+    kinds
+        .levels
+        .iter()
+        .map(|level| match levels.get(level) {
+            None => Ok(0),
+            Some(v) => match v.as_integer() {
+                Some(n) if n >= 0 => Ok(i128::from(n)),
+                _ => Err(format!("{level} is not a whole number of 0 or more")),
+            },
+        })
+        .collect()
+}
+
+/// The pyramid guard of `stapel check` (STP-57): counts the tests of the check copy at `copy`, compares
+/// them with the baseline text of HEAD (none: no baseline) and prints its lines. Returns whether the guard
+/// passes and the record field `pyramid`.
+pub fn guard(
+    copy: &std::path::Path,
+    baseline: Option<(String, String)>,
+) -> (bool, serde_json::Value) {
+    let error = |why: String| {
+        say!("pyramid: fail: {why}");
+        (false, serde_json::json!({"outcome": "error", "worse": []}))
+    };
+    let junit = match runner_of(copy) {
+        Ok(r) => r == "junit",
+        Err(e) => return error(e.message),
+    };
+    let kinds = match test_kinds::load(copy, if junit { "junit" } else { "cargo" }) {
+        Ok(k) => k,
+        Err(e) => return error(e.message),
+    };
+    let ranges = match read_target(copy, &kinds) {
+        Ok(Some(r)) => r,
+        Ok(None) => return (true, serde_json::json!({"outcome": "pass", "worse": []})),
+        Err(e) => return error(e.message),
+    };
+    let counted = if junit {
+        crate::index::junit_tests(copy)
+            .and_then(|(found, _)| with_report(copy, found))
+            .map(|(tests, _)| tests)
+    } else {
+        crate::index::compiled_tests(copy).map(|(found, _)| found)
+    };
+    let tests = match counted {
+        Ok(t) => t,
+        Err(e) => return error(e.message),
+    };
+    let counts: Vec<i128> = kinds
+        .levels
+        .iter()
+        .map(|level| {
+            tests
+                .iter()
+                .filter(|t| level_for(&kinds, t) == Some(level.as_str()))
+                .count() as i128
+        })
+        .collect();
+    let mut counts_json = serde_json::Map::new();
+    for (level, count) in kinds.levels.iter().zip(&counts) {
+        counts_json.insert(level.clone(), serde_json::json!(*count as u64));
+    }
+    let tolerance = test_kinds::project_table(copy)
+        .ok()
+        .flatten()
+        .and_then(|t| t.get("pyramid")?.get("tolerance")?.as_integer())
+        .unwrap_or(5);
+    let Some((path, text)) = baseline else {
+        // No baseline: the pass of AC-5; the write comes with its own step.
+        say!("pyramid: pass");
+        return (
+            true,
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": []}),
+        );
+    };
+    let before = match read_baseline(&text, &kinds) {
+        Ok(b) => b,
+        Err(reason) => {
+            say!("pyramid: fail: bad baseline {path}: {reason}");
+            return (
+                false,
+                serde_json::json!({"outcome": "bad-baseline", "worse": []}),
+            );
+        }
+    };
+    let (sum_now, sum_then): (i128, i128) = (counts.iter().sum(), before.iter().sum());
+    let mut worse: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    for (at, (level, low, high)) in ranges.iter().enumerate() {
+        let now = distance_of(counts[at], sum_now, *low, *high);
+        let then = distance_of(before[at], sum_then, *low, *high);
+        // now > then + tolerance, with the fractions made equal.
+        if now.0 * then.1 > then.0 * now.1 + i128::from(tolerance) * now.1 * then.1 {
+            worse.push(level.clone());
+            lines.push(format!(
+                "pyramid: {level} distance {} baseline {} tolerance {tolerance}",
+                shown_distance(now),
+                shown_distance(then)
+            ));
+        }
+    }
+    if worse.is_empty() {
+        say!("pyramid: pass");
+    } else {
+        say!("pyramid: fail");
+        for line in &lines {
+            say!("{line}");
+        }
+    }
+    let outcome = if worse.is_empty() { "pass" } else { "worse" };
+    (
+        worse.is_empty(),
+        serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse}),
+    )
+}
+
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
