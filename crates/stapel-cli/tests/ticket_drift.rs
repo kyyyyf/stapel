@@ -86,6 +86,16 @@ fn refs_in(
         .collect()
 }
 
+/// The cells of a row that name tests: every cell for the tickets before STP-4 AC-8, which keep their
+/// shape (the Proof table of STP-2 has a result column after its tests), else the last (STP-58).
+fn cells_of(key: &str) -> fn(&str) -> &str {
+    if EARLIER_TICKETS.contains(&key) {
+        |row| row
+    } else {
+        last_cell
+    }
+}
+
 /// The last cell of a table row: the text after the last `|` that does not end the row.
 fn last_cell(row: &str) -> &str {
     let row = row.trim_end();
@@ -431,7 +441,7 @@ fn ticket_problems(
         }
     }
     if life == Lifecycle::Closed {
-        for (module, name) in test_refs(text, files) {
+        for (module, name) in refs_in(text, files, cells_of(key)) {
             if missing_test(files, &module, &name) {
                 problems.push(format!(
                     "{key} names {module}::{name}, which does not exist"
@@ -480,13 +490,7 @@ fn ticket_test_names_exist_and_every_test_is_named() {
     let mut problems = Vec::new();
     for (key, text) in tickets() {
         problems.extend(full_problems(&key, &text, lifecycle(&key), &files, &code));
-        // The tickets before STP-4 AC-8 keep their shape: a test named in any cell of a row counts
-        // as named (STP-58).
-        if EARLIER_TICKETS.contains(&key.as_str()) {
-            named.extend(refs_in(&text, &files, |row| row));
-        } else {
-            named.extend(test_refs(&text, &files));
-        }
+        named.extend(refs_in(&text, &files, cells_of(&key)));
     }
     for (module, path) in &files {
         if module == "ticket_drift" {
