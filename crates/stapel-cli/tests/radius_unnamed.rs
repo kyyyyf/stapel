@@ -268,3 +268,144 @@ fn all_or_none_named() {
     assert_eq!(section.matches("test tests/u.rs\n").count(), 1, "{section}");
     assert!(!folder.join("unnamed.md").exists());
 }
+
+#[test]
+fn no_list() {
+    /// A fake cargo in `bin` that copies the library of the crate it builds, made by cargo next to the
+    /// test executable, into the target folder of the build; returns the `PATH` that has it first.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The section `## Blast radius` of round 1 and whether `unnamed.md` exists, for a ticket whose Plan
+    /// names no test and whose diff changes `files`; with `no_rust` the Rust library is removed first.
+    fn run(files: &[(&str, &str)], no_rust: bool) -> (String, bool) {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "src/lib.rs", "pub mod a;\npub mod b;\n");
+        write(dir, "src/a.rs", "use crate::b;\n");
+        write(dir, "src/b.rs", "pub fn f() {}\n");
+        write(dir, "tests/t.rs", "use demo::b::f;\n");
+        write(dir, "web/util.ts", "export function u() {}\n");
+        write(dir, "web/util.test.ts", "import { u } from './util';\n");
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(
+            &wt,
+            "ABC-1",
+            "Spec",
+            "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | first criterion | `t::a` |\n\n**Guarantees**\n\n- A widget stays whole.",
+        );
+        set_section(&wt, "ABC-1", "Plan", "No step yet.");
+        if no_rust {
+            let root = dir.join(".git/stapel/grammars");
+            for folder in std::fs::read_dir(root).unwrap() {
+                for entry in std::fs::read_dir(folder.unwrap().path()).unwrap() {
+                    let path = entry.unwrap().path();
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    if name.contains("rust") && name.ends_with(".json") {
+                        std::fs::remove_file(path).unwrap();
+                    }
+                }
+            }
+        }
+        for (rel, text) in files {
+            write(&wt, rel, text);
+        }
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        stapel(&wt)
+            .args(["review", "start", "ABC-1", "--round", "1"])
+            .env("HOME", &home)
+            .assert()
+            .code(0);
+        let folder = wt.join(".stapel/scratch/review/ABC-1-r1");
+        let pack = std::fs::read_to_string(folder.join("pack.md")).unwrap();
+        let from = pack.find("## Blast radius\n").expect("no Blast radius section");
+        let section = pack[from..from + pack[from..].find("## Spec\n").unwrap()].to_string();
+        (section, folder.join("unnamed.md").exists())
+    }
+
+    // `.md` files only; only a dependent line (`src/a.rs` has no test); the library removed.
+    for (files, no_rust) in [
+        (vec![("notes.md", "a\n")], false),
+        (vec![("src/a.rs", "use crate::b;\nfn x() {}\n")], false),
+        (vec![("src/b.rs", "pub fn f() {}\npub fn g() {}\n")], true),
+    ] {
+        let (section, written) = run(&files, no_rust);
+        assert!(!section.contains("not named by a Plan step"), "{section}");
+        assert!(!section.contains("unnamed.md"), "{section}");
+        assert!(!written, "{section}");
+    }
+
+    // A changed `.rs` file with no library beside a changed `.ts` file that a `.ts` test reaches: the
+    // unknown line, then the count line of the other path.
+    let (section, written) = run(
+        &[
+            ("src/b.rs", "pub fn f() {}\npub fn g() {}\n"),
+            ("web/util.ts", "export function u() {}\nexport function v() {}\n"),
+        ],
+        true,
+    );
+    let unknown = section.find("- radius unknown for 1 paths: ").expect(&section);
+    let count = section
+        .find("- not named by a Plan step: 1 of 1 test lines\n")
+        .unwrap_or_else(|| panic!("{section}"));
+    assert!(unknown < count, "{section}");
+    assert!(section.contains("test web/util.test.ts\n"), "{section}");
+    assert!(written, "{section}");
+}
