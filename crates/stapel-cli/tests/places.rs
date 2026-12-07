@@ -665,3 +665,33 @@ fn lint_quiet() {
     let (_, _, stderr_closed) = lint(&fx);
     quiet(&stderr_closed);
 }
+
+#[test]
+fn brief_leaves_block_out() {
+    let fx = Fixture::new(false);
+    set_section(&fx.wt, "ABC-1", "Plan", "Route: full, auto.\n\n1. One. Names AC-1.");
+    let brief = |fx: &Fixture| -> String {
+        let out = stapel(&fx.wt)
+            .args(["brief", "ABC-1", "1"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let without = brief(&fx);
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    let ticket = fx.ticket();
+    assert!(ticket.contains("<!-- stapel:places:begin -->"), "{ticket}");
+    assert!(ticket.contains("- place: src/b.rs"), "{ticket}");
+    let with = brief(&fx);
+    assert!(!with.contains("stapel:places"), "{with}");
+    assert!(!with.contains("- place: src/b.rs"), "{with}");
+    assert_eq!(with, without);
+}
