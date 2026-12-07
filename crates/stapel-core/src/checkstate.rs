@@ -139,12 +139,21 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
                             .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
                             .collect::<std::collections::BTreeMap<String, u64>>()
                     });
+                // A failed run whose only failed part is the pyramid guard and that has an accept
+                // decision of this ticket counts as a pass (STP-57 AC-12).
+                let accepted = result == "fail"
+                    && crate::records::pyramid_only(&m).is_some()
+                    && m.get("id").and_then(|i| i.as_str()).is_some_and(|id| {
+                        ticket_dir
+                            .file_name()
+                            .is_some_and(|k| crate::records::accepted(root, &k.to_string_lossy(), id))
+                    });
                 (full && (result == "pass" || result == "fail"))
-                    .then_some((head, result, plan, level, counts))
+                    .then_some((head, result, plan, level, counts, accepted))
             }
             _ => None,
         });
-    let Some((head, result, recorded_plan, level, recorded_counts)) = last else {
+    let Some((head, result, recorded_plan, level, recorded_counts, accepted)) = last else {
         return CheckLine::None;
     };
     let known = git(root, &["cat-file", "-e", &format!("{head}^{{commit}}")]).is_ok();
@@ -238,7 +247,7 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
         let first: Vec<&str> = changed.iter().take(5).map(String::as_str).collect();
         return CheckLine::Stale(format!("changed: {}", first.join(", ")));
     }
-    if result == "pass" {
+    if result == "pass" || accepted {
         CheckLine::Pass(short(&head), level)
     } else {
         CheckLine::Fail(short(&head))

@@ -478,12 +478,74 @@ pub struct AcceptPlan {
     pub worse: Vec<String>,
     /// SHA-256 of the run, the worse levels and the reason, as lowercase hex.
     pub hash: String,
+    /// The baseline file to write, relative to the repository root.
+    pub baseline: String,
+    /// The text of the baseline file: the counts of the run.
+    pub file: String,
+    /// The accept decision to append.
+    pub record: LedgerRecord,
 }
 
-/// The checks of `pyramid accept` that the dialog and the command share: the ticket, a reason, and a
-/// newest check run of the ticket that has a pyramid field. The writes and the other refusals are
-/// STP-57 step 11.
+/// The outcome of the pyramid guard of a check record whose only failed part is that guard with the
+/// outcome `worse` or `removed` (STP-57 AC-13); none for any other record.
+pub fn pyramid_only(run: &Map<String, Value>) -> Option<&str> {
+    if run.get("result").and_then(Value::as_str) != Some("fail") {
+        return None;
+    }
+    if run.get("level").and_then(Value::as_str) == Some("steps") {
+        return None;
+    }
+    if ["steps_truncated", "project_truncated", "guards_truncated"]
+        .iter()
+        .any(|k| run.get(*k).is_some_and(|v| v != &Value::Bool(false)))
+    {
+        return None;
+    }
+    let outcome_of = |v: &Value| v.get("outcome").and_then(Value::as_str).map(String::from);
+    let all = |field: &str, good: &dyn Fn(&str) -> bool| match run.get(field) {
+        None => true,
+        Some(Value::Array(items)) => items
+            .iter()
+            .all(|i| outcome_of(i).is_some_and(|o| good(&o))),
+        Some(_) => false,
+    };
+    let suite = run.get("suite").and_then(outcome_of);
+    if !suite.is_some_and(|s| s == "pass" || s == "skipped")
+        || !all("steps", &crate::outcomes::passing)
+        || !all("project", &|o| o == "pass" || o == "skipped")
+        || !all("guards", &|o| o == "pass")
+    {
+        return None;
+    }
+    match run.get("pyramid")?.get("outcome")?.as_str()? {
+        o @ ("worse" | "removed") => Some(o),
+        _ => None,
+    }
+}
+
+/// Whether the ledger has an accept decision of `key` for the check run `id` (STP-57 AC-12): kind
+/// `decision`, the ticket, and a note that starts byte for byte with `pyramid accepted: check <id>: `.
+pub fn accepted(root: &Path, key: &str, id: &str) -> bool {
+    let prefix = format!("pyramid accepted: check {id}: ");
+    journal::read(&root.join(LEDGER))
+        .unwrap_or_default()
+        .iter()
+        .any(|(_, e)| match e {
+            Entry::V1(m) => {
+                m.get("kind").and_then(Value::as_str) == Some("decision")
+                    && m.get("ticket").and_then(Value::as_str) == Some(key)
+                    && m.get("note")
+                        .and_then(Value::as_str)
+                        .is_some_and(|n| n.starts_with(&prefix))
+            }
+            _ => false,
+        })
+}
+
+/// Every check of `pyramid accept`, shared by the dialog and the command: the ticket is the branch
+/// ticket, the reason, the newest check run, its failure, its commit, the ledger and its line.
 pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<AcceptPlan, String> {
+    crate::tickets::match_branch(root, key)?;
     let ticket = journal_ticket(root, key)?;
     if reason.trim().is_empty() {
         return Err("--reason must not be empty".into());
@@ -503,12 +565,66 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
         .and_then(Value::as_str)
         .ok_or_else(|| format!("the newest check run of {} has no id", ticket.key))?
         .to_string();
-    let worse: Vec<String> = run
+    let Some(outcome) = pyramid_only(&run) else {
+        return Err(format!(
+            "check {id} of {} does not fail only in the pyramid guard with the outcome worse or \
+             removed; there is nothing to accept",
+            ticket.key
+        ));
+    };
+    let mut worse: Vec<String> = run
         .get("pyramid")
         .and_then(|p| p.get("worse"))
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
         .unwrap_or_default();
+    if outcome == "removed" {
+        worse = vec!["baseline removed".to_string()];
+    }
+    if accepted(root, &ticket.key, &id) {
+        return Err(format!("check {id} of {} is accepted already", ticket.key));
+    }
+    let head = run.get("head").and_then(Value::as_str).unwrap_or_default();
+    let now = crate::steps::git_text(root, &["rev-parse", "HEAD"]).unwrap_or_default();
+    if now.trim() != head {
+        let short = |s: &str| s.chars().take(7).collect::<String>();
+        return Err(format!(
+            "HEAD {} is not the commit {} of check {id}; run stapel check {} again",
+            short(now.trim()),
+            short(head),
+            ticket.key
+        ));
+    }
+    let counts: Vec<(String, u64)> = run
+        .get("pyramid")
+        .and_then(|p| p.get("counts"))
+        .and_then(Value::as_object)
+        .map(|c| {
+            c.iter()
+                .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
+                .collect()
+        })
+        .unwrap_or_default();
+    if counts.is_empty() {
+        return Err(format!("check {id} of {} has no pyramid counts", ticket.key));
+    }
+    let text = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let config = crate::config::Config::parse_at(&text, root)
+        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let Some(guards) = &config.guards else {
+        return Err("stapel.toml has no [guards] dir for the baseline".into());
+    };
+    let baseline = format!(
+        "{}/pyramid.toml",
+        guards.dir.strip_suffix('/').unwrap_or(&guards.dir)
+    );
+    let mut file = String::from("[levels]\n");
+    for (level, count) in &counts {
+        file.push_str(&format!("{level} = {count}\n"));
+    }
+    let note = format!("pyramid accepted: check {id}: {}: {reason}", worse.join(", "));
+    let record = check_ledger(root, "decision", &ticket.key, &note, None)?;
     let mut h = Sha256::new();
     for part in [id.as_str(), &worse.join(","), reason] {
         h.update(part.as_bytes());
@@ -522,6 +638,9 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
         run: id,
         worse,
         hash,
+        baseline,
+        file,
+        record,
     })
 }
 

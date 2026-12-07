@@ -5,7 +5,8 @@ use crate::index::{FoundTest, Target};
 use crate::test_kinds::{self, Rule};
 
 /// `stapel pyramid accept [KEY] --reason R [--grant TOKEN]` (STP-57 AC-14). Step 10: the refusal in an
-/// agent's shell and the use of the grant; the writes of the baseline and the decision are step 11.
+/// agent's shell and the use of the grant; step 11: the baseline of the run is written first, then the
+/// decision is appended (AC-12, AC-13).
 pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), Fail> {
     use crate::fail::{AGENT_SHELL_ACCEPT, MISMATCH};
     if stapel_core::identity::in_agent_shell() && grant.is_none() {
@@ -23,6 +24,19 @@ pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<()
         )
         .map_err(Fail::failed)?;
     }
+    // The baseline first: when the append fails, a repeat writes the same baseline and the decision.
+    store(&root.join(&plan.baseline), &plan.file)
+        .map_err(|e| Fail::refused(format!("{}: {e}", plan.baseline)))?;
+    stapel_core::journal::append_all(
+        &root.join(stapel_core::records::LEDGER),
+        std::slice::from_ref(&plan.record.line),
+    )
+    .map_err(Fail::refused)?;
+    say!(
+        "recorded: pyramid accepted for {}; commit {}",
+        plan.key,
+        plan.baseline
+    );
     Ok(())
 }
 
