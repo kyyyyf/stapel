@@ -766,3 +766,32 @@ fn refuses_legacy() {
     // An unreadable state.json.
     refused("not json", "not valid JSON");
 }
+
+#[test]
+fn lint_block_at_end() {
+    const END: &str = "<!-- stapel:places:end -->";
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let fx = Fixture::new(false);
+    let ticket_file = fx.wt.join(".stapel/tickets/ABC-1/ticket.md");
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    // The Frame and the file end with the block, no newline after the end marker.
+    let text = std::fs::read_to_string(&ticket_file).unwrap();
+    let to = text.find(END).unwrap() + END.len();
+    std::fs::write(&ticket_file, &text[..to]).unwrap();
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places at the end"]);
+    let out = stapel(&fx.wt)
+        .args(["lint", "ABC-1"])
+        .env("HOME", &fx.home)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(!stderr.contains(STALE), "{stderr}");
+    assert!(!stderr.contains(UNREADABLE), "{stderr}");
+}
