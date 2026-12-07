@@ -255,6 +255,11 @@ the Summary, no test).
   the changed set gives the line `stapel: lint: radius unknown: <reason>`. The cut case of
   `radius_unnamed::lint_warns` uses `radius_lines = 0`, not 1, since the fixture of AC-1 has one unnamed
   line (Test plan row Lint).
+- 2026-12-07, agent (steps 15 and 16): `radius_unnamed::pack_base_fallback` and
+  `radius_unnamed::lint_stdout_unchanged` passed before any code, so both steps are coverage commits.
+  The fixture of `lint_stdout_unchanged` sits under `crates/stapel-cli/` with a real `#[test] fn first` in
+  each test file, since the lint's existence check of STP-28 knows only `crates/<dir>/tests/<stem>.rs`;
+  its warning line reads `stapel: lint: test crates/stapel-cli/tests/u.rs`.
 
 ## Proof
 
