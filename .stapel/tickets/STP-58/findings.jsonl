@@ -1,0 +1,2 @@
+{"id":"DEP-1","ticket":"STP-58","stage":"dependency","round":"STP-57:317ff50a:26206935","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-58","id":"DEP-1","fate":"no-change","verdict":"low","note":"The person (chat, 2026-12-07): close DEP-1. No dependency: STP-57 does not change ticket_drift.rs and names its tests only in the last cell of its table rows.","imported_by":{"by":"agent","user":"kyyyyf"}}
