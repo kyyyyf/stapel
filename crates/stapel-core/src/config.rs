@@ -89,6 +89,12 @@ pub struct Pyramid {
     /// The folders of the components, kept raw like the rule tables.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub components: Option<toml::Value>,
+    /// `[pyramid.target]` (STP-57): level to `[low, high]`, kept raw; `stapel pyramid` checks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<toml::Value>,
+    /// `[pyramid] tolerance` (STP-57): whole points, kept raw; `stapel pyramid` checks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance: Option<toml::Value>,
 }
 
 /// The slots of the cargo lock when `[cargo] slots` is absent.

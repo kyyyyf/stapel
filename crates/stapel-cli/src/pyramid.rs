@@ -803,6 +803,67 @@ fn finished_in(output: &str) -> Option<f64> {
         .last()
 }
 
+/// The target of `[pyramid.target]`: per level of the rule file, in its order, the range `[low, high]` in
+/// whole percents; a level not named has `[0, 100]`. `None` when the project names no target.
+fn read_target(
+    top: &std::path::Path,
+    kinds: &test_kinds::Kinds,
+) -> Result<Option<Vec<(String, i64, i64)>>, Fail> {
+    let Some(pyramid) = test_kinds::project_table(top)?.and_then(|mut t| t.remove("pyramid")) else {
+        return Ok(None);
+    };
+    let Some(pyramid) = pyramid.as_table() else {
+        return Ok(None);
+    };
+    let fault = |key: &str, reason: String| Fail::refused(format!("stapel.toml: pyramid.{key}: {reason}"));
+    if let Some(tolerance) = pyramid.get("tolerance") {
+        match tolerance.as_integer() {
+            Some(n) if (0..=100).contains(&n) => {}
+            _ => return Err(fault("tolerance", "is not a whole number from 0 to 100".to_string())),
+        }
+    }
+    let Some(target) = pyramid.get("target") else {
+        return Ok(None);
+    };
+    let table = target
+        .as_table()
+        .ok_or_else(|| fault("target", "is not a table".to_string()))?;
+    if table.is_empty() {
+        return Ok(None);
+    }
+    if let Some(name) = table.keys().find(|k| !kinds.levels.contains(k)) {
+        return Err(fault("target", format!("{name:?} is not a level of the rule file")));
+    }
+    let mut ranges = Vec::new();
+    for level in &kinds.levels {
+        let Some(value) = table.get(level) else {
+            ranges.push((level.clone(), 0, 100));
+            continue;
+        };
+        let bounds: Vec<i64> = value
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .and_then(|a| a.iter().map(|v| v.as_integer()).collect())
+            .ok_or_else(|| {
+                fault("target", format!("{level} is not a list of two whole numbers [low, high]"))
+            })?;
+        let (low, high) = (bounds[0], bounds[1]);
+        if !(0 <= low && low <= high && high <= 100) {
+            return Err(fault(
+                "target",
+                format!("{level} = [{low}, {high}] is not 0 <= low <= high <= 100"),
+            ));
+        }
+        ranges.push((level.clone(), low, high));
+    }
+    let lows: i64 = ranges.iter().map(|r| r.1).sum();
+    let highs: i64 = ranges.iter().map(|r| r.2).sum();
+    if lows > 100 || highs < 100 {
+        return Err(fault("target", "no shares can meet this target".to_string()));
+    }
+    Ok(Some(ranges))
+}
+
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
@@ -810,6 +871,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let junit = runner_of(&top)? == "junit";
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
     // After the refusals of the `[pyramid]` tables, before the index is read.
+    let target = read_target(&top, &kinds)?;
     validate_config(&top)?;
     let (found, comments) = if junit {
         crate::index::junit_tests(&top)?
@@ -949,6 +1011,36 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         levelled.iter().filter(|(_, _, t)| t.is_none()).count(),
         spent(&|t| t.1 == kinds.techniques.len())
     );
+    if let Some(ranges) = &target {
+        let counts: Vec<usize> = kinds
+            .levels
+            .iter()
+            .map(|level| {
+                levelled
+                    .iter()
+                    .filter(|(_, l, _)| *l == Some(level.as_str()))
+                    .count()
+            })
+            .collect();
+        let sum: usize = counts.iter().sum();
+        for ((level, low, high), count) in ranges.iter().zip(&counts) {
+            let share = if sum == 0 {
+                0.0
+            } else {
+                100.0 * *count as f64 / sum as f64
+            };
+            let distance = if sum == 0 {
+                0.0
+            } else if share < *low as f64 {
+                *low as f64 - share
+            } else if share > *high as f64 {
+                share - *high as f64
+            } else {
+                0.0
+            };
+            say!("target {level} {low}-{high} share {share:.1} distance {distance:.1}");
+        }
+    }
     for test in unlevelled {
         say!("unlevelled {} {}", shown(test), test.name);
     }
