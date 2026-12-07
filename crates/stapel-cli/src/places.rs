@@ -173,7 +173,7 @@ pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
                 ticket.key
             )));
         }
-        Status::Unreadable(reason) => return Err(Fail::failed(reason.clone())),
+        Status::Unreadable(reason) => return Err(Fail::refused(reason.clone())),
     }
     let file = ticket.dir.join("ticket.md");
     let text = std::fs::read_to_string(&file)
