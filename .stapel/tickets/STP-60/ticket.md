@@ -292,8 +292,13 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 0 | 1 | 3 | 0 | defer 1, patch 3 |
+| code-review | 1 | drift | 0 | 0 | 4 | 0 | open 4 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 8039bb5 | 2026-12-07T17:16:56Z | pass 8 |
 <!-- stapel:review:end -->
 
 ## Summary
