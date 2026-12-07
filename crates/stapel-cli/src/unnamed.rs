@@ -34,11 +34,15 @@ fn names_file(name: &str, path: &str) -> bool {
     })
 }
 
-/// Whether a Plan name has, before its last segment and with a `tests` segment skipped, the stem of `path`.
+/// Whether the segment of a Plan name just before its last one, with one `tests` segment skipped, is
+/// the stem of `path`.
 fn names_unit(name: &str, path: &str) -> bool {
     let segments: Vec<&str> = name.split("::").collect();
-    let before = &segments[..segments.len() - 1];
-    before.iter().any(|s| *s != "tests" && *s == stem(path))
+    let mut before = &segments[..segments.len() - 1];
+    if before.last() == Some(&"tests") {
+        before = &before[..before.len() - 1];
+    }
+    before.last() == Some(&stem(path))
 }
 
 /// The unnamed test lines of `lines` in order, and the number of test lines.

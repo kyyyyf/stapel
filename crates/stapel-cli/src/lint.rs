@@ -160,7 +160,7 @@ pub(crate) fn is_script(path: &str) -> bool {
 }
 
 /// The names a cargo test file `crates/<dir>/tests/<stem>.rs` goes by in a ticket: `<stem>`,
-/// `<dir>/<stem>`, and `<suffix>/<stem>` with the crate suffix after any `-` of the folder name.
+/// `<dir>/<stem>`, and `<suffix>::<stem>` with the crate suffix after any `-` of the folder name.
 pub(crate) fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
     let mut forms = vec![stem.to_string(), format!("{dir}/{stem}")];
     for (i, _) in dir.match_indices('-') {
@@ -332,7 +332,7 @@ fn radius_warnings(root: &Path, base: &str, head: &str, limit: usize, text: &str
     }
     let names = plan_names(text, |_| true);
     let (lines, total) = crate::unnamed::unnamed(&radius.lines, &names);
-    if total == 0 || lines.is_empty() {
+    if lines.is_empty() {
         return;
     }
     warn!(
