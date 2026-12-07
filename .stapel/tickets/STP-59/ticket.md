@@ -224,6 +224,21 @@ Summary, no test).
 
 ### Decisions (as built)
 
+- 2026-12-07, agent (step 1): the unnamed lines follow a blank line after the radius block and its
+  left-out line: the count line, `- full list: <folder>/unnamed.md`, a blank line, the fenced block; the
+  golden file `review_radius_pack.md` pins this. `radius_texts` returns a third value, the text of
+  `unnamed.md`; `write_pack` reads `ticket.md` before the radius.
+- 2026-12-07, agent (step 1): the GREEN of step 1 already holds the segment rule of `unit` lines (planned
+  for step 5); step 5 adds the cross-kind rule of SR1-5.
+- 2026-12-07, agent (step 5): `radius_unnamed::unit_lines` passed before any code of step 5, since the
+  GREEN of step 1 already holds the cross-kind rule (`named_by_file` in `unnamed()`); step 5 is one
+  coverage commit with a `history:` line, not a RED and a GREEN.
+- 2026-12-07, agent (step 7): `lint::run` takes the `Config` of `repo::open` and calls one helper
+  `radius_warnings` before its final exits, only for an open ticket with a base; a failed `git diff` of
+  the changed set gives the line `stapel: lint: radius unknown: <reason>`. The cut case of
+  `radius_unnamed::lint_warns` uses `radius_lines = 0`, not 1, since the fixture of AC-1 has one unnamed
+  line (Test plan row Lint).
+
 ## Proof
 
 | Criterion | Test |
@@ -285,7 +300,11 @@ Findings:
 | dependency | STP-60:3d93462a:4a17a359 | depends | 0 | 0 | 2 | 0 | no-change 2 |
 | dependency | STP-60:47910125:4a17a359 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 84c88b0 | 2026-12-07T17:33:11Z | pass 5 |
 <!-- stapel:review:end -->
 
 ## Summary
