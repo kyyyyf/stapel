@@ -310,7 +310,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 1ad3ed7 | 2026-12-07T06:42:40Z | cached 5, pass 1 |
+| head | pass | 3b9c567 | 2026-12-07T08:05:51Z | cached 6 |
 <!-- stapel:review:end -->
 
 ## Summary
