@@ -466,6 +466,65 @@ pub fn plan_ledger(
     })
 }
 
+/// What `stapel pyramid accept KEY --reason R` is asked to accept (STP-57 AC-14).
+#[derive(Debug)]
+pub struct AcceptPlan {
+    pub key: String,
+    pub closed: bool,
+    pub reason: String,
+    /// The id of the newest check run of the ticket.
+    pub run: String,
+    /// The levels the pyramid of that run made worse.
+    pub worse: Vec<String>,
+    /// SHA-256 of the run, the worse levels and the reason, as lowercase hex.
+    pub hash: String,
+}
+
+/// The checks of `pyramid accept` that the dialog and the command share: the ticket, a reason, and a
+/// newest check run of the ticket that has a pyramid field. The writes and the other refusals are
+/// STP-57 step 11.
+pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<AcceptPlan, String> {
+    let ticket = journal_ticket(root, key)?;
+    if reason.trim().is_empty() {
+        return Err("--reason must not be empty".into());
+    }
+    let newest = journal::read(&ticket.dir.join("runs.jsonl"))?
+        .into_iter()
+        .rev()
+        .find_map(|(_, e)| match e {
+            Entry::V1(m) if m.get("kind").and_then(Value::as_str) == Some("check") => Some(m),
+            _ => None,
+        });
+    let Some(run) = newest else {
+        return Err(format!("no check run of {} to accept", ticket.key));
+    };
+    let id = run
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("the newest check run of {} has no id", ticket.key))?
+        .to_string();
+    let worse: Vec<String> = run
+        .get("pyramid")
+        .and_then(|p| p.get("worse"))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+        .unwrap_or_default();
+    let mut h = Sha256::new();
+    for part in [id.as_str(), &worse.join(","), reason] {
+        h.update(part.as_bytes());
+        h.update([0u8]);
+    }
+    let hash = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(AcceptPlan {
+        closed: matches!(ticket.status, Status::Closed(_)),
+        key: ticket.key,
+        reason: reason.to_string(),
+        run: id,
+        worse,
+        hash,
+    })
+}
+
 /// The process ledger, relative to the repository root.
 pub const LEDGER: &str = ".stapel/process-ledger.jsonl";
 

@@ -4,6 +4,28 @@ use crate::fail::Fail;
 use crate::index::{FoundTest, Target};
 use crate::test_kinds::{self, Rule};
 
+/// `stapel pyramid accept [KEY] --reason R [--grant TOKEN]` (STP-57 AC-14). Step 10: the refusal in an
+/// agent's shell and the use of the grant; the writes of the baseline and the decision are step 11.
+pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), Fail> {
+    use crate::fail::{AGENT_SHELL_ACCEPT, MISMATCH};
+    if stapel_core::identity::in_agent_shell() && grant.is_none() {
+        return Err(Fail::failed(AGENT_SHELL_ACCEPT));
+    }
+    let (root, _config) = crate::repo::open().map_err(Fail::failed)?;
+    // Every check runs before the grant is used, so a refusal leaves the grant to expire.
+    let plan = stapel_core::records::plan_accept(&root, key, reason).map_err(Fail::refused)?;
+    if let Some(token) = grant {
+        stapel_core::grant::consume_with(
+            &root,
+            token,
+            &stapel_core::dialog::accept_facts(&plan),
+            MISMATCH,
+        )
+        .map_err(Fail::failed)?;
+    }
+    Ok(())
+}
+
 /// Whether the conditions of `rule` hold for `test`; all of them must.
 fn holds(rule: &Rule, test: &FoundTest) -> bool {
     let c = &rule.conditions;
