@@ -242,6 +242,8 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
   ticket with no step commit cannot fail `stapel lint`.
 - 2026-12-07, agent: `ticket.md` is written in place, not through a temporary file and a rename as
   planned for SR1-12; no step built it. A partial write is not promised.
+- 2026-12-07, agent: step 12 was planned as a coverage commit, but `places::run` refused an unreadable
+  ticket with exit 1; the step became a RED and a GREEN that give exit 2, as AC-13 says.
 
 ## Proof
 
@@ -291,8 +293,8 @@ Route: full (tag `interface`), auto.
     `init_process::this_repository_has_the_current_files` passes.
 11. Fix DR-2, the brief and broken markers (AC-12; test `places::brief_broken_markers`): the RED adds the
     test; the GREEN makes `frame_of` skip only a block of whole unindented markers in order.
-12. Fix DR-4, the legacy refusal (AC-13; test `places::refuses_legacy`): a coverage test, one commit,
-    since `places::run` already refuses these tickets.
+12. Fix DR-4, the legacy refusal (AC-13; test `places::refuses_legacy`): the RED adds the test, which
+    fails on the unreadable ticket (exit 1); the GREEN refuses it with exit 2.
 13. Fix DR-4, the block at the end of the file (AC-14; test `places::lint_block_at_end`): the RED adds
     the test; the GREEN makes `lint_warning` compare the block without its last newline.
 
