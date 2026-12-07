@@ -560,3 +560,77 @@ fn ledger_refuses_accept_note() {
     assert_eq!(ledger_text(dir).lines().count(), 1);
     assert!(ledger_text(dir).contains(ok));
 }
+
+// AC-11: `stapel next` names `accept-pyramid` when the pyramid guard is the only failed part of the
+// newest check run, and `fix-check` for any other failure; the skill names the action.
+#[test]
+fn next_names_accept() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
+    let spec = "| № | Criterion | Test |\n|---|---|---|\n\
+                | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
+    common::set_section(dir, "ABC-1", "Spec", spec);
+    common::set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "Route: full, auto.\n\n1. One (AC-1).\n2. Two (AC-1).",
+    );
+    common::confirm_sections(dir, "ABC-1");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: sections"]);
+
+    let action = |dir: &Path| -> String {
+        let out = stapel(dir).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("next: "))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let accept = "next: accept-pyramid — stapel pyramid accept ABC-1 --reason \"<text>\"";
+    let fix = "next: fix-check — .stapel/tickets/ABC-1/runs.jsonl";
+
+    // Only the pyramid failed: worse and removed.
+    put_runs(dir, &[check_line(dir, "run-1", &["unit"])]);
+    assert_eq!(action(dir), accept);
+    let mut removed: serde_json::Value =
+        serde_json::from_str(&check_line(dir, "run-1", &[])).unwrap();
+    removed["pyramid"]["outcome"] = "removed".into();
+    put_runs(dir, &[removed.to_string()]);
+    assert_eq!(action(dir), accept);
+
+    // A bad baseline, an error, and a failed suite beside the pyramid.
+    for (name, tweak) in [
+        ("bad-baseline", None),
+        ("error", None),
+        ("suite", Some("fail")),
+    ] {
+        let mut run: serde_json::Value =
+            serde_json::from_str(&check_line(dir, "run-1", &["unit"])).unwrap();
+        match tweak {
+            None => run["pyramid"]["outcome"] = name.into(),
+            Some(o) => run["suite"]["outcome"] = o.into(),
+        }
+        put_runs(dir, &[run.to_string()]);
+        assert_eq!(action(dir), fix, "{name}");
+    }
+
+    // An accepted run is a pass: no accept and no fix.
+    put_runs(dir, &[check_line(dir, "run-1", &["unit"])]);
+    let words = granted(dir, true);
+    accept_with(dir, &words).success();
+    let next = action(dir);
+    assert!(next != accept && next != fix, "{next}");
+
+    // The skill names the action and says that the person gives the reason.
+    let skill =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/skill.md"))
+            .unwrap();
+    let line = skill
+        .lines()
+        .find(|l| l.contains("`accept-pyramid`"))
+        .expect("the skill names accept-pyramid");
+    assert!(line.contains("reason") && line.contains("person"), "{line}");
+}
