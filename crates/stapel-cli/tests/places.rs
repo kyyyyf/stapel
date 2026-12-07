@@ -592,3 +592,76 @@ fn lint_stale() {
     assert_eq!(stderr_empty.matches(UNREADABLE).count(), 1, "{stderr_empty}");
     assert!(!stderr_empty.contains(STALE), "{stderr_empty}");
 }
+
+#[test]
+fn lint_quiet() {
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let lint = |fx: &Fixture| -> (i32, String, String) {
+        let out = stapel(&fx.wt)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &fx.home)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let quiet = |stderr: &str| {
+        assert!(!stderr.contains(STALE), "{stderr}");
+        assert!(!stderr.contains(UNREADABLE), "{stderr}");
+    };
+
+    // No block: nothing to compare.
+    let fx = Fixture::new(false);
+    let (code_none, stdout_none, stderr_none) = lint(&fx);
+    quiet(&stderr_none);
+
+    // A matching block: the same output as with no block.
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places"]);
+    let (code, stdout, stderr) = lint(&fx);
+    assert_eq!((code, &stdout), (code_none, &stdout_none));
+    quiet(&stderr);
+
+    // The block becomes stale, the ticket has no step commit: one warning.
+    write(&fx.wt, "tests/u.rs", "use demo::b::f;\n");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: a dependent"]);
+    let (code_before, stdout_before, stderr_before) = lint(&fx);
+    assert_eq!((code_before, &stdout_before), (code, &stdout));
+    assert_eq!(stderr_before.matches(STALE).count(), 1, "{stderr_before}");
+
+    // The same stale block after a RED commit of the ticket: no warning.
+    write(&fx.wt, "tests/r.rs", "#[test]\nfn r() {}\n");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1 step 1 RED: the test"]);
+    let (_, _, stderr_red) = lint(&fx);
+    quiet(&stderr_red);
+
+    // A closed ticket with a stale block and no step commit: no warning.
+    let fx = Fixture::new(false);
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    write(&fx.wt, "tests/u.rs", "use demo::b::f;\n");
+    let state_file = fx.wt.join(".stapel/tickets/ABC-1/state.json");
+    let mut state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_file).unwrap()).unwrap();
+    state["closed"] = serde_json::json!({"by": "t", "at": "2026-01-01T00:00:00Z", "reason": "done"});
+    std::fs::write(&state_file, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: closed"]);
+    let (_, _, stderr_closed) = lint(&fx);
+    quiet(&stderr_closed);
+}
