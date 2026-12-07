@@ -155,15 +155,7 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
     };
     // The newest check run fails only in the pyramid guard and no accept decision names it.
     let pyramid_only_open = check_fail.is_some()
-        && journal::read(&ticket.dir.join("runs.jsonl"))
-            .unwrap_or_default()
-            .into_iter()
-            .rev()
-            .find_map(|(_, e)| match e {
-                Entry::V1(m) if m.get("kind").and_then(|v| v.as_str()) == Some("check") => Some(m),
-                _ => None,
-            })
-            .is_some_and(|run| {
+        && checkstate::newest_record(&ticket.dir.join("runs.jsonl")).is_some_and(|run| {
                 stapel_core::records::pyramid_only(&run).is_some()
                     && !run
                         .get("id")

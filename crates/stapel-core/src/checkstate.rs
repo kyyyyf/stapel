@@ -105,6 +105,31 @@ fn baseline_equals_counts(
     })
 }
 
+/// Whether a check record has a full commit id in `head` and a `result` of pass or fail.
+pub fn well_formed(m: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let head = m.get("head").and_then(|h| h.as_str());
+    let result = m.get("result").and_then(|r| r.as_str());
+    head.is_some_and(|h| {
+        (h.len() == 40 || h.len() == 64) && h.bytes().all(|b| b.is_ascii_hexdigit())
+    }) && matches!(result, Some("pass" | "fail"))
+}
+
+/// The newest well-formed check record of the journal `runs`, the one `current` judges.
+pub fn newest_record(runs: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
+    read(runs)
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .find_map(|(_, e)| match e {
+            Entry::V1(m)
+                if m.get("kind").and_then(|k| k.as_str()) == Some("check") && well_formed(&m) =>
+            {
+                Some(m)
+            }
+            _ => None,
+        })
+}
+
 /// The newest well-formed check record of a ticket, judged against the working tree.
 pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
     current_skipping(root, config, ticket_dir, None)

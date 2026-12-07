@@ -556,13 +556,8 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
     if reason.trim().is_empty() {
         return Err("--reason must not be empty".into());
     }
-    let newest = journal::read(&ticket.dir.join("runs.jsonl"))?
-        .into_iter()
-        .rev()
-        .find_map(|(_, e)| match e {
-            Entry::V1(m) if m.get("kind").and_then(Value::as_str) == Some("check") => Some(m),
-            _ => None,
-        });
+    journal::read(&ticket.dir.join("runs.jsonl"))?;
+    let newest = crate::checkstate::newest_record(&ticket.dir.join("runs.jsonl"));
     let Some(run) = newest else {
         return Err(format!("no check run of {} to accept", ticket.key));
     };
