@@ -601,6 +601,10 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
             ticket.key
         ));
     }
+    let text = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let config = crate::config::Config::parse_at(&text, root)
+        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
     let counts: Vec<(String, u64)> = run
         .get("pyramid")
         .and_then(|p| p.get("counts"))
@@ -614,10 +618,6 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
     if counts.is_empty() {
         return Err(format!("check {id} of {} has no pyramid counts", ticket.key));
     }
-    let text = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
-        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
-    let config = crate::config::Config::parse_at(&text, root)
-        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
     let Some(guards) = &config.guards else {
         return Err("stapel.toml has no [guards] dir for the baseline".into());
     };
@@ -625,6 +625,17 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
         "{}/pyramid.toml",
         guards.dir.strip_suffix('/').unwrap_or(&guards.dir)
     );
+    // The run must be a current failure as `stapel status` reads it (AC-19); the baseline that a
+    // failed earlier attempt wrote does not count.
+    if !matches!(
+        crate::checkstate::current_skipping(root, &config, &ticket.dir, Some(&baseline)),
+        crate::checkstate::CheckLine::Fail(_)
+    ) {
+        return Err(format!(
+            "check {id} of {} is not a current failure; run stapel check {} again",
+            ticket.key, ticket.key
+        ));
+    }
     let mut file = String::from("[levels]\n");
     for (level, count) in &counts {
         file.push_str(&format!("{level} = {count}\n"));

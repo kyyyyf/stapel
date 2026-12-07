@@ -107,6 +107,17 @@ fn baseline_equals_counts(
 
 /// The newest well-formed check record of a ticket, judged against the working tree.
 pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
+    current_skipping(root, config, ticket_dir, None)
+}
+
+/// `current`, with the changes of the path `skip` not counted: `pyramid accept` writes the baseline
+/// before the decision, and a repeat after a failed append must still see the failure (STP-57 AC-19).
+pub fn current_skipping(
+    root: &Path,
+    config: &Config,
+    ticket_dir: &Path,
+    skip: Option<&str>,
+) -> CheckLine {
     if config.check.is_none() {
         return CheckLine::NotConfigured;
     }
@@ -189,6 +200,7 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
         Ok(d) => changed.extend(d),
         Err(e) => return CheckLine::Stale(format!("cannot read the tree: {e}")),
     }
+    changed.retain(|p| Some(p.as_str()) != skip);
     // Machine files and `docs/` do not change what a check ran (STP-28 AC-3).
     // Under junit a `docs/` path that matches a test or input glob stays (AC-36).
     let junit_globs: Vec<&String> = match config.check.as_ref().filter(|c| c.runner == "junit") {

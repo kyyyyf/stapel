@@ -345,7 +345,7 @@ enum ReviewAction {
 enum PyramidAction {
     /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
     Accept {
-        /// The ticket key; without it, the only open ticket.
+        /// The ticket key; without it, the branch ticket.
         key: Option<String>,
         /// Why the pyramid is accepted; not empty.
         #[arg(long, allow_hyphen_values = true)]
