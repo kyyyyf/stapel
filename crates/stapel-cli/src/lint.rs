@@ -448,7 +448,12 @@ pub fn run(key: Option<&str>) -> ExitCode {
         );
     }
     if let (false, Some(base)) = (closed, base.as_deref()) {
-        radius_warnings(&root, base, &head, config.radius_lines(), &text);
+        let branch = match &ticket.status {
+            Status::Open(state) => state.base_branch.as_deref(),
+            _ => None,
+        };
+        let base = crate::review::pack_base(&root, base, branch, &head);
+        radius_warnings(&root, &base, &head, config.radius_lines(), &text);
     }
     if missing.is_empty() && unnamed.is_empty() {
         say!("lint: {} clean", ticket.key);

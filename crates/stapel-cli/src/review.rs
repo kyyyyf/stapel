@@ -316,6 +316,27 @@ fn radius_texts(
     Ok((section, file, unnamed_file))
 }
 
+/// The pack base: the merge base of `head` with the base branch, else the ticket base. `write_pack` and
+/// `stapel lint` both take their diff from it.
+pub(crate) fn pack_base(
+    root: &Path,
+    ticket_base: &str,
+    base_branch: Option<&str>,
+    head: &str,
+) -> String {
+    base_branch
+        .and_then(|branch| {
+            let out = Command::new("git")
+                .args(["merge-base", &format!("refs/heads/{branch}"), head])
+                .current_dir(root)
+                .output()
+                .ok()?;
+            let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            (out.status.success() && !found.is_empty()).then_some(found)
+        })
+        .unwrap_or_else(|| ticket_base.to_string())
+}
+
 /// Writes `diff.patch` and then `pack.md` into the review folder of the round.
 fn write_pack(
     root: &Path,
@@ -334,16 +355,8 @@ fn write_pack(
         std::fs::write(&path, bytes).map_err(|e| Fail::failed(format!("{}: {e}", path.display())))
     };
     // The pack base is the merge base with the base branch, so a later base commit stays out.
-    let merge_base = base_branch.and_then(|branch| {
-        let out = Command::new("git")
-            .args(["merge-base", &format!("refs/heads/{branch}"), head])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        (out.status.success() && !found.is_empty()).then_some(found)
-    });
-    let base = merge_base.as_deref().unwrap_or(ticket_base);
+    let base = pack_base(root, ticket_base, base_branch, head);
+    let base = base.as_str();
     let differs = (base != ticket_base).then_some(ticket_base);
     write("diff.patch", &diff(root, &[], base, head)?)?;
     let stat = diff(root, &["--stat=120", "--stat-graph-width=20"], base, head)?;
