@@ -716,6 +716,22 @@ fn failed_append_names_repeat() {
     assert_eq!(ledger_text(dir), "");
 }
 
+// AC-13 (fix CR2-3): a granted accept whose baseline write fails has used the grant; a repeat with no
+// new dialog is refused with the dialog message (exit 1).
+#[test]
+fn failed_write_needs_new_dialog() {
+    let repo = with_run(|_| {});
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join("guards/pyramid.toml")).unwrap();
+    let words = granted(dir, true);
+    accept_with(dir, &words).code(2);
+    assert_eq!(ledger_text(dir), "");
+    let out = accept_with(dir, &words).code(1).get_output().clone();
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(!out.stderr.is_empty(), "{out:?}");
+    assert_eq!(ledger_text(dir), "");
+}
+
 // AC-11 (fix XR2-5): a newest check record with no result or no full head is skipped as `stapel status`
 // skips it; `stapel next` and `accept` judge the older run.
 #[test]
