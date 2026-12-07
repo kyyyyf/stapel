@@ -735,3 +735,84 @@ fn empty_baseline() {
     assert_eq!(record["result"], "pass");
     assert_eq!(record["pyramid"]["outcome"], "pass");
 }
+
+// AC-18 (fix XR2-1, XR2-4): a baseline of sum 0 at HEAD is no baseline only when the base commit has none
+// or one of sum 0; against a base baseline above 0 it fails as removed; a pyramid of sum 0 never tightens.
+#[test]
+fn emptied_baseline() {
+    // Remakes the history on a base commit that holds `base` as its baseline, then the ticket commits.
+    fn remade(f: &Fixture, base: &str) {
+        let dir = f.repo.path();
+        let rev = |spec: &str| -> String {
+            let out = std::process::Command::new("git")
+                .args(["rev-parse", spec])
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let (red, green, tests) = (rev("HEAD~2"), rev("HEAD~1"), rev("HEAD"));
+        git(dir, &["checkout", "-q", "-b", "ticket", &rev("HEAD~3")]);
+        write(dir, "guards/pyramid.toml", base);
+        commit(dir, "the base");
+        let base_sha = rev("HEAD");
+        for sha in [&red, &green, &tests] {
+            git(dir, &["cherry-pick", "-X", "theirs", sha]);
+        }
+        let path = dir.join(".stapel/tickets/ABC-1/state.json");
+        let mut state = common::state_json(dir, "ABC-1");
+        state["base"] = serde_json::Value::String(base_sha);
+        std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+        commit(dir, "ABC-1: the base of the ticket");
+    }
+    let real = "[levels]\nunit = 10\ncomponent = 0\nlibrary-api = 0\nsystem = 10\ne2e = 0\n";
+    let zeros = "[levels]\nunit = 0\ncomponent = 0\nlibrary-api = 0\nsystem = 0\ne2e = 0\n";
+    let target = "[pyramid.target]\nunit = [30, 60]\n";
+
+    // The base commit has a real baseline; the ticket empties it (no keys, then all zeros): removed.
+    for emptied in ["[levels]\n", zeros] {
+        let f = fixture(target, Some((0, 0)), 1, 10, false);
+        remade(&f, real);
+        let dir = f.repo.path();
+        write(dir, "guards/pyramid.toml", emptied);
+        commit(dir, "ABC-1: empty the baseline");
+        let (code, text) = check(&f, "head");
+        assert_eq!(code, 1, "{emptied}: {text}");
+        assert!(
+            text.lines().any(
+                |l| l == "pyramid: fail: baseline removed in this ticket: guards/pyramid.toml"
+            ),
+            "{emptied}: {text}"
+        );
+        assert_eq!(read(dir, "guards/pyramid.toml"), emptied, "{emptied}");
+        let record = last_record(dir);
+        assert_eq!(record["pyramid"]["outcome"], "removed", "{emptied}");
+    }
+
+    // The base commit has a baseline of all zeros: the empty baseline is none, the pyramid is written.
+    let f = fixture(target, Some((0, 0)), 1, 10, false);
+    remade(&f, zeros);
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l == "pyramid: pass, baseline written to guards/pyramid.toml; commit it"),
+        "{text}"
+    );
+    let table: toml::Table = read(f.repo.path(), "guards/pyramid.toml").parse().unwrap();
+    assert_eq!(table["levels"]["system"].as_integer(), Some(10));
+
+    // A ticket whose tests lose every level against a baseline above 0: the baseline stays.
+    let f = fixture(target, Some((10, 10)), 1, 10, false);
+    let dir = f.repo.path();
+    git(
+        dir,
+        &["rm", "-q", "crates/tiny/tests/basic.rs", "crates/tiny/tests/sys.rs"],
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\npub fn two() {}\n");
+    commit(dir, "ABC-1: the tests are gone");
+    let before = read(dir, "guards/pyramid.toml");
+    let (_, text) = check(&f, "head");
+    assert!(!text.contains("baseline tightened"), "{text}");
+    assert_eq!(read(dir, "guards/pyramid.toml"), before, "{text}");
+}
