@@ -62,6 +62,10 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
   config load of the other commands after its own `[pyramid]` refusals, so a bad `stapel.toml` (a typo
   in `[check]` included) now exits 1 there too. This changes the raw-TOML case of STP-54
   (`pyramid_rules::runner_of_raw_toml`). Rejected: narrowing AC-5 and a later ticket.
+- 2026-12-07: Decision (XR3-3, the human): `stapel pyramid` keeps `Config::parse`, not `parse_at`, so a
+  `[check] cargo` that names a missing file keeps exit 2 of STP-54 under `--time` and passes plain
+  `stapel pyramid`. Rejected: `parse_at` (changes `pyramid_time::build_failure`), `parse_at` only without
+  `--time`.
 - 2026-12-04: Assumption: the measure compares with STP-53, the last closed ticket of a similar size and
   route without the feature; it is not a controlled run of the same ticket twice.
 
@@ -114,7 +118,7 @@ a diff with no indexed path. Light tests: `stapel cargo test -j 4 -p stapel-cli 
 | Limit | a radius of 5 lines with `radius_lines = 2`, `0`, absent (all 5 listed), and a radius of 45 lines with the key absent (40 listed, `left out: 5`); `radius.md` full each time | `review_radius::line_limit` |
 | Setting | `radius_lines = -1`, `10001`, `"4"`, `1.5`, and `[review] other = 1`: exit 1 and the message, through `stapel next` | `review_radius::radius_lines_setting` |
 | Setting in `stapel pyramid` (XMG-1) | `radius_lines = -1` and `[review] other = 1`: `stapel pyramid` and `stapel pyramid --list` exit 1 with the message of the config load and print no report; a valid `stapel.toml` and a repository with no `stapel.toml` keep the report of STP-51 | `review_radius::pyramid_checks_the_setting` |
-| Every path of `stapel pyramid` (CR3-1, XR3-3, XR3-4) | `radius_lines = -1` with `--time` (a stand-in cargo that logs: no build line) and under `[check] runner = "junit"` (no command run): exit 1 and the message; a `[check] cargo` that names a missing file: plain `stapel pyramid` exits as the other commands do; a valid `stapel.toml` and no `stapel.toml`: exit 0 and the report | `review_radius::pyramid_checks_every_path` |
+| Every path of `stapel pyramid` (CR3-1, XR3-4) | `radius_lines = -1` with `--time` (a stand-in cargo that logs: no build line) and under `[check] runner = "junit"` (no command run): exit 1 and the message; a valid `stapel.toml` and no `stapel.toml`: exit 0 and the report | `review_radius::pyramid_checks_every_path` |
 | No radius | a diff of only `.md` and `.txt` files; a diff of a Rust file nothing depends on and no test reaches | `review_radius::no_radius` |
 | Unknown | the grammar library removed from the common folder; a library file of another content (STP-44 refusal): the section line, the stderr line, exit 0, `pack.md` written; a diff of a Rust and a `.txt` file with no library: `- changed: 0 indexed, 1 unknown, 0 removed, 1 not indexed`; a tracked regular file at `.stapel/index`, so the index folder cannot be made: the one line `- radius unknown: <reason>` in the section and in `radius.md`; a first run with a radius and a second run of the same round after the library is removed: `radius.md` holds only the unknown text | `review_radius::radius_unknown` |
 | Unknown beside a radius (XR1-1) | a changed `.rs` file with the rust library removed beside a changed `.ts` file that a `.ts` test imports, with a working typescript library: `- changed: 1 indexed, 1 unknown, 0 removed, 0 not indexed`, the unknown line before the kind line and the block, and `radius.md` that starts with the unknown line and then holds the radius lines | `review_radius::unknown_beside_a_radius` |
@@ -276,10 +280,11 @@ Route: full (tag `interface`), auto.
    of the second expect exit 1 (the person, 2026-12-07: strict config load in `stapel pyramid`); the
    GREEN makes `stapel pyramid` parse and validate `stapel.toml`, when the file exists, after its own
    `[pyramid]` refusals and before it reads the index.
-10. Fix step, code review round 3 (CR3-1, XR3-1, XR3-3, XR3-4; test
-   `review_radius::pyramid_checks_every_path`): the RED adds the test of every path of AC-5's
-   `stapel pyramid` clause; the GREEN uses `Config::parse_at`, the config load of the other commands, in
-   `validate_config` and corrects its doc comment.
+10. Fix step, code review round 3 (CR3-1, XR3-1, XR3-4; test
+   `review_radius::pyramid_checks_every_path`): a coverage test, one commit with a `history:` line, of
+   every path of AC-5's `stapel pyramid` clause; the same commit corrects the doc comment of
+   `validate_config` (after the `[pyramid]` refusals). `validate_config` keeps `Config::parse` (the
+   person, 2026-12-07), so `pyramid_time::build_failure` of STP-54 keeps exit 2.
 
 ## Review
 
@@ -295,7 +300,7 @@ Findings:
 | spec-review | 1 | external | 2 | 8 | 5 | 0 | patch 15 |
 | code-review | 1 | drift, external, reviewer | 0 | 1 | 9 | 0 | defer 2, no-change 7, patch 1 |
 | code-review | 2 | external, reviewer | 0 | 0 | 5 | 0 | open 5 |
-| code-review | 3 | external, reviewer | 0 | 2 | 8 | 0 | defer 1, no-change 1, open 2, patch 6 |
+| code-review | 3 | external, reviewer | 0 | 2 | 8 | 0 | defer 3, no-change 1, open 2, patch 4 |
 | code-review | merge:8bfe7b58 | external | 0 | 1 | 0 | 0 | patch 1 |
 | code-review | merge:d8102667 | external | 0 | 1 | 3 | 0 | defer 1, no-change 1, open 2 |
 | dependency | STP-54:7ea5725d:73503125 | depends | 0 | 0 | 1 | 0 | no-change 1 |
