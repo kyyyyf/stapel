@@ -283,6 +283,13 @@ criterion (1: AC-2, AC-4; 2: AC-1; 3: AC-3, AC-4, AC-5, AC-6, AC-8, AC-9, AC-10,
   still passes then.
 - 2026-12-07, agent (XR1-2): a baseline of sum 0 counts as no baseline (AC-18), so the term Distance gives
   0 with a sum of 0 and an empty baseline never fails the first tests of a level.
+- 2026-12-07, agent (XR2-1): `guard` takes the text of the base commit's baseline in place of a bool, so a
+  sum-0 baseline at HEAD over a base above 0 is `removed`; `accept()` names the repeat command on a failed
+  append (AC-20).
+- 2026-12-07, agent (steps 22 to 24): `checkstate::well_formed` and `newest_record` give the newest check
+  run to `next.rs` and `plan_accept`; `check.rs` finds the root with `stapel_root` and runs
+  `refuse_bad_target` before `repo::open`; the no-baseline and sum-0 branches of `guard` share one closure
+  `first_baseline`.
 
 ## Proof
 
@@ -384,6 +391,9 @@ Route: full (tags `interface`, `guard`, `data`), auto.
   (drift runs once); fix steps 14 to 18.
 - Code review round 2: stapel-reviewer, stapel-external-reviewer on opus; the HIGH XR2-1 went to the person,
   who chose on 2026-12-07 to fix it in this ticket; fix steps 19 and 20.
+- Merge review `merge:7cc1277c` after the merge of main with STP-55: stapel-reviewer and
+  stapel-external-reviewer on opus; coverage step 21 for XMG-1.
+- At the close the person chose to fix the small LOW inconsistencies (steps 22 to 26) and defer the rest.
 - No promise about a screen, so no stand.
 
 <!-- stapel:review:begin -->
@@ -409,4 +419,28 @@ Check runs:
 
 ## Summary
 
-TODO
+The test pyramid has a target and a guard. `[pyramid.target]` gives each level a range of shares and
+`[pyramid] tolerance` the allowed growth of a distance (5 by default); `stapel pyramid` prints the share and
+distance per level. `stapel check` at the levels `head` and `full` compares the pyramid with the baseline
+`pyramid.toml` in the guards folder: it fails a level that moved away from its range by more than the
+tolerance, writes a first baseline, tightens it when a level moved closer, and fails a removed or emptied
+baseline. `stapel pyramid accept` takes a worse pyramid only through a permission dialog with the person's
+reason, writes the baseline and a ledger decision, and `stapel next` names it as the action
+`accept-pyramid`.
+
+Build: 26 plan steps (13 planned, 13 from reviews), 5 full checks, the last 1454 tests passed. Code review:
+2 rounds and a merge round; one HIGH (XR2-1, an emptied baseline passed the guard), fixed in step 19 by the
+person's choice.
+
+For the person to decide (agent decisions, which can be overruled):
+- CR2-3: a failed baseline write uses the grant; a repeat needs a new dialog.
+- CMG-1: `stapel pyramid` does not check `[check] cargo` when it runs no tests; a fix changes STP-6 and
+  STP-55, so it is left for a new ticket.
+
+Deferred:
+- SR1-10, SR2-11 (spec review, outside the promise).
+- XMG-5: the merge review pack has no blast radius section (from STP-55).
+- XR1-5: untested AC-5 dirty-tree refusal and AC-9 through `stapel next` and `stapel close`.
+- XR1-8: a guards folder that is a link, a submodule baseline.
+- XR1-10: a folder at the base commit's baseline path.
+- CR1-1: a target in the working tree but not at HEAD.
