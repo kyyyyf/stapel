@@ -1986,3 +1986,141 @@ fn pack_base_fallback() {
     assert!(pack.contains("test tests/u.rs\n"), "{pack}");
     assert!(pack.contains("test tests/v.rs\n"), "{pack}");
 }
+
+#[test]
+fn lint_stdout_unchanged() {
+    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+    /// target folder of the build; returns the `PATH` that has it first.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+        assert!(library.is_file(), "no library at {}", library.display());
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
+             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
+             exit 0\n",
+            lib = library.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The stdout, the stderr and the exit code of `stapel lint ABC-1` for the fixture of AC-1 (the files
+    /// `t.rs` and `u.rs` of the tests of the package `crates/stapel-cli` reach `src/b.rs` and hold a test
+    /// `first` each, so the Plan names that exist), with the Plan naming `t::first` and, when `name_both`,
+    /// `u::first` too.
+    fn run(name_both: bool) -> (String, String, i32) {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "crates/stapel-cli/Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "crates/stapel-cli/src/lib.rs", "pub mod a;\npub mod b;\n");
+        write(dir, "crates/stapel-cli/src/a.rs", "use crate::b;\n");
+        write(dir, "crates/stapel-cli/src/b.rs", "pub fn f() {}\n");
+        write(
+            dir,
+            "crates/stapel-cli/tests/t.rs",
+            "use demo::b::f;\n\n#[test]\nfn first() {}\n",
+        );
+        write(
+            dir,
+            "crates/stapel-cli/tests/u.rs",
+            "use demo::b::f;\n\n#[test]\nfn first() {}\n",
+        );
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(
+            &wt,
+            "ABC-1",
+            "Spec",
+            "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | first criterion | `t::first` |\n\n**Guarantees**\n\n- A widget stays whole.",
+        );
+        let plan = if name_both {
+            "1. The first step (AC-1; tests `t::first`, `u::first`): the change."
+        } else {
+            "1. The first step (AC-1; test `t::first`): the change."
+        };
+        set_section(&wt, "ABC-1", "Plan", plan);
+        write(
+            &wt,
+            "crates/stapel-cli/src/b.rs",
+            "pub fn f() {}\npub fn g() {}\n",
+        );
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        let out = stapel(&wt)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+            out.status.code().unwrap(),
+        )
+    }
+
+    // Both test files named, the radius working: the stdout is the clean line, no warning.
+    let (out, err, code) = run(true);
+    assert_eq!(out, "lint: ABC-1 clean\n", "{err}");
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("stapel: lint: "), "{err}");
+
+    // `tests/u.rs` unnamed: the same stdout and exit code, the warnings on stderr only.
+    let (out, err, code) = run(false);
+    assert_eq!(out, "lint: ABC-1 clean\n", "{err}");
+    assert_eq!(code, 0, "{err}");
+    let warnings: Vec<&str> = err.lines().filter(|l| l.starts_with("stapel: lint: ")).collect();
+    assert_eq!(
+        warnings,
+        [
+            "stapel: lint: not named by a Plan step: 1 of 2 test lines",
+            "stapel: lint: test crates/stapel-cli/tests/u.rs",
+        ],
+        "{err}"
+    );
+}
