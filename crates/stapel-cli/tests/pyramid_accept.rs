@@ -522,3 +522,41 @@ fn accept_refusals() {
         .stderr(predicates::str::contains("only a person accepts the pyramid"));
     assert!(!repo.path().join("guards/pyramid.toml").exists());
 }
+
+// AC-17: `stapel ledger add --kind decision` refuses a note that starts with `pyramid accepted:`, also
+// before the dialog; a note that only contains the words is written.
+#[test]
+fn ledger_refuses_accept_note() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let bad = "pyramid accepted: check x: unit: y";
+    let command = format!("stapel ledger add --kind decision --note \"{bad}\" ABC-1");
+
+    // The dialog refuses before it asks.
+    common::hook_bash(dir, &command, "auto")
+        .code(DENY)
+        .stderr(predicates::str::contains("stapel pyramid accept"));
+    assert_eq!(grant_files(dir), 0);
+
+    // The command itself refuses, with no grant and with no agent variable.
+    let out = stapel(dir)
+        .args(["ledger", "add", "--kind", "decision", "--note", bad, "ABC-1"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("stapel pyramid accept"));
+    assert_eq!(ledger_text(dir), "");
+
+    // A note that does not start with the prefix is written.
+    let ok = "pyramid accepted later";
+    let command = format!("stapel ledger add --kind decision --note \"{ok}\" ABC-1");
+    let (_, replaced) = common::ask(dir, &command);
+    assert!(replaced.contains("--grant"), "{replaced}");
+    stapel(dir)
+        .args(["ledger", "add", "--kind", "decision", "--note", ok, "ABC-1"])
+        .assert()
+        .success();
+    assert_eq!(ledger_text(dir).lines().count(), 1);
+    assert!(ledger_text(dir).contains(ok));
+}
