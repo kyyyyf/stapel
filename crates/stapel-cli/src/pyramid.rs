@@ -971,7 +971,7 @@ fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, Str
         e.message().to_string()
     })?;
     let levels = match table.get("levels") {
-        None => return Ok(vec![0; kinds.levels.len()]),
+        None => return Err("no [levels] table".to_string()),
         Some(v) => v.as_table().ok_or("levels is not a table")?,
     };
     if let Some(name) = levels.keys().find(|k| !kinds.levels.contains(k)) {
