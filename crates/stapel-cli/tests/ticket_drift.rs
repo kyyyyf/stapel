@@ -602,6 +602,35 @@ fn criterion_text_is_no_test_name() {
     }
 }
 
+/// STP-58 AC-4 (CR1-1, CR1-2, CR1-4): the earlier tickets keep every cell for every rule that reads
+/// test names; an open ticket whose criterion text names a library function is still built; the last
+/// cell of rows of other shapes.
+#[test]
+fn earlier_tickets_keep_every_cell() {
+    let files = test_files();
+    let code = code_text();
+    let middle = "| AC-1 | `journal::no_such_fn` | pass |\n";
+    let problems = ticket_problems("STP-2", middle, Lifecycle::Closed, &files, &code);
+    assert!(
+        problems.iter().any(|p| p.contains("journal::no_such_fn")),
+        "{problems:?}"
+    );
+    let open = "| AC-1 | WHEN x THE `journal::no_such_fn` gives y. | `ticket_drift::checker_finds_a_wrong_quote` |\n";
+    assert_eq!(
+        effective_lifecycle(open, Lifecycle::Open, &files),
+        Lifecycle::Closed
+    );
+    assert_eq!(last_cell("| a | b"), " b");
+    assert_eq!(last_cell("| a |"), " a ");
+    assert_eq!(last_cell("| a | b |  "), " b ");
+    let risk = "| R-1 | risk | `journal::no_such_fn` |\n";
+    let problems = ticket_problems("T-1", risk, Lifecycle::Closed, &files, &code);
+    assert!(
+        problems.iter().any(|p| p.contains("journal::no_such_fn")),
+        "{problems:?}"
+    );
+}
+
 /// An open ticket whose every criterion is built is checked like a closed one, so a problem that
 /// would appear at the close shows before it.
 #[test]
