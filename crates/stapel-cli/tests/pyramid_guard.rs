@@ -603,3 +603,56 @@ fn baseline_commit_keeps_check() {
     let now = status();
     assert!(now.contains("check: stale"), "{now}");
 }
+
+// AC-3, AC-8 (fix XR1-1): the `pyramid:` lines are on stdout and none is on stderr; the AC-7 warning is on
+// stderr only.
+#[test]
+fn guard_lines_on_stdout() {
+    // Exit code, stdout and stderr, apart, of `stapel check ABC-1 --level <level>`.
+    let streams = |f: &Fixture, level: &str| -> (i32, String, String) {
+        let out = stapel(f.repo.path())
+            .args(["check", "ABC-1", "--level", level])
+            .env("HOME", &f.home)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let target = "[pyramid.target]\nunit = [70, 100]\n";
+
+    // A worse level.
+    let f = fixture(target, Some((8, 2)), 5, 5, false);
+    let (code, out, err) = streams(&f, "head");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.lines().any(|l| l == "pyramid: fail"), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l == "pyramid: unit distance 20.0 baseline 0.0 tolerance 5"),
+        "{out}"
+    );
+    assert!(!err.contains("pyramid:"), "{err}");
+
+    // The level steps.
+    let (code, out, err) = streams(&f, "steps");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines().any(|l| l == "pyramid: skipped: level steps"),
+        "{out}"
+    );
+    assert!(!err.contains("pyramid:"), "{err}");
+
+    // The warning of a level outside its range: on stderr only.
+    let f = fixture(target, Some((5, 5)), 5, 5, false);
+    let (code, out, err) = streams(&f, "head");
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        err.lines()
+            .any(|l| l == "warning: pyramid: unit share 50.0 outside 70-100"),
+        "{err}"
+    );
+    assert!(!out.contains("warning: pyramid:"), "{out}");
+    assert!(out.lines().any(|l| l == "pyramid: pass"), "{out}");
+}
