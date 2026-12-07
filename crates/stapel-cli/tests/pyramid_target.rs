@@ -280,6 +280,26 @@ fn target_before_config() {
     assert_refused(&out, "pyramid.target.unit", "low above high", "pyramid");
 }
 
+// AC-2 (fix XMG-3): a valid target with `[guards] dir` and no `[check]` is refused with exit 2.
+#[test]
+fn target_needs_check() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let original = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    let extra = "\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 60]\n";
+    std::fs::write(dir.join(".stapel/stapel.toml"), format!("{original}{extra}")).unwrap();
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    assert_refused(&out, "pyramid.target", "a target needs [check]", "pyramid");
+}
+
 // AC-2 (fix CMG-3, XMG-2): `stapel check` refuses the target before another fault of the same file.
 #[test]
 fn check_target_before_config() {
