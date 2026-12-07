@@ -606,6 +606,66 @@ fn pyramid_checks_the_setting() {
     );
 }
 
+// AC-5 (CR3-1, XR3-4): `stapel pyramid` checks the configuration on each of its paths.
+#[test]
+fn pyramid_checks_every_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let message = "review.radius_lines must be a whole number from 0 to 10000";
+    let scratch = tempfile::tempdir().unwrap();
+    // A stand-in cargo that logs each run, outside the repository.
+    let log = scratch.path().join("log");
+    let cargo = scratch.path().join("cargo");
+    std::fs::write(&cargo, format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 0\n", log.display()))
+        .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let repo = common::repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+
+    // `--time` with a bad setting: refused, and the stand-in cargo does not run.
+    std::fs::write(
+        &path,
+        format!(
+            "{base}\n[check]\ncargo = \"{}\"\n\n[review]\nradius_lines = -1\n",
+            cargo.display()
+        ),
+    )
+    .unwrap();
+    let out = stapel(dir).args(["pyramid", "--time"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains(message), "{out:?}");
+    assert!(!log.exists(), "the build ran: {out:?}");
+
+    // The junit runner with a bad setting: refused, and its command does not run.
+    let ran = scratch.path().join("ran");
+    std::fs::write(
+        &path,
+        format!(
+            "{base}\n[check]\nrunner = \"junit\"\ncommand = \"touch {} {{file}}\"\nreport = \"junit.xml\"\n\n[review]\nradius_lines = -1\n",
+            ran.display()
+        ),
+    )
+    .unwrap();
+    for args in [&["pyramid", "--time"][..], &["pyramid"][..]] {
+        let out = stapel(dir).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(message), "{args:?}: {out:?}");
+        assert!(!ran.exists(), "{args:?}: the command ran: {out:?}");
+    }
+
+    // A valid configuration and none: exit 0 and the report.
+    std::fs::write(&path, format!("{base}\n[review]\nradius_lines = 5\n")).unwrap();
+    let out = stapel(dir).arg("pyramid").output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(!out.stdout.is_empty(), "{out:?}");
+    std::fs::remove_file(&path).unwrap();
+    let out = stapel(dir).arg("pyramid").output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(!out.stdout.is_empty(), "{out:?}");
+}
+
 #[test]
 fn merge_pack_unchanged() {
     let fx = Fixture::new();

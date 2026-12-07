@@ -369,8 +369,9 @@ fn level_of<'a>(rules: &'a [Rule], test: &FoundTest) -> Option<&'a str> {
         .map(|rule| rule.name.as_str())
 }
 
-/// Parses and validates the project's `stapel.toml` with the config load of the other commands, before
-/// any raw read of it; nothing happens when the project has no such file.
+/// Parses and validates the project's `stapel.toml` with the config load of the other commands; it runs
+/// after the refusals of the `[pyramid]` tables and before the index is read; nothing happens when the
+/// project has no such file.
 fn validate_config(top: &std::path::Path) -> Result<(), Fail> {
     let Some(root) = stapel_core::guard::stapel_root(top) else {
         return Ok(());
