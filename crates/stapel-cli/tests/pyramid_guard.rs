@@ -507,3 +507,65 @@ fn outside_target_warns() {
     assert!(text.lines().any(|l| l == "pyramid: pass"), "{text}");
     assert_eq!(last_record(f.repo.path())["pyramid"]["outcome"], "pass");
 }
+
+// AC-10: a baseline that is not TOML, has a key that is no level, a count that is not a whole number of
+// 0 or more, or is a folder or a symbolic link fails the guard with the path and a reason.
+#[test]
+fn bad_baseline() {
+    let f = fixture("[pyramid.target]\nunit = [50, 100]\n", Some((5, 5)), 5, 5, false);
+    let dir = f.repo.path();
+    let prefix = "pyramid: fail: bad baseline guards/pyramid.toml: ";
+    let reason = |text: &str| -> String {
+        text.lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let texts = [
+        ("not toml", "this is = = not toml\n"),
+        ("huge", "[levels]\nunit = 5\nhuge = 1\n"),
+        ("negative", "[levels]\nunit = -1\n"),
+        ("float", "[levels]\nunit = 1.5\n"),
+    ];
+    for (name, text) in texts {
+        write(dir, "guards/pyramid.toml", text);
+        commit(dir, "ABC-1: a bad baseline");
+        for level in ["head", "full"] {
+            let (code, out) = check(&f, level);
+            assert_eq!(code, 1, "{name} {level}: {out}");
+            assert!(!reason(&out).is_empty(), "{name} {level}: {out}");
+            let record = last_record(dir);
+            assert_eq!(record["pyramid"]["outcome"], "bad-baseline", "{name} {level}");
+        }
+        if name == "huge" {
+            assert_eq!(reason(&check(&f, "head").1), "huge is no level");
+        }
+        assert_eq!(read(dir, "guards/pyramid.toml"), text, "{name}");
+    }
+    // A folder.
+    git(dir, &["rm", "-q", "-f", "guards/pyramid.toml"]);
+    write(dir, "guards/pyramid.toml/inner.toml", "[levels]\nunit = 5\n");
+    commit(dir, "ABC-1: a folder");
+    for level in ["head", "full"] {
+        let (code, out) = check(&f, level);
+        assert_eq!(code, 1, "folder {level}: {out}");
+        assert_eq!(reason(&out), "a folder", "folder {level}: {out}");
+        assert_eq!(last_record(dir)["pyramid"]["outcome"], "bad-baseline", "folder {level}");
+    }
+    // A symbolic link to a good baseline.
+    git(dir, &["rm", "-q", "-r", "-f", "guards/pyramid.toml"]);
+    let _ = std::fs::remove_dir_all(dir.join("guards/pyramid.toml"));
+    write(dir, "guards/real.toml", "[levels]\nunit = 5\nsystem = 5\n");
+    std::os::unix::fs::symlink("real.toml", dir.join("guards/pyramid.toml")).unwrap();
+    commit(dir, "ABC-1: a symbolic link");
+    for level in ["head", "full"] {
+        let (code, out) = check(&f, level);
+        assert_eq!(code, 1, "symlink {level}: {out}");
+        assert_eq!(reason(&out), "a symbolic link", "symlink {level}: {out}");
+        assert_eq!(last_record(dir)["pyramid"]["outcome"], "bad-baseline", "symlink {level}");
+    }
+    assert!(std::fs::symlink_metadata(dir.join("guards/pyramid.toml"))
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
