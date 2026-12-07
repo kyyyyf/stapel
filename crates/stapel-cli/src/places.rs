@@ -34,7 +34,7 @@ fn places_of(top: &Path, paths: &[String]) -> Result<Vec<String>, Fail> {
 }
 
 /// The block text: the lines from the begin marker to the end marker.
-fn block_of(top: &Path, places: &[String]) -> String {
+fn block_of(top: &Path, places: &[String], limit: usize) -> String {
     let new = places.iter().filter(|p| !top.join(p).exists()).count();
     let existing_paths: Vec<String> = places
         .iter()
@@ -81,11 +81,15 @@ fn block_of(top: &Path, places: &[String]) -> String {
             "- radius: {d} dependent, {u} unit, {t} test, {s} system\n\n```\n"
         ));
         let (dependents, tests) = radius.lines.split_at(d);
-        for line in tests.iter().chain(dependents) {
+        for line in tests.iter().chain(dependents).take(limit) {
             text.push_str(line);
             text.push('\n');
         }
         text.push_str("```\n");
+        let total = radius.lines.len();
+        if total > limit {
+            text.push_str(&format!("- left out: {} of {total} lines\n", total - limit));
+        }
     }
     text.push_str(END);
     text.push('\n');
@@ -93,7 +97,7 @@ fn block_of(top: &Path, places: &[String]) -> String {
 }
 
 pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
-    let (root, _config) = repo::open().map_err(Fail::failed)?;
+    let (root, config) = repo::open().map_err(Fail::failed)?;
     let ticket = resolve(&root, Some(key)).map_err(Fail::refused)?;
     match &ticket.status {
         Status::Open(_) => {}
@@ -112,7 +116,7 @@ pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     let text = std::fs::read_to_string(&file)
         .map_err(|e| Fail::failed(format!("cannot read {}: {e}", file.display())))?;
     let places = places_of(&root, paths)?;
-    let block = block_of(&root, &places);
+    let block = block_of(&root, &places, config.radius_lines());
     let Some(new_text) = place(&text, &block) else {
         return Err(Fail::refused(format!("ticket {} has no Frame", ticket.key)));
     };
