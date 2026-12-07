@@ -66,6 +66,45 @@ fn baseline_subset(root: &Path, head: &str, path: &str) -> bool {
     line_set(&String::from_utf8_lossy(&now)).is_subset(&old)
 }
 
+/// Whether the pyramid baseline file `path` is a regular file whose `[levels]` equal the record's counts
+/// (an absent level is 0) (STP-57 AC-9).
+fn baseline_equals_counts(
+    root: &Path,
+    path: &str,
+    counts: &std::collections::BTreeMap<String, u64>,
+) -> bool {
+    let full = root.join(path);
+    if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(&full) else {
+        return false;
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    let Some(levels) = table.get("levels").and_then(|l| l.as_table()) else {
+        return false;
+    };
+    let mut now: std::collections::BTreeMap<&str, i64> = std::collections::BTreeMap::new();
+    for (k, v) in levels {
+        match v.as_integer() {
+            Some(n) if n >= 0 => {
+                now.insert(k, n);
+            }
+            _ => return false,
+        }
+    }
+    let names: std::collections::BTreeSet<&str> = counts
+        .keys()
+        .map(String::as_str)
+        .chain(now.keys().copied())
+        .collect();
+    names.into_iter().all(|k| {
+        now.get(k).copied().unwrap_or(0) as i128 == counts.get(k).copied().unwrap_or(0) as i128
+    })
+}
+
 /// The newest well-formed check record of a ticket, judged against the working tree.
 pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
     if config.check.is_none() {
@@ -91,12 +130,21 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
                     Some(l @ ("steps" | "head" | "full")) => l.to_string(),
                     _ => "full".to_string(),
                 };
+                let counts = m
+                    .get("pyramid")
+                    .and_then(|p| p.get("counts"))
+                    .and_then(|c| c.as_object())
+                    .map(|c| {
+                        c.iter()
+                            .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
+                            .collect::<std::collections::BTreeMap<String, u64>>()
+                    });
                 (full && (result == "pass" || result == "fail"))
-                    .then_some((head, result, plan, level))
+                    .then_some((head, result, plan, level, counts))
             }
             _ => None,
         });
-    let Some((head, result, recorded_plan, level)) = last else {
+    let Some((head, result, recorded_plan, level, recorded_counts)) = last else {
         return CheckLine::None;
     };
     let known = git(root, &["cat-file", "-e", &format!("{head}^{{commit}}")]).is_ok();
@@ -166,7 +214,11 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
             if !p.starts_with(&prefix) {
                 return true;
             }
-            if !(baselines.contains(p) && baseline_subset(root, &head, p)) {
+            let pyramid_baseline = *p == format!("{prefix}pyramid.toml")
+                && recorded_counts
+                    .as_ref()
+                    .is_some_and(|c| baseline_equals_counts(root, p, c));
+            if !pyramid_baseline && !(baselines.contains(p) && baseline_subset(root, &head, p)) {
                 guarded.push(p.clone());
             }
             false
