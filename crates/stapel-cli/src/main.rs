@@ -20,6 +20,8 @@ mod new;
 mod next;
 mod ok;
 mod page;
+mod places;
+mod places_block;
 mod repo;
 mod review;
 mod status;
@@ -152,6 +154,14 @@ enum Command {
         key: String,
         /// The Plan step, such as `2` or `2c`.
         step: String,
+    },
+    /// Write the places a ticket changes and their blast radius into the Frame.
+    Places {
+        /// The ticket key.
+        key: String,
+        /// The paths the ticket changes, from the current folder; a path that starts with `-` needs `--`.
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<String>,
     },
     /// Write the dependency review pack of a ticket against each earlier parallel ticket.
     Depends {
@@ -541,6 +551,7 @@ fn main() -> ExitCode {
         }
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),
         Command::Brief { key, step } => return fail::finish(brief::run(&key, &step)),
+        Command::Places { key, paths } => return fail::finish(places::run(&key, &paths)),
         Command::Depends { key } => return fail::finish(depends::run(key.as_deref())),
         Command::Inbox => return fail::finish(inbox::run()),
         Command::Answer {

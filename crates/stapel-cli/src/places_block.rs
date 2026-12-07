@@ -1,0 +1,75 @@
+//! The places block of the Frame (STP-60): where the Frame is in `ticket.md` and how a block is put into it.
+
+pub const BEGIN: &str = "<!-- stapel:places:begin -->";
+pub const END: &str = "<!-- stapel:places:end -->";
+
+/// Whether the line is an ATX heading, as `stapel_core::brief::frame_of` reads one.
+fn is_heading(line: &str) -> bool {
+    let rest = line.trim_start_matches(' ');
+    let hashes = rest.bytes().take_while(|b| *b == b'#').count();
+    line.len() - rest.len() <= 3
+        && (1..=6).contains(&hashes)
+        && rest[hashes..].starts_with([' ', '\t'])
+}
+
+/// The byte range of the Frame in `text`: from the line after the `### Frame` heading to the start of the
+/// next heading line, or to the end; none when there is no Frame heading.
+pub fn frame_range(text: &str) -> Option<(usize, usize)> {
+    let mut offset = 0;
+    let mut start = None;
+    for line in text.split_inclusive('\n') {
+        let at = offset;
+        offset += line.len();
+        let bare = line.trim_end_matches(['\n', '\r']);
+        match start {
+            None => {
+                if is_heading(bare)
+                    && bare
+                        .trim()
+                        .trim_start_matches('#')
+                        .trim()
+                        .eq_ignore_ascii_case("frame")
+                {
+                    start = Some(offset);
+                }
+            }
+            Some(from) => {
+                if is_heading(bare) {
+                    return Some((from, at));
+                }
+            }
+        }
+    }
+    start.map(|from| (from, text.len()))
+}
+
+/// `text` with `block` (the lines from the begin marker to the end marker, each with its newline) put after
+/// the last non-empty line of the Frame, with one empty line before it and one after it. The text outside
+/// the block does not change. A ticket with no Frame gives none.
+pub fn place(text: &str, block: &str) -> Option<String> {
+    let (from, to) = frame_range(text)?;
+    let frame = &text[from..to];
+    // The end of the last non-empty line of the Frame, with its newline.
+    let mut end = 0;
+    let mut offset = 0;
+    for line in frame.split_inclusive('\n') {
+        offset += line.len();
+        if !line.trim().is_empty() {
+            end = offset;
+        }
+    }
+    let at = from + end;
+    let mut out = String::with_capacity(text.len() + block.len() + 2);
+    out.push_str(&text[..at]);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(block);
+    let rest = &text[at..];
+    if !rest.is_empty() && !rest.starts_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(rest);
+    Some(out)
+}
