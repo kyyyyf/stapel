@@ -139,6 +139,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | code-review | 1 | reviewer | 0 | 2 | 3 | 0 | open 2, patch 3 |
 | dependency | STP-57:01faa753:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
+| dependency | STP-57:01faa753:d59942e5 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-57:11103b5e:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-57:317ff50a:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
