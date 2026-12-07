@@ -36,7 +36,7 @@ Test column.
 **Prior art.** STP-3 (the lint, table rows only, E-1), STP-4 AC-8 (the list rules), STP-53 and STP-56 (the
 two failures).
 
-**Size.** About 20 test-file lines; 1 Plan step. Route: light, auto.
+**Size.** About 40 test-file lines; 2 Plan steps. Route: light, auto.
 
 ### Decisions
 
@@ -54,6 +54,7 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
 | AC-1 | WHEN a closed ticket has a criterion row whose text cell names `<test file>::<missing>` and whose Test cell names an existing test THE lint reports no problem for that row. | `ticket_drift::criterion_text_is_no_test_name` |
 | AC-2 | WHEN a closed ticket has a Proof row or a risk row whose last cell names `<test file>::<function>` or a test that does not exist THE lint reports it as before. | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |
 | AC-3 | WHEN the lint runs over the tickets of this repository THE `ticket_drift::ticket_test_names_exist_and_every_test_is_named` passes. | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+| AC-4 | WHEN a row of an earlier ticket (STP-1, STP-2, STP-3) names a missing test in a cell before its last THE lint reports it for that ticket as before; WHEN an open ticket names a library function in the text of a criterion and an existing test in its last cell THE criterion counts as built. | `ticket_drift::earlier_tickets_keep_every_cell` |
 
 ## Test plan
 
@@ -66,6 +67,7 @@ Light tests: the test target `ticket_drift` of `stapel-cli` through `stapel carg
 | Test cell | the same row with `<test file>::<missing>` in its Test cell: one problem; a Proof row with it: one problem | `ticket_drift::criterion_text_is_no_test_name` |
 | Risk row | `<test file>::<function>` in the last cell of a risk row: a problem | `ticket_drift::prose_mentions_are_not_test_names` |
 | Tickets | every ticket of this repository | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+| Earlier tickets and open tickets (CR1-1, CR1-2, CR1-4) | STP-2 with a missing test in a middle cell: one problem; an open ticket with a library function in its text and an existing test last: built; `last_cell` of a row with no trailing pipe, of one cell and with trailing white space; a risk row with a missing test last: one problem | `ticket_drift::earlier_tickets_keep_every_cell` |
 
 ### Inputs
 
@@ -98,7 +100,7 @@ Light tests: the test target `ticket_drift` of `stapel-cli` through `stapel carg
 
 - 2026-12-07, agent (step 1): the earlier tickets STP-1, STP-2 and STP-3 (`EARLIER_TICKETS`, which keep
   their shape) still name tests in any cell for the rule "a test no ticket names"; the Proof table of
-  STP-2 has a result column after its tests. The other rules read the last cell for them too.
+  STP-2 has a result column after its tests. Fix step 2 (CR1-1): every rule that reads test names reads every cell for them.
 - 2026-12-07, agent (step 1): the Test plan row "Integration" of STP-4 named
   `hook::denies_machine_file_writes_even_with_build` only in its Cases cell; the name is added to its
   Test cell. The meaning of the row does not change.
@@ -110,6 +112,7 @@ Light tests: the test target `ticket_drift` of `stapel-cli` through `stapel carg
 | AC-1 | `ticket_drift::criterion_text_is_no_test_name` |
 | AC-2 | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |
 | AC-3 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+| AC-4 | `ticket_drift::earlier_tickets_keep_every_cell` |
 
 ## Plan
 
@@ -119,6 +122,9 @@ Route: light (about 20 lines, no risk tags), auto.
    `ticket_drift::prose_mentions_are_not_test_names`,
    `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): the RED adds the first test; the
    GREEN changes `test_refs` in the same file, with a `history:` line, since the lint is a test file.
+2. Fix step, code review round 1 (CR1-1, CR1-2, CR1-4; test `ticket_drift::earlier_tickets_keep_every_cell`):
+   the RED adds the test; the GREEN makes every rule that reads test names read every cell for the
+   earlier tickets, with a `history:` line.
 
 ## Review
 
@@ -131,6 +137,7 @@ Findings:
 
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
+| code-review | 1 | reviewer | 0 | 2 | 3 | 0 | open 2, patch 3 |
 | dependency | STP-57:11103b5e:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-57:317ff50a:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
