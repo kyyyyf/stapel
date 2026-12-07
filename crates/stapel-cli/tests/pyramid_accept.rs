@@ -634,3 +634,57 @@ fn next_names_accept() {
         .expect("the skill names accept-pyramid");
     assert!(line.contains("reason") && line.contains("person"), "{line}");
 }
+
+// AC-19 (fix XR1-3, XR1-9): a pyramid-only failure that is not at HEAD gets `stapel check`, and accept
+// refuses it; accept refuses a run that status does not read as a current failure too.
+#[test]
+fn accept_needs_run_at_head() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
+    let spec = "| № | Criterion | Test |\n|---|---|---|\n\
+                | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
+    common::set_section(dir, "ABC-1", "Spec", spec);
+    common::set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "Route: full, auto.\n\n1. One (AC-1).\n2. Two (AC-1).",
+    );
+    common::confirm_sections(dir, "ABC-1");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: sections"]);
+    let action = |dir: &Path| -> String {
+        let out = stapel(dir).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("next: "))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let accept = "next: accept-pyramid — stapel pyramid accept ABC-1 --reason \"<text>\"";
+
+    // The run, then a commit of runs.jsonl: the run is not at HEAD.
+    put_runs(dir, &[check_line(dir, "run-1", &["unit"])]);
+    assert_eq!(action(dir), accept);
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the run"]);
+    assert!(status_line(dir).starts_with("check: fail at"), "{}", status_line(dir));
+    let next = action(dir);
+    assert!(next.contains("stapel check ABC-1") && next != accept, "{next}");
+    let why = refused(dir, &["ABC-1", "--reason", "agreed"]);
+    assert!(why.contains("stapel check ABC-1"), "{why}");
+
+    // A run at HEAD is accepted; an uncommitted Plan edit makes it stale and accept refuses it.
+    put_runs(dir, &[check_line(dir, "run-2", &["unit"])]);
+    assert_eq!(action(dir), accept);
+    common::set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "Route: full, auto.\n\n1. One (AC-1).\n2. Two (AC-1).\n3. Three (AC-1).",
+    );
+    assert!(status_line(dir).starts_with("check: stale"), "{}", status_line(dir));
+    let why = refused(dir, &["ABC-1", "--reason", "agreed"]);
+    assert!(why.contains("current"), "{why}");
+}
