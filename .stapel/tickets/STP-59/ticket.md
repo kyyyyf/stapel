@@ -308,6 +308,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 6 | 6 | 0 | defer 1, patch 11 |
 | code-review | 1 | external, reviewer | 0 | 1 | 9 | 0 | defer 2, open 3, patch 5 |
+| dependency | STP-60:0342bfa0:e3edee6f | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-60:3d93462a:4a17a359 | depends | 0 | 0 | 2 | 0 | no-change 2 |
 | dependency | STP-60:47910125:4a17a359 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-60:47910125:e3edee6f | depends | 0 | 0 | 1 | 0 | open 1 |
@@ -316,7 +317,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 84c88b0 | 2026-12-07T17:33:11Z | pass 5 |
+| head | pass | 5ac63bc | 2026-12-07T19:10:08Z | cached 5, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
