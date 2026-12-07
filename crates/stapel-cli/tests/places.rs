@@ -795,3 +795,124 @@ fn lint_block_at_end() {
     assert!(!stderr.contains(STALE), "{stderr}");
     assert!(!stderr.contains(UNREADABLE), "{stderr}");
 }
+
+#[test]
+fn inline_markers_lint() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let lint = |fx: &Fixture| -> String {
+        let out = stapel(&fx.wt)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &fx.home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let quiet = |name: &str, stderr: &str| {
+        assert!(!stderr.contains(STALE), "{name}: {stderr}");
+        assert!(!stderr.contains(UNREADABLE), "{name}: {stderr}");
+    };
+    let named = format!("{SPEC}\n\nThe block sits between `{BEGIN}` and `{END}`.");
+
+    // Both markers in running text of the Spec, no block.
+    let fx = Fixture::new(false);
+    set_section(&fx.wt, "ABC-1", "Spec", &named);
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: spec names the markers"]);
+    quiet("running text, no block", &lint(&fx));
+
+    // The same before a matching block.
+    let fx = Fixture::new(false);
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    set_section(&fx.wt, "ABC-1", "Spec", &named);
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: spec names the markers"]);
+    quiet("running text, matching block", &lint(&fx));
+
+    // An indented pair only.
+    let fx = Fixture::new(false);
+    let description = format!(
+        "### Frame\n\n**Problem.** The thing.\n\n  {BEGIN}\n  - place: src/b.rs\n  {END}\n\n**Promise.** One item.\n\n### Decisions\n\n- after the Frame."
+    );
+    set_section(&fx.wt, "ABC-1", "Description", &description);
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: indented pair"]);
+    quiet("indented pair", &lint(&fx));
+}
+
+#[test]
+fn inline_markers_places() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    let frames = [
+        (
+            "running text",
+            format!("**Problem.** It names `{BEGIN}` and `{END}` in a line."),
+        ),
+        (
+            "indented pair",
+            format!("  {BEGIN}\n  - place: src/old.rs\n  {END}"),
+        ),
+    ];
+    // The text with the whole-line block cut out.
+    let outside = |text: &str| -> String {
+        let mut out = String::new();
+        let mut inside = false;
+        for line in text.split_inclusive('\n') {
+            let bare = line.trim_end_matches('\n');
+            if bare == BEGIN {
+                inside = true;
+            }
+            if !inside {
+                out.push_str(line);
+            }
+            if bare == END {
+                inside = false;
+            }
+        }
+        out
+    };
+    let whole = |text: &str, marker: &str| text.lines().filter(|l| *l == marker).count();
+    for (name, kept) in frames {
+        let fx = Fixture::new(false);
+        let description = format!(
+            "### Frame\n\n{kept}\n\n**Promise.** One item.\n\n### Decisions\n\n- after the Frame."
+        );
+        set_section(&fx.wt, "ABC-1", "Description", &description);
+        git_in(&fx.wt, &["add", "-A"]);
+        git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: frame"]);
+        let run = |paths: &[&str]| {
+            let mut args = vec!["places", "ABC-1"];
+            args.extend_from_slice(paths);
+            stapel(&fx.wt)
+                .args(args)
+                .env("HOME", &fx.home)
+                .assert()
+                .code(0);
+        };
+
+        run(&["src/b.rs"]);
+        let first = fx.ticket();
+        assert!(first.contains(&kept), "{name}: {first}");
+        assert_eq!(whole(&first, BEGIN), 1, "{name}: {first}");
+        assert_eq!(whole(&first, END), 1, "{name}: {first}");
+        assert!(first.contains("- place: src/b.rs"), "{name}: {first}");
+        let cut = outside(&first);
+        assert!(cut.contains(&kept), "{name}: {cut}");
+        assert!(cut.contains("**Promise.** One item."), "{name}: {cut}");
+
+        run(&["src/b.rs", "src/new.rs"]);
+        let second = fx.ticket();
+        assert!(second.contains(&kept), "{name}: {second}");
+        assert_eq!(whole(&second, BEGIN), 1, "{name}: {second}");
+        assert!(second.contains("- new: src/new.rs"), "{name}: {second}");
+        assert_eq!(outside(&second), cut, "{name}");
+    }
+}
