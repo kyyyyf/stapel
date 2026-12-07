@@ -570,6 +570,32 @@ fn bad_baseline() {
         .is_symlink());
 }
 
+// AC-10 (fix XR1-6): a baseline with no `[levels]` table is a bad baseline, not all zeros.
+#[test]
+fn baseline_without_levels() {
+    let f = fixture("[pyramid.target]\nunit = [50, 100]\n", Some((5, 5)), 5, 5, false);
+    let dir = f.repo.path();
+    for (name, text) in [("empty", ""), ("no levels", "x = 1\n")] {
+        write(dir, "guards/pyramid.toml", text);
+        commit(dir, "ABC-1: a baseline with no levels");
+        for level in ["head", "full"] {
+            let (code, out) = check(&f, level);
+            assert_eq!(code, 1, "{name} {level}: {out}");
+            assert!(
+                out.lines()
+                    .any(|l| l.starts_with("pyramid: fail: bad baseline guards/pyramid.toml: ")),
+                "{name} {level}: {out}"
+            );
+            assert_eq!(
+                last_record(dir)["pyramid"]["outcome"],
+                "bad-baseline",
+                "{name} {level}"
+            );
+        }
+        assert_eq!(read(dir, "guards/pyramid.toml"), text, "{name}");
+    }
+}
+
 // AC-9: the written baseline, committed alone, keeps the check current; another count or another file
 // in the same commit makes it stale.
 #[test]
