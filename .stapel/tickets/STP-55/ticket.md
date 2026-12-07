@@ -88,7 +88,7 @@ Terms:
 | AC-2 | WHEN the indexed paths are `src/b.rs` and `src/c.rs` THE lines of `radius.md` are, in order, the stdout lines of `stapel q impact src/b.rs src/c.rs` run in the same tree, and the lines of the block are the same lines in section order. | `review_radius::same_as_impact` |
 | AC-3 | WHEN the diff adds `src/n.rs`, changes `src/b.rs`, renames `src/o.rs` to `src/p.rs`, deletes `src/d.rs` and changes `README.md` and `src/s p.rs` with a space THE count line says `- changed: 4 indexed, 0 unknown, 2 removed, 1 not indexed`, one line `- removed: <path>` follows for `src/d.rs` and `src/o.rs` in byte order, and the radius is that of `stapel q impact` on `src/n.rs`, `src/b.rs`, `src/p.rs` and `src/s p.rs`; the same holds with `diff.renames = copies` in the git config. | `review_radius::changed_set` |
 | AC-4 | WHEN the radius has more lines than `[review] radius_lines` THE block holds the first `radius_lines` lines in section order and the line `- left out: <c> of <m> lines` follows; with `radius_lines = 0` the block is empty and the left-out line says `<m> of <m>`; without the key the limit is 40; when the radius fits there is no left-out line; `radius.md` holds every line each time. | `review_radius::line_limit` |
-| AC-5 | IF `[review] radius_lines` is negative, above 10000 or not a whole number, or `[review]` holds another key THEN every `stapel` command that loads `stapel.toml` exits 1 with `review.radius_lines must be a whole number from 0 to 10000` for each bad value, a string and a float included (or the unknown field error of the config load for another key); `stapel pyramid` checks the configuration so before it reads its own tables (XMG-1). | `review_radius::radius_lines_setting`, `review_radius::pyramid_checks_the_setting` |
+| AC-5 | IF `[review] radius_lines` is negative, above 10000 or not a whole number, or `[review]` holds another key THEN every `stapel` command that loads `stapel.toml` exits 1 with `review.radius_lines must be a whole number from 0 to 10000` for each bad value, a string and a float included (or the unknown field error of the config load for another key); `stapel pyramid`, on each of its paths (`--list`, `--time`, the junit runner), checks the configuration so after its own `[pyramid]` refusals and before it reads the index or runs a test (XMG-1). | `review_radius::radius_lines_setting`, `review_radius::pyramid_checks_the_setting`, `review_radius::pyramid_checks_every_path` |
 | AC-6 | IF no path of the changed set is indexed and none is unknown THEN the section holds the count line, the removed lines and `- no changed path is indexed`; IF the radius of the indexed paths is empty THEN it holds `- nothing depends on the changed paths` in place of the kind line, the full-list line and the block; in both cases `radius.md` holds that one line and the command exits 0. | `review_radius::no_radius` |
 | AC-7 | IF the grammar library of the language of a changed path is missing or refused (STP-44) THEN the count line counts that path as unknown, the section holds `- radius unknown for <n> paths: <reason>` with the reason line of `stapel q`, the rest of the section is that of the other paths, `stapel review start` prints `stapel: review: radius unknown for <n> paths: <reason>` on stderr, writes `pack.md` and exits 0; IF the index cannot be built at all THEN the section and `radius.md` are the one line `- radius unknown: <reason>` and stderr has `stapel: review: radius unknown: <reason>`; no other `index:` line is printed. | `review_radius::radius_unknown`, `review_radius::unknown_beside_a_radius` |
 | AC-8 | WHEN `stapel review start KEY --round merge` writes the merge pack THE merge pack holds no section `## Blast radius` and the folder holds no `radius.md`; a pack of round 2 holds the section as round 1 does. | `review_radius::merge_pack_unchanged` |
@@ -114,6 +114,7 @@ a diff with no indexed path. Light tests: `stapel cargo test -j 4 -p stapel-cli 
 | Limit | a radius of 5 lines with `radius_lines = 2`, `0`, absent (all 5 listed), and a radius of 45 lines with the key absent (40 listed, `left out: 5`); `radius.md` full each time | `review_radius::line_limit` |
 | Setting | `radius_lines = -1`, `10001`, `"4"`, `1.5`, and `[review] other = 1`: exit 1 and the message, through `stapel next` | `review_radius::radius_lines_setting` |
 | Setting in `stapel pyramid` (XMG-1) | `radius_lines = -1` and `[review] other = 1`: `stapel pyramid` and `stapel pyramid --list` exit 1 with the message of the config load and print no report; a valid `stapel.toml` and a repository with no `stapel.toml` keep the report of STP-51 | `review_radius::pyramid_checks_the_setting` |
+| Every path of `stapel pyramid` (CR3-1, XR3-3, XR3-4) | `radius_lines = -1` with `--time` (a stand-in cargo that logs: no build line) and under `[check] runner = "junit"` (no command run): exit 1 and the message; a `[check] cargo` that names a missing file: plain `stapel pyramid` exits as the other commands do; a valid `stapel.toml` and no `stapel.toml`: exit 0 and the report | `review_radius::pyramid_checks_every_path` |
 | No radius | a diff of only `.md` and `.txt` files; a diff of a Rust file nothing depends on and no test reaches | `review_radius::no_radius` |
 | Unknown | the grammar library removed from the common folder; a library file of another content (STP-44 refusal): the section line, the stderr line, exit 0, `pack.md` written; a diff of a Rust and a `.txt` file with no library: `- changed: 0 indexed, 1 unknown, 0 removed, 1 not indexed`; a tracked regular file at `.stapel/index`, so the index folder cannot be made: the one line `- radius unknown: <reason>` in the section and in `radius.md`; a first run with a radius and a second run of the same round after the library is removed: `radius.md` holds only the unknown text | `review_radius::radius_unknown` |
 | Unknown beside a radius (XR1-1) | a changed `.rs` file with the rust library removed beside a changed `.ts` file that a `.ts` test imports, with a working typescript library: `- changed: 1 indexed, 1 unknown, 0 removed, 0 not indexed`, the unknown line before the kind line and the block, and `radius.md` that starts with the unknown line and then holds the radius lines | `review_radius::unknown_beside_a_radius` |
@@ -223,6 +224,13 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
   the unknown line and `- no changed path is indexed`.
 - 2026-12-05, agent: the ticket text of STP-53 is changed as STP-54 changed it (`cli::y` and
   `pyramid::report_text` no longer read as test names), since `ticket_drift` failed on main.
+- 2026-12-07, agent (step 9, XMG-1): `crates/stapel-cli/src/pyramid.rs` gains `validate_config`, called
+  in `run` after `runner_of` and `test_kinds::load` (the `[pyramid]` refusals, exit 2) and before the
+  index read, on every path; it does nothing when `stapel.toml` is missing.
+- 2026-12-07, agent (XMG2-1): after the merge of STP-56, `ticket_drift` failed on main because the
+  closed ticket STP-56 named `rust_tests::test_details` and `rust_tests::test_functions` in its table rows,
+  which read as tests of `crates/stapel-core/tests/rust_tests.rs`; its text now names them
+  `stapel_core::rust_tests::…` (commit 45ddd94). Its `state.json` keeps the hashes of the old text.
 
 ## Proof
 
@@ -232,7 +240,7 @@ when the radius has more lines than the limit (the first N in `stapel q impact` 
 | AC-2 | `review_radius::same_as_impact` |
 | AC-3 | `review_radius::changed_set` |
 | AC-4 | `review_radius::line_limit` |
-| AC-5 | `review_radius::radius_lines_setting`, `review_radius::pyramid_checks_the_setting` |
+| AC-5 | `review_radius::radius_lines_setting`, `review_radius::pyramid_checks_the_setting`, `review_radius::pyramid_checks_every_path` |
 | AC-6 | `review_radius::no_radius` |
 | AC-7 | `review_radius::radius_unknown`, `review_radius::unknown_beside_a_radius` |
 | AC-8 | `review_radius::merge_pack_unchanged` |
@@ -265,8 +273,13 @@ Route: full (tag `interface`), auto.
    radius, through the typescript library of the dev-dependency.
 9. Fix step, merge review (XMG-1; tests `review_radius::pyramid_checks_the_setting`,
    `pyramid_rules::runner_of_raw_toml`): the RED adds the first test and makes the `[check]` typo case
-   of the second expect exit 1 (the person, 2026-12-07: strict config load in `stapel pyramid`); the GREEN makes `stapel pyramid` parse and validate `stapel.toml` with the config load of the
-   other commands before it reads its own tables, when the file exists.
+   of the second expect exit 1 (the person, 2026-12-07: strict config load in `stapel pyramid`); the
+   GREEN makes `stapel pyramid` parse and validate `stapel.toml`, when the file exists, after its own
+   `[pyramid]` refusals and before it reads the index.
+10. Fix step, code review round 3 (CR3-1, XR3-1, XR3-3, XR3-4; test
+   `review_radius::pyramid_checks_every_path`): the RED adds the test of every path of AC-5's
+   `stapel pyramid` clause; the GREEN uses `Config::parse_at`, the config load of the other commands, in
+   `validate_config` and corrects its doc comment.
 
 ## Review
 
@@ -282,7 +295,9 @@ Findings:
 | spec-review | 1 | external | 2 | 8 | 5 | 0 | patch 15 |
 | code-review | 1 | drift, external, reviewer | 0 | 1 | 9 | 0 | defer 2, no-change 7, patch 1 |
 | code-review | 2 | external, reviewer | 0 | 0 | 5 | 0 | open 5 |
+| code-review | 3 | external, reviewer | 0 | 2 | 8 | 0 | defer 1, no-change 1, open 2, patch 6 |
 | code-review | merge:8bfe7b58 | external | 0 | 1 | 0 | 0 | patch 1 |
+| code-review | merge:d8102667 | external | 0 | 1 | 3 | 0 | defer 1, no-change 1, open 2 |
 | dependency | STP-54:7ea5725d:73503125 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-54:7ea5725d:a057ae9e | depends | 0 | 0 | 1 | 0 | open 1 |
 
