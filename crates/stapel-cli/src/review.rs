@@ -326,13 +326,21 @@ pub(crate) fn pack_base(
 ) -> String {
     base_branch
         .and_then(|branch| {
-            let out = Command::new("git")
-                .args(["merge-base", &format!("refs/heads/{branch}"), head])
-                .current_dir(root)
-                .output()
-                .ok()?;
-            let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            (out.status.success() && !found.is_empty()).then_some(found)
+            // The local branch first, then the remote one (a clone that has only `origin/<branch>`).
+            [
+                format!("refs/heads/{branch}"),
+                format!("refs/remotes/origin/{branch}"),
+            ]
+            .iter()
+            .find_map(|reference| {
+                let out = Command::new("git")
+                    .args(["merge-base", reference, head])
+                    .current_dir(root)
+                    .output()
+                    .ok()?;
+                let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                (out.status.success() && !found.is_empty()).then_some(found)
+            })
         })
         .unwrap_or_else(|| ticket_base.to_string())
 }
