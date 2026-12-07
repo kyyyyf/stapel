@@ -2302,8 +2302,8 @@ impl Runner<'_> {
         let at_head = git_text(self.root, &["rev-parse", "HEAD"])
             .is_ok_and(|h| h.trim() == self.head);
         let target = self.root.join(&path);
-        let in_base = self.bounds.base.is_some_and(|base| {
-            git_text(self.root, &["cat-file", "blob", &format!("{base}:{path}")]).is_ok()
+        let in_base = self.bounds.base.and_then(|base| {
+            git_text(self.root, &["cat-file", "blob", &format!("{base}:{path}")]).ok()
         });
         crate::pyramid::guard(
             &self.wt.path,

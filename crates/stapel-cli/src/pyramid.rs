@@ -1014,7 +1014,7 @@ pub fn guard(
     path: &str,
     baseline: Option<String>,
     odd: Option<&str>,
-    in_base: bool,
+    base: Option<String>,
     write: Option<&std::path::Path>,
     head: &str,
 ) -> (bool, serde_json::Value) {
@@ -1072,6 +1072,12 @@ pub fn guard(
             serde_json::json!({"outcome": "bad-baseline", "worse": []}),
         );
     }
+    let in_base = base.is_some();
+    // The base commit's baseline with counts above 0 (an unreadable one counts as none).
+    let base_live = base
+        .as_deref()
+        .and_then(|t| read_baseline(t, &kinds).ok())
+        .is_some_and(|b| b.iter().sum::<i128>() > 0);
     if baseline.is_none() && in_base {
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
@@ -1113,6 +1119,14 @@ pub fn guard(
         }
     };
     let (sum_now, sum_then): (i128, i128) = (counts.iter().sum(), before.iter().sum());
+    if sum_then == 0 && base_live {
+        // The ticket emptied a baseline that the base commit has (AC-18): removed, as AC-16.
+        say!("pyramid: fail: baseline removed in this ticket: {path}");
+        return (
+            false,
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+        );
+    }
     if sum_then == 0 {
         // A baseline of no tests with a level is no baseline (AC-18): the pass of AC-5.
         let mut file = String::from("[levels]\n");
@@ -1157,7 +1171,7 @@ pub fn guard(
     let mut wrote = false;
     if worse.is_empty() {
         warn_outside(&ranges, &counts);
-        if grew || !shrank {
+        if grew || !shrank || sum_now == 0 {
             say!("pyramid: pass");
         } else {
             let mut file = String::from("[levels]\n");
