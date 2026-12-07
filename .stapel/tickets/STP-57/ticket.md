@@ -13,13 +13,12 @@ no target for these counts, and nothing stops a ticket that makes the pyramid wo
 
 **Plan item:** 5.2d.
 
-**Risk tags:** `interface` (`[pyramid]` keys of `stapel.toml`, new lines of `stapel pyramid` and
-`stapel check`, the command `stapel pyramid accept`), `guard` (an agent cannot accept the pyramid; the
-dialog), `data` (the baseline file in the guards folder, the decision record).
+**Risk tags:** `interface` (`[pyramid]` keys, new output lines, `stapel pyramid accept`), `guard` (only
+the person accepts, in a dialog), `data` (the baseline file, the decision record).
 
 **Non-goals.** Kinds in the Test plan and the lint (ticket 5); suites and CI runs (ticket 6); a proposed
 target and the review of a changed target (ticket 7, R14 to R16); the target of this repository (ticket 8);
-time in the guard (feature Assumption 2026-11-27); a target per technique; `--json`.
+time in the guard; a target per technique; `--json`.
 
 **Promise (closed list).**
 
@@ -44,8 +43,8 @@ time in the guard (feature Assumption 2026-11-27); a target per technique; `--js
    A run with any other failure gets no choice. In an agent shell without a grant it is refused (exit 1).
    `stapel ledger add` refuses a note that starts with `pyramid accepted:`, so only this command writes it.
 
-Not promised: a target or tolerance changed by an agent (ticket 7, R16); a baseline edited by hand outside
-the guards dialog; shares of the tests with no level (counted apart, feature Assumption 2026-11-27).
+Not promised: a target or tolerance changed by an agent (ticket 7, R16); a baseline edited by hand; shares
+of the tests with no level.
 
 **Prior art.** STP-41 (guards folder, line ratchet), STP-18 and STP-23 (dialog and grant of `stapel
 ledger add`), STP-51 to STP-54 (pyramid report); jest `coverageThreshold` (a floor, no range).
@@ -97,10 +96,10 @@ Terms (the others are those of STP-51 to STP-54: test, level, rule file of the r
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN `stapel.toml` holds a valid target THE `stapel pyramid` prints, after the line `no-technique`, one line `target <level> <low>-<high> share <s> distance <d>` per level of the rule file in its order (a level not named shows `0-100`), and no such line with no target; with 0 tests with a level each line shows `share 0.0` and the distance of 0 from its range. | `pyramid_target::report_lines` |
-| AC-2 | IF the target names an unknown level, has a bound that is not a whole number from 0 to 100, low above high, lows summing above 100, or highs (100 for a level not named) summing below 100, or `[pyramid] tolerance` is not a whole number from 0 to 100, or a target is set with no `[guards] dir` THEN `stapel pyramid` and `stapel check` (at every check level, before any run) exit 2, print nothing on stdout and print `stapel: stapel.toml: <key>: <reason>`, the reason being `unknown level`, `not a whole number from 0 to 100`, `low above high`, `lows sum above 100`, `highs sum below 100` or `a target needs [guards] dir`. | `pyramid_target::target_refusals` |
+| AC-2 | IF the target names an unknown level, has a bound that is not a whole number from 0 to 100, low above high, lows summing above 100, or highs (100 for a level not named) summing below 100, or `[pyramid] tolerance` is not a whole number from 0 to 100, or a target is set with no `[guards] dir` THEN `stapel pyramid` and `stapel check` (at every check level, before any run) exit 2, print nothing on stdout and print `stapel: stapel.toml: <key>: <reason>`, the reason being `unknown level`, `not a whole number from 0 to 100`, `low above high`, `lows sum above 100`, `highs sum below 100`, `not a list of two bounds [low, high]` or `a target needs [guards] dir`. | `pyramid_target::target_refusals` |
 | AC-3 | WHEN `stapel check` runs at the level `head` or `full` with a target and a baseline, and a level is worse THE stderr holds `pyramid: fail` and a line `pyramid: <level> distance <d> baseline <b> tolerance <t>` per worse level, the result is `fail`, the exit code is 1, and the record's `pyramid` holds the outcome, the counts and the worse levels. | `pyramid_guard::worse_fails` |
 | AC-4 | WHEN the distance of a level grows by exactly the tolerance THE pyramid guard passes, and by more it fails; with no `[pyramid] tolerance` the tolerance is 5, and `tolerance = 0` fails on any growth. | `pyramid_guard::tolerance` |
-| AC-5 | WHEN the pyramid guard runs with no baseline file at HEAD and none at the base commit (or with no base commit) THE check writes the pyramid as the baseline into the working tree when its HEAD is the checked commit, prints `pyramid: pass, baseline written to <path>; commit it` and the guard passes; a second check before the commit writes the same file again. | `pyramid_guard::no_baseline` |
+| AC-5 | WHEN the pyramid guard runs with no baseline file at HEAD and none at the base commit (or with no base commit) THE check writes the pyramid as the baseline into the working tree when its HEAD is the checked commit, prints `pyramid: pass, baseline written to <path>; commit it` and the guard passes; until it is committed `stapel check` refuses the tree as it refuses any uncommitted file, and a check after the file is removed again writes the same file. | `pyramid_guard::no_baseline` |
 | AC-6 | WHEN the pyramid guard passes, no level's distance grew and one's shrank THE check writes the pyramid as the baseline and prints `pyramid: pass, baseline tightened in <path>; commit it`; IF the working tree's HEAD is not the checked commit THEN neither this write nor that of AC-5 happens and the line is `pyramid: pass; baseline not written: checked <sha> is not HEAD`. | `pyramid_guard::tightened_baseline` |
 | AC-15 | WHEN one level's distance grew within the tolerance and another's shrank THE baseline is not written and the line is `pyramid: pass`. | `pyramid_guard::no_creep` |
 | AC-16 | IF the base commit has the baseline file and HEAD has not THEN the guard fails with `pyramid: fail: baseline removed in this ticket: <path>`, the record's `pyramid` has the outcome `removed`, the counts and `worse = []`, and the run gets the accept choice of AC-11, whose dialog and note name `baseline removed` in place of the levels. | `pyramid_guard::removed_baseline` |
@@ -131,7 +130,7 @@ cargo test -j 4 -p stapel-cli --test pyramid_target --test pyramid_guard --test 
 | Target refusals | `huge = [0, 10]`, `unit = [-1, 50]`, `unit = [10.5, 50]`, `unit = [60, 40]`, `unit = [60, 90]` with `system = [50, 60]`, every high below 100 in sum, `tolerance = 101`, `tolerance = "5"`, a target with no `[guards]`, `unit = 5`; each in `stapel pyramid` and `stapel check` | `pyramid_target::target_refusals` |
 | Worse level | baseline 8 unit 2 system against 5 unit 5 system with `unit = [70, 100]` | `pyramid_guard::worse_fails` |
 | Tolerance | growth of exactly 5 and of 6 points with the default; `tolerance = 0` with a growth of 1 point | `pyramid_guard::tolerance` |
-| No baseline | a target, no `pyramid.toml` at HEAD and at the base commit; a second check before the commit; the working tree at another commit: no write | `pyramid_guard::no_baseline` |
+| No baseline | a target, no `pyramid.toml` at HEAD and at the base commit; the written file removed and the check run again; the working tree at another commit: no write | `pyramid_guard::no_baseline` |
 | Tightened | all levels closer; the working tree at another commit, with and without a baseline | `pyramid_guard::tightened_baseline` |
 | No creep | one level 3 points closer and one 2 points further | `pyramid_guard::no_creep` |
 | Removed baseline | the base commit has `pyramid.toml`, a ticket commit removes it; the pyramid is no worse; the record field `removed`, `worse = []` | `pyramid_guard::removed_baseline` |
@@ -232,6 +231,27 @@ criterion (1: AC-2, AC-4; 2: AC-1; 3: AC-3, AC-4, AC-5, AC-6, AC-8, AC-9, AC-10,
 - 2026-12-07, agent: the accepted run stays `result: fail` in `runs.jsonl`; the decision record is what
   makes it count as a pass, so the runs file is never rewritten.
 
+### Decisions (as built)
+
+- 2026-12-07, agent: `read_target` in `pyramid.rs` runs before `validate_config` of STP-55 (DEP-1), so a bad
+  target exits 2; `refuse_bad_target` runs in `check::run` right after `repo::open`, before the ticket is
+  resolved. Refusal keys: `pyramid.target.<level>`, `pyramid.target` (sums, no guards dir),
+  `pyramid.tolerance`; a value that is no list gets `not a list of two bounds [low, high]` (added to AC-2).
+- 2026-12-07, agent: shares and distances compare as whole-number fractions; every printed number has
+  one decimal, also a distance of 0 (`0.0`); a pass prints `pyramid: pass`.
+- 2026-12-07, agent: `pyramid::guard` in `pyramid.rs` gets the copy, the baseline text of HEAD, whether the
+  base commit has one, a mode reason from `git ls-tree` (`a folder`, `a symbolic link`), the write path (only
+  when the working tree's HEAD is the checked commit) and the short sha; `store` refuses to write through a
+  symbolic link.
+- 2026-12-07, agent: the written baseline is an uncommitted file, which `stapel check` refuses like any
+  other, so a second check before the commit is refused (AC-5 changed); the AC-9 exception in
+  `checkstate.rs` compares `[levels]` with the counts of the newest record, pass or fail.
+- 2026-12-07, agent: `plan_accept`, `pyramid_only` and `accepted` in `records.rs` hold every refusal of
+  AC-13, so the dialog of `prepare_accept` shows them; a `removed` run gives the levels text `baseline
+  removed`; the note joins levels with `, `. `stapel ledger add` refuses the prefix in `plan_ledger` only.
+- 2026-12-07, agent: `no_creep` passed before the GREEN of step 6, so it became the coverage step 6b; step
+  11 changed `accept_dialog` of step 10 with a `history:` line (Plan).
+
 ## Proof
 
 | Criterion | Test |
@@ -271,8 +291,10 @@ Route: full (tags `interface`, `guard`, `data`), auto.
    first baseline when the working tree's HEAD is the checked commit.
 5. Removed baseline (AC-16; test `pyramid_guard::removed_baseline`): the RED adds the test; the GREEN
    reads the baseline of the base commit and fails when only that one exists.
-6. Tightened baseline (AC-6, AC-15; tests `pyramid_guard::tightened_baseline`, `pyramid_guard::no_creep`):
-   the RED adds the tests; the GREEN writes a pyramid with no level worse and one better as the baseline.
+6. Tightened baseline (AC-6; test `pyramid_guard::tightened_baseline`): the RED adds the test; the GREEN
+   writes a pyramid with no level worse and one better as the baseline.
+6b. No creep (AC-15; test `pyramid_guard::no_creep`): one coverage commit with a `history:` line, since
+   the test passes before the GREEN of step 6.
 7. Warning (AC-7; test `pyramid_guard::outside_target_warns`): the RED adds the test; the GREEN warns.
 8. Bad baseline (AC-10; test `pyramid_guard::bad_baseline`): the RED adds the test; the GREEN fails a bad
    baseline.
@@ -281,9 +303,9 @@ Route: full (tags `interface`, `guard`, `data`), auto.
 10. The dialog (AC-14; test `pyramid_accept::accept_dialog`): the RED adds the test file and the test,
     whose refusal case is a ticket with no check run; the GREEN adds the command `stapel pyramid accept`
     with its agent-shell refusal and grant, and its dialog in `dialog.rs` and `guard.rs`.
-11. Accept (AC-12, AC-13; tests `pyramid_accept::accept_writes_records`, `pyramid_accept::accept_refusals`):
-    the RED adds the tests, with grants from the dialog of step 10; the GREEN adds the checks, the
-    baseline write, the decision, and the pass in `checkstate`.
+11. Accept (AC-12, AC-13; tests `pyramid_accept::accept_writes_records`, `pyramid_accept::accept_refusals`,
+    `pyramid_accept::accept_dialog`): the RED adds the tests and changes `accept_dialog` (`history:`);
+    the GREEN adds the checks, the baseline write, the decision, and the pass in `checkstate`.
 12. The ledger note (AC-17; test `pyramid_accept::ledger_refuses_accept_note`): the RED adds the test;
     the GREEN refuses the prefix in `plan_ledger`, which the dialog also runs.
 13. Next (AC-11; test `pyramid_accept::next_names_accept`): the RED adds the test; the GREEN adds the
