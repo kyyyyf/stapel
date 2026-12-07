@@ -522,3 +522,73 @@ fn refusals() {
     std::fs::write(&state_file, serde_json::to_string_pretty(&state).unwrap()).unwrap();
     refused(&fx, &wt, &["ABC-1", "src/b.rs"], "closed");
 }
+
+#[test]
+fn lint_stale() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    // The exit code, stdout and stderr of `stapel lint ABC-1`.
+    let lint = |fx: &Fixture| -> (i32, String, String) {
+        let out = stapel(&fx.wt)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &fx.home)
+            .output()
+            .unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let ticket_file = |fx: &Fixture| fx.wt.join(".stapel/tickets/ABC-1/ticket.md");
+
+    let fx = Fixture::new(false);
+    write(&fx.wt, "src/a.rs", "use crate::b;\n");
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places"]);
+    let (code, stdout, stderr) = lint(&fx);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    assert!(!stderr.contains("places block"), "{stderr}");
+
+    // A new dependent of `src/b.rs`.
+    write(&fx.wt, "tests/u.rs", "use demo::b::f;\n");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: a dependent"]);
+    let (code_after, stdout_after, stderr_after) = lint(&fx);
+    assert_eq!(code_after, code);
+    assert_eq!(stdout_after, stdout);
+    assert_eq!(stderr_after.matches(STALE).count(), 1, "{stderr_after}");
+    assert!(!stderr_after.contains(UNREADABLE), "{stderr_after}");
+
+    // Broken markers: a lone begin marker.
+    let good = std::fs::read_to_string(ticket_file(&fx)).unwrap();
+    std::fs::write(ticket_file(&fx), good.replacen(&format!("{END}\n"), "", 1)).unwrap();
+    let (code_broken, stdout_broken, stderr_broken) = lint(&fx);
+    assert_eq!(code_broken, code);
+    assert_eq!(stdout_broken, stdout);
+    assert_eq!(stderr_broken.matches(UNREADABLE).count(), 1, "{stderr_broken}");
+    assert!(!stderr_broken.contains(STALE), "{stderr_broken}");
+
+    // A block with no place line.
+    let from = good.find(BEGIN).unwrap();
+    let to = good.find(END).unwrap() + END.len();
+    let empty = format!("{BEGIN}\n- places: 0 indexed, 0 unknown, 0 new, 0 not indexed\n{END}");
+    std::fs::write(
+        ticket_file(&fx),
+        format!("{}{empty}{}", &good[..from], &good[to..]),
+    )
+    .unwrap();
+    let (code_empty, stdout_empty, stderr_empty) = lint(&fx);
+    assert_eq!(code_empty, code);
+    assert_eq!(stdout_empty, stdout);
+    assert_eq!(stderr_empty.matches(UNREADABLE).count(), 1, "{stderr_empty}");
+    assert!(!stderr_empty.contains(STALE), "{stderr_empty}");
+}
