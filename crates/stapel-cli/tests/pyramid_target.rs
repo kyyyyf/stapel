@@ -149,3 +149,114 @@ fn report_lines() {
         ]
     );
 }
+
+/// A refusal of the target: exit 2, nothing on stdout, and the line `stapel: stapel.toml: <key>: <reason>`.
+fn assert_refused(out: &std::process::Output, key: &str, reason: &str, what: &str) {
+    assert_eq!(out.status.code(), Some(2), "{what}: {out:?}");
+    assert!(out.stdout.is_empty(), "{what}: stdout {:?}", out.stdout);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    let want = format!("stapel: stapel.toml: {key}: ");
+    assert!(
+        err.lines().any(|l| {
+            l.starts_with(&want)
+                && l.len() > want.len()
+                && (reason.is_empty() || l[want.len()..] == *reason)
+        }),
+        "{what}: want {want}{reason} in {err:?}"
+    );
+}
+
+#[test]
+fn target_refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let original = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    let all_low = "unit = [0, 10]\ncomponent = [0, 10]\nlibrary-api = [0, 10]\nsystem = [0, 10]\ne2e = [0, 10]\n";
+    let whole = "not a whole number from 0 to 100";
+    // (the text after the original file, the key, the reason; an empty reason: any)
+    let cases: Vec<(String, &str, &str)> = vec![
+        (
+            format!("{GUARDS}\n[pyramid.target]\nhuge = [0, 10]\n"),
+            "pyramid.target.huge",
+            "unknown level",
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = [-1, 50]\n"),
+            "pyramid.target.unit",
+            whole,
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = [10, 101]\n"),
+            "pyramid.target.unit",
+            whole,
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = [10.5, 50]\n"),
+            "pyramid.target.unit",
+            whole,
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = [\"1\", 50]\n"),
+            "pyramid.target.unit",
+            whole,
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = [60, 40]\n"),
+            "pyramid.target.unit",
+            "low above high",
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = [60, 90]\nsystem = [50, 60]\n"),
+            "pyramid.target",
+            "lows sum above 100",
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\n{all_low}"),
+            "pyramid.target",
+            "highs sum below 100",
+        ),
+        (
+            format!("{GUARDS}\n[pyramid]\ntolerance = 101\n[pyramid.target]\nunit = [0, 60]\n"),
+            "pyramid.tolerance",
+            whole,
+        ),
+        (
+            format!("{GUARDS}\n[pyramid]\ntolerance = \"5\"\n[pyramid.target]\nunit = [0, 60]\n"),
+            "pyramid.tolerance",
+            whole,
+        ),
+        (
+            "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[pyramid.target]\nunit = [0, 60]\n"
+                .to_string(),
+            "pyramid.target",
+            "a target needs [guards] dir",
+        ),
+        (
+            format!("{GUARDS}\n[pyramid.target]\nunit = 5\n"),
+            "pyramid.target.unit",
+            "",
+        ),
+    ];
+    for (extra, key, reason) in &cases {
+        std::fs::write(dir.join(".stapel/stapel.toml"), format!("{original}{extra}")).unwrap();
+        let out = stapel(dir)
+            .arg("pyramid")
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        assert_refused(&out, key, reason, &format!("pyramid {extra}"));
+        for level in ["steps", "head", "full"] {
+            let out = stapel(dir)
+                .args(["check", "--level", level])
+                .env("HOME", &home)
+                .env_remove("STAPEL_CARGO_LOCK_HELD")
+                .output()
+                .unwrap();
+            assert_refused(&out, key, reason, &format!("check --level {level} {extra}"));
+        }
+    }
+}
