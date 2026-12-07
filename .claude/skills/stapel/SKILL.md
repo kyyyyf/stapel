@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:961b1abd1146455e260b286b5a891698cc0537b54118df07f4477490619371fb
+# stapel: 0.1.0 sha256:abb8fd9989799cf6fe0918af1383568744906ca6c354ffba21ea339a0d6c8349
 ---
 # The stapel process
 
@@ -78,6 +78,10 @@ list must not only grow.
    the ticket handles, and which it does not promise. The default threat model is a careless agent, not a
    malicious one; deliberate circumvention is not promised unless the ticket is tagged `security`. A size
    estimate: a ticket that outgrows its frame is split, not grown. The person confirms the frame.
+
+- Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.
+- The review and drift packs carry the blast radius of the diff in the section `## Blast radius` of pack.md; reviewers read it there.
+
 2. **Questions before text.** Ask the person questions from the coverage map (the categories of
    `.stapel/config/coverage-taxonomy.yml` and the dimensions of every external system the ticket reads, from
    `.stapel/config/external-states.yml`) in one dialog at the Frame, at most four, each with options and a
