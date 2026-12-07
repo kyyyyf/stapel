@@ -359,3 +359,70 @@ fn no_baseline() {
         assert_eq!(last_record(dir)["pyramid"]["outcome"], "pass", "round {round}");
     }
 }
+
+// AC-16: the base commit has the baseline, a ticket commit removes it: the guard fails and says why.
+#[test]
+fn removed_baseline() {
+    let f = fixture(
+        "[pyramid.target]\nunit = [50, 100]\n",
+        Some((5, 5)),
+        5,
+        5,
+        false,
+    );
+    let dir = f.repo.path();
+    let rev = |spec: &str| -> String {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", spec])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let (red, green, tests) = (rev("HEAD~2"), rev("HEAD~1"), rev("HEAD"));
+    // The history is made again: a base commit that holds the baseline, then the ticket commits.
+    git(dir, &["checkout", "-q", "-b", "ticket", &rev("HEAD~3")]);
+    write(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 5\ncomponent = 0\nlibrary-api = 0\nsystem = 5\ne2e = 0\n",
+    );
+    commit(dir, "the base");
+    let base = rev("HEAD");
+    for sha in [&red, &green, &tests] {
+        git(dir, &["cherry-pick", sha]);
+    }
+    let path = dir.join(".stapel/tickets/ABC-1/state.json");
+    let mut state = common::state_json(dir, "ABC-1");
+    state["base"] = serde_json::Value::String(base);
+    std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    commit(dir, "ABC-1: the base of the ticket");
+    // With the baseline still at HEAD the guard passes.
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("baseline removed"), "{text}");
+    git(dir, &["rm", "-q", "guards/pyramid.toml"]);
+    commit(dir, "ABC-1: drop the baseline");
+    for level in ["head", "full"] {
+        let (code, text) = check(&f, level);
+        assert_eq!(code, 1, "{level}: {text}");
+        assert!(
+            text.lines().any(
+                |l| l == "pyramid: fail: baseline removed in this ticket: guards/pyramid.toml"
+            ),
+            "{level}: {text}"
+        );
+        assert!(!dir.join("guards/pyramid.toml").exists(), "{level}");
+        let record = last_record(dir);
+        assert_eq!(record["result"], "fail", "{level}");
+        assert_eq!(record["pyramid"]["outcome"], "removed", "{level}");
+        assert_eq!(
+            record["pyramid"]["counts"],
+            serde_json::json!({
+                "unit": 5, "component": 0, "library-api": 0, "system": 5, "e2e": 0
+            }),
+            "{level}"
+        );
+        assert_eq!(record["pyramid"]["worse"], serde_json::json!([]), "{level}");
+    }
+}
