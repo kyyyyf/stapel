@@ -439,6 +439,9 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
+    if let Err(e) = crate::pyramid::refuse_bad_target(&root) {
+        return refuse(e.message);
+    }
     if let Err(e) = stapel_core::tickets::match_branch(&root, key) {
         return refuse(e);
     }

@@ -805,21 +805,25 @@ fn finished_in(output: &str) -> Option<f64> {
 
 /// The target of `[pyramid.target]`: per level of the rule file, in its order, the range `[low, high]` in
 /// whole percents; a level not named has `[0, 100]`. `None` when the project names no target.
-fn read_target(
+pub fn read_target(
     top: &std::path::Path,
     kinds: &test_kinds::Kinds,
 ) -> Result<Option<Vec<(String, i64, i64)>>, Fail> {
-    let Some(pyramid) = test_kinds::project_table(top)?.and_then(|mut t| t.remove("pyramid")) else {
+    let Some(project) = test_kinds::project_table(top)? else {
+        return Ok(None);
+    };
+    let Some(pyramid) = project.get("pyramid") else {
         return Ok(None);
     };
     let Some(pyramid) = pyramid.as_table() else {
         return Ok(None);
     };
-    let fault = |key: &str, reason: String| Fail::refused(format!("stapel.toml: pyramid.{key}: {reason}"));
+    let fault = |key: &str, reason: &str| Fail::refused(format!("stapel.toml: pyramid.{key}: {reason}"));
+    const WHOLE: &str = "not a whole number from 0 to 100";
     if let Some(tolerance) = pyramid.get("tolerance") {
         match tolerance.as_integer() {
             Some(n) if (0..=100).contains(&n) => {}
-            _ => return Err(fault("tolerance", "is not a whole number from 0 to 100".to_string())),
+            _ => return Err(fault("tolerance", WHOLE)),
         }
     }
     let Some(target) = pyramid.get("target") else {
@@ -827,12 +831,12 @@ fn read_target(
     };
     let table = target
         .as_table()
-        .ok_or_else(|| fault("target", "is not a table".to_string()))?;
+        .ok_or_else(|| fault("target", "is not a table"))?;
     if table.is_empty() {
         return Ok(None);
     }
     if let Some(name) = table.keys().find(|k| !kinds.levels.contains(k)) {
-        return Err(fault("target", format!("{name:?} is not a level of the rule file")));
+        return Err(fault(&format!("target.{name}"), "unknown level"));
     }
     let mut ranges = Vec::new();
     for level in &kinds.levels {
@@ -840,28 +844,51 @@ fn read_target(
             ranges.push((level.clone(), 0, 100));
             continue;
         };
-        let bounds: Vec<i64> = value
+        let key = format!("target.{level}");
+        let pair = value
             .as_array()
             .filter(|a| a.len() == 2)
-            .and_then(|a| a.iter().map(|v| v.as_integer()).collect())
-            .ok_or_else(|| {
-                fault("target", format!("{level} is not a list of two whole numbers [low, high]"))
-            })?;
+            .ok_or_else(|| fault(&key, "not a list of two bounds [low, high]"))?;
+        let mut bounds = [0i64; 2];
+        for (slot, bound) in bounds.iter_mut().zip(pair) {
+            match bound.as_integer() {
+                Some(n) if (0..=100).contains(&n) => *slot = n,
+                _ => return Err(fault(&key, WHOLE)),
+            }
+        }
         let (low, high) = (bounds[0], bounds[1]);
-        if !(0 <= low && low <= high && high <= 100) {
-            return Err(fault(
-                "target",
-                format!("{level} = [{low}, {high}] is not 0 <= low <= high <= 100"),
-            ));
+        if low > high {
+            return Err(fault(&key, "low above high"));
         }
         ranges.push((level.clone(), low, high));
     }
     let lows: i64 = ranges.iter().map(|r| r.1).sum();
     let highs: i64 = ranges.iter().map(|r| r.2).sum();
-    if lows > 100 || highs < 100 {
-        return Err(fault("target", "no shares can meet this target".to_string()));
+    if lows > 100 {
+        return Err(fault("target", "lows sum above 100"));
+    }
+    if highs < 100 {
+        return Err(fault("target", "highs sum below 100"));
+    }
+    let has_dir = project
+        .get("guards")
+        .and_then(|g| g.get("dir"))
+        .is_some_and(|d| d.as_str().is_some_and(|s| !s.is_empty()));
+    if !has_dir {
+        return Err(fault("target", "a target needs [guards] dir"));
     }
     Ok(Some(ranges))
+}
+
+/// The refusals of the `[pyramid]` tables for `stapel check`, before any run; nothing when the project
+/// has no `[pyramid]` table.
+pub fn refuse_bad_target(top: &std::path::Path) -> Result<(), Fail> {
+    if !test_kinds::project_table(top)?.is_some_and(|t| t.contains_key("pyramid")) {
+        return Ok(());
+    }
+    let junit = runner_of(top)? == "junit";
+    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" })?;
+    read_target(top, &kinds).map(|_| ())
 }
 
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
