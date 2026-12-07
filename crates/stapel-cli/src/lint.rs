@@ -150,7 +150,7 @@ pub(crate) fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<St
         .collect()
 }
 
-fn is_script(path: &str) -> bool {
+pub(crate) fn is_script(path: &str) -> bool {
     path.rsplit('/')
         .next()
         .and_then(|n| n.rsplit_once('.'))
@@ -161,7 +161,7 @@ fn is_script(path: &str) -> bool {
 
 /// The names a cargo test file `crates/<dir>/tests/<stem>.rs` goes by in a ticket: `<stem>`,
 /// `<dir>/<stem>`, and `<suffix>/<stem>` with the crate suffix after any `-` of the folder name.
-fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
+pub(crate) fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
     let mut forms = vec![stem.to_string(), format!("{dir}/{stem}")];
     for (i, _) in dir.match_indices('-') {
         forms.push(format!("{}::{stem}", &dir[i + 1..]));
@@ -170,7 +170,7 @@ fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
 }
 
 /// `(dir, stem)` of `crates/<dir>/tests/<stem>.rs`.
-fn cargo_file(path: &str) -> Option<(&str, &str)> {
+pub(crate) fn cargo_file(path: &str) -> Option<(&str, &str)> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
         ["crates", dir, "tests", file] => Some((dir, file.strip_suffix(".rs")?)),

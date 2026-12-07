@@ -18,10 +18,20 @@ fn stem(path: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
-/// Whether a Plan name starts with the stem of `path` and `::`.
+/// Whether a Plan name starts with a form of `path` and `::`: the path of a script test, the stem, or
+/// a cargo form of `crates/<dir>/tests/<stem>.rs`.
 fn names_file(name: &str, path: &str) -> bool {
-    name.strip_prefix(stem(path))
-        .is_some_and(|rest| rest.starts_with("::"))
+    let mut forms = vec![stem(path).to_string()];
+    if crate::lint::is_script(path) {
+        forms.push(path.to_string());
+    }
+    if let Some((dir, file)) = crate::lint::cargo_file(path) {
+        forms.extend(crate::lint::cargo_forms(dir, file));
+    }
+    forms.iter().any(|form| {
+        name.strip_prefix(form.as_str())
+            .is_some_and(|rest| rest.starts_with("::"))
+    })
 }
 
 /// Whether a Plan name has, before its last segment and with a `tests` segment skipped, the stem of `path`.
