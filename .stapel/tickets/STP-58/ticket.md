@@ -148,7 +148,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 83724f3 | 2026-12-07T10:54:08Z | pass 1 |
+| head | pass | d738ec4 | 2026-12-07T14:50:44Z | cached 1, pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
