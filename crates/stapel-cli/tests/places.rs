@@ -440,3 +440,85 @@ fn radius_unknown() {
     );
     assert!(!block.contains("- no place is indexed"), "{block}");
 }
+
+#[test]
+fn refusals() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    let ticket_file = |fx: &Fixture| fx.wt.join(".stapel/tickets/ABC-1/ticket.md");
+    // Runs `stapel places` from `cwd`: exit 2, `needle` in the message, ticket.md byte for byte as before.
+    let refused = |fx: &Fixture, cwd: &Path, args: &[&str], needle: &str| {
+        let before = std::fs::read(ticket_file(fx)).unwrap();
+        let out = stapel(cwd)
+            .arg("places")
+            .args(args)
+            .env("HOME", &fx.home)
+            .assert()
+            .code(2);
+        let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(err.contains(needle), "{args:?}: {err}");
+        assert_eq!(std::fs::read(ticket_file(fx)).unwrap(), before, "{args:?}");
+    };
+
+    let fx = Fixture::new(true);
+    let wt = fx.wt.clone();
+    refused(&fx, &wt, &["ABC-9", "src/b.rs"], "no ticket ABC-9");
+    refused(&fx, &wt, &["ABC-1", "/etc/passwd"], "absolute");
+    refused(&fx, &wt, &["ABC-1", "src/../src/b.rs"], "..");
+    refused(&fx, &wt, &["ABC-1", "../x"], "..");
+    refused(&fx, &wt, &["ABC-1", "."], "'.'");
+    refused(&fx, &wt, &["ABC-1", "src"], "folder");
+    refused(&fx, &wt, &["ABC-1", "src/b.rs", "src/a\nb.rs"], "control character");
+    refused(&fx, &wt, &["ABC-1", "src/a\tb.rs"], "control character");
+    // A refused path among good ones changes nothing.
+    refused(&fx, &wt, &["ABC-1", "src/b.rs", "/abs"], "absolute");
+    // No PATH: clap refuses with exit 2.
+    refused(&fx, &wt, &["ABC-1"], "PATH");
+
+    // The ticket of another branch: ABC-2 is merged into the branch of ABC-1.
+    stapel(fx._repo.path()).args(["new", "Second"]).assert().success();
+    let second = fx._repo.path().join(".claude/worktrees/ABC-2");
+    git_in(&second, &["add", "-A"]);
+    git_in(&second, &["commit", "-q", "-m", "ABC-2: ticket"]);
+    git_in(&fx.wt, &["merge", "-q", "--no-edit", "ABC-2"]);
+    refused(&fx, &wt, &["ABC-2", "src/b.rs"], "ABC-1");
+
+    // Broken markers: a lone marker, the end first, two blocks, a block outside the Frame.
+    let fx = Fixture::new(true);
+    let wt = fx.wt.clone();
+    let good = format!("{BEGIN}\n- places: 0 indexed, 0 unknown, 0 new, 0 not indexed\n{END}\n");
+    let original = fx.ticket();
+    let anchor = "**Promise.** One item.\n";
+    assert!(original.contains(anchor));
+    let cases = [
+        format!("{anchor}\n{BEGIN}\n"),
+        format!("{anchor}\n{END}\n"),
+        format!("{anchor}\n{END}\n{BEGIN}\n"),
+        format!("{anchor}\n{good}\n{good}"),
+    ];
+    for replacement in cases {
+        std::fs::write(ticket_file(&fx), original.replacen(anchor, &replacement, 1)).unwrap();
+        refused(&fx, &wt, &["ABC-1", "src/b.rs"], "markers");
+    }
+    let outside = original.replacen("- after the Frame.", &format!("- after the Frame.\n\n{good}"), 1);
+    assert_ne!(outside, original);
+    std::fs::write(ticket_file(&fx), outside).unwrap();
+    refused(&fx, &wt, &["ABC-1", "src/b.rs"], "markers");
+
+    // No Frame: the Description has no `### Frame` heading.
+    let fx = Fixture::new(true);
+    let wt = fx.wt.clone();
+    let text = fx.ticket().replacen("### Frame", "### Intro", 1);
+    std::fs::write(ticket_file(&fx), text).unwrap();
+    refused(&fx, &wt, &["ABC-1", "src/b.rs"], "no Frame");
+
+    // A closed ticket.
+    let fx = Fixture::new(true);
+    let wt = fx.wt.clone();
+    let state_file = fx.wt.join(".stapel/tickets/ABC-1/state.json");
+    let mut state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state_file).unwrap()).unwrap();
+    state["closed"] = serde_json::json!({"by": "t", "at": "2026-01-01T00:00:00Z", "reason": "done"});
+    std::fs::write(&state_file, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    refused(&fx, &wt, &["ABC-1", "src/b.rs"], "closed");
+}
