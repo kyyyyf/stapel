@@ -11,3 +11,4 @@
 {"v":1,"id":"d-bf8f593704f9","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:2643601864273d97674ea1086c95a3ad56b7492a99e18a311663f34253d7d048","via":"grant"}
 {"v":1,"id":"d-4c4aa71536c9","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:a65ac279b59eb751195d464599f7f0e4871ff0a78f5cbbf417ba7160843ae505","via":"grant"}
 {"v":1,"id":"d-6b18ad3f1140","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:500d93f078fa1c5cd6fd86a9baaecc4586bf683dad49c63bda3d2125cf8607f0","via":"grant"}
+{"v":1,"id":"d-0ad21672f567","at":"2026-12-07T15:25:08Z","by":"kyyyyf","action":"close","reason":"The ticket lint reads test names only from the last cell of a table row, the earlier tickets keep every cell, and the check passes at the merge with STP-57 (1456 tests)."}

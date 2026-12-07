@@ -151,5 +151,10 @@
       "text": "Route: light (about 20 lines, no risk tags), auto.\n\n1. The Test column (AC-1, AC-2, AC-3; tests `ticket_drift::criterion_text_is_no_test_name`,\n   `ticket_drift::prose_mentions_are_not_test_names`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): the RED adds the first test; the\n   GREEN changes `test_refs` in the same file, with a `history:` line, since the lint is a test file.\n2. Fix step, code review round 1 (CR1-1, CR1-2, CR1-4; test `ticket_drift::earlier_tickets_keep_every_cell`):\n   the RED adds the test; the GREEN makes every rule that reads test names read every cell for the\n   earlier tickets, with a `history:` line.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-07T15:25:08Z",
+    "reason": "The ticket lint reads test names only from the last cell of a table row, the earlier tickets keep every cell, and the check passes at the merge with STP-57 (1456 tests)."
+  }
 }
