@@ -549,6 +549,34 @@ fn prose_mentions_are_not_test_names() {
     );
 }
 
+/// STP-58 AC-1, AC-2: only the last cell of a table row names tests; a library function in the text
+/// of a criterion is no test name, also when its module is a test file.
+#[test]
+fn criterion_text_is_no_test_name() {
+    let files = test_files();
+    let code = code_text();
+    let existing = "ticket_drift::checker_finds_a_wrong_quote";
+    let text_cell = format!("| AC-1 | WHEN x THE `journal::no_such_fn` gives y. | `{existing}` |\n");
+    let problems = ticket_problems("T-1", &text_cell, Lifecycle::Closed, &files, &code);
+    assert!(problems.is_empty(), "{problems:?}");
+    let expected: BTreeSet<(String, String)> = [(
+        "ticket_drift".to_string(),
+        "checker_finds_a_wrong_quote".to_string(),
+    )]
+    .into();
+    assert_eq!(test_refs(&text_cell, &files), expected);
+    for row in [
+        "| AC-1 | WHEN x THE y. | `journal::no_such_fn` |\n",
+        "## Proof\n\n| AC-1 | `journal::no_such_fn` |\n",
+    ] {
+        let problems = ticket_problems("T-1", row, Lifecycle::Closed, &files, &code);
+        assert!(
+            problems.iter().any(|p| p.contains("journal::no_such_fn")),
+            "{row}: {problems:?}"
+        );
+    }
+}
+
 /// An open ticket whose every criterion is built is checked like a closed one, so a problem that
 /// would appear at the close shows before it.
 #[test]
