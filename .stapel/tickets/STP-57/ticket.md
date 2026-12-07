@@ -359,7 +359,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | cea618c | 2026-12-07T10:38:21Z | pass 13 |
+| head | pass | 28b7ed5 | 2026-12-07T11:29:06Z | cached 13, pass 4 |
 <!-- stapel:review:end -->
 
 ## Summary
