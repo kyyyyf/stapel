@@ -31,7 +31,12 @@ pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<()
         &root.join(stapel_core::records::LEDGER),
         std::slice::from_ref(&plan.record.line),
     )
-    .map_err(Fail::refused)?;
+    .map_err(|e| {
+        Fail::refused(format!(
+            "{e}; the baseline is written ({}), repeat: stapel pyramid accept {} --reason \"<text>\"",
+            plan.baseline, plan.key
+        ))
+    })?;
     say!(
         "recorded: pyramid accepted for {}; commit {}",
         plan.key,

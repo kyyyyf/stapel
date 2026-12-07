@@ -177,7 +177,7 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
     let pyramid_accept = pyramid_only_open && at_head;
     let pyramid_rerun = pyramid_only_open && !at_head;
     let dirty = dirty_paths(root).map_err(Fail::failed)?;
-    let own =stapel_core::tickets::branch_ticket(root)
+    let own = stapel_core::tickets::branch_ticket(root)
         .is_some_and(|t| t.key.eq_ignore_ascii_case(&ticket.key));
     Ok(History {
         labels: steps.iter().map(|s| s.label.clone()).collect(),
