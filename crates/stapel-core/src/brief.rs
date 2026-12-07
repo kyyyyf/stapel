@@ -702,17 +702,27 @@ pub fn frame_of(description: &str) -> String {
     let mut kept: Vec<&str> = Vec::new();
     let mut skipping = false;
     let mut paragraph_start = true;
-    let mut in_block = false;
-    for line in lines {
-        if is_heading(line) {
-            break;
+    let frame: Vec<&str> = lines.take_while(|l| !is_heading(l)).collect();
+    // A block is whole unindented markers, the begin first and an end after it; other marker lines stay.
+    let mut hidden = vec![false; frame.len()];
+    let mut i = 0;
+    while i < frame.len() {
+        if frame[i] == "<!-- stapel:places:begin -->" {
+            if let Some(j) = frame[i + 1..]
+                .iter()
+                .position(|l| *l == "<!-- stapel:places:end -->")
+            {
+                for h in &mut hidden[i..=i + 1 + j] {
+                    *h = true;
+                }
+                i += j + 2;
+                continue;
+            }
         }
-        if in_block {
-            in_block = line.trim() != "<!-- stapel:places:end -->";
-            continue;
-        }
-        if line.trim() == "<!-- stapel:places:begin -->" {
-            in_block = true;
+        i += 1;
+    }
+    for (line, hide) in frame.into_iter().zip(hidden) {
+        if hide {
             continue;
         }
         if line.trim().is_empty() {
