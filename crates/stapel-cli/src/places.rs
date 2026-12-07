@@ -148,7 +148,12 @@ pub fn lint_warning(top: &Path, radius_lines: usize, text: &str) -> Option<Strin
     if places.is_empty() {
         return unreadable("it holds no place line");
     }
-    if block_of(top, &places, radius_lines, false) == block {
+    // A block at the end of the file may have no newline after the end marker.
+    let computed = block_of(top, &places, radius_lines, false);
+    let last_newline = |s: &str| s.strip_suffix('\n').map(str::len);
+    let same = computed[..last_newline(&computed).unwrap_or(computed.len())]
+        == block[..last_newline(block).unwrap_or(block.len())];
+    if same {
         None
     } else {
         Some(
