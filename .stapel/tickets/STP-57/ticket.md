@@ -302,6 +302,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 5 | 4 | 0 | defer 1, patch 10 |
 | spec-review | 2 | reviewer | 0 | 6 | 5 | 0 | defer 1, patch 10 |
+| dependency | STP-55:ddc688b3:317ff50a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
