@@ -715,3 +715,47 @@ fn failed_append_names_repeat() {
     assert_eq!(baseline_levels(dir), expected_levels());
     assert_eq!(ledger_text(dir), "");
 }
+
+// AC-11 (fix XR2-5): a newest check record with no result or no full head is skipped as `stapel status`
+// skips it; `stapel next` and `accept` judge the older run.
+#[test]
+fn malformed_newest_record() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
+    let spec = "| № | Criterion | Test |\n|---|---|---|\n\
+                | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
+    common::set_section(dir, "ABC-1", "Spec", spec);
+    common::set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "Route: full, auto.\n\n1. One (AC-1).\n2. Two (AC-1).",
+    );
+    common::confirm_sections(dir, "ABC-1");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: sections"]);
+    let action = |dir: &Path| -> String {
+        let out = stapel(dir).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("next: "))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let accept = "next: accept-pyramid — stapel pyramid accept ABC-1 --reason \"<text>\"";
+
+    for field in ["result", "head"] {
+        let mut bad: serde_json::Value =
+            serde_json::from_str(&check_line(dir, "run-2", &["unit"])).unwrap();
+        bad.as_object_mut().unwrap().remove(field);
+        put_runs(dir, &[check_line(dir, "run-1", &["unit"]), bad.to_string()]);
+        assert!(status_line(dir).starts_with("check: fail at"), "{field}: {}", status_line(dir));
+        assert_eq!(action(dir), accept, "{field}");
+    }
+
+    // Accept judges the older run and names it.
+    let words = granted(dir, true);
+    accept_with(dir, &words).success();
+    assert!(ledger_text(dir).contains("run-1"), "{}", ledger_text(dir));
+}
