@@ -943,6 +943,21 @@ fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, Str
         .collect()
 }
 
+/// Writes the baseline file; a symlink is refused.
+fn store(target: &std::path::Path, file: &str) -> Result<(), String> {
+    let linked = std::fs::symlink_metadata(target)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    if linked {
+        return Err("a symlink".to_string());
+    }
+    target
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(target, file))
+        .map_err(|e| e.to_string())
+}
+
 /// The pyramid guard of `stapel check` (STP-57): counts the tests of the check copy at `copy`, compares
 /// them with the baseline text of HEAD (none: no baseline) and prints its lines. Returns whether the guard
 /// passes and the record field `pyramid`. With no baseline at HEAD, `in_base` tells that the base commit
@@ -953,6 +968,7 @@ pub fn guard(
     baseline: Option<String>,
     in_base: bool,
     write: Option<&std::path::Path>,
+    head: &str,
 ) -> (bool, serde_json::Value) {
     let error = |why: String| {
         say!("pyramid: fail: {why}");
@@ -1015,24 +1031,11 @@ pub fn guard(
             file.push_str(&format!("{level} = {count}\n"));
         }
         match write {
-            Some(target) => {
-                let linked = std::fs::symlink_metadata(target)
-                    .map(|m| m.file_type().is_symlink())
-                    .unwrap_or(false);
-                if linked {
-                    say!("pyramid: pass; baseline not written: a symlink");
-                } else {
-                    let made = target
-                        .parent()
-                        .map_or(Ok(()), std::fs::create_dir_all)
-                        .and_then(|()| std::fs::write(target, file));
-                    match made {
-                        Ok(()) => say!("pyramid: pass, baseline written to {path}; commit it"),
-                        Err(e) => say!("pyramid: pass; baseline not written: {e}"),
-                    }
-                }
-            }
-            None => say!("pyramid: pass; baseline not written: checked commit is not HEAD"),
+            Some(target) => match store(target, &file) {
+                Ok(()) => say!("pyramid: pass, baseline written to {path}; commit it"),
+                Err(e) => say!("pyramid: pass; baseline not written: {e}"),
+            },
+            None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
         }
         return (
             true,
@@ -1052,9 +1055,12 @@ pub fn guard(
     let (sum_now, sum_then): (i128, i128) = (counts.iter().sum(), before.iter().sum());
     let mut worse: Vec<String> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
+    let (mut grew, mut shrank) = (false, false);
     for (at, (level, low, high)) in ranges.iter().enumerate() {
         let now = distance_of(counts[at], sum_now, *low, *high);
         let then = distance_of(before[at], sum_then, *low, *high);
+        grew |= now.0 * then.1 > then.0 * now.1;
+        shrank |= now.0 * then.1 < then.0 * now.1;
         // now > then + tolerance, with the fractions made equal.
         if now.0 * then.1 > then.0 * now.1 + i128::from(tolerance) * now.1 * then.1 {
             worse.push(level.clone());
@@ -1066,7 +1072,21 @@ pub fn guard(
         }
     }
     if worse.is_empty() {
-        say!("pyramid: pass");
+        if grew || !shrank {
+            say!("pyramid: pass");
+        } else {
+            let mut file = String::from("[levels]\n");
+            for (level, count) in kinds.levels.iter().zip(&counts) {
+                file.push_str(&format!("{level} = {count}\n"));
+            }
+            match write {
+                Some(target) => match store(target, &file) {
+                    Ok(()) => say!("pyramid: pass, baseline tightened in {path}; commit it"),
+                    Err(e) => say!("pyramid: pass; baseline not tightened: {e}"),
+                },
+                None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
+            }
+        }
     } else {
         say!("pyramid: fail");
         for line in &lines {

@@ -2304,6 +2304,7 @@ impl Runner<'_> {
             baseline,
             in_base,
             at_head.then_some(target.as_path()),
+            short(self.head),
         )
     }
 
