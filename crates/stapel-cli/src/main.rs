@@ -220,6 +220,7 @@ enum Command {
     Index,
     /// Count the tests of this working tree per level and per technique, by the rule file
     /// `.stapel/config/test-kinds/cargo.toml`.
+    #[command(args_conflicts_with_subcommands = true)]
     Pyramid {
         /// First print one line per test: level, technique, path:line and name.
         #[arg(long)]
@@ -227,6 +228,8 @@ enum Command {
         /// Run the tests of each level and technique and print the run time of each.
         #[arg(long)]
         time: bool,
+        #[command(subcommand)]
+        action: Option<PyramidAction>,
     },
     /// Ask the code index of this working tree.
     #[command(subcommand)]
@@ -335,6 +338,21 @@ enum ReviewAction {
         round: review::Round,
         /// The ticket key; without it the ticket of the current branch.
         key: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum PyramidAction {
+    /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
+    Accept {
+        /// The ticket key; without it, the branch ticket.
+        key: Option<String>,
+        /// Why the pyramid is accepted; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long, hide = true)]
+        grant: Option<String>,
     },
 }
 
@@ -504,7 +522,13 @@ fn main() -> ExitCode {
             command: GrammarCommand::Build,
         } => return fail::finish(grammar::build()),
         Command::Index => return fail::finish(index::run()),
-        Command::Pyramid { list, time } => return fail::finish(pyramid::run(list, time)),
+        Command::Pyramid {
+            action: Some(PyramidAction::Accept { key, reason, grant }),
+            ..
+        } => {
+            return fail::finish(pyramid::accept(key.as_deref(), &reason, grant.as_deref()));
+        }
+        Command::Pyramid { list, time, .. } => return fail::finish(pyramid::run(list, time)),
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))
         },

@@ -19,6 +19,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
   base commit only; it runs `stapel brief KEY STEP` itself. During the build you do not read the brief;
   before the spec review you run stapel brief only to check each step's size.
 - `code-review`: run `stapel review start KEY --round N` and give every reviewer it prints the path of pack.md; before round 2, add a fix step to the Plan for each finding with the fate patch.
+- `accept-pyramid`: the pyramid guard is the only failure of the check. Ask the person in the chat for the reason, then run the command it prints with that reason; the person answers its dialog.
 - `run-check`: `stapel check KEY`; no other cargo or test run while it runs.
 - Start a new session for each ticket; during the build do not read briefs or reviewer reports yourself
   beyond their findings.

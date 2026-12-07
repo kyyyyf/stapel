@@ -79,6 +79,10 @@ pub struct History {
     pub subjects: Vec<String>,
     /// The short id of a current failing check.
     pub check_fail: Option<String>,
+    /// Whether that failing check fails only in the pyramid guard and is not accepted yet.
+    pub pyramid_accept: bool,
+    /// Whether it is such a failure but its run is not at `HEAD`: a new check comes first.
+    pub pyramid_rerun: bool,
     /// Whether `[check]` is set in `stapel.toml`.
     pub check_configured: bool,
     /// Whether the newest check record is a pass that is still current: its commit is an ancestor
@@ -255,6 +259,23 @@ fn history_action(
             "fix-history",
             Some(fault.label.clone()),
             Some(Target::Command(format!("stapel check --history {}", f.key))),
+        );
+    }
+    if h.check_fail.is_some() && h.pyramid_accept {
+        return Action::new(
+            "accept-pyramid",
+            None,
+            Some(Target::Command(format!(
+                "stapel pyramid accept {} --reason \"<text>\"",
+                f.key
+            ))),
+        );
+    }
+    if h.check_fail.is_some() && h.pyramid_rerun {
+        return Action::new(
+            "run-check",
+            None,
+            Some(Target::Command(format!("stapel check {}", f.key))),
         );
     }
     if h.check_fail.is_some() {

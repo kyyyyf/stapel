@@ -4,6 +4,47 @@ use crate::fail::Fail;
 use crate::index::{FoundTest, Target};
 use crate::test_kinds::{self, Rule};
 
+/// `stapel pyramid accept [KEY] --reason R [--grant TOKEN]` (STP-57 AC-14). Step 10: the refusal in an
+/// agent's shell and the use of the grant; step 11: the baseline of the run is written first, then the
+/// decision is appended (AC-12, AC-13).
+pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), Fail> {
+    use crate::fail::{AGENT_SHELL_ACCEPT, MISMATCH};
+    if stapel_core::identity::in_agent_shell() && grant.is_none() {
+        return Err(Fail::failed(AGENT_SHELL_ACCEPT));
+    }
+    let (root, _config) = crate::repo::open().map_err(Fail::failed)?;
+    // Every check runs before the grant is used, so a refusal leaves the grant to expire.
+    let plan = stapel_core::records::plan_accept(&root, key, reason).map_err(Fail::refused)?;
+    if let Some(token) = grant {
+        stapel_core::grant::consume_with(
+            &root,
+            token,
+            &stapel_core::dialog::accept_facts(&plan),
+            MISMATCH,
+        )
+        .map_err(Fail::failed)?;
+    }
+    // The baseline first: when the append fails, a repeat writes the same baseline and the decision.
+    store(&root.join(&plan.baseline), &plan.file)
+        .map_err(|e| Fail::refused(format!("{}: {e}", plan.baseline)))?;
+    stapel_core::journal::append_all(
+        &root.join(stapel_core::records::LEDGER),
+        std::slice::from_ref(&plan.record.line),
+    )
+    .map_err(|e| {
+        Fail::refused(format!(
+            "{e}; the baseline is written ({}), repeat: stapel pyramid accept {} --reason \"<text>\"",
+            plan.baseline, plan.key
+        ))
+    })?;
+    say!(
+        "recorded: pyramid accepted for {}; commit {}",
+        plan.key,
+        plan.baseline
+    );
+    Ok(())
+}
+
 /// Whether the conditions of `rule` hold for `test`; all of them must.
 fn holds(rule: &Rule, test: &FoundTest) -> bool {
     let c = &rule.conditions;
@@ -803,6 +844,356 @@ fn finished_in(output: &str) -> Option<f64> {
         .last()
 }
 
+/// The target of `[pyramid.target]`: per level of the rule file, in its order, the range `[low, high]` in
+/// whole percents; a level not named has `[0, 100]`. `None` when the project names no target.
+pub fn read_target(
+    top: &std::path::Path,
+    kinds: &test_kinds::Kinds,
+) -> Result<Option<Vec<(String, i64, i64)>>, Fail> {
+    let Some(project) = test_kinds::project_table(top)? else {
+        return Ok(None);
+    };
+    let Some(pyramid) = project.get("pyramid") else {
+        return Ok(None);
+    };
+    let Some(pyramid) = pyramid.as_table() else {
+        return Ok(None);
+    };
+    let fault = |key: &str, reason: &str| Fail::refused(format!("stapel.toml: pyramid.{key}: {reason}"));
+    const WHOLE: &str = "not a whole number from 0 to 100";
+    if let Some(tolerance) = pyramid.get("tolerance") {
+        match tolerance.as_integer() {
+            Some(n) if (0..=100).contains(&n) => {}
+            _ => return Err(fault("tolerance", WHOLE)),
+        }
+    }
+    let Some(target) = pyramid.get("target") else {
+        return Ok(None);
+    };
+    let table = target
+        .as_table()
+        .ok_or_else(|| fault("target", "is not a table"))?;
+    if table.is_empty() {
+        return Ok(None);
+    }
+    if let Some(name) = table.keys().find(|k| !kinds.levels.contains(k)) {
+        return Err(fault(&format!("target.{name}"), "unknown level"));
+    }
+    let mut ranges = Vec::new();
+    for level in &kinds.levels {
+        let Some(value) = table.get(level) else {
+            ranges.push((level.clone(), 0, 100));
+            continue;
+        };
+        let key = format!("target.{level}");
+        let pair = value
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .ok_or_else(|| fault(&key, "not a list of two bounds [low, high]"))?;
+        let mut bounds = [0i64; 2];
+        for (slot, bound) in bounds.iter_mut().zip(pair) {
+            match bound.as_integer() {
+                Some(n) if (0..=100).contains(&n) => *slot = n,
+                _ => return Err(fault(&key, WHOLE)),
+            }
+        }
+        let (low, high) = (bounds[0], bounds[1]);
+        if low > high {
+            return Err(fault(&key, "low above high"));
+        }
+        ranges.push((level.clone(), low, high));
+    }
+    let lows: i64 = ranges.iter().map(|r| r.1).sum();
+    let highs: i64 = ranges.iter().map(|r| r.2).sum();
+    if lows > 100 {
+        return Err(fault("target", "lows sum above 100"));
+    }
+    if highs < 100 {
+        return Err(fault("target", "highs sum below 100"));
+    }
+    let has_dir = project
+        .get("guards")
+        .and_then(|g| g.get("dir"))
+        .is_some_and(|d| d.as_str().is_some_and(|s| !s.is_empty()));
+    if !has_dir {
+        return Err(fault("target", "a target needs [guards] dir"));
+    }
+    if !project.contains_key("check") {
+        return Err(fault("target", "a target needs [check]"));
+    }
+    Ok(Some(ranges))
+}
+
+/// The refusals of the `[pyramid]` tables for `stapel check`, before any run; nothing when the project
+/// has no `[pyramid]` table.
+pub fn refuse_bad_target(top: &std::path::Path) -> Result<(), Fail> {
+    if !test_kinds::project_table(top)?.is_some_and(|t| t.contains_key("pyramid")) {
+        return Ok(());
+    }
+    let junit = runner_of(top)? == "junit";
+    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" })?;
+    read_target(top, &kinds).map(|_| ())
+}
+
+/// Whether the project names a target, so that `stapel check` has a pyramid guard; false for a project with
+/// no valid target (the refusals come before).
+pub fn has_target(top: &std::path::Path) -> bool {
+    let Ok(junit) = runner_of(top).map(|r| r == "junit") else {
+        return false;
+    };
+    test_kinds::load(top, if junit { "junit" } else { "cargo" })
+        .ok()
+        .and_then(|kinds| read_target(top, &kinds).ok())
+        .is_some_and(|target| target.is_some())
+}
+
+/// The distance of a level with `count` tests of `sum` from its range, in points, as a fraction
+/// `(numerator, denominator)` so that comparisons are exact.
+fn distance_of(count: i128, sum: i128, low: i64, high: i64) -> (i128, i128) {
+    if sum == 0 {
+        return (0, 1);
+    }
+    let below = i128::from(low) * sum - 100 * count;
+    let above = 100 * count - i128::from(high) * sum;
+    (below.max(above).max(0), sum)
+}
+
+/// A warning line on stderr for each level whose share is outside its range (AC-7).
+fn warn_outside(ranges: &[(String, i64, i64)], counts: &[i128]) {
+    let sum: i128 = counts.iter().sum();
+    for (at, (level, low, high)) in ranges.iter().enumerate() {
+        if distance_of(counts[at], sum, *low, *high).0 > 0 {
+            let share = counts[at] as f64 * 100.0 / sum as f64;
+            warn!("warning: pyramid: {level} share {share:.1} outside {low}-{high}");
+        }
+    }
+}
+
+fn shown_distance(d: (i128, i128)) -> String {
+    format!("{:.1}", d.0 as f64 / d.1 as f64)
+}
+
+/// The counts of the baseline file text: one count for each level of `kinds`, an absent level 0.
+fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, String> {
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        e.message().to_string()
+    })?;
+    let levels = match table.get("levels") {
+        None => return Err("no [levels] table".to_string()),
+        Some(v) => v.as_table().ok_or("levels is not a table")?,
+    };
+    if let Some(name) = levels.keys().find(|k| !kinds.levels.contains(k)) {
+        return Err(format!("{name} is no level"));
+    }
+    kinds
+        .levels
+        .iter()
+        .map(|level| match levels.get(level) {
+            None => Ok(0),
+            Some(v) => match v.as_integer() {
+                Some(n) if n >= 0 => Ok(i128::from(n)),
+                _ => Err(format!("{level} is not a whole number of 0 or more")),
+            },
+        })
+        .collect()
+}
+
+/// Writes the baseline file; a symlink is refused.
+fn store(target: &std::path::Path, file: &str) -> Result<(), String> {
+    let linked = std::fs::symlink_metadata(target)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    if linked {
+        return Err("a symlink".to_string());
+    }
+    target
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(target, file))
+        .map_err(|e| e.to_string())
+}
+
+/// The pyramid guard of `stapel check` (STP-57): counts the tests of the check copy at `copy`, compares
+/// them with the baseline text of HEAD (none: no baseline) and prints its lines. Returns whether the guard
+/// passes and the record field `pyramid`. With no baseline at HEAD, `in_base` tells that the base commit
+/// has one, which the ticket removed.
+pub fn guard(
+    copy: &std::path::Path,
+    path: &str,
+    baseline: Option<String>,
+    odd: Option<&str>,
+    base: Option<String>,
+    write: Option<&std::path::Path>,
+    head: &str,
+) -> (bool, serde_json::Value) {
+    let error = |why: String| {
+        say!("pyramid: fail: {why}");
+        (false, serde_json::json!({"outcome": "error", "worse": []}))
+    };
+    let junit = match runner_of(copy) {
+        Ok(r) => r == "junit",
+        Err(e) => return error(e.message),
+    };
+    let kinds = match test_kinds::load(copy, if junit { "junit" } else { "cargo" }) {
+        Ok(k) => k,
+        Err(e) => return error(e.message),
+    };
+    let ranges = match read_target(copy, &kinds) {
+        Ok(Some(r)) => r,
+        Ok(None) => return (true, serde_json::json!({"outcome": "pass", "worse": []})),
+        Err(e) => return error(e.message),
+    };
+    let counted = if junit {
+        crate::index::junit_tests(copy)
+            .and_then(|(found, _)| with_report(copy, found))
+            .map(|(tests, _)| tests)
+    } else {
+        crate::index::compiled_tests(copy).map(|(found, _)| found)
+    };
+    let tests = match counted {
+        Ok(t) => t,
+        Err(e) => return error(e.message),
+    };
+    let counts: Vec<i128> = kinds
+        .levels
+        .iter()
+        .map(|level| {
+            tests
+                .iter()
+                .filter(|t| level_for(&kinds, t) == Some(level.as_str()))
+                .count() as i128
+        })
+        .collect();
+    let mut counts_json = serde_json::Map::new();
+    for (level, count) in kinds.levels.iter().zip(&counts) {
+        counts_json.insert(level.clone(), serde_json::json!(*count as u64));
+    }
+    let tolerance = test_kinds::project_table(copy)
+        .ok()
+        .flatten()
+        .and_then(|t| t.get("pyramid")?.get("tolerance")?.as_integer())
+        .unwrap_or(5);
+    if let Some(reason) = odd {
+        say!("pyramid: fail: bad baseline {path}: {reason}");
+        return (
+            false,
+            serde_json::json!({"outcome": "bad-baseline", "worse": []}),
+        );
+    }
+    let in_base = base.is_some();
+    // The base commit's baseline with counts above 0 (an unreadable one counts as none).
+    let base_live = base
+        .as_deref()
+        .and_then(|t| read_baseline(t, &kinds).ok())
+        .is_some_and(|b| b.iter().sum::<i128>() > 0);
+    if baseline.is_none() && in_base {
+        say!("pyramid: fail: baseline removed in this ticket: {path}");
+        return (
+            false,
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+        );
+    }
+    // No baseline, or a baseline of no tests with a level (AC-18): the pass of AC-5, with the first
+    // baseline written when the tree is at HEAD.
+    let first_baseline = || {
+        let mut file = String::from("[levels]\n");
+        for (level, count) in kinds.levels.iter().zip(&counts) {
+            file.push_str(&format!("{level} = {count}\n"));
+        }
+        let mut wrote = false;
+        match write {
+            Some(target) => match store(target, &file) {
+                Ok(()) => {
+                    wrote = true;
+                    say!("pyramid: pass, baseline written to {path}; commit it")
+                }
+                Err(e) => say!("pyramid: pass; baseline not written: {e}"),
+            },
+            None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
+        }
+        warn_outside(&ranges, &counts);
+        (
+            true,
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
+        )
+    };
+    let Some(text) = baseline else {
+        return first_baseline();
+    };
+    let before = match read_baseline(&text, &kinds) {
+        Ok(b) => b,
+        Err(reason) => {
+            say!("pyramid: fail: bad baseline {path}: {reason}");
+            return (
+                false,
+                serde_json::json!({"outcome": "bad-baseline", "worse": []}),
+            );
+        }
+    };
+    let (sum_now, sum_then): (i128, i128) = (counts.iter().sum(), before.iter().sum());
+    if sum_then == 0 && base_live {
+        // The ticket emptied a baseline that the base commit has (AC-18): removed, as AC-16.
+        say!("pyramid: fail: baseline removed in this ticket: {path}");
+        return (
+            false,
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+        );
+    }
+    if sum_then == 0 {
+        return first_baseline();
+    }
+    let mut worse: Vec<String> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    let (mut grew, mut shrank) = (false, false);
+    for (at, (level, low, high)) in ranges.iter().enumerate() {
+        let now = distance_of(counts[at], sum_now, *low, *high);
+        let then = distance_of(before[at], sum_then, *low, *high);
+        grew |= now.0 * then.1 > then.0 * now.1;
+        shrank |= now.0 * then.1 < then.0 * now.1;
+        // now > then + tolerance, with the fractions made equal.
+        if now.0 * then.1 > then.0 * now.1 + i128::from(tolerance) * now.1 * then.1 {
+            worse.push(level.clone());
+            lines.push(format!(
+                "pyramid: {level} distance {} baseline {} tolerance {tolerance}",
+                shown_distance(now),
+                shown_distance(then)
+            ));
+        }
+    }
+    let mut wrote = false;
+    if worse.is_empty() {
+        warn_outside(&ranges, &counts);
+        if grew || !shrank || sum_now == 0 {
+            say!("pyramid: pass");
+        } else {
+            let mut file = String::from("[levels]\n");
+            for (level, count) in kinds.levels.iter().zip(&counts) {
+                file.push_str(&format!("{level} = {count}\n"));
+            }
+            match write {
+                Some(target) => match store(target, &file) {
+                    Ok(()) => {
+                        wrote = true;
+                        say!("pyramid: pass, baseline tightened in {path}; commit it")
+                    }
+                    Err(e) => say!("pyramid: pass; baseline not tightened: {e}"),
+                },
+                None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
+            }
+        }
+    } else {
+        say!("pyramid: fail");
+        for line in &lines {
+            say!("{line}");
+        }
+    }
+    let outcome = if worse.is_empty() { "pass" } else { "worse" };
+    (
+        worse.is_empty(),
+        serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse, "wrote": wrote}),
+    )
+}
+
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
@@ -810,6 +1201,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let junit = runner_of(&top)? == "junit";
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
     // After the refusals of the `[pyramid]` tables, before the index is read.
+    let target = read_target(&top, &kinds)?;
     validate_config(&top)?;
     let (found, comments) = if junit {
         crate::index::junit_tests(&top)?
@@ -949,6 +1341,36 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
         levelled.iter().filter(|(_, _, t)| t.is_none()).count(),
         spent(&|t| t.1 == kinds.techniques.len())
     );
+    if let Some(ranges) = &target {
+        let counts: Vec<usize> = kinds
+            .levels
+            .iter()
+            .map(|level| {
+                levelled
+                    .iter()
+                    .filter(|(_, l, _)| *l == Some(level.as_str()))
+                    .count()
+            })
+            .collect();
+        let sum: usize = counts.iter().sum();
+        for ((level, low, high), count) in ranges.iter().zip(&counts) {
+            let share = if sum == 0 {
+                0.0
+            } else {
+                100.0 * *count as f64 / sum as f64
+            };
+            let distance = if sum == 0 {
+                0.0
+            } else if share < *low as f64 {
+                *low as f64 - share
+            } else if share > *high as f64 {
+                share - *high as f64
+            } else {
+                0.0
+            };
+            say!("target {level} {low}-{high} share {share:.1} distance {distance:.1}");
+        }
+    }
     for test in unlevelled {
         say!("unlevelled {} {}", shown(test), test.name);
     }

@@ -66,8 +66,83 @@ fn baseline_subset(root: &Path, head: &str, path: &str) -> bool {
     line_set(&String::from_utf8_lossy(&now)).is_subset(&old)
 }
 
+/// Whether the pyramid baseline file `path` is a regular file whose `[levels]` equal the record's counts
+/// (an absent level is 0) (STP-57 AC-9).
+fn baseline_equals_counts(
+    root: &Path,
+    path: &str,
+    counts: &std::collections::BTreeMap<String, u64>,
+) -> bool {
+    let full = root.join(path);
+    if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(&full) else {
+        return false;
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    let Some(levels) = table.get("levels").and_then(|l| l.as_table()) else {
+        return false;
+    };
+    let mut now: std::collections::BTreeMap<&str, i64> = std::collections::BTreeMap::new();
+    for (k, v) in levels {
+        match v.as_integer() {
+            Some(n) if n >= 0 => {
+                now.insert(k, n);
+            }
+            _ => return false,
+        }
+    }
+    let names: std::collections::BTreeSet<&str> = counts
+        .keys()
+        .map(String::as_str)
+        .chain(now.keys().copied())
+        .collect();
+    names.into_iter().all(|k| {
+        now.get(k).copied().unwrap_or(0) as i128 == counts.get(k).copied().unwrap_or(0) as i128
+    })
+}
+
+/// Whether a check record has a full commit id in `head` and a `result` of pass or fail.
+pub fn well_formed(m: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let head = m.get("head").and_then(|h| h.as_str());
+    let result = m.get("result").and_then(|r| r.as_str());
+    head.is_some_and(|h| {
+        (h.len() == 40 || h.len() == 64) && h.bytes().all(|b| b.is_ascii_hexdigit())
+    }) && matches!(result, Some("pass" | "fail"))
+}
+
+/// The newest well-formed check record of the journal `runs`, the one `current` judges.
+pub fn newest_record(runs: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
+    read(runs)
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .find_map(|(_, e)| match e {
+            Entry::V1(m)
+                if m.get("kind").and_then(|k| k.as_str()) == Some("check") && well_formed(&m) =>
+            {
+                Some(m)
+            }
+            _ => None,
+        })
+}
+
 /// The newest well-formed check record of a ticket, judged against the working tree.
 pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
+    current_skipping(root, config, ticket_dir, None)
+}
+
+/// `current`, with the changes of the path `skip` not counted: `pyramid accept` writes the baseline
+/// before the decision, and a repeat after a failed append must still see the failure (STP-57 AC-19).
+pub fn current_skipping(
+    root: &Path,
+    config: &Config,
+    ticket_dir: &Path,
+    skip: Option<&str>,
+) -> CheckLine {
     if config.check.is_none() {
         return CheckLine::NotConfigured;
     }
@@ -91,12 +166,37 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
                     Some(l @ ("steps" | "head" | "full")) => l.to_string(),
                     _ => "full".to_string(),
                 };
+                let counts = m
+                    .get("pyramid")
+                    .and_then(|p| p.get("counts"))
+                    .and_then(|c| c.as_object())
+                    .map(|c| {
+                        c.iter()
+                            .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
+                            .collect::<std::collections::BTreeMap<String, u64>>()
+                    });
+                // A failed run whose only failed part is the pyramid guard and that has an accept
+                // decision of this ticket counts as a pass (STP-57 AC-12).
+                let accepted = result == "fail"
+                    && crate::records::pyramid_only(&m).is_some()
+                    && m.get("id").and_then(|i| i.as_str()).is_some_and(|id| {
+                        ticket_dir
+                            .file_name()
+                            .is_some_and(|k| crate::records::accepted(root, &k.to_string_lossy(), id))
+                    });
+                // The baseline-only exception holds for a run that wrote the baseline or an accepted one.
+                let wrote = m
+                    .get("pyramid")
+                    .and_then(|p| p.get("wrote"))
+                    .and_then(|w| w.as_bool())
+                    == Some(true);
+                let counts = counts.filter(|_| accepted || (result == "pass" && wrote));
                 (full && (result == "pass" || result == "fail"))
-                    .then_some((head, result, plan, level))
+                    .then_some((head, result, plan, level, counts, accepted))
             }
             _ => None,
         });
-    let Some((head, result, recorded_plan, level)) = last else {
+    let Some((head, result, recorded_plan, level, recorded_counts, accepted)) = last else {
         return CheckLine::None;
     };
     let known = git(root, &["cat-file", "-e", &format!("{head}^{{commit}}")]).is_ok();
@@ -125,6 +225,7 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
         Ok(d) => changed.extend(d),
         Err(e) => return CheckLine::Stale(format!("cannot read the tree: {e}")),
     }
+    changed.retain(|p| Some(p.as_str()) != skip);
     // Machine files and `docs/` do not change what a check ran (STP-28 AC-3).
     // Under junit a `docs/` path that matches a test or input glob stays (AC-36).
     let junit_globs: Vec<&String> = match config.check.as_ref().filter(|c| c.runner == "junit") {
@@ -166,7 +267,11 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
             if !p.starts_with(&prefix) {
                 return true;
             }
-            if !(baselines.contains(p) && baseline_subset(root, &head, p)) {
+            let pyramid_baseline = *p == format!("{prefix}pyramid.toml")
+                && recorded_counts
+                    .as_ref()
+                    .is_some_and(|c| baseline_equals_counts(root, p, c));
+            if !pyramid_baseline && !(baselines.contains(p) && baseline_subset(root, &head, p)) {
                 guarded.push(p.clone());
             }
             false
@@ -186,7 +291,7 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
         let first: Vec<&str> = changed.iter().take(5).map(String::as_str).collect();
         return CheckLine::Stale(format!("changed: {}", first.join(", ")));
     }
-    if result == "pass" {
+    if result == "pass" || accepted {
         CheckLine::Pass(short(&head), level)
     } else {
         CheckLine::Fail(short(&head))

@@ -435,6 +435,15 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             return refuse(format!("--level must be steps, head or full: {level}"));
         }
     }
+    // A bad target comes before every other fault of `stapel.toml` (AC-2), as in `stapel pyramid`.
+    if let Some(top) = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| stapel_core::guard::stapel_root(&cwd))
+    {
+        if let Err(e) = crate::pyramid::refuse_bad_target(&top) {
+            return refuse(e.message);
+        }
+    }
     let (root, config) = match repo::open() {
         Ok(v) => v,
         Err(e) => return refuse(e),
@@ -918,6 +927,19 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             }
         }
     }
+    // The pyramid guard runs after the guards, at `head` and `full`, when the project names a target
+    // (STP-57).
+    let mut pyramid_json: Option<serde_json::Value> = None;
+    if crate::pyramid::has_target(&root) {
+        if level_now == "steps" {
+            say!("pyramid: skipped: level steps");
+        } else {
+            let guards_dir = config.guards.as_ref().map_or("", |g| g.dir.as_str());
+            let (passes, json) = runner.pyramid(guards_dir);
+            ok &= passes;
+            pyramid_json = Some(json);
+        }
+    }
     say!("result: {}", if ok { "pass" } else { "fail" });
     let mut record = serde_json::json!({
         "v": 1,
@@ -986,6 +1008,9 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             record["guards_truncated"] = serde_json::json!(true);
         }
         record["guards"] = serde_json::json!(guards_json);
+    }
+    if let Some(json) = pyramid_json {
+        record["pyramid"] = json;
     }
     if !history.is_empty() {
         let (entries, truncated) = history_json(&history);
@@ -2243,6 +2268,58 @@ impl Runner<'_> {
             }
         }
         done
+    }
+
+    /// The pyramid guard (STP-57): sets the check copy to HEAD like a guard does, counts its tests and
+    /// compares them with the baseline file of HEAD in `dir`; prints its lines and returns whether it
+    /// passes and the record field.
+    fn pyramid(&self, dir: &str) -> (bool, serde_json::Value) {
+        let failed = |why: String| {
+            say!("pyramid: fail: {why}");
+            (false, serde_json::json!({"outcome": "error", "worse": []}))
+        };
+        if self.left().is_err() {
+            return failed("time limit".to_string());
+        }
+        let result = if self.prepared.get() {
+            self.wt.reset_tracked(self.head)
+        } else {
+            self.wt.checkout(self.head).and_then(|()| {
+                if self.junit.is_some() {
+                    self.link_modules()?;
+                }
+                self.prepared.set(true);
+                Ok(())
+            })
+        };
+        if let Err(e) = result {
+            return failed(e);
+        }
+        let path = format!("{}/pyramid.toml", dir.strip_suffix('/').unwrap_or(dir));
+        // A folder or a symbolic link at the path is a bad baseline; `cat-file blob` refuses a folder.
+        let odd = git_text(self.root, &["ls-tree", self.head, "--", &path])
+            .ok()
+            .and_then(|line| match line.split_whitespace().next() {
+                Some("040000") => Some("a folder"),
+                Some("120000") => Some("a symbolic link"),
+                _ => None,
+            });
+        let baseline = git_text(self.root, &["cat-file", "blob", &format!("{}:{path}", self.head)]).ok();
+        let at_head = git_text(self.root, &["rev-parse", "HEAD"])
+            .is_ok_and(|h| h.trim() == self.head);
+        let target = self.root.join(&path);
+        let in_base = self.bounds.base.and_then(|base| {
+            git_text(self.root, &["cat-file", "blob", &format!("{base}:{path}")]).ok()
+        });
+        crate::pyramid::guard(
+            &self.wt.path,
+            &path,
+            baseline,
+            odd,
+            in_base,
+            at_head.then_some(target.as_path()),
+            short(self.head),
+        )
     }
 
     /// Runs the guards in order with `sh -c` in the check copy, each after its tracked files were set
