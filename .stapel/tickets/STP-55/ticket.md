@@ -259,8 +259,9 @@ Route: full (tag `interface`), auto.
 8. Fix step, code review round 1 (XR1-1; test `review_radius::unknown_beside_a_radius`): a coverage
    test, one commit with a `history:` line: an unknown `.rs` path beside an indexed `.ts` path with a
    radius, through the typescript library of the dev-dependency.
-9. Fix step, merge review (XMG-1; test `review_radius::pyramid_checks_the_setting`): the RED adds the
-   test; the GREEN makes `stapel pyramid` parse and validate `stapel.toml` with the config load of the
+9. Fix step, merge review (XMG-1; tests `review_radius::pyramid_checks_the_setting`,
+   `pyramid_rules::runner_of_raw_toml`): the RED adds the first test and makes the `[check]` typo case
+   of the second expect exit 1 (the person, 2026-12-07: strict config load in `stapel pyramid`); the GREEN makes `stapel pyramid` parse and validate `stapel.toml` with the config load of the
    other commands before it reads its own tables, when the file exists.
 
 ## Review
