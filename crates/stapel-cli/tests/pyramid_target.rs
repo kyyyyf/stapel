@@ -260,3 +260,22 @@ fn target_refusals() {
         }
     }
 }
+
+#[test]
+fn target_before_config() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let original = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    let extra = "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ntiemout_secs = 5\n\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [60, 40]\n";
+    std::fs::write(dir.join(".stapel/stapel.toml"), format!("{original}{extra}")).unwrap();
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    assert_refused(&out, "pyramid.target.unit", "low above high", "pyramid");
+}
