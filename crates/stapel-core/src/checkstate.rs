@@ -148,6 +148,13 @@ pub fn current(root: &Path, config: &Config, ticket_dir: &Path) -> CheckLine {
                             .file_name()
                             .is_some_and(|k| crate::records::accepted(root, &k.to_string_lossy(), id))
                     });
+                // The baseline-only exception holds for a run that wrote the baseline or an accepted one.
+                let wrote = m
+                    .get("pyramid")
+                    .and_then(|p| p.get("wrote"))
+                    .and_then(|w| w.as_bool())
+                    == Some(true);
+                let counts = counts.filter(|_| accepted || (result == "pass" && wrote));
                 (full && (result == "pass" || result == "fail"))
                     .then_some((head, result, plan, level, counts, accepted))
             }

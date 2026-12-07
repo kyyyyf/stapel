@@ -1085,9 +1085,13 @@ pub fn guard(
         for (level, count) in kinds.levels.iter().zip(&counts) {
             file.push_str(&format!("{level} = {count}\n"));
         }
+        let mut wrote = false;
         match write {
             Some(target) => match store(target, &file) {
-                Ok(()) => say!("pyramid: pass, baseline written to {path}; commit it"),
+                Ok(()) => {
+                    wrote = true;
+                    say!("pyramid: pass, baseline written to {path}; commit it")
+                }
                 Err(e) => say!("pyramid: pass; baseline not written: {e}"),
             },
             None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
@@ -1095,7 +1099,7 @@ pub fn guard(
         warn_outside(&ranges, &counts);
         return (
             true,
-            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": []}),
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
         );
     };
     let before = match read_baseline(&text, &kinds) {
@@ -1115,9 +1119,13 @@ pub fn guard(
         for (level, count) in kinds.levels.iter().zip(&counts) {
             file.push_str(&format!("{level} = {count}\n"));
         }
+        let mut wrote = false;
         match write {
             Some(target) => match store(target, &file) {
-                Ok(()) => say!("pyramid: pass, baseline written to {path}; commit it"),
+                Ok(()) => {
+                    wrote = true;
+                    say!("pyramid: pass, baseline written to {path}; commit it")
+                }
                 Err(e) => say!("pyramid: pass; baseline not written: {e}"),
             },
             None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
@@ -1125,7 +1133,7 @@ pub fn guard(
         warn_outside(&ranges, &counts);
         return (
             true,
-            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": []}),
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
         );
     }
     let mut worse: Vec<String> = Vec::new();
@@ -1146,6 +1154,7 @@ pub fn guard(
             ));
         }
     }
+    let mut wrote = false;
     if worse.is_empty() {
         warn_outside(&ranges, &counts);
         if grew || !shrank {
@@ -1157,7 +1166,10 @@ pub fn guard(
             }
             match write {
                 Some(target) => match store(target, &file) {
-                    Ok(()) => say!("pyramid: pass, baseline tightened in {path}; commit it"),
+                    Ok(()) => {
+                        wrote = true;
+                        say!("pyramid: pass, baseline tightened in {path}; commit it")
+                    }
                     Err(e) => say!("pyramid: pass; baseline not tightened: {e}"),
                 },
                 None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
@@ -1172,7 +1184,7 @@ pub fn guard(
     let outcome = if worse.is_empty() { "pass" } else { "worse" };
     (
         worse.is_empty(),
-        serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse}),
+        serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse, "wrote": wrote}),
     )
 }
 
