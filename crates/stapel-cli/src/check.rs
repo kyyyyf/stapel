@@ -435,13 +435,19 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             return refuse(format!("--level must be steps, head or full: {level}"));
         }
     }
+    // A bad target comes before every other fault of `stapel.toml` (AC-2), as in `stapel pyramid`.
+    if let Some(top) = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| stapel_core::guard::stapel_root(&cwd))
+    {
+        if let Err(e) = crate::pyramid::refuse_bad_target(&top) {
+            return refuse(e.message);
+        }
+    }
     let (root, config) = match repo::open() {
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
-    if let Err(e) = crate::pyramid::refuse_bad_target(&root) {
-        return refuse(e.message);
-    }
     if let Err(e) = stapel_core::tickets::match_branch(&root, key) {
         return refuse(e);
     }

@@ -1090,8 +1090,9 @@ pub fn guard(
             serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
         );
     }
-    let Some(text) = baseline else {
-        // No baseline: the pass of AC-5, with the first baseline written when the tree is at HEAD.
+    // No baseline, or a baseline of no tests with a level (AC-18): the pass of AC-5, with the first
+    // baseline written when the tree is at HEAD.
+    let first_baseline = || {
         let mut file = String::from("[levels]\n");
         for (level, count) in kinds.levels.iter().zip(&counts) {
             file.push_str(&format!("{level} = {count}\n"));
@@ -1108,10 +1109,13 @@ pub fn guard(
             None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
         }
         warn_outside(&ranges, &counts);
-        return (
+        (
             true,
             serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
-        );
+        )
+    };
+    let Some(text) = baseline else {
+        return first_baseline();
     };
     let before = match read_baseline(&text, &kinds) {
         Ok(b) => b,
@@ -1133,27 +1137,7 @@ pub fn guard(
         );
     }
     if sum_then == 0 {
-        // A baseline of no tests with a level is no baseline (AC-18): the pass of AC-5.
-        let mut file = String::from("[levels]\n");
-        for (level, count) in kinds.levels.iter().zip(&counts) {
-            file.push_str(&format!("{level} = {count}\n"));
-        }
-        let mut wrote = false;
-        match write {
-            Some(target) => match store(target, &file) {
-                Ok(()) => {
-                    wrote = true;
-                    say!("pyramid: pass, baseline written to {path}; commit it")
-                }
-                Err(e) => say!("pyramid: pass; baseline not written: {e}"),
-            },
-            None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
-        }
-        warn_outside(&ranges, &counts);
-        return (
-            true,
-            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
-        );
+        return first_baseline();
     }
     let mut worse: Vec<String> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
