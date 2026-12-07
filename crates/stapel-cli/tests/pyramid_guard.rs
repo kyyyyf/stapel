@@ -335,3 +335,27 @@ fn when_it_runs() {
     assert_eq!(record["pyramid"]["outcome"], "pass");
     assert_eq!(record["pyramid"]["worse"], serde_json::json!([]));
 }
+
+// AC-5: no baseline at HEAD and no base commit: the check writes it, passes, and writes it again.
+#[test]
+fn no_baseline() {
+    let f = fixture("[pyramid.target]\nunit = [70, 100]\n", None, 5, 5, false);
+    let dir = f.repo.path();
+    assert!(!dir.join("guards/pyramid.toml").exists());
+    let want = "pyramid: pass, baseline written to guards/pyramid.toml; commit it";
+    for round in 0..2 {
+        if round == 1 {
+            // The check refuses a tree with an uncommitted file, so the baseline is dropped unseen.
+            std::fs::remove_file(dir.join("guards/pyramid.toml")).unwrap();
+        }
+        let (code, text) = check(&f, "head");
+        assert_eq!(code, 0, "round {round}: {text}");
+        assert!(text.lines().any(|l| l == want), "round {round}: {text}");
+        let table: toml::Table = read(dir, "guards/pyramid.toml").parse().unwrap();
+        let levels = table["levels"].as_table().unwrap();
+        assert_eq!(levels["unit"].as_integer(), Some(5), "round {round}");
+        assert_eq!(levels["system"].as_integer(), Some(5), "round {round}");
+        assert_eq!(levels["component"].as_integer(), Some(0), "round {round}");
+        assert_eq!(last_record(dir)["pyramid"]["outcome"], "pass", "round {round}");
+    }
+}
