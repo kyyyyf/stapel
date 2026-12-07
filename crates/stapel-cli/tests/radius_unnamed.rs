@@ -1251,3 +1251,23 @@ fn lint_without_radius() {
         assert_eq!(code, plain_code, "{mode}");
     }
 }
+
+// AC-10: after `stapel init` the three agent files that read `pack.md` each hold one line with the words
+// `not named by a Plan step` and `unnamed.md`, without the words `Blast radius`.
+#[test]
+fn agents_read_unnamed() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    for name in ["stapel-reviewer", "stapel-external-reviewer", "stapel-drift"] {
+        let text = std::fs::read_to_string(dir.join(format!(".claude/agents/{name}.md"))).unwrap();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("not named by a Plan step"))
+            .collect();
+        assert_eq!(lines.len(), 1, "{name}: {lines:?}");
+        let line = lines[0];
+        assert!(line.contains("unnamed.md"), "{name}: {line}");
+        assert!(!line.contains("Blast radius"), "{name}: {line}");
+    }
+}
