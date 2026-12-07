@@ -662,3 +662,148 @@ fn unit_lines() {
         Some("- not named by a Plan step: 1 of 2 test lines\nunit src/c.rs:3\n".to_string())
     );
 }
+
+#[test]
+fn unnamed_limit() {
+    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+    /// target folder of the build; returns the `PATH` that has it first.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+        assert!(library.is_file(), "no library at {}", library.display());
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
+             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
+             exit 0\n",
+            lib = library.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The tail of the section `## Blast radius` of round 1 from the count line on, and the text of
+    /// `unnamed.md`, for five unnamed test files `tests/t1.rs` to `tests/t5.rs` that reach `src/b.rs`
+    /// and the key line `key` of the `[review]` table (none when `None`).
+    fn run(key: Option<&str>) -> (String, String) {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "src/lib.rs", "pub mod b;\n");
+        write(dir, "src/b.rs", "pub fn f() {}\n");
+        for i in 1..=5 {
+            write(dir, &format!("tests/t{i}.rs"), "use demo::b::f;\n");
+        }
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(
+            &wt,
+            "ABC-1",
+            "Spec",
+            "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | first criterion | `plain` |\n\n**Guarantees**\n\n- A widget stays whole.",
+        );
+        set_section(
+            &wt,
+            "ABC-1",
+            "Plan",
+            "1. The first step (AC-1; test `other::first`): the change.",
+        );
+        if let Some(key) = key {
+            let toml = wt.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&toml).unwrap();
+            std::fs::write(&toml, format!("{text}\n[review]\n{key}\n")).unwrap();
+        }
+        write(&wt, "src/b.rs", "pub fn f() {}\npub fn g() {}\n");
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        stapel(&wt)
+            .args(["review", "start", "ABC-1", "--round", "1"])
+            .env("HOME", &home)
+            .assert()
+            .code(0);
+        let folder = wt.join(".stapel/scratch/review/ABC-1-r1");
+        let pack = std::fs::read_to_string(folder.join("pack.md")).unwrap();
+        let from = pack.find("## Blast radius\n").expect("no Blast radius section");
+        let section = &pack[from..from + pack[from..].find("## Spec\n").unwrap()];
+        let count = section
+            .find("- not named by a Plan step:")
+            .expect("no count line");
+        (
+            section[count..].to_string(),
+            std::fs::read_to_string(folder.join("unnamed.md")).unwrap(),
+        )
+    }
+
+    let relative = ".stapel/scratch/review/ABC-1-r1";
+    let all = "test tests/t1.rs\ntest tests/t2.rs\ntest tests/t3.rs\ntest tests/t4.rs\ntest tests/t5.rs\n";
+    let head = format!(
+        "- not named by a Plan step: 5 of 5 test lines\n- full list: {relative}/unnamed.md\n\n```\n"
+    );
+    let file = format!("- not named by a Plan step: 5 of 5 test lines\n{all}");
+
+    // (key line, lines in the block, left out)
+    let cases: [(Option<&str>, &str, usize); 3] = [
+        (
+            Some("radius_lines = 2"),
+            "test tests/t1.rs\ntest tests/t2.rs\n",
+            3,
+        ),
+        (Some("radius_lines = 0"), "", 5),
+        (None, all, 0),
+    ];
+    for (key, block, left) in cases {
+        let (tail, unnamed) = run(key);
+        let mut want = format!("{head}{block}```\n");
+        if left > 0 {
+            want.push_str(&format!("- left out: {left} of 5 lines\n"));
+        }
+        want.push('\n');
+        assert_eq!(tail, want, "{key:?}");
+        // `unnamed.md` holds every unnamed line, whatever the limit.
+        assert_eq!(unnamed, file, "{key:?}");
+    }
+}
