@@ -656,3 +656,25 @@ fn guard_lines_on_stdout() {
     assert!(!out.contains("warning: pyramid:"), "{out}");
     assert!(out.lines().any(|l| l == "pyramid: pass"), "{out}");
 }
+
+// AC-18 (fix XR1-2): a committed baseline whose counts sum to 0 is no baseline: the check writes the
+// pyramid and passes, though the tests of a level are far from their range.
+#[test]
+fn empty_baseline() {
+    let f = fixture("[pyramid.target]\nunit = [30, 60]\n", Some((0, 0)), 1, 10, false);
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l == "pyramid: pass, baseline written to guards/pyramid.toml; commit it"),
+        "{text}"
+    );
+    assert!(!text.contains("pyramid: fail"), "{text}");
+    let table: toml::Table = read(f.repo.path(), "guards/pyramid.toml").parse().unwrap();
+    let levels = table["levels"].as_table().unwrap();
+    assert_eq!(levels["unit"].as_integer(), Some(1));
+    assert_eq!(levels["system"].as_integer(), Some(10));
+    let record = last_record(f.repo.path());
+    assert_eq!(record["result"], "pass");
+    assert_eq!(record["pyramid"]["outcome"], "pass");
+}
