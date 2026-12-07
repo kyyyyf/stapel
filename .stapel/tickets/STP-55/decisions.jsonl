@@ -25,3 +25,4 @@
 {"v":1,"id":"d-d17b84ad6339","at":"2026-12-07T07:46:56Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:686a4b56a10cf9527dc7c6c924314770d6f3131bfa94021b5f24469cbecfd2f9","via":"grant"}
 {"v":1,"id":"d-134e0908864c","at":"2026-12-07T07:46:56Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:7408ed9071afc93f643cd1a0bd4d19431d21f47e6ff30b026fdf71cb5284a56b","via":"grant"}
 {"v":1,"id":"d-8fb1d392196d","at":"2026-12-07T08:14:03Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:1566ad2937165e7aeaa48c5003535ae9391a15f7c7e18fdd4f2ec2438918ccfb","via":"grant"}
+{"v":1,"id":"d-2be0d0d4eae7","at":"2026-12-07T08:40:08Z","by":"kyyyyf","action":"close","reason":"The review pack of each round now carries the blast radius of the diff with a cut block and radius.md, every criterion has a test that failed first and passes at HEAD, the full check passes with 1424 tests, and no HIGH or open MEDIUM finding is left."}
