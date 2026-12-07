@@ -153,6 +153,23 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         CheckLine::Fail(sha) => Some(sha),
         _ => None,
     };
+    // The newest check run fails only in the pyramid guard and no accept decision names it.
+    let pyramid_accept = check_fail.is_some()
+        && journal::read(&ticket.dir.join("runs.jsonl"))
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+            .find_map(|(_, e)| match e {
+                Entry::V1(m) if m.get("kind").and_then(|v| v.as_str()) == Some("check") => Some(m),
+                _ => None,
+            })
+            .is_some_and(|run| {
+                stapel_core::records::pyramid_only(&run).is_some()
+                    && !run
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|id| stapel_core::records::accepted(root, &ticket.key, id))
+            });
     let dirty = dirty_paths(root).map_err(Fail::failed)?;
     let own = stapel_core::tickets::branch_ticket(root)
         .is_some_and(|t| t.key.eq_ignore_ascii_case(&ticket.key));
@@ -166,6 +183,7 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         faults,
         subjects,
         check_fail,
+        pyramid_accept,
         check_configured,
         check_pass,
         check_level,

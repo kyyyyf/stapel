@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:5fb18c4575eca3470b6d633f52cfb789f94048680472172770e78147e4741234
+# stapel: 0.1.0 sha256:961b1abd1146455e260b286b5a891698cc0537b54118df07f4477490619371fb
 ---
 # The stapel process
 
@@ -24,6 +24,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
   base commit only; it runs `stapel brief KEY STEP` itself. During the build you do not read the brief;
   before the spec review you run stapel brief only to check each step's size.
 - `code-review`: run `stapel review start KEY --round N` and give every reviewer it prints the path of pack.md; before round 2, add a fix step to the Plan for each finding with the fate patch.
+- `accept-pyramid`: the pyramid guard is the only failure of the check. Ask the person in the chat for the reason, then run the command it prints with that reason; the person answers its dialog.
 - `run-check`: `stapel check KEY`; no other cargo or test run while it runs.
 - Start a new session for each ticket; during the build do not read briefs or reviewer reports yourself
   beyond their findings.
