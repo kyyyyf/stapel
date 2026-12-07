@@ -918,6 +918,9 @@ pub fn read_target(
     if !has_dir {
         return Err(fault("target", "a target needs [guards] dir"));
     }
+    if !project.contains_key("check") {
+        return Err(fault("target", "a target needs [check]"));
+    }
     Ok(Some(ranges))
 }
 
