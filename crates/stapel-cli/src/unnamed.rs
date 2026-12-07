@@ -45,6 +45,12 @@ fn names_unit(name: &str, path: &str) -> bool {
     before.last() == Some(&stem(path))
 }
 
+/// Whether a Plan name has a `tests` segment just before its last segment.
+fn has_tests_segment(name: &str) -> bool {
+    let segments: Vec<&str> = name.split("::").collect();
+    segments.len() >= 2 && segments[segments.len() - 2] == "tests"
+}
+
 /// The unnamed test lines of `lines` in order, and the number of test lines.
 pub(crate) fn unnamed(lines: &[String], names: &BTreeSet<String>) -> (Vec<String>, usize) {
     let tests: Vec<(&str, &str, &String)> = lines
@@ -62,7 +68,9 @@ pub(crate) fn unnamed(lines: &[String], names: &BTreeSet<String>) -> (Vec<String
             if *kind == "unit" {
                 !names
                     .iter()
-                    .any(|name| !named_by_file(name) && names_unit(name, path))
+                    .any(|name| {
+                        (!named_by_file(name) || has_tests_segment(name)) && names_unit(name, path)
+                    })
             } else {
                 !names.iter().any(|name| names_file(name, path))
             }
