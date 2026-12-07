@@ -24,17 +24,19 @@ change of `crates/stapel-cli/tests/ticket_drift.rs`.
 **Promise (closed list).**
 
 1. `stapel places KEY PATH...` writes a block between two marker lines at the end of the Frame; a rerun
-   replaces it, and the text outside it does not change. The brief leaves the block out of its Frame.
+   replaces it, and the text outside it does not change. The brief leaves the block out of its Frame,
+   and keeps the Frame whole when the markers are broken or indented.
 2. The block lists each place once, in the order given; a PATH is read from the current folder; a PATH
    that does not exist is listed as new.
 3. Then it gives the radius of the existing places in the form of the section `## Blast radius` of
    `pack.md` (STP-55), cut at `[review] radius_lines`.
 4. A missing or refused grammar library, or an index that cannot be built, gives an unknown line, a
    warning and exit 0.
-5. Exit 2 and no change for: no ticket, a closed ticket, a ticket of another branch, no Frame, no PATH, a
+5. Exit 2 and no change for: no ticket, a closed, legacy or unreadable ticket, a ticket of another branch, no Frame, no PATH, a
    PATH that is absolute, has a `..` part, names a folder or holds a control character, broken markers.
 6. `stapel lint [KEY]` on an open ticket with no step commit warns once when the block differs from a
-   new computation or cannot be read; exit code and other output do not change.
+   new computation or cannot be read, also for a block at the end of the file with no newline; exit
+   code and other output do not change.
 7. The installed skill says to run `stapel places` before the Frame is confirmed and that the packs
    carry the radius.
 8. The Summary records the measure of R8 against STP-58.
@@ -115,6 +117,9 @@ Terms:
 | AC-9 | IF the block matches the index, the ticket has no block, the ticket is closed, or a RED commit of the ticket follows the change of AC-8 THEN `stapel lint KEY` prints neither warning and its output is as before this ticket, while the same stale block before that RED commit gives the stale warning. | `places::lint_quiet` |
 | AC-10 | WHEN `stapel brief KEY 1` runs on a ticket whose Frame holds a block THE brief's Frame is that of the same ticket without the block. | `places::brief_leaves_block_out` |
 | AC-11 | WHEN `stapel init` installs the skill THE file `.claude/skills/stapel/SKILL.md` holds both Skill lines of the Spec, each as a whole line. | `places::skill_names_places` |
+| AC-12 | IF the Frame holds a lone begin marker, an end marker first, or a begin and an end marker with leading spaces THEN `stapel brief KEY 1` gives the whole Frame of the ticket, marker lines included. | `places::brief_broken_markers` |
+| AC-13 | IF KEY names a ticket with a legacy (STP-1) `state.json` or an unreadable state THEN `stapel places` exits 2 with the cause and `ticket.md` is byte for byte as before. | `places::refuses_legacy` |
+| AC-14 | WHEN the block of AC-1 ends the file with no newline after the end marker and matches the index THE stderr of `stapel lint KEY` holds no stale warning. | `places::lint_block_at_end` |
 
 ## Test plan
 
@@ -138,6 +143,9 @@ brief`, step 10 also `--test init_process`.
 | Lint quiet | a matching block; no block; a closed ticket with a stale block and no step commit; the stale block before (warning) and after (none) a RED commit | `places::lint_quiet` |
 | Brief | `stapel brief KEY 1` of a ticket with a block against the same ticket without it | `places::brief_leaves_block_out` |
 | Skill | `stapel init` in a fixture, then the installed skill read at run time | `places::skill_names_places` |
+| Brief markers | a lone begin marker; the end marker first; both markers indented by two spaces | `places::brief_broken_markers` |
+| Legacy | a legacy `state.json`; an unreadable `state.json` | `places::refuses_legacy` |
+| Block at end | a ticket whose Frame and file end with the block and no newline; lint with the matching block | `places::lint_block_at_end` |
 
 Old fixtures: the tests of `lint.rs` read the stdout only, and their tickets have no block; the brief
 tests have no block; no old test changes.
@@ -175,8 +183,8 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
 (not promised); the radius of the block against that of the pack after STP-59 merges
 (`places::same_as_pack`); a lint run that fails while the block is stale (cannot happen with no step commit; no test).
 
-**Author self-check.** Done on 2026-12-07: each promise item maps to a criterion (1: AC-1, AC-3, AC-10;
-2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7; 6: AC-8, AC-9; 7: AC-11; 8: the Summary, no test).
+**Author self-check.** Done on 2026-12-07: each promise item maps to a criterion (1: AC-1, AC-3, AC-10, AC-12;
+2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7, AC-13; 6: AC-8, AC-9, AC-14; 7: AC-11; 8: the Summary, no test).
 
 ## Design
 
@@ -250,6 +258,9 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
 | AC-9 | `places::lint_quiet` |
 | AC-10 | `places::brief_leaves_block_out` |
 | AC-11 | `places::skill_names_places` |
+| AC-12 | `places::brief_broken_markers` |
+| AC-13 | `places::refuses_legacy` |
+| AC-14 | `places::lint_block_at_end` |
 
 ## Plan
 
@@ -278,6 +289,12 @@ Route: full (tag `interface`), auto.
 10. The skill (AC-11; test `places::skill_names_places`): the RED adds the test; the GREEN adds the two
     lines to `crates/stapel-cli/assets/skill.md` and runs `stapel init`, so
     `init_process::this_repository_has_the_current_files` passes.
+11. Fix DR-2, the brief and broken markers (AC-12; test `places::brief_broken_markers`): the RED adds the
+    test; the GREEN makes `frame_of` skip only a block of whole unindented markers in order.
+12. Fix DR-4, the legacy refusal (AC-13; test `places::refuses_legacy`): a coverage test, one commit,
+    since `places::run` already refuses these tickets.
+13. Fix DR-4, the block at the end of the file (AC-14; test `places::lint_block_at_end`): the RED adds
+    the test; the GREEN makes `lint_warning` compare the block without its last newline.
 
 ## Review
 
@@ -292,7 +309,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 0 | 1 | 3 | 0 | defer 1, patch 3 |
-| code-review | 1 | drift | 0 | 0 | 4 | 0 | open 4 |
+| code-review | 1 | drift | 0 | 0 | 4 | 0 | open 2, patch 2 |
 
 Check runs:
 
