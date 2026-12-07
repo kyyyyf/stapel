@@ -369,6 +369,24 @@ fn level_of<'a>(rules: &'a [Rule], test: &FoundTest) -> Option<&'a str> {
         .map(|rule| rule.name.as_str())
 }
 
+/// Parses and validates the project's `stapel.toml` with the config load of the other commands; it runs
+/// after the refusals of the `[pyramid]` tables and before the index is read; nothing happens when the
+/// project has no such file.
+fn validate_config(top: &std::path::Path) -> Result<(), Fail> {
+    let Some(root) = stapel_core::guard::stapel_root(top) else {
+        return Ok(());
+    };
+    let path = root.join(".stapel/stapel.toml");
+    if !path.exists() {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| Fail::failed(format!("{}: {e}", path.display())))?;
+    stapel_core::config::Config::parse(&text)
+        .map_err(|e| Fail::failed(format!(".stapel/stapel.toml: {e}")))?;
+    Ok(())
+}
+
 /// The `[check]` section of the project's `stapel.toml`; the default one when the project has none.
 fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
     let Some(root) = stapel_core::guard::stapel_root(top) else {
@@ -791,6 +809,8 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let junit = runner_of(&top)? == "junit";
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
+    // After the refusals of the `[pyramid]` tables, before the index is read.
+    validate_config(&top)?;
     let (found, comments) = if junit {
         crate::index::junit_tests(&top)?
     } else {

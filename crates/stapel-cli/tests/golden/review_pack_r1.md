@@ -19,6 +19,11 @@
  2 files changed, 4 insertions(+), 2 deletions(-)
 ```
 
+## Blast radius
+
+- changed: 0 indexed, 0 unknown, 0 removed, 2 not indexed
+- no changed path is indexed
+
 ## Spec
 
 **Terms**

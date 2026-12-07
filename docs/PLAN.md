@@ -247,9 +247,11 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
     record made with the person.
 - 5.3 the blast radius in the process: the investigation before the Frame runs `impact` and the Frame lists
   the places the ticket changes; the brief carries the places of its step; the review and drift packs carry
-  the blast radius of the diff; the Review Focus names the tests of the radius the plan does not run; the
-  agent queries the index as a tool through `stapel-mcp`. Measured: the same ticket with and without the
-  index, tokens and turns to the first correct change.
+  the blast radius of the diff; the Review Focus names the tests of the radius the plan does not run. Narrowed (ledger
+  2026-12-04; taken in parallel with 5.2d; its tickets are in `.stapel/features/blast-radius.md`): no MCP
+  server, the agents get the radius from the packs, the brief, the Frame and `stapel q` through Bash; each
+  ticket measures its tokens and turns to the first correct change against the last closed ticket without
+  the feature.
 - 5.4 a new dependency only through a dialog, and a public API snapshot computed from the index and kept in
   the guards folder; a change of it is a ratchet failure until the person confirms it.
 - 5.5 precise references through a SCIP indexer where one exists, run at commit boundaries, with a line
