@@ -87,8 +87,8 @@ Terms:
   (no index; `<i>`, `<u>` 0) or the section lines of STP-55 from its `- radius unknown for` line on
   without `- full list:`, with `- no place is indexed` for `<i>` = 0 and `- nothing depends on the
   places` for an empty radius. A newline in a reason is written as `; `.
-- **Place**: a PATH from the current folder, `./` parts and a trailing `/` removed, relative to the top;
-  a repeat is dropped.
+- **Place**: a PATH from the current folder, empty and `.` parts removed (`./src//b.rs/` is
+  `src/b.rs`), relative to the top; a repeat is dropped. A PATH that starts with `-` needs `--` (clap).
 - **Output**: stdout `places: <p> places written to <ticket dir>/ticket.md` (dir relative to the top);
   an unknown radius adds on stderr `stapel: places: radius unknown for <u> paths: <reason>` or `stapel:
   places: radius unknown: <reason>`.
@@ -105,7 +105,7 @@ Terms:
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN `stapel places KEY src/b.rs` runs on a ticket with a Frame followed by `### Decisions`, in a fixture whose test root `tests/t.rs` and uncommitted file `src/a.rs` depend on `src/b.rs` THE Frame ends with the block of the golden file `places_block.md`, the text outside the block is byte for byte as before, the stdout is the Output line and the exit code is 0. | `places::writes_block` |
-| AC-2 | WHEN the radius lines of the block and of the section `## Blast radius` of `pack.md` are compared for a ticket whose diff changes only `src/b.rs` of the fixture of AC-1 THE lines from `- radius:` to the closing fence are the same. | `places::same_as_pack` |
+| AC-2 | WHEN the radius lines of the block and of the section `## Blast radius` of `pack.md` are compared for a ticket whose diff changes only `src/b.rs` of the fixture of AC-1 THE `- radius:` line, the empty line after it in the block and after `- full list:` in the pack, and the fenced lines to the closing fence are the same. | `places::same_as_pack` |
 | AC-3 | WHEN `stapel places` runs again on the ticket of AC-1 with `./src/c.rs src/b.rs src/c.rs`, where `src/c.rs` exists, and from the folder `src` with `c.rs` THE one block is replaced where it stands, lists `src/c.rs` then `src/b.rs` once each, and the text outside it does not change. | `places::rerun_replaces` |
 | AC-4 | WHEN a PATH does not exist THE block lists it as `- new: <path>` and counts it as new, the radius is that of the other places, and with no existing place the block says `- no place is indexed`. | `places::new_path` |
 | AC-5 | WHEN the radius has more lines than `[review] radius_lines` THE block holds the counts, the first `radius_lines` lines, tests first, and `- left out: <k> of <n> lines`; with the key absent the cut is 40. | `places::block_limit` |
@@ -129,13 +129,13 @@ brief`, step 10 also `--test init_process`.
 |---|---|---|
 | Block | the fixture of AC-1 with `src/a.rs` uncommitted against the golden file; the text before and after the block; the stdout line | `places::writes_block` |
 | Same as pack | `review start` on a ticket whose diff changes `src/b.rs`, then `stapel places KEY src/b.rs`: the radius lines of both | `places::same_as_pack` |
-| Rerun | a second run with `./`, a duplicate and a new order, `src/c.rs` existing; a run from the folder `src`; a block moved by hand inside the Frame | `places::rerun_replaces` |
+| Rerun | a second run with `./`, `src//c.rs`, a duplicate and a new order, `src/c.rs` existing; a run from the folder `src`; a block moved by hand inside the Frame | `places::rerun_replaces` |
 | New path | one new and one existing place; only new places; a place whose file has no dependent (`- nothing depends on the places`) | `places::new_path` |
 | Limit | 5 radius lines with `radius_lines = 2` and `0`; the key absent | `places::block_limit` |
 | Unknown | the library removed; the index cannot be built (a tracked file at `.stapel/index`), the reason with a newline replaced | `places::radius_unknown` |
 | Refusals | each refusal of AC-7, `ticket.md` compared byte for byte | `places::refusals` |
 | Lint stale | a new dependent after the block, no step commit, a lint run that passes and one that fails; stdout and exit code against the run before; broken markers; a block with no place line | `places::lint_stale` |
-| Lint quiet | a matching block; no block; a closed ticket; the stale block before (warning) and after (none) a RED commit | `places::lint_quiet` |
+| Lint quiet | a matching block; no block; a closed ticket with a stale block and no step commit; the stale block before (warning) and after (none) a RED commit | `places::lint_quiet` |
 | Brief | `stapel brief KEY 1` of a ticket with a block against the same ticket without it | `places::brief_leaves_block_out` |
 | Skill | `stapel init` in a fixture, then the installed skill read at run time | `places::skill_names_places` |
 
@@ -277,6 +277,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
+| spec-review | 2 | reviewer | 0 | 1 | 3 | 0 | defer 1, patch 3 |
 
 Check runs: none
 <!-- stapel:review:end -->
