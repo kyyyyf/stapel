@@ -358,3 +358,85 @@ fn block_limit() {
         assert!(block.contains("- radius: "), "{key:?}: {block}");
     }
 }
+
+#[test]
+fn radius_unknown() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    let missing = "no grammar library for rust: run stapel grammar build";
+    let block_of = |fx: &Fixture| -> String {
+        let text = fx.ticket();
+        let from = text.find(BEGIN).unwrap();
+        let to = text.find(END).unwrap() + END.len();
+        text[from..to].to_string()
+    };
+    let stderr_of = |assert: assert_cmd::assert::Assert| -> String {
+        String::from_utf8(assert.get_output().stderr.clone()).unwrap()
+    };
+
+    // The library record is removed: the place is unknown, the block says so, the exit code is 0.
+    let fx = Fixture::new(true);
+    let grammars = fx._repo.path().join(".git/stapel/grammars");
+    let mut removed = 0;
+    for folder in std::fs::read_dir(&grammars).unwrap() {
+        for entry in std::fs::read_dir(folder.unwrap().path()).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if name.contains("rust") && name.ends_with(".json") {
+                std::fs::remove_file(path).unwrap();
+                removed += 1;
+            }
+        }
+    }
+    assert!(removed > 0);
+    let err = stderr_of(
+        stapel(&fx.wt)
+            .args(["places", "ABC-1", "src/b.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0),
+    );
+    assert!(
+        err.contains(&format!("stapel: places: radius unknown for 1 paths: {missing}\n")),
+        "{err}"
+    );
+    let block = block_of(&fx);
+    assert!(
+        block.contains("- places: 0 indexed, 1 unknown, 0 new, 0 not indexed\n"),
+        "{block}"
+    );
+    assert!(
+        block.contains(&format!("- radius unknown for 1 paths: {missing}\n- no place is indexed\n")),
+        "{block}"
+    );
+
+    // The index folder cannot be made: a regular file is tracked at `.stapel/index`.
+    let fx = Fixture::new(true);
+    write(&fx.wt, ".stapel/index", "not a folder\n");
+    git_in(&fx.wt, &["add", "-f", ".stapel/index"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: index file"]);
+    let err = stderr_of(
+        stapel(&fx.wt)
+            .args(["places", "ABC-1", "src/b.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0),
+    );
+    let line = err
+        .lines()
+        .find(|l| l.starts_with("stapel: places: radius unknown: "))
+        .unwrap_or_else(|| panic!("{err}"));
+    let reason = line.strip_prefix("stapel: places: radius unknown: ").unwrap();
+    assert!(!reason.is_empty() && !reason.contains('\n'), "{line}");
+    let block = block_of(&fx);
+    assert!(
+        block.contains("- places: 0 indexed, 0 unknown, 0 new, 1 not indexed\n"),
+        "{block}"
+    );
+    assert!(block.contains("- place: src/b.rs\n"), "{block}");
+    assert!(
+        block.contains(&format!("- radius unknown: {reason}\n{END}")),
+        "{block}"
+    );
+    assert!(!block.contains("- no place is indexed"), "{block}");
+}
