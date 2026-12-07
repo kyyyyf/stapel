@@ -962,6 +962,121 @@ fn lint_warns() {
 }
 
 #[test]
+fn lint_after_merge() {
+    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
+    /// target folder of the build; returns the `PATH` that has it first.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+        assert!(library.is_file(), "no library at {}", library.display());
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
+             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
+             exit 0\n",
+            lib = library.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    let repo = stapel_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub mod a;\npub mod b;\npub mod e;\n");
+    write(dir, "src/a.rs", "use crate::b;\n");
+    write(dir, "src/b.rs", "pub fn f() {}\n");
+    write(dir, "src/e.rs", "pub fn h() {}\n");
+    write(dir, "tests/t.rs", "use demo::b::f;\n");
+    write(dir, "tests/u.rs", "use demo::b::f;\n");
+    write(dir, "tests/v.rs", "use demo::e::h;\n");
+    git_in(dir, &["config", "user.email", "test-user.invalid"]);
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    stapel(dir).args(["new", "First"]).assert().success();
+    let wt = dir.join(".claude/worktrees/ABC-1");
+    set_section(
+        &wt,
+        "ABC-1",
+        "Spec",
+        "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+         | AC-1 | first criterion | `t::a` |\n\n**Guarantees**\n\n- A widget stays whole.",
+    );
+    set_section(
+        &wt,
+        "ABC-1",
+        "Plan",
+        "1. The first step (AC-1; test `t::first`): the change.",
+    );
+    write(&wt, "src/b.rs", "pub fn f() {}\npub fn g() {}\n");
+    git_in(&wt, &["add", "-A"]);
+    git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+
+    // The base branch gains a change that `tests/v.rs` reaches; the ticket branch merges it.
+    let branch = git_in(dir, &["symbolic-ref", "--short", "HEAD"]).trim().to_string();
+    write(dir, "src/e.rs", "pub fn h() {}\npub fn i() {}\n");
+    git_in(dir, &["add", "src/e.rs"]);
+    git_in(dir, &["commit", "-q", "-m", "other ticket"]);
+    git_in(&wt, &["merge", "-q", "--no-edit", &branch]);
+
+    let out = stapel(&wt)
+        .args(["lint", "ABC-1"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    let warnings: Vec<&str> = err.lines().filter(|l| l.starts_with("stapel: lint: ")).collect();
+    assert_eq!(
+        warnings,
+        [
+            "stapel: lint: not named by a Plan step: 1 of 2 test lines",
+            "stapel: lint: test tests/u.rs",
+        ],
+        "{err}"
+    );
+}
+
+#[test]
 fn lint_radius_unknown() {
     /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
     /// target folder of the build; returns the `PATH` that has it first.
