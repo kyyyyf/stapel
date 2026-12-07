@@ -945,11 +945,13 @@ fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, Str
 
 /// The pyramid guard of `stapel check` (STP-57): counts the tests of the check copy at `copy`, compares
 /// them with the baseline text of HEAD (none: no baseline) and prints its lines. Returns whether the guard
-/// passes and the record field `pyramid`.
+/// passes and the record field `pyramid`. With no baseline at HEAD, `in_base` tells that the base commit
+/// has one, which the ticket removed.
 pub fn guard(
     copy: &std::path::Path,
     path: &str,
     baseline: Option<String>,
+    in_base: bool,
     write: Option<&std::path::Path>,
 ) -> (bool, serde_json::Value) {
     let error = |why: String| {
@@ -999,6 +1001,13 @@ pub fn guard(
         .flatten()
         .and_then(|t| t.get("pyramid")?.get("tolerance")?.as_integer())
         .unwrap_or(5);
+    if baseline.is_none() && in_base {
+        say!("pyramid: fail: baseline removed in this ticket: {path}");
+        return (
+            false,
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+        );
+    }
     let Some(text) = baseline else {
         // No baseline: the pass of AC-5, with the first baseline written when the tree is at HEAD.
         let mut file = String::from("[levels]\n");

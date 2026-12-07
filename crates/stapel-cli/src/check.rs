@@ -2295,7 +2295,16 @@ impl Runner<'_> {
         let at_head = git_text(self.root, &["rev-parse", "HEAD"])
             .is_ok_and(|h| h.trim() == self.head);
         let target = self.root.join(&path);
-        crate::pyramid::guard(&self.wt.path, &path, baseline, at_head.then_some(target.as_path()))
+        let in_base = self.bounds.base.is_some_and(|base| {
+            git_text(self.root, &["cat-file", "blob", &format!("{base}:{path}")]).is_ok()
+        });
+        crate::pyramid::guard(
+            &self.wt.path,
+            &path,
+            baseline,
+            in_base,
+            at_head.then_some(target.as_path()),
+        )
     }
 
     /// Runs the guards in order with `sh -c` in the check copy, each after its tracked files were set
