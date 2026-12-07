@@ -58,10 +58,22 @@ fn spans(text: &str) -> Vec<&str> {
 
 /// `module::name` references whose module is a known test file.
 /// `module::name` references in table rows only: prose such as "`ok` calls `journal::append`"
-/// names code, not tests (STP-3 code review E-1).
+/// names code, not tests (STP-3 code review E-1). Of a row only the last cell, the Test column, is
+/// read: the text of a criterion may name a library function whose module is also a test file
+/// (STP-58).
 fn test_refs(text: &str, files: &BTreeMap<String, PathBuf>) -> BTreeSet<(String, String)> {
+    refs_in(text, files, last_cell)
+}
+
+/// `module::name` references of the cells that `cells` gives of each table row.
+fn refs_in(
+    text: &str,
+    files: &BTreeMap<String, PathBuf>,
+    cells: fn(&str) -> &str,
+) -> BTreeSet<(String, String)> {
     text.lines()
         .filter(|l| l.starts_with('|'))
+        .map(cells)
         .flat_map(spans)
         .filter_map(|span| {
             let (module, name) = span.rsplit_once("::")?;
@@ -72,6 +84,23 @@ fn test_refs(text: &str, files: &BTreeMap<String, PathBuf>) -> BTreeSet<(String,
             (ok && files.contains_key(module)).then(|| (module.to_string(), name.to_string()))
         })
         .collect()
+}
+
+/// The cells of a row that name tests: every cell for the tickets before STP-4 AC-8, which keep their
+/// shape (the Proof table of STP-2 has a result column after its tests), else the last (STP-58).
+fn cells_of(key: &str) -> fn(&str) -> &str {
+    if EARLIER_TICKETS.contains(&key) {
+        |row| row
+    } else {
+        last_cell
+    }
+}
+
+/// The last cell of a table row: the text after the last `|` that does not end the row.
+fn last_cell(row: &str) -> &str {
+    let row = row.trim_end();
+    let row = row.strip_suffix('|').unwrap_or(row);
+    row.rsplit_once('|').map_or(row, |(_, cell)| cell)
 }
 
 /// Test functions defined in a file, by the same lexer as `stapel check` (STP-4 "Step test"), so a
@@ -412,7 +441,7 @@ fn ticket_problems(
         }
     }
     if life == Lifecycle::Closed {
-        for (module, name) in test_refs(text, files) {
+        for (module, name) in refs_in(text, files, cells_of(key)) {
             if missing_test(files, &module, &name) {
                 problems.push(format!(
                     "{key} names {module}::{name}, which does not exist"
@@ -461,7 +490,7 @@ fn ticket_test_names_exist_and_every_test_is_named() {
     let mut problems = Vec::new();
     for (key, text) in tickets() {
         problems.extend(full_problems(&key, &text, lifecycle(&key), &files, &code));
-        named.extend(test_refs(&text, &files));
+        named.extend(refs_in(&text, &files, cells_of(&key)));
     }
     for (module, path) in &files {
         if module == "ticket_drift" {
@@ -545,6 +574,63 @@ fn prose_mentions_are_not_test_names() {
     let problems = ticket_problems("T-1", table, Lifecycle::Closed, &files, &code);
     assert!(
         problems.iter().any(|p| p.contains("journal::append")),
+        "{problems:?}"
+    );
+}
+
+/// STP-58 AC-1, AC-2: only the last cell of a table row names tests; a library function in the text
+/// of a criterion is no test name, also when its module is a test file.
+#[test]
+fn criterion_text_is_no_test_name() {
+    let files = test_files();
+    let code = code_text();
+    let existing = "ticket_drift::checker_finds_a_wrong_quote";
+    let text_cell = format!("| AC-1 | WHEN x THE `journal::no_such_fn` gives y. | `{existing}` |\n");
+    let problems = ticket_problems("T-1", &text_cell, Lifecycle::Closed, &files, &code);
+    assert!(problems.is_empty(), "{problems:?}");
+    let expected: BTreeSet<(String, String)> = [(
+        "ticket_drift".to_string(),
+        "checker_finds_a_wrong_quote".to_string(),
+    )]
+    .into();
+    assert_eq!(test_refs(&text_cell, &files), expected);
+    for row in [
+        "| AC-1 | WHEN x THE y. | `journal::no_such_fn` |\n",
+        "## Proof\n\n| AC-1 | `journal::no_such_fn` |\n",
+    ] {
+        let problems = ticket_problems("T-1", row, Lifecycle::Closed, &files, &code);
+        assert!(
+            problems.iter().any(|p| p.contains("journal::no_such_fn")),
+            "{row}: {problems:?}"
+        );
+    }
+}
+
+/// STP-58 AC-4 (CR1-1, CR1-2, CR1-4): the earlier tickets keep every cell for every rule that reads
+/// test names; an open ticket whose criterion text names a library function is still built; the last
+/// cell of rows of other shapes.
+#[test]
+fn earlier_tickets_keep_every_cell() {
+    let files = test_files();
+    let code = code_text();
+    let middle = "| AC-1 | `journal::no_such_fn` | pass |\n";
+    let problems = ticket_problems("STP-2", middle, Lifecycle::Closed, &files, &code);
+    assert!(
+        problems.iter().any(|p| p.contains("journal::no_such_fn")),
+        "{problems:?}"
+    );
+    let open = "| AC-1 | WHEN x THE `journal::no_such_fn` gives y. | `ticket_drift::checker_finds_a_wrong_quote` |\n";
+    assert_eq!(
+        effective_lifecycle(open, Lifecycle::Open, &files),
+        Lifecycle::Closed
+    );
+    assert_eq!(last_cell("| a | b"), " b");
+    assert_eq!(last_cell("| a |"), " a ");
+    assert_eq!(last_cell("| a | b |  "), " b ");
+    let risk = "| R-1 | risk | `journal::no_such_fn` |\n";
+    let problems = ticket_problems("T-1", risk, Lifecycle::Closed, &files, &code);
+    assert!(
+        problems.iter().any(|p| p.contains("journal::no_such_fn")),
         "{problems:?}"
     );
 }

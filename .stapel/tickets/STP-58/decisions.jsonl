@@ -1,0 +1,14 @@
+{"v":1,"id":"d-34c77172c722","at":"2026-12-07T08:49:17Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:7994a959dbf60303ce65788d8c16a4ee9b977a39440b6c7f95ce7f39e780dccb","via":"grant"}
+{"v":1,"id":"d-95bcb0e3e42a","at":"2026-12-07T08:49:17Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14","via":"grant"}
+{"v":1,"id":"d-907ca8715bf2","at":"2026-12-07T08:49:17Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:816a534f561b58d83e6324335c9909a0efdb36b8d538c66100c21079f1a77597","via":"grant"}
+{"v":1,"id":"d-7fca2390925a","at":"2026-12-07T08:49:17Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:5a4d952544442dbf5af68f35a88e9af45bce6d8f5229b1886271ac5a75cdd6c7","via":"grant"}
+{"v":1,"id":"d-601f02fba3bf","at":"2026-12-07T08:49:17Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:ecab0a4cf47657c291faf1cc38860897a4aa0a3c9e6c28cdda500a07e5611826","via":"grant"}
+{"v":1,"id":"d-dde51b4abfa6","at":"2026-12-07T10:16:19Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:f7eb243620dd636c9f16b133c767d9574ce75d65aef2f9aa05aed485280d80b4","via":"grant"}
+{"v":1,"id":"d-2d0a96bbb9cb","at":"2026-12-07T10:16:19Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:5a4d952544442dbf5af68f35a88e9af45bce6d8f5229b1886271ac5a75cdd6c7","via":"grant"}
+{"v":1,"id":"d-c8dca2ef8cc9","at":"2026-12-07T10:16:19Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:ecab0a4cf47657c291faf1cc38860897a4aa0a3c9e6c28cdda500a07e5611826","via":"grant"}
+{"v":1,"id":"d-4b66b205e143","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:3ae62eeb1b343a9cbf4cc0756e67f6baa4ccc433d836e7affff2cae8f5aabd29","via":"grant"}
+{"v":1,"id":"d-114125c1e348","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:d59942e57a2f999acd03b3ec07f9615ac5dd2153e352766fb607f56b633af7c5","via":"grant"}
+{"v":1,"id":"d-bf8f593704f9","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:2643601864273d97674ea1086c95a3ad56b7492a99e18a311663f34253d7d048","via":"grant"}
+{"v":1,"id":"d-4c4aa71536c9","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:a65ac279b59eb751195d464599f7f0e4871ff0a78f5cbbf417ba7160843ae505","via":"grant"}
+{"v":1,"id":"d-6b18ad3f1140","at":"2026-12-07T11:47:59Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:500d93f078fa1c5cd6fd86a9baaecc4586bf683dad49c63bda3d2125cf8607f0","via":"grant"}
+{"v":1,"id":"d-0ad21672f567","at":"2026-12-07T15:25:08Z","by":"kyyyyf","action":"close","reason":"The ticket lint reads test names only from the last cell of a table row, the earlier tickets keep every cell, and the check passes at the merge with STP-57 (1456 tests)."}
