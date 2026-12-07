@@ -306,3 +306,55 @@ fn new_path() {
     );
     assert!(!block.contains("- radius:"), "{block}");
 }
+
+#[test]
+fn block_limit() {
+    // (the key line, lines listed, lines left out); the radius of `src/b.rs` has 5 lines: `src/a.rs`,
+    // `tests/t.rs` and three more test files.
+    let cases: [(Option<&str>, usize, usize); 3] = [
+        (Some("radius_lines = 2"), 2, 3),
+        (Some("radius_lines = 0"), 0, 5),
+        (None, 5, 0),
+    ];
+    for (key, listed, left) in cases {
+        let fx = Fixture::new(true);
+        for i in 1..=3 {
+            write(&fx.wt, &format!("tests/t{i}.rs"), "use demo::b::f;\n");
+        }
+        if let Some(key) = key {
+            let path = fx.wt.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, format!("{text}\n[review]\n{key}\n")).unwrap();
+        }
+        stapel(&fx.wt)
+            .args(["places", "ABC-1", "src/b.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0);
+        let ticket = fx.ticket();
+        let from = ticket.find("<!-- stapel:places:begin -->").unwrap();
+        let to = ticket.find("<!-- stapel:places:end -->").unwrap();
+        let block = &ticket[from..to];
+        let open = block.find("```\n").expect("no fenced block") + 4;
+        let close = open + block[open..].find("```\n").expect("block not closed");
+        let lines: Vec<&str> = block[open..close].lines().collect();
+        assert_eq!(lines.len(), listed, "{key:?}: {block}");
+        // Tests first, then the dependents.
+        let tests_first = lines
+            .iter()
+            .take_while(|l| !l.starts_with("dependent "))
+            .count();
+        assert!(
+            lines[tests_first..].iter().all(|l| l.starts_with("dependent ")),
+            "{key:?}: {block}"
+        );
+        let total = listed + left;
+        let left_out = format!("- left out: {left} of {total} lines\n");
+        if left == 0 {
+            assert!(!block.contains("left out"), "{key:?}: {block}");
+        } else {
+            assert!(block.contains(&format!("```\n{left_out}")), "{key:?}: {block}");
+        }
+        assert!(block.contains("- radius: "), "{key:?}: {block}");
+    }
+}
