@@ -134,7 +134,7 @@ brief`, step 10 also `--test init_process`.
 | Limit | 5 radius lines with `radius_lines = 2` and `0`; the key absent | `places::block_limit` |
 | Unknown | the library removed; the index cannot be built (a tracked file at `.stapel/index`), the reason with a newline replaced | `places::radius_unknown` |
 | Refusals | each refusal of AC-7, `ticket.md` compared byte for byte | `places::refusals` |
-| Lint stale | a new dependent after the block, no step commit, a lint run that passes and one that fails; stdout and exit code against the run before; broken markers; a block with no place line | `places::lint_stale` |
+| Lint stale | a new dependent after the block, no step commit; stdout and exit code against the run before; broken markers; a block with no place line | `places::lint_stale` |
 | Lint quiet | a matching block; no block; a closed ticket with a stale block and no step commit; the stale block before (warning) and after (none) a RED commit | `places::lint_quiet` |
 | Brief | `stapel brief KEY 1` of a ticket with a block against the same ticket without it | `places::brief_leaves_block_out` |
 | Skill | `stapel init` in a fixture, then the installed skill read at run time | `places::skill_names_places` |
@@ -162,7 +162,7 @@ tests have no block; no old test changes.
 | file system | a PATH does not exist | listed as new, no radius | `places::new_path` |
 | file system | a PATH is a folder | refused, exit 2 | `places::refusals` |
 | file system | a PATH is a symlink | not promised | — |
-| file system | a write of `ticket.md` cut short | written to a temporary file in the ticket folder and renamed | — |
+| file system | a write of `ticket.md` cut short | not promised: written in place | — |
 | git | dirty tree | the radius of the working tree, as `stapel q impact` gives it | `places::writes_block` |
 | git | linked worktrees | not promised beyond `index::radius` (STP-44, STP-55) | — |
 | git | paths with spaces, glob characters | written as given; with a newline or tab refused | `places::refusals` |
@@ -173,7 +173,7 @@ tests have no block; no old test changes.
 **Review Focus:** a Frame that is the last section of the ticket (`places::writes_block` uses a ticket
 with `### Decisions` after the Frame; not tested otherwise); markers inside a fenced block of the Frame
 (not promised); the radius of the block against that of the pack after STP-59 merges
-(`places::same_as_pack`); a lint run that fails while the block is stale (`places::lint_stale`).
+(`places::same_as_pack`); a lint run that fails while the block is stale (cannot happen with no step commit; no test).
 
 **Author self-check.** Done on 2026-12-07: each promise item maps to a criterion (1: AC-1, AC-3, AC-10;
 2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7; 6: AC-8, AC-9; 7: AC-11; 8: the Summary, no test).
@@ -197,12 +197,13 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
 
 ### Shape
 
-- `crates/stapel-core/src/places_block.rs` (new): the text work with no I/O: `frame_range`,
-  `places_of` (the places of a block), `place` (put or replace a block, or the cause of a refusal).
+- `crates/stapel-cli/src/places_block.rs` (new, as built in `stapel-cli`): the text work with no I/O:
+  the markers `BEGIN` and `END`, `frame_range`, `check_markers` (the broken markers) and `place` (put or
+  replace a block).
 - `crates/stapel-cli/src/places.rs` (new): `run(key, paths)` (the refusals, the radius, the write),
-  `render(root, places, limit) -> (String, Vec<String>)` (the block text and the warnings) and
-  `lint_warning(root, text, limit) -> Option<String>` (the stale or the unreadable warning) for the lint;
-  the write goes through a temporary file in the ticket folder and a rename.
+  `places_of` (the PATH refusals and the places), `block_of(top, places, limit, loud)` (the block text;
+  `loud` prints the radius warnings) and `lint_warning(top, radius_lines, text) -> Option<String>` (the
+  stale or the unreadable warning) for the lint.
 - `crates/stapel-cli/src/main.rs`: the command `places` with `key` and one or more `paths`.
 - `crates/stapel-cli/src/lint.rs`: one call of `places::lint_warning` for an open ticket when `commits`
   is empty, printed with `warn!` before each exit after the judgement.
@@ -220,6 +221,19 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
   load gives the cut 40, as in STP-59.
 
 ### Decisions (as built)
+
+- 2026-12-07, agent: `places_block.rs` lives in `stapel-cli` beside `places.rs`, not in `stapel-core`;
+  only the CLI uses it.
+- 2026-12-07, agent: steps 3 and 5 became coverage commits, since the code of steps 1 and 2 already
+  wrote the new places, the empty radius and the unknown lines.
+- 2026-12-07, agent: when the index cannot be built, the counts line gives every existing place as not
+  indexed (`<x>`), since only `<i>` and `<u>` are 0.
+- 2026-12-07, agent: a reason with a newline cannot be made by the fixture; `places::radius_unknown`
+  tests a one-line reason and the code writes a newline as `; `.
+- 2026-12-07, agent: the case "a lint run that fails" of `places::lint_stale` is dropped, since an open
+  ticket with no step commit cannot fail `stapel lint`.
+- 2026-12-07, agent: `ticket.md` is written in place, not through a temporary file and a rename as
+  planned for SR1-12; no step built it. A partial write is not promised.
 
 ## Proof
 
