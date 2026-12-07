@@ -86,3 +86,77 @@ proptest! {
     let literal = src.replace("not a comment", "not  a comment");
     assert_ne!(text_of(src, "raw"), text_of(&literal, "raw"));
 }
+
+// STP-56 AC-1 (CR2-2): byte chars and chars that hold a double quote are no strings.
+#[test]
+fn byte_chars_are_no_strings() {
+    let src = "#[test]\nfn t() {\n    let a = b'\"';\n    let b = b'\\'';\n    let c = '\"';\n}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].strings.is_empty(), "{found:?}");
+    let with_string = src.replace("let c = '\"';", "let c = '\"';\n    let d = \"x\";");
+    let found = stapel_core::rust_tests::test_details(&with_string);
+    assert_eq!(found[0].strings, ["\"x\""], "{found:?}");
+}
+
+// STP-56 AC-9 (XR1-7): the facts of one test: line, macros, calls and strings of the body, mark.
+#[test]
+fn details_of_a_test() {
+    let src = "use x::y;\n\
+               proptest! {\n\
+               \x20   // stapel: level=unit\n\
+               \x20   /// A doc line.\n\
+               \x20   #[test]\n\
+               \x20   #[ignore]\n\
+               \x20   fn d(v in strategy(3)) {\n\
+               \x20       helper(\"in body\");\n\
+               \x20       golden::<u8>(v);\n\
+               \x20   }\n\
+               }\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    let d = &found[0];
+    assert_eq!(d.name, "d");
+    assert_eq!(d.line, 7);
+    assert_eq!(d.macros, ["proptest"]);
+    assert_eq!(d.calls, ["helper", "golden"]);
+    assert_eq!(d.strings, ["\"in body\""]);
+    assert_eq!(d.mark.as_deref(), Some("// stapel: level=unit"));
+    assert_eq!(d.mark_line, Some(3));
+}
+
+// STP-56 AC-2 (CR2-3): a `->` inside a turbofish does not close it.
+#[test]
+fn arrow_in_turbofish() {
+    let src = "#[test]\nfn t() {\n    golden::<fn() -> u8>(x);\n    other::<Vec<u8>>(y);\n    let z = not::<u8>;\n}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].calls, ["golden", "other"], "{found:?}");
+}
+
+// STP-56 AC-4 (SR1-11): an attribute path that ends in `test` gives a test for the pyramid only.
+#[test]
+fn path_test_attributes() {
+    let src = "#[tokio::test]\nasync fn a() {}\n\
+               #[tokio::test(flavor = \"multi_thread\")]\nasync fn b() {}\n\
+               #[async_std::test]\nasync fn c() {}\n\
+               #[tokio::main]\nasync fn d() {}\n\
+               #[test_case(1)]\nfn e(x: u8) {}\n\
+               #[my_test]\nfn f() {}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    let names: Vec<&str> = found.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["a", "b", "c"], "{found:?}");
+    assert!(test_functions(src).is_empty(), "{:?}", test_functions(src));
+}
+
+// STP-56 AC-3 (CR2-4): an inline module inside `proptest!` is entered.
+#[test]
+fn modules_in_proptest() {
+    let src = "proptest! {\n    mod m {\n        #[test]\n        fn p(x in 0..3u8) {}\n    }\n    #[test]\n    fn q(x in 0..3u8) {}\n}\n";
+    let found = stapel_core::rust_tests::test_details(src);
+    let names: Vec<&str> = found.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["m::p", "q"], "{found:?}");
+    for d in &found {
+        assert_eq!(d.macros, ["proptest"], "{found:?}");
+    }
+}

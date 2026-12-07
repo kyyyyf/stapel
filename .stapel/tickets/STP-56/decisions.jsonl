@@ -1,0 +1,9 @@
+{"v":1,"id":"d-72e8d92def3e","at":"2026-12-06T11:54:26Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:a1994240a11bc316bc752dd63fb319c72b4dbf3e7623b2d4a87104ac93f6f590","via":"grant"}
+{"v":1,"id":"d-454c22bb1d1d","at":"2026-12-06T11:54:26Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:328b9add47831abf6b3fececa0dac0f246d22baad9f393d81dca113ae1261ad7","via":"grant"}
+{"v":1,"id":"d-eec56e28a15b","at":"2026-12-06T11:54:26Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:b92889a0fca082f80ce535b4634339309c23904e2c8cfaf59732680a3d0bf452","via":"grant"}
+{"v":1,"id":"d-0d4aa631b2d3","at":"2026-12-06T11:54:26Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:0a4b1a39dd1ed2ca76bb72de1d7ce065f23e2e3bb1dacbf2be45f17408608c16","via":"grant"}
+{"v":1,"id":"d-67b8d6d96734","at":"2026-12-06T11:54:26Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:6eef5b6639185153ed52496d4acae6d3b55bd3b33da969875d64379d16ac6ede","via":"grant"}
+{"v":1,"id":"d-974e23874a19","at":"2026-12-07T05:24:33Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:399396f39a8d1d3d23d49b1cd5939f9a9934572dd297501b5b83a04a1b681f3e","via":"grant"}
+{"v":1,"id":"d-2533424cb039","at":"2026-12-07T05:24:33Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:0a4b1a39dd1ed2ca76bb72de1d7ce065f23e2e3bb1dacbf2be45f17408608c16","via":"grant"}
+{"v":1,"id":"d-54470b0d765e","at":"2026-12-07T05:24:33Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:6eef5b6639185153ed52496d4acae6d3b55bd3b33da969875d64379d16ac6ede","via":"grant"}
+{"v":1,"id":"d-cfd450513328","at":"2026-12-07T06:10:32Z","by":"kyyyyf","action":"close","reason":"The eight deferred Rust parse findings of STP-51 and DRM-1 of STP-52 are fixed or tested, the full check passed and code review left no HIGH or MEDIUM finding."}
