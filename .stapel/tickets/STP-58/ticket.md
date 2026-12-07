@@ -134,7 +134,11 @@ Findings:
 | dependency | STP-57:11103b5e:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-57:317ff50a:26206935 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 83724f3 | 2026-12-07T10:54:08Z | pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
