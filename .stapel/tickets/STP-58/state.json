@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-58",
+  "title": "The ticket lint reads test names only from test columns",
+  "base": "1ec97cb03a87a4b3548c220fa8398e7c7042eb1f",
+  "base_branch": "main",
+  "confirmations": []
+}

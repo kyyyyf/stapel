@@ -1,0 +1,124 @@
+# STP-58 — The ticket lint reads test names only from test columns
+
+## Description
+
+Source: `docs/PLAN.md`, phase 5, item 5.2g (ledger 2026-12-07); finding XMG2-3 of STP-55.
+
+### Frame
+
+**Problem.** The ticket lint of this repository (`crates/stapel-cli/tests/ticket_drift.rs`) reads every
+backtick span `module::name` of every table row as a test name when `module` is a test file. A criterion
+that names a library function such as `<test file>::<function>` therefore reads as a test of
+`crates/stapel-core/tests/rust_tests.rs`. While the ticket is open the lint skips it; after the close the
+lint fails on main ("names <module>::<function>, which does not exist"). This happened after the close
+of STP-53 and of STP-56, and each time the next ticket edited the confirmed text of the closed ticket.
+
+**Plan item:** 5.2g.
+
+**Risk tags:** none.
+
+**Non-goals.** The text of closed tickets: the edits of STP-53 and STP-56 stay; `stapel check` and every
+command of the `stapel` binary; the other rules of the lint (quoted output, paths, options, tables, risk
+tags); test names in Plan steps.
+
+**Promise (closed list).**
+
+1. In a table row the lint reads test names only from the last cell: the Test column of a criterion row
+   (`| AC-`), of a risk row (`| R-`), of a Proof row and of a Test plan, Inputs or External states row.
+2. A span `module::name` in another cell of a row is no test name, for each rule of the lint that reads
+   test names: a missing test, a test no ticket names, the lists of criteria, Proof and Test plan, and the
+   check that an open ticket is built.
+3. The tickets of this repository pass the lint after the change.
+
+Not promised: a `|` inside a backtick span of a row (the row is split at it); a last cell that is not the
+Test column.
+
+**Prior art.** STP-3 (the lint, table rows only, E-1), STP-4 AC-8 (the list rules), STP-53 and STP-56 (the
+two failures).
+
+**Size.** About 20 test-file lines; 1 Plan step. Route: light, auto.
+
+### Decisions
+
+Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.
+
+- 2026-12-07: Decision (scope, the human): this ticket is plan item 5.2g, taken before ticket 2 of 5.3.
+- 2026-12-07: Decision (agent): the Test column is the last cell of a row, since every table of the
+  tickets of this repository puts its tests last; no header is read. Rejected: reading the header of each
+  table.
+
+## Spec
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN a closed ticket has a criterion row whose text cell names `<test file>::<missing>` and whose Test cell names an existing test THE lint reports no problem for that row. | `ticket_drift::criterion_text_is_no_test_name` |
+| AC-2 | WHEN a closed ticket has a Proof row or a risk row whose last cell names `<test file>::<function>` or a test that does not exist THE lint reports it as before. | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |
+| AC-3 | WHEN the lint runs over the tickets of this repository THE `ticket_drift::ticket_test_names_exist_and_every_test_is_named` passes. | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+
+## Test plan
+
+Light tests: the test target `ticket_drift` of `stapel-cli` through `stapel cargo` with `-j 4` and
+`--test-threads=4`; before the GREEN also `fixtures` (the private-data test).
+
+| Name | Cases | Test |
+|---|---|---|
+| Text cell | a criterion row with `<test file>::<missing>` in its text and an existing test in its Test cell: no problem | `ticket_drift::criterion_text_is_no_test_name` |
+| Test cell | the same row with `<test file>::<missing>` in its Test cell: one problem; a Proof row with it: one problem | `ticket_drift::criterion_text_is_no_test_name` |
+| Risk row | `<test file>::<function>` in the last cell of a risk row: a problem | `ticket_drift::prose_mentions_are_not_test_names` |
+| Tickets | every ticket of this repository | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| table row of a ticket | Markdown line starting with `\|` | one cell / any number | no last cell: no test name | a `\|` inside a span: not promised | the spans of the last cell only | `ticket_drift::criterion_text_is_no_test_name` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| tickets folder | closed and open tickets of this repository | read as before; only the cells change | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+
+**Review Focus:** a test named only in a text cell of an older ticket, which the change leaves unnamed
+(`ticket_drift::ticket_test_names_exist_and_every_test_is_named`).
+
+## Design
+
+### Facts
+
+- F-1: `test_refs` reads the spans of every line that starts with `|`; `effective_lifecycle`,
+  `list_problems`, `ticket_problems` and the named set of the main test call it.
+
+### Shape
+
+- `crates/stapel-cli/tests/ticket_drift.rs`: `test_refs` takes, of each row, only the text after the last
+  `|` that is not the end of the row.
+
+### Decisions (as built)
+
+None yet.
+
+## Proof
+
+| Criterion | Test |
+|---|---|
+| AC-1 | `ticket_drift::criterion_text_is_no_test_name` |
+| AC-2 | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |
+| AC-3 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |
+
+## Plan
+
+Route: light (about 20 lines, no risk tags), auto.
+
+1. The Test column (AC-1, AC-2, AC-3; tests `ticket_drift::criterion_text_is_no_test_name`,
+   `ticket_drift::prose_mentions_are_not_test_names`,
+   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): the RED adds the first test; the
+   GREEN changes `test_refs` in the same file, with a `history:` line, since the lint is a test file.
+
+## Review
+
+TODO
+
+## Summary
+
+TODO
