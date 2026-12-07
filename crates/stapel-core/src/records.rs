@@ -455,6 +455,12 @@ pub fn plan_ledger(
     key: Option<&str>,
     importer: Option<&str>,
 ) -> Result<LedgerPlan, String> {
+    if kind == "decision" && note.starts_with("pyramid accepted:") {
+        return Err(
+            "a note that starts with `pyramid accepted:` is written only by `stapel pyramid accept`"
+                .into(),
+        );
+    }
     let ticket = journal_ticket(root, key)?;
     let record = check_ledger(root, kind, &ticket.key, note, importer)?;
     Ok(LedgerPlan {
