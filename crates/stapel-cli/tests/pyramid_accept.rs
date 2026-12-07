@@ -688,3 +688,30 @@ fn accept_needs_run_at_head() {
     let why = refused(dir, &["ABC-1", "--reason", "agreed"]);
     assert!(why.contains("current"), "{why}");
 }
+
+// AC-20 (fix XR2-3): a decision append that fails after the baseline write names the repeat command and
+// says that the baseline is written.
+#[test]
+fn failed_append_names_repeat() {
+    let repo = with_run(|_| {});
+    let dir = repo.path();
+    put_ledger(dir, "");
+    let ledger = dir.join(".stapel/process-ledger.jsonl");
+    let mut perms = std::fs::metadata(&ledger).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&ledger, perms.clone()).unwrap();
+    // Skipped when the process may write a read-only file (root).
+    if std::fs::OpenOptions::new().append(true).open(&ledger).is_ok() {
+        return;
+    }
+    let words = granted(dir, true);
+    let out = accept_with(dir, &words).code(2).get_output().clone();
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        err.contains("stapel pyramid accept ABC-1 --reason \"<text>\""),
+        "{err}"
+    );
+    assert!(err.contains("baseline is written"), "{err}");
+    assert_eq!(baseline_levels(dir), expected_levels());
+    assert_eq!(ledger_text(dir), "");
+}
