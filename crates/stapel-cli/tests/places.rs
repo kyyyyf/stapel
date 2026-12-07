@@ -184,3 +184,68 @@ fn same_as_pack() {
         .collect();
     assert_eq!(block, section);
 }
+
+#[test]
+fn rerun_replaces() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    // The text outside the block, and the block itself.
+    fn split(text: &str) -> (String, String) {
+        assert_eq!(text.matches(BEGIN).count(), 1, "{text}");
+        assert_eq!(text.matches(END).count(), 1, "{text}");
+        let from = text.find(BEGIN).unwrap();
+        let to = text.find(END).unwrap() + END.len();
+        (
+            format!("{}{}", &text[..from], &text[to..]),
+            text[from..to].to_string(),
+        )
+    }
+    let fx = Fixture::new(true);
+    write(&fx.wt, "src/c.rs", "use crate::b;\n");
+    let run = |dir: &Path, paths: &[&str]| {
+        let mut args = vec!["places", "ABC-1"];
+        args.extend_from_slice(paths);
+        stapel(dir)
+            .args(args)
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0);
+    };
+    run(&fx.wt, &["src/b.rs"]);
+    let (outside, _) = split(&fx.ticket());
+
+    run(&fx.wt, &["./src/c.rs", "src/b.rs", "src/c.rs"]);
+    let (outside_again, block) = split(&fx.ticket());
+    assert_eq!(outside_again, outside);
+    let lines: Vec<&str> = block
+        .lines()
+        .filter(|l| l.starts_with("- place: "))
+        .collect();
+    assert_eq!(lines, ["- place: src/c.rs", "- place: src/b.rs"], "{block}");
+
+    // From the folder `src`, a PATH is read from there.
+    run(&fx.wt.join("src"), &["c.rs"]);
+    let (outside_src, block) = split(&fx.ticket());
+    assert_eq!(outside_src, outside);
+    assert!(block.contains("- places: 1 indexed"), "{block}");
+    assert!(block.contains("- place: src/c.rs\n"), "{block}");
+    assert!(!block.contains("- place: src/b.rs"), "{block}");
+
+    // A block moved by hand inside the Frame is replaced where it stands.
+    let text = fx.ticket();
+    let (_, block) = split(&text);
+    let without = text.replacen(&format!("\n{block}\n"), "", 1);
+    let anchor = "**Problem.** The thing.\n\n";
+    assert!(without.contains(anchor), "{without}");
+    let moved = without.replacen(anchor, &format!("{anchor}{block}\n\n"), 1);
+    std::fs::write(fx.wt.join(".stapel/tickets/ABC-1/ticket.md"), &moved).unwrap();
+    run(&fx.wt, &["src/b.rs"]);
+    let after = fx.ticket();
+    let (outside_moved, block) = split(&after);
+    assert_eq!(outside_moved, split(&moved).0);
+    assert!(block.contains("- place: src/b.rs\n"), "{block}");
+    assert!(
+        after.find(BEGIN).unwrap() < after.find("**Promise.**").unwrap(),
+        "{after}"
+    );
+}
