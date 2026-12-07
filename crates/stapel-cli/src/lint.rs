@@ -310,8 +310,49 @@ fn forms_of(test: &TestId) -> Vec<String> {
         .collect()
 }
 
+/// The warnings of the test lines of the radius of `base..HEAD` that no Plan step names (STP-59), cut at
+/// `limit` lines; an unknown radius gives one line.
+fn radius_warnings(root: &Path, base: &str, head: &str, limit: usize, text: &str) {
+    let radius = match crate::review::changed_paths(root, base, head) {
+        Ok((changed, _)) => crate::index::radius(root, &changed),
+        Err(e) => {
+            warn!("stapel: lint: radius unknown: {}", e.message);
+            return;
+        }
+    };
+    if let Some(reason) = &radius.unavailable {
+        warn!("stapel: lint: radius unknown: {reason}");
+        return;
+    }
+    if let Some(reason) = &radius.reason {
+        warn!(
+            "stapel: lint: radius unknown for {} paths: {reason}",
+            radius.unknown
+        );
+    }
+    let names = plan_names(text, |_| true);
+    let (lines, total) = crate::unnamed::unnamed(&radius.lines, &names);
+    if total == 0 || lines.is_empty() {
+        return;
+    }
+    warn!(
+        "stapel: lint: not named by a Plan step: {} of {total} test lines",
+        lines.len()
+    );
+    for line in lines.iter().take(limit) {
+        warn!("stapel: lint: {line}");
+    }
+    if lines.len() > limit {
+        warn!(
+            "stapel: lint: left out: {} of {} lines",
+            lines.len() - limit,
+            lines.len()
+        );
+    }
+}
+
 pub fn run(key: Option<&str>) -> ExitCode {
-    let (root, _) = match repo::open() {
+    let (root, config) = match repo::open() {
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
@@ -405,6 +446,9 @@ pub fn run(key: Option<&str>) -> ExitCode {
             "{name} is a step test of {} and no ticket names it",
             ticket.key
         );
+    }
+    if let (false, Some(base)) = (closed, base.as_deref()) {
+        radius_warnings(&root, base, &head, config.radius_lines(), &text);
     }
     if missing.is_empty() && unnamed.is_empty() {
         say!("lint: {} clean", ticket.key);

@@ -208,7 +208,7 @@ fn diff(root: &Path, extra: &[&str], base: &str, head: &str) -> Result<Vec<u8>, 
 
 /// The paths that `base..head` changes with rename detection off, in byte order: the paths that still
 /// exist, and the removed ones.
-fn changed_paths(
+pub(crate) fn changed_paths(
     root: &Path,
     base: &str,
     head: &str,
