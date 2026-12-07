@@ -49,6 +49,20 @@ pub fn frame_range(text: &str) -> Option<(usize, usize)> {
 pub fn place(text: &str, block: &str) -> Option<String> {
     let (from, to) = frame_range(text)?;
     let frame = &text[from..to];
+    // A block in the Frame is replaced where it stands.
+    if let (Some(b), Some(e)) = (frame.find(BEGIN), frame.find(END)) {
+        if b < e {
+            let line_start = frame[..b].rfind('\n').map_or(0, |i| i + 1);
+            let after = &frame[e + END.len()..];
+            let line_end = after.find('\n').map_or(after.len(), |i| i + 1);
+            let mut out = String::with_capacity(text.len() + block.len());
+            out.push_str(&text[..from + line_start]);
+            out.push_str(block);
+            out.push_str(&after[line_end..]);
+            out.push_str(&text[to..]);
+            return Some(out);
+        }
+    }
     // The end of the last non-empty line of the Frame, with its newline.
     let mut end = 0;
     let mut offset = 0;
