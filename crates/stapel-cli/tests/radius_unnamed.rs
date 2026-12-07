@@ -1498,3 +1498,109 @@ fn unit_segment_next_to_name() {
     // `pkg::c::inline` names `src/c.rs` by `c`, not `src/pkg.rs` by `pkg`.
     assert_eq!(run("pkg::c::inline"), vec!["unit src/pkg.rs:3".to_string()]);
 }
+
+#[test]
+fn unit_name_beside_test_file() {
+    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
+    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The text of `unnamed.md` of round 1, or `None` when there is none, for a ticket whose Plan names
+    /// `name` in its test list. `src/c.rs` has an inline test module and uses `src/a.rs`; `tests/c.rs`
+    /// uses `src/a.rs`; the diff changes `src/a.rs`, so both files are in the radius.
+    fn run(name: &str) -> Option<String> {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "src/lib.rs", "pub mod a;\npub mod c;\n");
+        write(dir, "src/a.rs", "pub fn f() {}\n");
+        write(dir, "src/c.rs", "use crate::a;\n#[cfg(test)]\nmod tests {}\n");
+        write(dir, "tests/c.rs", "use demo::a::f;\n");
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(
+            &wt,
+            "ABC-1",
+            "Spec",
+            "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | first criterion | `plain` |\n\n**Guarantees**\n\n- A widget stays whole.",
+        );
+        set_section(
+            &wt,
+            "ABC-1",
+            "Plan",
+            &format!("1. The first step (AC-1; test `{name}`): the change."),
+        );
+        write(&wt, "src/a.rs", "pub fn f() {}\npub fn g() {}\n");
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        stapel(&wt)
+            .args(["review", "start", "ABC-1", "--round", "1"])
+            .env("HOME", &home)
+            .assert()
+            .code(0);
+        std::fs::read_to_string(wt.join(".stapel/scratch/review/ABC-1-r1/unnamed.md")).ok()
+    }
+
+    // `c::tests::inline` names the `unit` line and, by its form `c::`, the `test` line.
+    assert_eq!(run("c::tests::inline"), None);
+    // `c::first` still names only the `test` line.
+    assert_eq!(
+        run("c::first"),
+        Some("- not named by a Plan step: 1 of 2 test lines\nunit src/c.rs:3\n".to_string())
+    );
+}
