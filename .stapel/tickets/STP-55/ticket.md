@@ -58,6 +58,10 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
 - 2026-12-04: Decision (agent): the radius is computed by the same code as `stapel q impact` on the working
   tree, not on the review copy, because the copy has no index and no git, and `review start` already
   refuses a dirty tree.
+- 2026-12-07: Decision (XMG-1, the human): fixed in this ticket, not deferred; `stapel pyramid` runs the
+  config load of the other commands after its own `[pyramid]` refusals, so a bad `stapel.toml` (a typo
+  in `[check]` included) now exits 1 there too. This changes the raw-TOML case of STP-54
+  (`pyramid_rules::runner_of_raw_toml`). Rejected: narrowing AC-5 and a later ticket.
 - 2026-12-04: Assumption: the measure compares with STP-53, the last closed ticket of a similar size and
   route without the feature; it is not a controlled run of the same ticket twice.
 
