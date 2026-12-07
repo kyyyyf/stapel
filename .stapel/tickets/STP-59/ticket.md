@@ -33,7 +33,7 @@ reaches (the radius gives files, `stapel q impact`); a radius more precise than 
    that path and `::`: the path itself (a script test), its stem, or a cargo form (`<dir>/<stem>`,
    `<suffix>::<stem>`).
 3. A name that names no `test` or `system` line of the radius names the file of a `unit` line when its
-   segment before the test name, with a `tests` segment skipped, is the stem of that path.
+   segment just before the test name, with a `tests` segment skipped, is the stem of that path.
 4. The list is cut at `[review] radius_lines` lines, as the radius lines are, with a `left out` line; the
    new file `unnamed.md` of the round holds the whole list; `radius.md` stays the output of `stapel q
    impact` (AC-2 of STP-55).
@@ -41,7 +41,7 @@ reaches (the radius gives files, `stapel q impact`); a radius more precise than 
    unknown for every path or has no test line gives no list; a radius unknown for some paths gives the
    list of the others after the unknown line.
 6. `stapel lint [KEY]` of an open ticket with a ticket base computes the same list for the diff of the
-   base and HEAD and prints it as warning lines, cut the same way; its exit code and its other output do
+   pack base (the merge base with the base branch, else the ticket base) and HEAD and prints it as warning lines, cut the same way; its exit code and its other output do
    not change. An unknown radius gives one warning line. A closed ticket or one with no base gets no
    radius line.
 7. The reviewer and drift agent files of `stapel init` say what the list means.
@@ -85,7 +85,8 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
 Terms:
 
 - **Radius**, **section**, **changed set**, **unknown**: as in STP-55; the radius of `stapel lint` is that
-  of the diff of the ticket base (STP-28) and HEAD.
+  of the diff of the pack base of STP-27 (the merge base with the base branch, else the ticket base of
+  STP-28) and HEAD, the same diff as `pack.md`.
 - **Test line**: a line of the radius of kind `unit`, `test` or `system`; its **path** is the text after
   the kind, without the `:<line>` suffix of a `unit` line.
 - **Plan names**: the backticked names with `::` of the test lists of every Plan step of the ticket's
@@ -96,7 +97,7 @@ Terms:
   for each suffix of `<dir>` after a `-` (the forms of `lint::cargo_forms`).
 - **Named**: a `test` or `system` line is named when a Plan name starts with one of its forms followed by
   `::`; a `unit` line is named when a Plan name that names no `test` or `system` line of the radius has,
-  before its last segment and with a `tests` segment skipped, a segment equal to the stem of its path.
+  just before its last segment, with one `tests` segment skipped, a segment equal to the stem of its path.
   **Unnamed**: a test line that is not named, in the order of the radius.
 - **Unnamed lines** of the section, after the block of the radius and its left-out line, in this order:
   `- not named by a Plan step: <c> of <m> test lines`; when `<c>` > 0, `- full list: <folder>/unnamed.md`,
@@ -113,11 +114,11 @@ Terms:
 |---|---|---|
 | AC-1 | WHEN `stapel review start KEY --round N` runs on a ticket whose diff changes `src/b.rs`, which the test roots `tests/t.rs` and `tests/u.rs` reach, and whose Plan step 1 names `t::first` in its test list THE section ends with `- not named by a Plan step: 1 of 2 test lines`, `- full list: <folder>/unnamed.md` and a block that holds only `test tests/u.rs`, and `unnamed.md` holds the same count line and `test tests/u.rs`; `radius.md` is that of STP-55. | `radius_unnamed::pack_lists_unnamed` |
 | AC-2 | WHEN the radius holds `test crates/stapel-cli/tests/t.rs` and a test list names `t::first`, `stapel-cli/t::first` or `cli::t::first`, or the radius holds `test tests/w.test.ts` and a test list names `tests/w.test.ts::first` THE line is named; a name in the step text outside its test list, or only in the Spec table, names nothing. | `radius_unnamed::name_forms` |
-| AC-3 | WHEN the radius holds `unit src/c.rs:<n>` and a Plan name is `c::tests::inline` or `pkg::c::inline` THE `unit` line is named; the name `other::inline` leaves it unnamed; WHEN the radius also holds `test tests/c.rs` and the only Plan name is `c::first` THE `test` line is named and the `unit` line is unnamed. | `radius_unnamed::unit_lines` |
+| AC-3 | WHEN the radius holds `unit src/c.rs:<n>` and a Plan name is `c::tests::inline` or `pkg::c::inline` THE `unit` line is named; the names `other::inline` and `c::other::inline` leave it unnamed; WHEN the radius also holds `test tests/c.rs` and the only Plan name is `c::first` THE `test` line is named and the `unit` line is unnamed. | `radius_unnamed::unit_lines`, `radius_unnamed::unit_segment_next_to_name` |
 | AC-4 | WHEN the unnamed lines are more than `[review] radius_lines` THE block holds the first `radius_lines` of them and `- left out: <k> of <c> lines` follows; with `radius_lines = 0` the block is empty; `unnamed.md` holds every unnamed line. | `radius_unnamed::unnamed_limit` |
 | AC-5 | IF the Plan has no step or names no test THEN every test line is unnamed; IF every test line is named THEN the section holds only the line `- not named by a Plan step: 0 of <m> test lines` and no `unnamed.md` is written. | `radius_unnamed::all_or_none_named` |
 | AC-6 | IF the radius is unknown for every path, holds no indexed path or has no test line THEN the section holds no unnamed lines, no `unnamed.md` is written and `review start` exits 0; IF it is unknown for some paths THEN the count line follows the unknown line and counts the test lines of the other paths. | `radius_unnamed::no_list` |
-| AC-7 | WHEN `stapel lint KEY` runs on the open ticket of AC-1 THE stderr holds the lint warnings `stapel: lint: not named by a Plan step: 1 of 2 test lines` and `stapel: lint: test tests/u.rs`, cut as in AC-4, and the stdout and the exit code are those of the same run with the grammar library removed. | `radius_unnamed::lint_warns` |
+| AC-7 | WHEN `stapel lint KEY` runs on the open ticket of AC-1 THE stderr holds the lint warnings `stapel: lint: not named by a Plan step: 1 of 2 test lines` and `stapel: lint: test tests/u.rs`, cut as in AC-4, and the stdout and the exit code are those of the same run with the grammar library removed; WHEN the base branch has moved and is merged into the ticket branch THE warnings hold only the test lines of the ticket's own changes, as `pack.md` does. | `radius_unnamed::lint_warns`, `radius_unnamed::lint_after_merge` |
 | AC-8 | IF the radius of `stapel lint` is unknown for some paths or the index cannot be built THEN stderr holds one line `stapel: lint: radius unknown for <n> paths: <reason>` or `stapel: lint: radius unknown: <reason>`, and the stdout and the exit code do not change. | `radius_unnamed::lint_radius_unknown` |
 | AC-9 | IF the ticket of `stapel lint` is closed or its `state.json` has no base THEN stderr holds no line of the radius and the stdout and the exit code are those of today. | `radius_unnamed::lint_without_radius` |
 | AC-10 | WHEN `stapel init` installs the agents THE files `stapel-reviewer.md`, `stapel-external-reviewer.md` and `stapel-drift.md` each hold one line with the words `not named by a Plan step` and `unnamed.md` that says the ticket's steps do not run these reached tests; the line does not hold the words `Blast radius`, so `review_radius::agents_read_the_radius` still finds one such line. | `radius_unnamed::agents_read_unnamed` |
@@ -140,7 +141,9 @@ test -j 4 -p stapel-cli --test radius_unnamed --test review_radius --test review
 | Limit | 5 unnamed lines with `radius_lines = 2` and `0`; the key absent | `radius_unnamed::unnamed_limit` |
 | All or none | a Plan with no step: `2 of 2`; a Plan whose test lists name no test: `2 of 2`; a Plan that names both test files: only `0 of 2`, no `unnamed.md` | `radius_unnamed::all_or_none_named` |
 | No list | a diff of `.md` files only; a radius with only `dependent` lines; the library removed; a changed `.rs` file with no library beside a changed `.ts` file that a `.ts` test reaches: the unknown line, then `- not named by a Plan step: 1 of 1 test lines` | `radius_unnamed::no_list` |
-| Lint | the fixture of AC-1: the stderr warnings, the stdout and the exit code against a run with the library removed; a cut with `radius_lines = 1` | `radius_unnamed::lint_warns` |
+| Lint | the fixture of AC-1: the stderr warnings, the stdout and the exit code against a run with the library removed; a cut with `radius_lines = 0` | `radius_unnamed::lint_warns` |
+| Lint after a merge (XR1-1) | the fixture of AC-1; a later base-branch commit changes `src/e.rs`, which a test `tests/v.rs` reaches, and is merged into the ticket branch: the lint warnings and the unnamed lines of `pack.md` hold `test tests/u.rs` and not `test tests/v.rs` | `radius_unnamed::lint_after_merge` |
+| Unit segment (XR1-2) | `src/c.rs` with an inline test module: `c::other::inline` leaves it unnamed; `pkg::c::inline` names `unit src/c.rs` and not `unit src/pkg.rs` | `radius_unnamed::unit_segment_next_to_name` |
 | Lint unknown | the library removed; the index cannot be built (a tracked file at `.stapel/index`) | `radius_unnamed::lint_radius_unknown` |
 | Lint without radius | the fixture of AC-1 with the ticket closed in its `state.json`; a ticket whose `state.json` has no base: no `stapel: lint:` radius line | `radius_unnamed::lint_without_radius` |
 | Agents | `stapel init` in a fixture, then the three agent files read at run time | `radius_unnamed::agents_read_unnamed` |
@@ -205,7 +208,8 @@ Summary, no test).
   names_unit(name, path)` hold the two rules of the Spec.
 - `crates/stapel-cli/src/lint.rs`: `plan_names`, `is_script`, `cargo_file` and `cargo_forms` become
   `pub(crate)`; `run`, for an open ticket with a base, computes the changed set of base and HEAD, calls
-  `index::radius` and prints the lint warnings with `warn!` after its own output, before its exit, cut
+  `index::radius` and prints the lint warnings with `warn!` on stderr before its stdout result line and
+  its exit (XR1-4), cut
   at `config.radius_lines()` of the `Config` that `repo::open` returns.
 - `crates/stapel-cli/src/review.rs`: `changed_paths` serves the lint too (`pub(crate)`); `radius_texts`
   gets the Plan names and appends the unnamed lines to the section; `write_pack` writes `unnamed.md` and reads
@@ -245,11 +249,11 @@ Summary, no test).
 |---|---|
 | AC-1 | `radius_unnamed::pack_lists_unnamed` |
 | AC-2 | `radius_unnamed::name_forms` |
-| AC-3 | `radius_unnamed::unit_lines` |
+| AC-3 | `radius_unnamed::unit_lines`, `radius_unnamed::unit_segment_next_to_name` |
 | AC-4 | `radius_unnamed::unnamed_limit` |
 | AC-5 | `radius_unnamed::all_or_none_named` |
 | AC-6 | `radius_unnamed::no_list` |
-| AC-7 | `radius_unnamed::lint_warns` |
+| AC-7 | `radius_unnamed::lint_warns`, `radius_unnamed::lint_after_merge` |
 | AC-8 | `radius_unnamed::lint_radius_unknown` |
 | AC-9 | `radius_unnamed::lint_without_radius` |
 | AC-10 | `radius_unnamed::agents_read_unnamed` |
@@ -284,6 +288,12 @@ Route: full (tag `interface`), auto.
    one line without the words `Blast radius` to `reviewer.md` and `drift.md` of
    `crates/stapel-cli/assets/agents/` and runs `stapel init`, so
    `init_process::this_repository_has_the_current_files` and `review_radius::agents_read_the_radius` pass.
+10. Fix XR1-1, the lint diff (AC-7; test `radius_unnamed::lint_after_merge`): the RED adds the test; the
+   GREEN takes the pack base of `review.rs` (the merge base with the base branch, else the ticket base)
+   in `lint::run` for the changed set, through one shared function of `review.rs`.
+11. Fix XR1-2, the unit segment (AC-3; test `radius_unnamed::unit_segment_next_to_name`): the RED adds the
+   test; the GREEN makes `names_unit` compare only the segment just before the last one, with one `tests`
+   segment skipped, and corrects the doc comment of `cargo_forms` (CR1-3).
 
 ## Review
 
@@ -297,6 +307,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 6 | 6 | 0 | defer 1, patch 11 |
+| code-review | 1 | external, reviewer | 0 | 1 | 9 | 0 | defer 2, open 3, patch 5 |
 | dependency | STP-60:3d93462a:4a17a359 | depends | 0 | 0 | 2 | 0 | no-change 2 |
 | dependency | STP-60:47910125:4a17a359 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
