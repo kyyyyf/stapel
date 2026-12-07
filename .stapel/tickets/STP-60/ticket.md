@@ -120,6 +120,8 @@ Terms:
 | AC-12 | IF the Frame holds a lone begin marker, an end marker first, or a begin and an end marker with leading spaces THEN `stapel brief KEY 1` gives the whole Frame of the ticket, marker lines included. | `places::brief_broken_markers` |
 | AC-13 | IF KEY names a ticket with a legacy (STP-1) `state.json` or an unreadable state THEN `stapel places` exits 2 with the cause and `ticket.md` is byte for byte as before. | `places::refuses_legacy` |
 | AC-14 | WHEN the block of AC-1 ends the file with no newline after the end marker and matches the index THE stderr of `stapel lint KEY` holds no stale warning. | `places::lint_block_at_end` |
+| AC-15 | IF a ticket with no step commit names both markers in running text before its block, or holds them only in running text or as an indented pair THEN `stapel lint KEY` gives neither warning for a matching block or for no block. | `places::inline_markers_lint` |
+| AC-16 | IF the Frame names both markers in running text or holds an indented pair THEN `stapel places` keeps that text byte for byte and puts or replaces only the block of whole unindented marker lines. | `places::inline_markers_places` |
 
 ## Test plan
 
@@ -146,6 +148,8 @@ brief`, step 10 also `--test init_process`.
 | Brief markers | a lone begin marker; the end marker first; both markers indented by two spaces | `places::brief_broken_markers` |
 | Legacy | a legacy `state.json`; an unreadable `state.json` | `places::refuses_legacy` |
 | Block at end | a ticket whose Frame and file end with the block and no newline; lint with the matching block | `places::lint_block_at_end` |
+| Inline markers, lint | both markers in backticks in the Spec, no block; the same before a matching block; an indented pair only | `places::inline_markers_lint` |
+| Inline markers, places | a Frame line that names both markers; an indented pair in the Frame; a first run and a rerun | `places::inline_markers_places` |
 
 Old fixtures: the tests of `lint.rs` read the stdout only, and their tickets have no block; the brief
 tests have no block; no old test changes.
@@ -183,8 +187,8 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
 (not promised); the radius of the block against that of the pack after STP-59 merges
 (`places::same_as_pack`); a lint run that fails while the block is stale (cannot happen with no step commit; no test).
 
-**Author self-check.** Done on 2026-12-07: each promise item maps to a criterion (1: AC-1, AC-3, AC-10, AC-12;
-2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7, AC-13; 6: AC-8, AC-9, AC-14; 7: AC-11; 8: the Summary, no test).
+**Author self-check.** Done on 2026-12-07: each promise item maps to a criterion (1: AC-1, AC-3, AC-10, AC-12, AC-16;
+2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7, AC-13; 6: AC-8, AC-9, AC-14, AC-15; 7: AC-11; 8: the Summary, no test).
 
 ## Design
 
@@ -263,6 +267,8 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
 | AC-12 | `places::brief_broken_markers` |
 | AC-13 | `places::refuses_legacy` |
 | AC-14 | `places::lint_block_at_end` |
+| AC-15 | `places::inline_markers_lint` |
+| AC-16 | `places::inline_markers_places` |
 
 ## Plan
 
@@ -297,6 +303,9 @@ Route: full (tag `interface`), auto.
     fails on the unreadable ticket (exit 1); the GREEN refuses it with exit 2.
 13. Fix DR-4, the block at the end of the file (AC-14; test `places::lint_block_at_end`): the RED adds
     the test; the GREEN makes `lint_warning` compare the block without its last newline.
+14. Fix CR2-1, XR2-1, XR2-2, markers in running text (AC-15, AC-16; tests `places::inline_markers_lint`,
+    `places::inline_markers_places`): the RED adds the tests; the GREEN makes `place` and `lint_warning`
+    find the block by the whole marker lines that `check_markers` reads.
 
 ## Review
 
@@ -312,6 +321,7 @@ Findings:
 | spec-review | 1 | reviewer | 1 | 10 | 4 | 0 | defer 1, patch 14 |
 | spec-review | 2 | reviewer | 0 | 1 | 3 | 0 | defer 1, patch 3 |
 | code-review | 1 | drift | 0 | 0 | 4 | 0 | open 2, patch 2 |
+| code-review | 2 | external, reviewer | 0 | 3 | 0 | 0 | patch 3 |
 
 Check runs:
 
