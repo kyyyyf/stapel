@@ -488,3 +488,22 @@ fn no_creep() {
     assert_eq!(read(dir, "guards/pyramid.toml"), before);
     assert_eq!(last_record(dir)["pyramid"]["outcome"], "pass");
 }
+
+// AC-7: a level outside its range that fails nothing prints a warning, and the check passes.
+#[test]
+fn outside_target_warns() {
+    let f = fixture("[pyramid.target]\nunit = [70, 100]\n", Some((5, 5)), 5, 5, false);
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    let warnings: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("warning: pyramid:"))
+        .collect();
+    assert_eq!(
+        warnings,
+        ["warning: pyramid: unit share 50.0 outside 70-100"],
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "pyramid: pass"), "{text}");
+    assert_eq!(last_record(f.repo.path())["pyramid"]["outcome"], "pass");
+}
