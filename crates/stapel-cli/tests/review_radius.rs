@@ -577,6 +577,36 @@ fn radius_lines_setting() {
 }
 
 #[test]
+fn pyramid_checks_the_setting() {
+    let repo = common::repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    let cases = [
+        ("[review]\nradius_lines = -1\n", "review.radius_lines must be a whole number from 0 to 10000"),
+        ("[review]\nother = 1\n", "unknown field"),
+    ];
+    for (text, message) in cases {
+        std::fs::write(&path, format!("{base}\n{text}")).unwrap();
+        for args in [&["pyramid"][..], &["pyramid", "--list"][..]] {
+            let out = stapel(dir).args(args).output().unwrap();
+            assert_eq!(out.status.code(), Some(1), "{args:?} {text}: {out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(message),
+                "{args:?} {text}: {out:?}"
+            );
+            assert!(out.stdout.is_empty(), "{args:?} {text}: {out:?}");
+        }
+    }
+    std::fs::write(&path, format!("{base}\n[review]\nradius_lines = 5\n")).unwrap();
+    let out = stapel(dir).arg("pyramid").output().unwrap();
+    assert!(
+        !String::from_utf8_lossy(&out.stderr).contains("radius_lines"),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn merge_pack_unchanged() {
     let fx = Fixture::new();
     let found = "{\"id\":\"R1-1\",\"stage\":\"code-review\",\"round\":1,\"severity\":\"LOW\",\"claim\":\"A claim.\",\"fate\":\"fixed\"}\n";

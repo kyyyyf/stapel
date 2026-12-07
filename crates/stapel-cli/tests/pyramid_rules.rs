@@ -1012,8 +1012,24 @@ fn runner_of_raw_toml() {
         String::from_utf8(out.stderr.clone()).unwrap()
     };
 
-    // A typo in `[check]` does not change the runner: the junit rules are read.
+    // A typo in `[check]` is refused by the config load (STP-55 XMG-1), after the own refusals.
     std::fs::write(&config, format!("{plain}{junit}tiemout_secs = 5\n")).unwrap();
+    let out = stapel(dir)
+        .args(["pyramid", "--list"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(1);
+    let out = out.get_output();
+    assert!(out.stdout.is_empty(), "stdout {:?}", out.stdout);
+    let err = String::from_utf8(out.stderr.clone()).unwrap();
+    assert!(
+        err.contains(".stapel/stapel.toml:") && err.contains("unknown field `tiemout_secs`"),
+        "{err:?}"
+    );
+
+    // With the typo fixed, the junit rules are read.
+    std::fs::write(&config, format!("{plain}{junit}")).unwrap();
     let lines = test_lines(dir, &home);
     assert!(
         lines.iter().any(|l| l.starts_with("e2e ") && l.contains(" e2e/a.test.ts:")),
