@@ -695,3 +695,18 @@ fn brief_leaves_block_out() {
     assert!(!with.contains("- place: src/b.rs"), "{with}");
     assert_eq!(with, without);
 }
+
+#[test]
+fn skill_names_places() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    let text = std::fs::read_to_string(dir.join(".claude/skills/stapel/SKILL.md")).unwrap();
+    let lines = [
+        "- Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.",
+        "- The review and drift packs carry the blast radius of the diff in the section `## Blast radius` of pack.md; reviewers read it there.",
+    ];
+    for line in lines {
+        assert!(text.lines().any(|l| l == line), "missing line: {line}");
+    }
+}
