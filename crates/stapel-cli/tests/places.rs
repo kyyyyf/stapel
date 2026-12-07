@@ -742,3 +742,27 @@ fn skill_names_places() {
         assert!(text.lines().any(|l| l == line), "missing line: {line}");
     }
 }
+
+#[test]
+fn refuses_legacy() {
+    let ticket_file = |fx: &Fixture| fx.wt.join(".stapel/tickets/ABC-1/ticket.md");
+    let state_file = |fx: &Fixture| fx.wt.join(".stapel/tickets/ABC-1/state.json");
+    // Runs `stapel places` with `state` as state.json: exit 2, `needle` in the message, ticket.md unchanged.
+    let refused = |state: &str, needle: &str| {
+        let fx = Fixture::new(true);
+        std::fs::write(state_file(&fx), state).unwrap();
+        let before = std::fs::read(ticket_file(&fx)).unwrap();
+        let out = stapel(&fx.wt)
+            .args(["places", "ABC-1", "src/b.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(2);
+        let err = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert!(err.contains(needle), "{state}: {err}");
+        assert_eq!(std::fs::read(ticket_file(&fx)).unwrap(), before, "{state}");
+    };
+    // A legacy (STP-1) state.json: an object with no schema_version.
+    refused("{\"stage\": \"build\"}", "STP-1 format");
+    // An unreadable state.json.
+    refused("not json", "not valid JSON");
+}
