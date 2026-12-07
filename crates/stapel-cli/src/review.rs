@@ -252,13 +252,14 @@ fn radius_texts(
     base: &str,
     head: &str,
     limit: usize,
-) -> Result<(String, String), Fail> {
+    names: &std::collections::BTreeSet<String>,
+) -> Result<(String, String, Option<String>), Fail> {
     let (changed, removed) = changed_paths(root, base, head)?;
     let radius = crate::index::radius(root, &changed);
     if let Some(reason) = &radius.unavailable {
         let line = format!("- radius unknown: {reason}\n");
         warn!("stapel: review: radius unknown: {reason}");
-        return Ok((line.clone(), line));
+        return Ok((line.clone(), line, None));
     }
     let unknown_line = radius
         .reason
@@ -306,8 +307,13 @@ fn radius_texts(
             section.push_str(&format!("- left out: {} of {total} lines\n", total - limit));
         }
     }
+    let mut unnamed_file = None;
+    if let Some((lines, file)) = crate::unnamed::texts(relative, &radius.lines, names) {
+        section.push_str(&lines);
+        unnamed_file = file;
+    }
     let file = format!("{}{file}", unknown_line.as_deref().unwrap_or(""));
-    Ok((section, file))
+    Ok((section, file, unnamed_file))
 }
 
 /// Writes `diff.patch` and then `pack.md` into the review folder of the round.
@@ -341,10 +347,15 @@ fn write_pack(
     let differs = (base != ticket_base).then_some(ticket_base);
     write("diff.patch", &diff(root, &[], base, head)?)?;
     let stat = diff(root, &["--stat=120", "--stat-graph-width=20"], base, head)?;
-    let (radius_section, radius_file) = radius_texts(root, &relative, base, head, radius_lines)?;
-    write("radius.md", radius_file.as_bytes())?;
     let ticket_md = ticket_dir.join("ticket.md");
     let text = stapel_core::ticket::read(&ticket_md).map_err(Fail::failed)?;
+    let names = crate::lint::plan_names(&text, |_| true);
+    let (radius_section, radius_file, unnamed_file) =
+        radius_texts(root, &relative, base, head, radius_lines, &names)?;
+    write("radius.md", radius_file.as_bytes())?;
+    if let Some(file) = unnamed_file {
+        write("unnamed.md", file.as_bytes())?;
+    }
     let sections = stapel_core::ticket::parse(&text);
     let spec = match stapel_core::ticket::find(&sections, "Spec") {
         stapel_core::ticket::Lookup::Found(body) => body,

@@ -135,7 +135,7 @@ fn plan_items(text: &str) -> Vec<(String, String)> {
 }
 
 /// Named tests in the items of the Plan section that `keep` accepts.
-fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
+pub(crate) fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
     plan_items(text)
         .into_iter()
         .filter(|(label, _)| keep(label))

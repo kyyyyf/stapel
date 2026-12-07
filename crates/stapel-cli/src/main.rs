@@ -27,6 +27,7 @@ mod token_records;
 mod pyramid;
 mod test_kinds;
 mod tokens;
+mod unnamed;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
