@@ -404,7 +404,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 2c925a9 | 2026-12-07T12:53:49Z | cached 19 |
+| head | pass | e7f850b | 2026-12-07T14:35:38Z | cached 19, pass 3 |
 <!-- stapel:review:end -->
 
 ## Summary
