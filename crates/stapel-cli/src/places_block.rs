@@ -78,6 +78,30 @@ pub fn check_markers(text: &str) -> Result<(), String> {
     }
 }
 
+/// The byte range of the block in `text`: from the start of the first whole begin line to the end of the
+/// first whole end line after it, with its newline. A marker is a whole line, as `check_markers` reads it.
+pub fn block_range(text: &str) -> Option<(usize, usize)> {
+    let mut offset = 0;
+    let mut begin = None;
+    for line in text.split_inclusive('\n') {
+        let at = offset;
+        offset += line.len();
+        let bare = line.trim_end_matches(['\n', '\r']);
+        match begin {
+            None if bare == BEGIN => begin = Some(at),
+            Some(from) if bare == END => return Some((from, offset)),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Whether any line of `text` is a whole marker line.
+pub fn has_marker_line(text: &str) -> bool {
+    text.lines()
+        .any(|l| matches!(l.trim_end_matches('\r'), BEGIN | END))
+}
+
 /// `text` with `block` (the lines from the begin marker to the end marker, each with its newline) put after
 /// the last non-empty line of the Frame, with one empty line before it and one after it. The text outside
 /// the block does not change. A ticket with no Frame gives none.
@@ -85,18 +109,13 @@ pub fn place(text: &str, block: &str) -> Option<String> {
     let (from, to) = frame_range(text)?;
     let frame = &text[from..to];
     // A block in the Frame is replaced where it stands.
-    if let (Some(b), Some(e)) = (frame.find(BEGIN), frame.find(END)) {
-        if b < e {
-            let line_start = frame[..b].rfind('\n').map_or(0, |i| i + 1);
-            let after = &frame[e + END.len()..];
-            let line_end = after.find('\n').map_or(after.len(), |i| i + 1);
-            let mut out = String::with_capacity(text.len() + block.len());
-            out.push_str(&text[..from + line_start]);
-            out.push_str(block);
-            out.push_str(&after[line_end..]);
-            out.push_str(&text[to..]);
-            return Some(out);
-        }
+    if let Some((b, e)) = block_range(frame) {
+        let mut out = String::with_capacity(text.len() + block.len());
+        out.push_str(&text[..from + b]);
+        out.push_str(block);
+        out.push_str(&frame[e..]);
+        out.push_str(&text[to..]);
+        return Some(out);
     }
     // The end of the last non-empty line of the Frame, with its newline.
     let mut end = 0;

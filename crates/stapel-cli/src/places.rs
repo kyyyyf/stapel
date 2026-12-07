@@ -121,7 +121,7 @@ fn block_of(top: &Path, places: &[String], limit: usize, loud: bool) -> String {
 /// equals a new computation of its places; the stale warning when it differs; the unreadable warning when
 /// its markers are broken or it holds no place line.
 pub fn lint_warning(top: &Path, radius_lines: usize, text: &str) -> Option<String> {
-    if !text.contains(BEGIN) && !text.contains(END) {
+    if !crate::places_block::has_marker_line(text) {
         return None;
     }
     let unreadable = |cause: &str| {
@@ -132,10 +132,7 @@ pub fn lint_warning(top: &Path, radius_lines: usize, text: &str) -> Option<Strin
     if let Err(cause) = crate::places_block::check_markers(text) {
         return unreadable(&cause);
     }
-    let from = text.find(BEGIN)?;
-    let to = text.find(END)? + END.len();
-    let after = &text[to..];
-    let to = to + after.find('\n').map_or(after.len(), |i| i + 1);
+    let (from, to) = crate::places_block::block_range(text)?;
     let block = &text[from..to];
     let places: Vec<String> = block
         .lines()
