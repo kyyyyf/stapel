@@ -84,8 +84,8 @@ Terms (the others are those of STP-51 to STP-54: test, level, rule file of the r
 - **Worse level**: a level whose distance is above its baseline distance plus the tolerance.
 - **Pyramid guard**: the step of `stapel check` of promise item 3; its record field is `pyramid` with
   `outcome` (`pass`, `worse` of AC-3, `removed` of AC-16, `bad-baseline` of AC-10, `error` for a count that
-  failed), `counts` (absent for `bad-baseline` and `error`) and `worse` (the worse levels; `[]` for
-  `removed`). Only `worse` and `removed` are **acceptable**.
+  failed), `counts` (absent for `bad-baseline` and `error`), `worse` (the worse levels; `[]` for
+  `removed`) and `wrote` (whether the run wrote the baseline). Only `worse` and `removed` are **acceptable**.
 - **Newest check run**: the newest check record of the ticket in `runs.jsonl` when `stapel status` reads
   it as a current failure for HEAD (STP-4); a run at the level `steps` has no pyramid guard part.
 - **Base commit**: the commit the ticket branch starts from, as `stapel check` finds it (STP-35); with
@@ -106,7 +106,8 @@ Terms (the others are those of STP-51 to STP-54: test, level, rule file of the r
 | AC-7 | WHEN a level's share is outside its range and the guard does not fail THE stderr holds `warning: pyramid: <level> share <s> outside <low>-<high>` and the guard passes. | `pyramid_guard::outside_target_warns` |
 | AC-8 | WHEN the check level is `steps` THE stdout holds `pyramid: skipped: level steps` and no pyramid is counted; with no target the check prints no `pyramid:` line and writes no `pyramid` field. | `pyramid_guard::when_it_runs` |
 | AC-9 | WHEN a commit after a passing check that wrote the baseline (AC-5, AC-6), or after a failed check with an accept decision, changes only the baseline, and the new baseline equals the counts in the record's `pyramid` THE check stays current for `stapel status`, `stapel next` and `stapel close`; another baseline text makes it stale, and so does a commit that also changes another file, and so does such a commit after a passing check that wrote no baseline. | `pyramid_guard::baseline_commit_keeps_check`, `pyramid_guard::baseline_commit_needs_write` |
-| AC-18 | WHEN the baseline file's counts sum to 0 THE guard treats it as no baseline (AC-5): it writes the pyramid as the baseline and passes, so the first tests of a level never fail against an empty baseline. | `pyramid_guard::empty_baseline` |
+| AC-18 | WHEN the baseline file's counts sum to 0 and the base commit has no baseline or one whose counts sum to 0 THE guard treats it as no baseline (AC-5): it writes the pyramid as the baseline and passes, so the first tests of a level never fail against an empty baseline; IF the base commit has a baseline whose counts sum above 0 THEN the guard fails as AC-16 does (`removed`, with the accept choice); a pyramid whose counts sum to 0 never tightens the baseline (AC-6). | `pyramid_guard::empty_baseline`, `pyramid_guard::emptied_baseline` |
+| AC-20 | IF the decision append of `stapel pyramid accept` fails after the baseline write THEN the error names the repeat command `stapel pyramid accept <KEY> --reason "<text>"` and says that the baseline is written. | `pyramid_accept::failed_append_names_repeat` |
 | AC-10 | IF the baseline is not TOML, has no `[levels]` table, has a key that is no level, a count that is not a whole number of 0 or more, or is a folder or a symbolic link THEN the guard fails with `pyramid: fail: bad baseline <path>: <reason>` and the run gets no accept choice. | `pyramid_guard::bad_baseline`, `pyramid_guard::baseline_without_levels` |
 | AC-19 | IF the newest check run is a current failure whose commit is not HEAD (later commits changed only the ticket folder or machine files) THEN `stapel next` names `stapel check <KEY>` in place of `accept-pyramid`, and `stapel pyramid accept` refuses it, as it refuses a run that `stapel status` does not read as a current failure (an uncommitted Plan edit). | `pyramid_accept::accept_needs_run_at_head` |
 | AC-11 | WHEN the newest check run of the ticket failed and the pyramid guard, with an acceptable outcome, is its only failed part THE `stapel next` prints the action `accept-pyramid` with `stapel pyramid accept <KEY> --reason "<text>"`; WHEN another part failed too, or the outcome is `bad-baseline` or `error`, THE action is `fix-check` as before; the skill names the action `accept-pyramid` and says that the person gives the reason. | `pyramid_accept::next_names_accept` |
@@ -145,6 +146,8 @@ cargo test -j 4 -p stapel-cli --test pyramid_target --test pyramid_guard --test 
 | Baseline commit with no write (fix XR1-4) | a pass within the tolerance that wrote nothing, then a commit of a baseline equal to its counts: stale | `pyramid_guard::baseline_commit_needs_write` |
 | Run not at HEAD (fix XR1-3) | a pyramid-only failure, then a commit of runs.jsonl: next names `stapel check`, accept exits 2; an uncommitted Plan edit: accept exits 2 | `pyramid_accept::accept_needs_run_at_head` |
 | No `[levels]` (fix XR1-6) | an empty baseline file, `x = 1`: bad baseline | `pyramid_guard::baseline_without_levels` |
+| Emptied baseline (fix XR2-1, XR2-4) | the base commit has unit 10, system 10, a ticket commit sets `[levels]` with no keys, and all zeros: fail `removed`; a base of all zeros: written, pass; a ticket whose tests lose every level against a baseline above 0: no tightening | `pyramid_guard::emptied_baseline` |
+| Failed append (fix XR2-3) | a malformed ledger after the baseline write: exit 2, the error names the repeat command | `pyramid_accept::failed_append_names_repeat` |
 | Next | only the pyramid failed, `worse` and `removed`; a `bad-baseline` run; the pyramid and the suite failed; a passing check after an accepted one; the installed skill text | `pyramid_accept::next_names_accept` |
 | Accept | a grant from the dialog with and without KEY: the ledger line, the baseline file, then `status`, `next` and `close` read a pass, also after the baseline commit; a `removed` run; decisions with the right note under another ticket, as a `finding`, and with a leading space: no pass | `pyramid_accept::accept_writes_records` |
 | Accept refusals | no check run; a newest run that passed, one with a failed suite, one at the level `steps`, an older pyramid failure under a newer run, a `bad-baseline` run, a run accepted already, HEAD moved after the run, `--reason ""`, `--reason "  "`, a reason past the ledger line limit, a foreign KEY, a baseline folder, a malformed ledger, then a repeat, an agent shell with no grant and no run | `pyramid_accept::accept_refusals` |
@@ -252,7 +255,9 @@ criterion (1: AC-2, AC-4; 2: AC-1; 3: AC-3, AC-4, AC-5, AC-6, AC-8, AC-9, AC-10,
   symbolic link.
 - 2026-12-07, agent: the written baseline is an uncommitted file, which `stapel check` refuses like any
   other, so a second check before the commit is refused (AC-5 changed); the AC-9 exception in
-  `checkstate.rs` compares `[levels]` with the counts of the newest record, pass or fail.
+  `checkstate.rs` compares `[levels]` with the counts of the newest record only when it was accepted or
+  passed with `wrote` (fix step 16); `current_skipping` ignores the baseline path, so `plan_accept` takes a
+  repeat after a failed decision append; a pyramid-only failure not at HEAD gives `run-check` (AC-19).
 - 2026-12-07, agent: `plan_accept`, `pyramid_only` and `accepted` in `records.rs` hold every refusal of
   AC-13, so the dialog of `prepare_accept` shows them; a `removed` run gives the levels text `baseline
   removed`; the note joins levels with `, `. `stapel ledger add` refuses the prefix in `plan_ledger` only.
@@ -287,8 +292,9 @@ criterion (1: AC-2, AC-4; 2: AC-1; 3: AC-3, AC-4, AC-5, AC-6, AC-8, AC-9, AC-10,
 | AC-15 | `pyramid_guard::no_creep` |
 | AC-16 | `pyramid_guard::removed_baseline` |
 | AC-17 | `pyramid_accept::ledger_refuses_accept_note` |
-| AC-18 | `pyramid_guard::empty_baseline` |
+| AC-18 | `pyramid_guard::empty_baseline`, `pyramid_guard::emptied_baseline` |
 | AC-19 | `pyramid_accept::accept_needs_run_at_head` |
+| AC-20 | `pyramid_accept::failed_append_names_repeat` |
 
 ## Plan
 
@@ -338,6 +344,11 @@ Route: full (tags `interface`, `guard`, `data`), auto.
     help text of `accept` names the branch ticket.
 18. Fix (XR1-6, DR-3; AC-10; test `pyramid_guard::baseline_without_levels`): the RED adds the test; the
     GREEN fails a baseline with no `[levels]` table.
+19. Fix (XR2-1, XR2-4; AC-18; test `pyramid_guard::emptied_baseline`): the RED adds the test (`history:`);
+    the GREEN takes a sum-0 baseline as none only when the base commit has none or one of sum 0, else
+    fails as `removed`, and never tightens to a pyramid with a sum of 0.
+20. Fix (XR2-3, CR2-1, XR2-6; AC-20; test `pyramid_accept::failed_append_names_repeat`): the RED adds the
+    test (`history:`); the GREEN names the repeat command in the error of a failed decision append.
 
 ## Review
 
@@ -353,6 +364,7 @@ Findings:
 | spec-review | 1 | reviewer | 2 | 5 | 4 | 0 | defer 1, patch 10 |
 | spec-review | 2 | reviewer | 0 | 6 | 5 | 0 | defer 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 4 | 11 | 0 | open 4, patch 11 |
+| code-review | 2 | external, reviewer | 1 | 2 | 6 | 0 | open 3, patch 6 |
 | dependency | STP-55:ddc688b3:317ff50a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
 Check runs:
