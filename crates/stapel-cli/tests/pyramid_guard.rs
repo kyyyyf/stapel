@@ -468,3 +468,23 @@ fn tightened_baseline() {
         }
     }
 }
+
+// AC-15: one level 3 points closer and one 2 points further, within the tolerance: nothing is written.
+#[test]
+fn no_creep() {
+    let f = fixture(
+        "[pyramid.target]\nunit = [0, 45]\nsystem = [0, 51]\n",
+        Some((50, 50)),
+        47,
+        53,
+        false,
+    );
+    let dir = f.repo.path();
+    let before = read(dir, "guards/pyramid.toml");
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "pyramid: pass"), "{text}");
+    assert!(!text.contains("baseline tightened"), "{text}");
+    assert_eq!(read(dir, "guards/pyramid.toml"), before);
+    assert_eq!(last_record(dir)["pyramid"]["outcome"], "pass");
+}
