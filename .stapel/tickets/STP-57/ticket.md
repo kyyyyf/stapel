@@ -96,7 +96,7 @@ Terms (the others are those of STP-51 to STP-54: test, level, rule file of the r
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN `stapel.toml` holds a valid target THE `stapel pyramid` prints, after the line `no-technique`, one line `target <level> <low>-<high> share <s> distance <d>` per level of the rule file in its order (a level not named shows `0-100`), and no such line with no target; with 0 tests with a level each line shows `share 0.0` and the distance of 0 from its range. | `pyramid_target::report_lines` |
-| AC-2 | IF the target names an unknown level, has a bound that is not a whole number from 0 to 100, low above high, lows summing above 100, or highs (100 for a level not named) summing below 100, or `[pyramid] tolerance` is not a whole number from 0 to 100, or a target is set with no `[guards] dir` THEN `stapel pyramid` and `stapel check` (at every check level, before any run) exit 2, print nothing on stdout and print `stapel: stapel.toml: <key>: <reason>`, the reason being `unknown level`, `not a whole number from 0 to 100`, `low above high`, `lows sum above 100`, `highs sum below 100`, `not a list of two bounds [low, high]` or `a target needs [guards] dir`. | `pyramid_target::target_refusals` |
+| AC-2 | IF the target names an unknown level, has a bound that is not a whole number from 0 to 100, low above high, lows summing above 100, or highs (100 for a level not named) summing below 100, or `[pyramid] tolerance` is not a whole number from 0 to 100, or a target is set with no `[guards] dir` THEN `stapel pyramid` and `stapel check` (at every check level, before any run) exit 2, print nothing on stdout and print `stapel: stapel.toml: <key>: <reason>`, the reason being `unknown level`, `not a whole number from 0 to 100`, `low above high`, `lows sum above 100`, `highs sum below 100`, `not a list of two bounds [low, high]` or `a target needs [guards] dir`; in `stapel pyramid` the target refusal comes before every other fault of `stapel.toml` (DEP-1). | `pyramid_target::target_refusals`, `pyramid_target::target_before_config` |
 | AC-3 | WHEN `stapel check` runs at the level `head` or `full` with a target and a baseline, and a level is worse THE stdout holds `pyramid: fail` and a line `pyramid: <level> distance <d> baseline <b> tolerance <t>` per worse level, the result is `fail`, the exit code is 1, and the record's `pyramid` holds the outcome, the counts and the worse levels. | `pyramid_guard::worse_fails`, `pyramid_guard::guard_lines_on_stdout` |
 | AC-4 | WHEN the distance of a level grows by exactly the tolerance THE pyramid guard passes, and by more it fails; with no `[pyramid] tolerance` the tolerance is 5, and `tolerance = 0` fails on any growth. | `pyramid_guard::tolerance` |
 | AC-5 | WHEN the pyramid guard runs with no baseline file at HEAD and none at the base commit (or with no base commit) THE check writes the pyramid as the baseline into the working tree when its HEAD is the checked commit, prints `pyramid: pass, baseline written to <path>; commit it` and the guard passes; until it is committed `stapel check` refuses the tree as it refuses any uncommitted file, and a check after the file is removed again writes the same file. | `pyramid_guard::no_baseline` |
@@ -147,7 +147,8 @@ cargo test -j 4 -p stapel-cli --test pyramid_target --test pyramid_guard --test 
 | Run not at HEAD (fix XR1-3) | a pyramid-only failure, then a commit of runs.jsonl: next names `stapel check`, accept exits 2; an uncommitted Plan edit: accept exits 2 | `pyramid_accept::accept_needs_run_at_head` |
 | No `[levels]` (fix XR1-6) | an empty baseline file, `x = 1`: bad baseline | `pyramid_guard::baseline_without_levels` |
 | Emptied baseline (fix XR2-1, XR2-4) | the base commit has unit 10, system 10, a ticket commit sets `[levels]` with no keys, and all zeros: fail `removed`; a base of all zeros: written, pass; a ticket whose tests lose every level against a baseline above 0: no tightening | `pyramid_guard::emptied_baseline` |
-| Failed append (fix XR2-3) | a malformed ledger after the baseline write: exit 2, the error names the repeat command | `pyramid_accept::failed_append_names_repeat` |
+| Failed append (fix XR2-3) | a read-only ledger after the baseline write (a malformed ledger is refused before it): exit 2, the error names the repeat command | `pyramid_accept::failed_append_names_repeat` |
+| Two faults (fix XMG-1) | `unit = [60, 40]` and an unknown key in `[check]`: `stapel pyramid` exits 2 with the target line | `pyramid_target::target_before_config` |
 | Next | only the pyramid failed, `worse` and `removed`; a `bad-baseline` run; the pyramid and the suite failed; a passing check after an accepted one; the installed skill text | `pyramid_accept::next_names_accept` |
 | Accept | a grant from the dialog with and without KEY: the ledger line, the baseline file, then `status`, `next` and `close` read a pass, also after the baseline commit; a `removed` run; decisions with the right note under another ticket, as a `finding`, and with a leading space: no pass | `pyramid_accept::accept_writes_records` |
 | Accept refusals | no check run; a newest run that passed, one with a failed suite, one at the level `steps`, an older pyramid failure under a newer run, a `bad-baseline` run, a run accepted already, HEAD moved after the run, `--reason ""`, `--reason "  "`, a reason past the ledger line limit, a foreign KEY, a baseline folder, a malformed ledger, then a repeat, an agent shell with no grant and no run | `pyramid_accept::accept_refusals` |
@@ -276,7 +277,7 @@ criterion (1: AC-2, AC-4; 2: AC-1; 3: AC-3, AC-4, AC-5, AC-6, AC-8, AC-9, AC-10,
 | Criterion | Test |
 |---|---|
 | AC-1 | `pyramid_target::report_lines` |
-| AC-2 | `pyramid_target::target_refusals` |
+| AC-2 | `pyramid_target::target_refusals`, `pyramid_target::target_before_config` |
 | AC-3 | `pyramid_guard::worse_fails`, `pyramid_guard::guard_lines_on_stdout` |
 | AC-4 | `pyramid_guard::tolerance` |
 | AC-5 | `pyramid_guard::no_baseline` |
@@ -349,6 +350,8 @@ Route: full (tags `interface`, `guard`, `data`), auto.
     fails as `removed`, and never tightens to a pyramid with a sum of 0.
 20. Fix (XR2-3, CR2-1, XR2-6; AC-20; test `pyramid_accept::failed_append_names_repeat`): the RED adds the
     test (`history:`); the GREEN names the repeat command in the error of a failed decision append.
+21. Coverage (XMG-1, CMG-2; AC-2; test `pyramid_target::target_before_config`): one commit adds the test
+    (`history:`); it passes, since `read_target` already runs before `validate_config`.
 
 ## Review
 
@@ -371,6 +374,7 @@ Findings:
 | spec-review | 2 | reviewer | 0 | 6 | 5 | 0 | defer 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 4 | 11 | 0 | open 4, patch 11 |
 | code-review | 2 | external, reviewer | 1 | 2 | 6 | 0 | open 3, patch 6 |
+| code-review | merge:7cc1277c | external, reviewer | 0 | 1 | 7 | 0 | open 6, patch 2 |
 | dependency | STP-55:ddc688b3:317ff50a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
 Check runs:
