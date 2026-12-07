@@ -409,3 +409,142 @@ fn no_list() {
     assert!(section.contains("test web/util.test.ts\n"), "{section}");
     assert!(written, "{section}");
 }
+
+#[test]
+fn name_forms() {
+    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
+    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") {
+            "dylib"
+        } else {
+            "so"
+        };
+        let deps: PathBuf = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The text of `unnamed.md` of round 1, or `None` when there is none, for a ticket whose Plan is
+    /// `plan` and whose Spec table names `spec_test`. The package `crates/stapel-cli` has `tests/t.rs`;
+    /// `tests/w.test.ts` imports `web/s.ts`; the diff reaches both.
+    fn run(plan: &str, spec_test: &str) -> Option<String> {
+        let repo = stapel_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let dir = repo.path();
+        write(
+            dir,
+            "crates/stapel-cli/Cargo.toml",
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "crates/stapel-cli/src/lib.rs", "pub mod b;\n");
+        write(dir, "crates/stapel-cli/src/b.rs", "pub fn f() {}\n");
+        write(dir, "crates/stapel-cli/tests/t.rs", "use demo::b::f;\n");
+        write(dir, "web/s.ts", "export function s() {}\n");
+        write(dir, "tests/w.test.ts", "import { s } from '../web/s';\n");
+        git_in(dir, &["config", "user.email", "test-user.invalid"]);
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "base"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        stapel(dir).args(["new", "First"]).assert().success();
+        let wt = dir.join(".claude/worktrees/ABC-1");
+        set_section(
+            &wt,
+            "ABC-1",
+            "Spec",
+            &format!(
+                "**Terms**\n\n- **Widget**: a thing.\n\n| № | Criterion | Test |\n|---|---|---|\n\
+                 | AC-1 | first criterion | `{spec_test}` |\n\n**Guarantees**\n\n- A widget stays whole."
+            ),
+        );
+        set_section(&wt, "ABC-1", "Plan", plan);
+        write(&wt, "crates/stapel-cli/src/b.rs", "pub fn f() {}\npub fn g() {}\n");
+        write(&wt, "web/s.ts", "export function s() {}\nexport function r() {}\n");
+        git_in(&wt, &["add", "-A"]);
+        git_in(&wt, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: change"]);
+        stapel(&wt)
+            .args(["review", "start", "ABC-1", "--round", "1"])
+            .env("HOME", &home)
+            .assert()
+            .code(0);
+        std::fs::read_to_string(wt.join(".stapel/scratch/review/ABC-1-r1/unnamed.md")).ok()
+    }
+
+    let rust = "test crates/stapel-cli/tests/t.rs\n";
+    let script = "test tests/w.test.ts\n";
+    let count = |n: usize| format!("- not named by a Plan step: {n} of 2 test lines\n");
+
+    // Each form of the cargo test file names it; the script test stays unnamed.
+    for name in ["t::first", "stapel-cli/t::first", "cli::t::first"] {
+        let plan = format!("1. The first step (AC-1; test `{name}`): the change.");
+        assert_eq!(run(&plan, "t::a"), Some(format!("{}{script}", count(1))), "{name}");
+    }
+
+    // The path of a script test with `::` names it; the cargo test file stays unnamed.
+    assert_eq!(
+        run(
+            "1. The first step (AC-1; test `tests/w.test.ts::first`): the change.",
+            "t::a"
+        ),
+        Some(format!("{}{rust}", count(1)))
+    );
+
+    // Both forms together name both lines.
+    assert_eq!(
+        run(
+            "1. The first step (AC-1; tests `cli::t::first`, `tests/w.test.ts::first`): the change.",
+            "t::a"
+        ),
+        None
+    );
+
+    // A name in the step text outside its test list, and a name only in the Spec table, name nothing.
+    let both = format!("{}{rust}{script}", count(2));
+    assert_eq!(
+        run(
+            "1. The first step (AC-1; test `plain`): the change keeps `t::first` true.",
+            "t::a"
+        ),
+        Some(both.clone())
+    );
+    assert_eq!(
+        run("1. The first step (AC-1; test `plain`): the change.", "t::first"),
+        Some(both)
+    );
+}
