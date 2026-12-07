@@ -12,7 +12,6 @@
       "hash": "sha256:7994a959dbf60303ce65788d8c16a4ee9b977a39440b6c7f95ce7f39e780dccb",
       "normal_form": 1,
       "depends_on": {},
-      "text": "Source: `docs/PLAN.md`, phase 5, item 5.2g (ledger 2026-12-07); finding XMG2-3 of STP-55.\n\n### Frame\n\n**Problem.** The ticket lint of this repository (`crates/stapel-cli/tests/ticket_drift.rs`) reads every\nbacktick span `module::name` of every table row as a test name when `module` is a test file. A criterion\nthat names a library function such as `<test file>::<function>` therefore reads as a test of\n`crates/stapel-core/tests/rust_tests.rs`. While the ticket is open the lint skips it; after the close the\nlint fails on main (\"names <module>::<function>, which does not exist\"). This happened after the close\nof STP-53 and of STP-56, and each time the next ticket edited the confirmed text of the closed ticket.\n\n**Plan item:** 5.2g.\n\n**Risk tags:** none.\n\n**Non-goals.** The text of closed tickets: the edits of STP-53 and STP-56 stay; `stapel check` and every\ncommand of the `stapel` binary; the other rules of the lint (quoted output, paths, options, tables, risk\ntags); test names in Plan steps.\n\n**Promise (closed list).**\n\n1. In a table row the lint reads test names only from the last cell: the Test column of a criterion row\n   (`| AC-`), of a risk row (`| R-`), of a Proof row and of a Test plan, Inputs or External states row.\n2. A span `module::name` in another cell of a row is no test name, for each rule of the lint that reads\n   test names: a missing test, a test no ticket names, the lists of criteria, Proof and Test plan, and the\n   check that an open ticket is built.\n3. The tickets of this repository pass the lint after the change.\n\nNot promised: a `|` inside a backtick span of a row (the row is split at it); a last cell that is not the\nTest column.\n\n**Prior art.** STP-3 (the lint, table rows only, E-1), STP-4 AC-8 (the list rules), STP-53 and STP-56 (the\ntwo failures).\n\n**Size.** About 20 test-file lines; 1 Plan step. Route: light, auto.\n\n### Decisions\n\nTyped lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.\n\n- 2026-12-07: Decision (scope, the human): this ticket is plan item 5.2g, taken before ticket 2 of 5.3.\n- 2026-12-07: Decision (agent): the Test column is the last cell of a row, since every table of the\n  tickets of this repository puts its tests last; no header is read. Rejected: reading the header of each\n  table.",
       "via": "grant"
     },
     {
@@ -22,7 +21,6 @@
       "hash": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14",
       "normal_form": 1,
       "depends_on": {},
-      "text": "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a closed ticket has a criterion row whose text cell names `<test file>::<missing>` and whose Test cell names an existing test THE lint reports no problem for that row. | `ticket_drift::criterion_text_is_no_test_name` |\n| AC-2 | WHEN a closed ticket has a Proof row or a risk row whose last cell names `<test file>::<function>` or a test that does not exist THE lint reports it as before. | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |\n| AC-3 | WHEN the lint runs over the tickets of this repository THE `ticket_drift::ticket_test_names_exist_and_every_test_is_named` passes. | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
       "via": "grant"
     },
     {
@@ -69,7 +67,6 @@
       "depends_on": {
         "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
       },
-      "text": "### Facts\n\n- F-1: `test_refs` reads the spans of every line that starts with `|`; `effective_lifecycle`,\n  `list_problems`, `ticket_problems` and the named set of the main test call it.\n\n### Shape\n\n- `crates/stapel-cli/tests/ticket_drift.rs`: `test_refs` takes, of each row, only the text after the last\n  `|` that is not the end of the row.\n\n### Decisions (as built)\n\n- 2026-12-07, agent (step 1): the earlier tickets STP-1, STP-2 and STP-3 (`EARLIER_TICKETS`, which keep\n  their shape) still name tests in any cell for the rule \"a test no ticket names\"; the Proof table of\n  STP-2 has a result column after its tests. The other rules read the last cell for them too.\n- 2026-12-07, agent (step 1): the Test plan row \"Integration\" of STP-4 named\n  `hook::denies_machine_file_writes_even_with_build` only in its Cases cell; the name is added to its\n  Test cell. The meaning of the row does not change.",
       "via": "grant"
     },
     {
@@ -82,7 +79,6 @@
         "design": "sha256:f7eb243620dd636c9f16b133c767d9574ce75d65aef2f9aa05aed485280d80b4",
         "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
       },
-      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::criterion_text_is_no_test_name` |\n| AC-2 | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |\n| AC-3 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
       "via": "grant"
     },
     {
@@ -95,7 +91,64 @@
         "design": "sha256:f7eb243620dd636c9f16b133c767d9574ce75d65aef2f9aa05aed485280d80b4",
         "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
       },
-      "text": "Route: light (about 20 lines, no risk tags), auto.\n\n1. The Test column (AC-1, AC-2, AC-3; tests `ticket_drift::criterion_text_is_no_test_name`,\n   `ticket_drift::prose_mentions_are_not_test_names`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): the RED adds the first test; the\n   GREEN changes `test_refs` in the same file, with a `history:` line, since the lint is a test file.",
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-07T11:47:59Z",
+      "hash": "sha256:3ae62eeb1b343a9cbf4cc0756e67f6baa4ccc433d836e7affff2cae8f5aabd29",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 5, item 5.2g (ledger 2026-12-07); finding XMG2-3 of STP-55.\n\n### Frame\n\n**Problem.** The ticket lint of this repository (`crates/stapel-cli/tests/ticket_drift.rs`) reads every\nbacktick span `module::name` of every table row as a test name when `module` is a test file. A criterion\nthat names a library function such as `<test file>::<function>` therefore reads as a test of\n`crates/stapel-core/tests/rust_tests.rs`. While the ticket is open the lint skips it; after the close the\nlint fails on main (\"names <module>::<function>, which does not exist\"). This happened after the close\nof STP-53 and of STP-56, and each time the next ticket edited the confirmed text of the closed ticket.\n\n**Plan item:** 5.2g.\n\n**Risk tags:** none.\n\n**Non-goals.** The text of closed tickets: the edits of STP-53 and STP-56 stay; `stapel check` and every\ncommand of the `stapel` binary; the other rules of the lint (quoted output, paths, options, tables, risk\ntags); test names in Plan steps.\n\n**Promise (closed list).**\n\n1. In a table row the lint reads test names only from the last cell: the Test column of a criterion row\n   (`| AC-`), of a risk row (`| R-`), of a Proof row and of a Test plan, Inputs or External states row.\n2. A span `module::name` in another cell of a row is no test name, for each rule of the lint that reads\n   test names: a missing test, a test no ticket names, the lists of criteria, Proof and Test plan, and the\n   check that an open ticket is built.\n3. The tickets of this repository pass the lint after the change.\n\nNot promised: a `|` inside a backtick span of a row (the row is split at it); a last cell that is not the\nTest column.\n\n**Prior art.** STP-3 (the lint, table rows only, E-1), STP-4 AC-8 (the list rules), STP-53 and STP-56 (the\ntwo failures).\n\n**Size.** About 40 test-file lines; 2 Plan steps. Route: light, auto.\n\n### Decisions\n\nTyped lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.\n\n- 2026-12-07: Decision (scope, the human): this ticket is plan item 5.2g, taken before ticket 2 of 5.3.\n- 2026-12-07: Decision (agent): the Test column is the last cell of a row, since every table of the\n  tickets of this repository puts its tests last; no header is read. Rejected: reading the header of each\n  table.",
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-07T11:47:59Z",
+      "hash": "sha256:d59942e57a2f999acd03b3ec07f9615ac5dd2153e352766fb607f56b633af7c5",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a closed ticket has a criterion row whose text cell names `<test file>::<missing>` and whose Test cell names an existing test THE lint reports no problem for that row. | `ticket_drift::criterion_text_is_no_test_name` |\n| AC-2 | WHEN a closed ticket has a Proof row or a risk row whose last cell names `<test file>::<function>` or a test that does not exist THE lint reports it as before. | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |\n| AC-3 | WHEN the lint runs over the tickets of this repository THE `ticket_drift::ticket_test_names_exist_and_every_test_is_named` passes. | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |\n| AC-4 | WHEN a row of an earlier ticket (STP-1, STP-2, STP-3) names a missing test in a cell before its last THE lint reports it for that ticket as before; WHEN an open ticket names a library function in the text of a criterion and an existing test in its last cell THE criterion counts as built. | `ticket_drift::earlier_tickets_keep_every_cell` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-07T11:47:59Z",
+      "hash": "sha256:2643601864273d97674ea1086c95a3ad56b7492a99e18a311663f34253d7d048",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:d59942e57a2f999acd03b3ec07f9615ac5dd2153e352766fb607f56b633af7c5"
+      },
+      "text": "### Facts\n\n- F-1: `test_refs` reads the spans of every line that starts with `|`; `effective_lifecycle`,\n  `list_problems`, `ticket_problems` and the named set of the main test call it.\n\n### Shape\n\n- `crates/stapel-cli/tests/ticket_drift.rs`: `test_refs` takes, of each row, only the text after the last\n  `|` that is not the end of the row.\n\n### Decisions (as built)\n\n- 2026-12-07, agent (step 1): the earlier tickets STP-1, STP-2 and STP-3 (`EARLIER_TICKETS`, which keep\n  their shape) still name tests in any cell for the rule \"a test no ticket names\"; the Proof table of\n  STP-2 has a result column after its tests. Fix step 2 (CR1-1): every rule that reads test names reads every cell for them.\n- 2026-12-07, agent (step 1): the Test plan row \"Integration\" of STP-4 named\n  `hook::denies_machine_file_writes_even_with_build` only in its Cases cell; the name is added to its\n  Test cell. The meaning of the row does not change.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-07T11:47:59Z",
+      "hash": "sha256:a65ac279b59eb751195d464599f7f0e4871ff0a78f5cbbf417ba7160843ae505",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:2643601864273d97674ea1086c95a3ad56b7492a99e18a311663f34253d7d048",
+        "spec": "sha256:d59942e57a2f999acd03b3ec07f9615ac5dd2153e352766fb607f56b633af7c5"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::criterion_text_is_no_test_name` |\n| AC-2 | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |\n| AC-3 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |\n| AC-4 | `ticket_drift::earlier_tickets_keep_every_cell` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-07T11:47:59Z",
+      "hash": "sha256:500d93f078fa1c5cd6fd86a9baaecc4586bf683dad49c63bda3d2125cf8607f0",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:2643601864273d97674ea1086c95a3ad56b7492a99e18a311663f34253d7d048",
+        "spec": "sha256:d59942e57a2f999acd03b3ec07f9615ac5dd2153e352766fb607f56b633af7c5"
+      },
+      "text": "Route: light (about 20 lines, no risk tags), auto.\n\n1. The Test column (AC-1, AC-2, AC-3; tests `ticket_drift::criterion_text_is_no_test_name`,\n   `ticket_drift::prose_mentions_are_not_test_names`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): the RED adds the first test; the\n   GREEN changes `test_refs` in the same file, with a `history:` line, since the lint is a test file.\n2. Fix step, code review round 1 (CR1-1, CR1-2, CR1-4; test `ticket_drift::earlier_tickets_keep_every_cell`):\n   the RED adds the test; the GREEN makes every rule that reads test names read every cell for the\n   earlier tickets, with a `history:` line.",
       "via": "grant"
     }
   ]
