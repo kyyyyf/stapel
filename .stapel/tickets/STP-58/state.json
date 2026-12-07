@@ -34,7 +34,6 @@
       "depends_on": {
         "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
       },
-      "text": "### Facts\n\n- F-1: `test_refs` reads the spans of every line that starts with `|`; `effective_lifecycle`,\n  `list_problems`, `ticket_problems` and the named set of the main test call it.\n\n### Shape\n\n- `crates/stapel-cli/tests/ticket_drift.rs`: `test_refs` takes, of each row, only the text after the last\n  `|` that is not the end of the row.\n\n### Decisions (as built)\n\nNone yet.",
       "via": "grant"
     },
     {
@@ -47,7 +46,6 @@
         "design": "sha256:816a534f561b58d83e6324335c9909a0efdb36b8d538c66100c21079f1a77597",
         "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
       },
-      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::criterion_text_is_no_test_name` |\n| AC-2 | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |\n| AC-3 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
       "via": "grant"
     },
     {
@@ -58,6 +56,43 @@
       "normal_form": 1,
       "depends_on": {
         "design": "sha256:816a534f561b58d83e6324335c9909a0efdb36b8d538c66100c21079f1a77597",
+        "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-07T10:16:19Z",
+      "hash": "sha256:f7eb243620dd636c9f16b133c767d9574ce75d65aef2f9aa05aed485280d80b4",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
+      },
+      "text": "### Facts\n\n- F-1: `test_refs` reads the spans of every line that starts with `|`; `effective_lifecycle`,\n  `list_problems`, `ticket_problems` and the named set of the main test call it.\n\n### Shape\n\n- `crates/stapel-cli/tests/ticket_drift.rs`: `test_refs` takes, of each row, only the text after the last\n  `|` that is not the end of the row.\n\n### Decisions (as built)\n\n- 2026-12-07, agent (step 1): the earlier tickets STP-1, STP-2 and STP-3 (`EARLIER_TICKETS`, which keep\n  their shape) still name tests in any cell for the rule \"a test no ticket names\"; the Proof table of\n  STP-2 has a result column after its tests. The other rules read the last cell for them too.\n- 2026-12-07, agent (step 1): the Test plan row \"Integration\" of STP-4 named\n  `hook::denies_machine_file_writes_even_with_build` only in its Cases cell; the name is added to its\n  Test cell. The meaning of the row does not change.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-07T10:16:19Z",
+      "hash": "sha256:5a4d952544442dbf5af68f35a88e9af45bce6d8f5229b1886271ac5a75cdd6c7",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:f7eb243620dd636c9f16b133c767d9574ce75d65aef2f9aa05aed485280d80b4",
+        "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::criterion_text_is_no_test_name` |\n| AC-2 | `ticket_drift::criterion_text_is_no_test_name`, `ticket_drift::prose_mentions_are_not_test_names` |\n| AC-3 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-07T10:16:19Z",
+      "hash": "sha256:ecab0a4cf47657c291faf1cc38860897a4aa0a3c9e6c28cdda500a07e5611826",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:f7eb243620dd636c9f16b133c767d9574ce75d65aef2f9aa05aed485280d80b4",
         "spec": "sha256:26206935dcc3d479b4c281514c61cb6a33fca2d6a6ed7aec0ea5d757c343dc14"
       },
       "text": "Route: light (about 20 lines, no risk tags), auto.\n\n1. The Test column (AC-1, AC-2, AC-3; tests `ticket_drift::criterion_text_is_no_test_name`,\n   `ticket_drift::prose_mentions_are_not_test_names`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): the RED adds the first test; the\n   GREEN changes `test_refs` in the same file, with a `history:` line, since the lint is a test file.",
