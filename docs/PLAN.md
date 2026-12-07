@@ -245,6 +245,11 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
     tickets, departures of tickets for the same reason); the target is reviewed like a rule of the process
     (rule 9): on such a flag, at a release, or every N tickets, and changed only by a dated `decision`
     record made with the person.
+- 5.2g the ticket lint of this repository reads test names only where a ticket names its tests (ledger
+  2026-12-07; taken now, before ticket 2 of 5.3, in parallel with STP-57): the Test column of the
+  criteria, the Proof and Test plan rows and the Plan steps, not the text of a criterion; a library
+  function named `module::fn` in a criterion, where `module` is also a test file, broke
+  `ticket_drift` on main after the close of STP-53 and STP-56 (STP-55 XMG2-3).
 - 5.3 the blast radius in the process: the investigation before the Frame runs `impact` and the Frame lists
   the places the ticket changes; the brief carries the places of its step; the review and drift packs carry
   the blast radius of the diff; the Review Focus names the tests of the radius the plan does not run. Narrowed (ledger
