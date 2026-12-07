@@ -98,5 +98,10 @@
       "text": "Route: light (about 40 source lines, no risk tags), auto.\n\n1. Coverage of the parse (AC-1, AC-9; tests `rust_tests::byte_chars_are_no_strings`,\n   `rust_tests::details_of_a_test`): one coverage commit, since the code already does it.\n2. Turbofish and proptest modules (AC-2, AC-3; tests `rust_tests::arrow_in_turbofish`,\n   `rust_tests::modules_in_proptest`): the RED adds the tests; the GREEN changes `close_angle` and the\n   `mod` branch of `scan`.\n3. Path attributes (AC-4; tests `rust_tests::path_test_attributes`, `pyramid::tests_found`): the RED adds\n   the test and changes the STP-51 case of `pyramid::tests_found`; the GREEN takes the attributes with\n   `modules` and corrects the docs of `rust_tests.rs` and `compiled_tests` (promise item 7).\n4. Coverage of the pyramid (AC-5 to AC-8; tests `pyramid::path_module_outside_src`,\n   `pyramid::binary_mention_false`, `pyramid::shared_module_byte_order`, `pyramid::plural_skip_warning`):\n   one coverage commit.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-07T06:10:32Z",
+    "reason": "The eight deferred Rust parse findings of STP-51 and DRM-1 of STP-52 are fixed or tested, the full check passed and code review left no HIGH or MEDIUM finding."
+  }
 }
