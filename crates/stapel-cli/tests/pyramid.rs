@@ -499,6 +499,8 @@ fn tests_found() {
         ("src/lib.rs:3", "a"),
         ("src/lib.rs:8", "tests::b"),
         ("src/lib.rs:11", "tests::deep::c"),
+        // STP-56 AC-4: `#[tokio::test]` gives a test.
+        ("src/lib.rs:22", "t"),
         ("src/lib.rs:25", "m1::same"),
         ("src/lib.rs:29", "m2::same"),
         ("src/t.rs:4", "inner::d"),
@@ -508,6 +510,12 @@ fn tests_found() {
     .map(|(p, n)| (p.to_string(), n.to_string()))
     .collect();
     assert_eq!(listed, want, "stdout: {stdout}");
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.starts_with("unit ") && l.ends_with(" src/lib.rs:22 t")),
+        "stdout: {stdout}"
+    );
     assert!(
         stderr.contains("warning: 1 file skipped by the index; its tests are not counted"),
         "stderr: {stderr}"
@@ -880,4 +888,151 @@ fn report_text() {
 
     // An unknown flag is the clap error.
     stapel(dir).args(["pyramid", "--nope"]).assert().code(2);
+}
+
+// STP-56 AC-5 (XR1-6): a `#[path]` file outside `src/` that the library root compiles is `src`.
+#[test]
+fn path_module_outside_src() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[cfg(test)]\n#[path = \"../extra/x.rs\"]\nmod x;\n",
+    );
+    write(dir, "extra/x.rs", "#[test]\nfn e() {}\n");
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(at_level(&lines, "unit"), ["extra/x.rs:2 e"], "{lines:?}");
+}
+
+// STP-56 AC-6 (XR1-7): `binary_mention = false` holds for a test root with no binary mention only.
+#[test]
+fn binary_mention_false() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(
+        dir,
+        "tests/with.rs",
+        "#[test]\nfn w() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n",
+    );
+    write(dir, "tests/without.rs", "#[test]\nfn n() {}\n");
+    write_rules(
+        dir,
+        "levels = [\"unit\", \"component\", \"library-api\", \"system\", \"e2e\"]\n\
+         techniques = [\"example\"]\n\
+         [[level]]\nname = \"unit\"\nplace = \"src\"\n\
+         [[level]]\nname = \"component\"\nplace = \"tests\"\nbinary_mention = false\n\
+         [[level]]\nname = \"library-api\"\nplace = \"tests\"\n\
+         [[technique]]\nname = \"example\"\n",
+    );
+    build_grammar(dir, &path, &home);
+
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(
+        at_level(&lines, "component"),
+        ["tests/without.rs:2 n"],
+        "{lines:?}"
+    );
+    assert_eq!(
+        at_level(&lines, "library-api"),
+        ["tests/with.rs:2 w"],
+        "{lines:?}"
+    );
+}
+
+// STP-56 AC-7 (XR1-7): a module file of two test roots belongs to the first in byte order.
+#[test]
+fn shared_module_byte_order() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    // `B` (0x42) comes before `a` (0x61) in byte order, after it with case ignored.
+    write(
+        dir,
+        "tests/B.rs",
+        "mod common;\nfn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n",
+    );
+    write(dir, "tests/a.rs", "mod common;\n");
+    write(dir, "tests/common/mod.rs", "#[test]\nfn shared() {}\n");
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let lines = report(dir, &home, &["--list"]);
+    assert_eq!(
+        at_level(&lines, "system"),
+        ["tests/common/mod.rs:2 shared"],
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.ends_with(" shared")).count(),
+        1,
+        "{lines:?}"
+    );
+}
+
+// STP-56 AC-8 (XR2-2): the skip warning of two files is plural.
+#[test]
+fn plural_skip_warning() {
+    let repo = git_repo();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    let mut big = String::from("#[test]\nfn big() {}\n");
+    while big.len() <= 1_048_576 {
+        big.push_str("// padding padding padding padding padding padding\n");
+    }
+    write(dir, "tests/big1.rs", &big);
+    write(dir, "tests/big2.rs", &big);
+    write_rules(dir, &shipped_rules());
+    build_grammar(dir, &path, &home);
+
+    let out = stapel(dir)
+        .arg("pyramid")
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    assert!(
+        stderr.contains("warning: 2 files skipped by the index; their tests are not counted"),
+        "stderr: {stderr}"
+    );
 }
