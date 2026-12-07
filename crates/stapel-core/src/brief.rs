@@ -702,9 +702,18 @@ pub fn frame_of(description: &str) -> String {
     let mut kept: Vec<&str> = Vec::new();
     let mut skipping = false;
     let mut paragraph_start = true;
+    let mut in_block = false;
     for line in lines {
         if is_heading(line) {
             break;
+        }
+        if in_block {
+            in_block = line.trim() != "<!-- stapel:places:end -->";
+            continue;
+        }
+        if line.trim() == "<!-- stapel:places:begin -->" {
+            in_block = true;
+            continue;
         }
         if line.trim().is_empty() {
             paragraph_start = true;
