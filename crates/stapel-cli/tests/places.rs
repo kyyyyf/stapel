@@ -249,3 +249,60 @@ fn rerun_replaces() {
         "{after}"
     );
 }
+
+#[test]
+fn new_path() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    let fx = Fixture::new(true);
+    let block_after = |paths: &[&str]| -> String {
+        let mut args = vec!["places", "ABC-1"];
+        args.extend_from_slice(paths);
+        stapel(&fx.wt)
+            .args(args)
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0);
+        let text = fx.ticket();
+        let from = text.find(BEGIN).unwrap();
+        let to = text.find(END).unwrap() + END.len();
+        text[from..to].to_string()
+    };
+
+    // One new and one existing place: the radius is that of the existing one.
+    let block = block_after(&["src/b.rs", "src/missing.rs"]);
+    assert!(
+        block.contains("- places: 1 indexed, 0 unknown, 1 new, 0 not indexed\n"),
+        "{block}"
+    );
+    assert!(block.contains("- place: src/b.rs\n"), "{block}");
+    assert!(block.contains("- new: src/missing.rs\n"), "{block}");
+    assert!(block.contains("- radius:"), "{block}");
+    assert!(!block.contains("- no place is indexed"), "{block}");
+
+    // Only new places: no radius at all.
+    let block = block_after(&["src/x.rs", "src/y.rs"]);
+    assert!(
+        block.contains("- places: 0 indexed, 0 unknown, 2 new, 0 not indexed\n"),
+        "{block}"
+    );
+    assert!(
+        block.contains("- new: src/x.rs\n- new: src/y.rs\n"),
+        "{block}"
+    );
+    assert!(block.contains("- no place is indexed\n"), "{block}");
+    assert!(!block.contains("- radius:"), "{block}");
+
+    // A place whose file has no dependent.
+    write(&fx.wt, "src/lonely.rs", "pub fn l() {}\n");
+    let block = block_after(&["src/lonely.rs"]);
+    assert!(
+        block.contains("- places: 1 indexed, 0 unknown, 0 new, 0 not indexed\n"),
+        "{block}"
+    );
+    assert!(
+        block.contains("- nothing depends on the places\n"),
+        "{block}"
+    );
+    assert!(!block.contains("- radius:"), "{block}");
+}
