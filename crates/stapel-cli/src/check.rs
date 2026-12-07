@@ -2290,7 +2290,14 @@ impl Runner<'_> {
             return failed(e);
         }
         let path = format!("{}/pyramid.toml", dir.strip_suffix('/').unwrap_or(dir));
-        // `cat-file blob` refuses a folder, which counts as no baseline.
+        // A folder or a symbolic link at the path is a bad baseline; `cat-file blob` refuses a folder.
+        let odd = git_text(self.root, &["ls-tree", self.head, "--", &path])
+            .ok()
+            .and_then(|line| match line.split_whitespace().next() {
+                Some("040000") => Some("a folder"),
+                Some("120000") => Some("a symbolic link"),
+                _ => None,
+            });
         let baseline = git_text(self.root, &["cat-file", "blob", &format!("{}:{path}", self.head)]).ok();
         let at_head = git_text(self.root, &["rev-parse", "HEAD"])
             .is_ok_and(|h| h.trim() == self.head);
@@ -2302,6 +2309,7 @@ impl Runner<'_> {
             &self.wt.path,
             &path,
             baseline,
+            odd,
             in_base,
             at_head.then_some(target.as_path()),
             short(self.head),

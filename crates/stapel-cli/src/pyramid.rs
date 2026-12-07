@@ -977,6 +977,7 @@ pub fn guard(
     copy: &std::path::Path,
     path: &str,
     baseline: Option<String>,
+    odd: Option<&str>,
     in_base: bool,
     write: Option<&std::path::Path>,
     head: &str,
@@ -1028,6 +1029,13 @@ pub fn guard(
         .flatten()
         .and_then(|t| t.get("pyramid")?.get("tolerance")?.as_integer())
         .unwrap_or(5);
+    if let Some(reason) = odd {
+        say!("pyramid: fail: bad baseline {path}: {reason}");
+        return (
+            false,
+            serde_json::json!({"outcome": "bad-baseline", "worse": []}),
+        );
+    }
     if baseline.is_none() && in_base {
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
