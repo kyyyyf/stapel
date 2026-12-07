@@ -235,4 +235,18 @@ Check runs:
 
 ## Summary
 
-TODO
+`stapel pyramid` now reads the Rust tests that STP-51 missed: a `->` inside a turbofish no longer ends
+it, a Rust keyword before `(` is no call, an inline `mod` inside `proptest!` is entered, and an attribute
+path that ends in `test` (`#[tokio::test]`, `#[async_std::test]`) gives a test; the step tests of `stapel
+check` are unchanged. The term place `src` and the docs of `rust_tests.rs` and `compiled_tests` now say
+what the code does (XR1-6, XR2-4, DRM-1), and the behaviours of XR1-7 and XR2-2 have tests.
+
+- Built: 4 Plan steps on the light route (2 RED/GREEN pairs, 2 coverage commits with `history:` lines).
+- Checks: `stapel check STP-56` at the level `head` passed at f393f4c (1412 tests, suite 790 s).
+- Reviews: one `stapel-reviewer`, round 1: 0 HIGH, 0 MEDIUM, 4 LOW.
+- Deferred, for the person to decide here or in a later ticket: CR1-1 (tests of the other keywords of
+  `KEYWORDS`), CR1-2 (a nested `proptest!`), CR1-3 (`#[::tokio::test]` with a leading `::`), CR1-4 (the
+  spaced `- >` and unbalanced angles); SR1-11 keeps custom cargo targets and `rstest` not promised.
+- Agent decisions to overrule if wrong: keywords are no calls; the pyramid scan also enters a nested
+  `proptest!`; the new attributes count only for `stapel pyramid`.
+- The Frame says 5 Plan steps; the Plan has 4.
