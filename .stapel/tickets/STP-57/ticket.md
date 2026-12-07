@@ -326,7 +326,11 @@ Findings:
 | spec-review | 2 | reviewer | 0 | 6 | 5 | 0 | defer 1, patch 10 |
 | dependency | STP-55:ddc688b3:317ff50a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | cea618c | 2026-12-07T10:38:21Z | pass 13 |
 <!-- stapel:review:end -->
 
 ## Summary
