@@ -43,7 +43,7 @@ STP-51 ticket; new report lines.
 Not promised: attributes with one word other than `test`; a `->` outside a turbofish in a call's generic
 arguments; macros other than `proptest!` that hold a `mod`; the counts of this repository.
 
-**Prior art.** STP-51 (`stapel pyramid`, `rust_tests::test_details`, `compiled_tests`), STP-52 (the
+**Prior art.** STP-51 (`stapel pyramid`, `stapel_core::rust_tests::test_details`, `compiled_tests`), STP-52 (the
 grammar library refusal), STP-54 (rule file refusals, marks).
 
 **Size.** About 40 source and 300 test lines; 5 Plan steps. Route: light, auto.
@@ -80,15 +80,15 @@ changes:
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN the body of a test holds the byte chars `b'"'` and `b'\''` and the char `'"'` and no string literal THE `rust_tests::test_details` gives the test no string. | `rust_tests::byte_chars_are_no_strings` |
-| AC-2 | WHEN the body of a test calls `golden::<fn() -> u8>(x)` and `other::<Vec<u8>>(y)` THE `rust_tests::test_details` gives the calls `golden` and `other`. | `rust_tests::arrow_in_turbofish` |
-| AC-3 | WHEN `proptest! { … }` holds `mod m { #[test] fn p(x in 0..3u8) {} }` and a `#[test] fn q` beside it THE `rust_tests::test_details` gives the tests `m::p` and `q`, both with the macro `proptest`. | `rust_tests::modules_in_proptest` |
-| AC-4 | WHEN functions carry `#[tokio::test]`, `#[tokio::test(flavor = "multi_thread")]`, `#[async_std::test]`, `#[tokio::main]`, `#[test_case(1)]` and `#[my_test]` THE `rust_tests::test_details` gives tests for the first three only, `rust_tests::test_functions` gives none of them, and `stapel pyramid --list` lists the `#[tokio::test]` function of `src/lib.rs` as a `unit` test. | `rust_tests::path_test_attributes`, `pyramid::tests_found` |
+| AC-1 | WHEN the body of a test holds the byte chars `b'"'` and `b'\''` and the char `'"'` and no string literal THE `stapel_core::rust_tests::test_details` gives the test no string. | `rust_tests::byte_chars_are_no_strings` |
+| AC-2 | WHEN the body of a test calls `golden::<fn() -> u8>(x)` and `other::<Vec<u8>>(y)` THE `stapel_core::rust_tests::test_details` gives the calls `golden` and `other`. | `rust_tests::arrow_in_turbofish` |
+| AC-3 | WHEN `proptest! { … }` holds `mod m { #[test] fn p(x in 0..3u8) {} }` and a `#[test] fn q` beside it THE `stapel_core::rust_tests::test_details` gives the tests `m::p` and `q`, both with the macro `proptest`. | `rust_tests::modules_in_proptest` |
+| AC-4 | WHEN functions carry `#[tokio::test]`, `#[tokio::test(flavor = "multi_thread")]`, `#[async_std::test]`, `#[tokio::main]`, `#[test_case(1)]` and `#[my_test]` THE `stapel_core::rust_tests::test_details` gives tests for the first three only, `stapel_core::rust_tests::test_functions` gives none of them, and `stapel pyramid --list` lists the `#[tokio::test]` function of `src/lib.rs` as a `unit` test. | `rust_tests::path_test_attributes`, `pyramid::tests_found` |
 | AC-5 | WHEN `src/lib.rs` declares `#[path = "../extra/x.rs"] mod x;` and `extra/x.rs` holds a `#[test]` function THE `stapel pyramid --list` prints that test at the level `unit`. | `pyramid::path_module_outside_src` |
 | AC-6 | WHEN the rule file has a level rule `binary_mention = false` before the rule `library-api` THE `stapel pyramid` gives that level to the tests of a test root with no binary mention and not to those of a test root with one. | `pyramid::binary_mention_false` |
 | AC-7 | WHEN one module file is compiled by `tests/B.rs`, which mentions a binary of the package, and by `tests/a.rs`, which does not THE `stapel pyramid --list` prints its test once at the level `system`, since `tests/B.rs` comes first in byte order. | `pyramid::shared_module_byte_order` |
 | AC-8 | WHEN two Rust files are over 1 MiB THE `stapel pyramid` prints the skip warning of STP-51 AC-3 in its plural form, with the count 2 and the word their. | `pyramid::plural_skip_warning` |
-| AC-9 | WHEN a test inside `proptest! { … }` has a doc comment line, a mark line above it, two attributes, a call in its signature and calls and strings in its body THE `rust_tests::test_details` gives the line of its `fn`, the macro `proptest`, the calls and strings of the body only, the mark and the line of the mark. | `rust_tests::details_of_a_test` |
+| AC-9 | WHEN a test inside `proptest! { … }` has a doc comment line, a mark line above it, two attributes, a call in its signature and calls and strings in its body THE `stapel_core::rust_tests::test_details` gives the line of its `fn`, the macro `proptest`, the calls and strings of the body only, the mark and the line of the mark. | `rust_tests::details_of_a_test` |
 
 ## Test plan
 

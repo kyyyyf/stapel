@@ -1235,6 +1235,129 @@ pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
     built.library_failure()
 }
 
+/// The files that reach the PATH set `set` and its tests, as `stapel q impact` answers: the dependents in
+/// path order, then the test lines `(path, line, rank)` (`unit` 0, `test` 1, `system` 2), each path and
+/// line once with its first kind, in path and line order.
+fn reach_of(
+    built: &Built,
+    set: &std::collections::BTreeSet<String>,
+) -> (Vec<String>, Vec<(String, Option<u64>, u8)>) {
+    let reaching: Vec<&String> = built
+        .stored
+        .keys()
+        .filter(|file| !set.contains(*file) && built.reach(file).iter().any(|r| set.contains(r)))
+        .collect();
+    // The files with a test line and no line: test roots and test module files.
+    let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
+    for file in set {
+        tests.extend(path_test_lines(built, file));
+    }
+    for file in &reaching {
+        tests.extend(test_lines(built, file));
+    }
+    // A file whose test code reaches the set, though its code does not: only its `unit` lines.
+    for file in built.stored.keys() {
+        if !set.contains(file) && !reaching.contains(&file) && test_code_reaches(built, file, set) {
+            tests.extend(unit_lines(built, file));
+        }
+    }
+    let test_files: std::collections::BTreeSet<&String> = tests
+        .iter()
+        .filter(|(_, line, _)| line.is_none())
+        .map(|(path, _, _)| path)
+        .collect();
+    let dependents: Vec<String> = reaching
+        .iter()
+        .filter(|file| !test_files.contains(**file))
+        .map(|file| (*file).clone())
+        .collect();
+    // Each path and line once with its first kind (`unit` before `test` before `system`), in path and
+    // line order.
+    tests.sort_by(|a, b| (a.2, &a.0, a.1).cmp(&(b.2, &b.0, b.1)));
+    let mut seen = std::collections::BTreeSet::new();
+    tests.retain(|(path, line, _)| seen.insert((path.clone(), *line)));
+    tests.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    (dependents, tests)
+}
+
+/// The blast radius of the changed paths of a review pack (STP-55): the counts of the paths and the lines
+/// of `stapel q impact` on the indexed ones together.
+pub struct Radius {
+    pub indexed: usize,
+    pub unknown: usize,
+    pub not_indexed: usize,
+    /// `dependent <path>` lines, then `unit`, `test` and `system` lines, in the order of `stapel q impact`.
+    pub lines: Vec<String>,
+    /// How many of `lines` are `dependent`, `unit`, `test` and `system` lines.
+    pub kinds: [usize; 4],
+    /// The reason line of `stapel q` when `unknown` > 0.
+    pub reason: Option<String>,
+    /// The reason when the index cannot be built at all.
+    pub unavailable: Option<String>,
+}
+
+/// The radius of `changed` (paths relative to `top`, in byte order). A path of a failed library is
+/// unknown; when the index cannot be built, `unavailable` holds the reason.
+pub fn radius(top: &Path, changed: &[String]) -> Radius {
+    let mut none = Radius {
+        indexed: 0,
+        unknown: 0,
+        not_indexed: changed.len(),
+        lines: Vec::new(),
+        kinds: [0; 4],
+        reason: None,
+        unavailable: None,
+    };
+    let built = match build(top, true) {
+        Ok(built) => built,
+        Err(fail) => {
+            none.unavailable = Some(fail.message);
+            return none;
+        }
+    };
+    let unknown = changed
+        .iter()
+        .filter(|rel| built.owned_by_failed(rel) == Some(true))
+        .count();
+    if unknown > 0 {
+        let reasons: Vec<String> = match built.library_failure() {
+            Err(refusal) => refusal.message.split("\nstapel: ").map(str::to_string).collect(),
+            Ok(()) => Vec::new(),
+        };
+        none.reason = Some(reasons.join("; "));
+    }
+    none.unknown = unknown;
+    none.not_indexed = changed.len() - unknown;
+    let set: std::collections::BTreeSet<String> = changed
+        .iter()
+        .filter(|rel| !built.skipped_for_library(rel) && built.stored.contains_key(*rel))
+        .cloned()
+        .collect();
+    if set.is_empty() {
+        return none;
+    }
+    let (dependents, tests) = reach_of(&built, &set);
+    let mut kinds = [dependents.len(), 0, 0, 0];
+    let mut lines: Vec<String> = dependents.iter().map(|d| format!("dependent {d}")).collect();
+    for (path, line, rank) in tests {
+        let kind = ["unit", "test", "system"][rank as usize];
+        kinds[1 + rank as usize] += 1;
+        lines.push(match line {
+            Some(line) => format!("{kind} {path}:{line}"),
+            None => format!("{kind} {path}"),
+        });
+    }
+    Radius {
+        indexed: set.len(),
+        unknown,
+        not_indexed: changed.len() - unknown - set.len(),
+        lines,
+        kinds,
+        reason: none.reason,
+        unavailable: None,
+    }
+}
+
 fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
     let mut skipped = false;
@@ -1272,37 +1395,7 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         }
         return built.library_failure();
     }
-    let reaching: Vec<&String> = built
-        .stored
-        .keys()
-        .filter(|file| !set.contains(*file) && built.reach(file).iter().any(|r| set.contains(r)))
-        .collect();
-    // The files with a test line and no line: test roots and test module files.
-    let mut tests: Vec<(String, Option<u64>, u8)> = Vec::new();
-    for file in &set {
-        tests.extend(path_test_lines(&built, file));
-    }
-    for file in &reaching {
-        tests.extend(test_lines(&built, file));
-    }
-    // A file whose test code reaches the set, though its code does not: only its `unit` lines.
-    for file in built.stored.keys() {
-        if !set.contains(file)
-            && !reaching.contains(&file)
-            && test_code_reaches(&built, file, &set)
-        {
-            tests.extend(unit_lines(&built, file));
-        }
-    }
-    let test_files: std::collections::BTreeSet<&String> = tests
-        .iter()
-        .filter(|(_, line, _)| line.is_none())
-        .map(|(path, _, _)| path)
-        .collect();
-    let dependents: Vec<&&String> = reaching
-        .iter()
-        .filter(|file| !test_files.contains(**file))
-        .collect();
+    let (dependents, tests) = reach_of(built, &set);
     if dependents.is_empty() && tests.is_empty() {
         empty_json(built, json);
         return Err(built.empty_answer(format!(
@@ -1318,12 +1411,6 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
             say!("dependent {file}");
         }
     }
-    // Each path and line once with its first kind (`unit` before `test` before `system`), in path and
-    // line order.
-    tests.sort_by(|a, b| (a.2, &a.0, a.1).cmp(&(b.2, &b.0, b.1)));
-    let mut seen = std::collections::BTreeSet::new();
-    tests.retain(|(path, line, _)| seen.insert((path.clone(), *line)));
-    tests.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     for (path, line, rank) in tests {
         let kind = ["unit", "test", "system"][rank as usize];
         if json {

@@ -142,6 +142,8 @@ pub struct Pack<'a> {
     pub head: &'a str,
     pub folder: &'a str,
     pub stat: &'a str,
+    /// The lines of the section `## Blast radius`, without the heading (STP-55).
+    pub radius: &'a str,
     pub spec: &'a str,
     pub findings: Option<&'a [PatchFinding]>,
 }
@@ -155,13 +157,14 @@ pub fn pack_text(p: &Pack) -> String {
         "# Review pack {key}, round {round}\n\n- ticket: {key}\n- round: {round}\n- base: {base}\n\
          {ticket_base}- head: {head}\n\n## Paths\n\n- copy: {folder}/tree\n\
          - ticket: {folder}/tree/.stapel/tickets/{key}/ticket.md\n- diff: {folder}/diff.patch\n\n\
-         ## Stat\n\n```\n{stat}\n```\n\n## Spec\n\n{spec}\n",
+         ## Stat\n\n```\n{stat}\n```\n\n## Blast radius\n\n{radius}\n\n## Spec\n\n{spec}\n",
         key = p.key,
         round = p.round,
         base = p.base,
         head = p.head,
         folder = p.folder,
         stat = p.stat.trim_end(),
+        radius = p.radius.trim_end(),
         spec = p.spec.trim(),
     );
     if let Some(findings) = p.findings {
