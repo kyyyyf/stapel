@@ -569,3 +569,37 @@ fn bad_baseline() {
         .file_type()
         .is_symlink());
 }
+
+// AC-9: the written baseline, committed alone, keeps the check current; another count or another file
+// in the same commit makes it stale.
+#[test]
+fn baseline_commit_keeps_check() {
+    let f = fixture("[pyramid.target]\nunit = [70, 100]\n", None, 5, 5, false);
+    let dir = f.repo.path();
+    let status = || {
+        let out = stapel(dir)
+            .arg("status")
+            .env("HOME", &f.home)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    let written = read(dir, "guards/pyramid.toml");
+    // The written baseline, committed alone: current.
+    commit(dir, "ABC-1: the baseline");
+    let now = status();
+    assert!(now.contains("check: pass at"), "{now}");
+    // Another count in the baseline: stale.
+    write(dir, "guards/pyramid.toml", &written.replace("unit = 5", "unit = 4"));
+    commit(dir, "ABC-1: another count");
+    let now = status();
+    assert!(now.contains("check: stale"), "{now}");
+    // The right baseline with another file in the same commit: stale.
+    write(dir, "guards/pyramid.toml", &written);
+    write(dir, "other.txt", "other\n");
+    commit(dir, "ABC-1: the baseline and another file");
+    let now = status();
+    assert!(now.contains("check: stale"), "{now}");
+}
