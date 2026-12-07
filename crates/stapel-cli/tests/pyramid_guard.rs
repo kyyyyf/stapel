@@ -426,3 +426,45 @@ fn removed_baseline() {
         assert_eq!(record["pyramid"]["worse"], serde_json::json!([]), "{level}");
     }
 }
+
+// AC-6: a pass with no level worse and one better writes the pyramid as the baseline; the tree at another
+// commit than the checked one writes nothing, with a baseline and with none (AC-5).
+#[test]
+fn tightened_baseline() {
+    let target = "[pyramid.target]\nunit = [70, 100]\n";
+    let f = fixture(target, Some((5, 5)), 7, 3, false);
+    let dir = f.repo.path();
+    let (code, text) = check(&f, "head");
+    assert_eq!(code, 0, "{text}");
+    let want = "pyramid: pass, baseline tightened in guards/pyramid.toml; commit it";
+    assert!(text.lines().any(|l| l == want), "{text}");
+    let table: toml::Table = read(dir, "guards/pyramid.toml").parse().unwrap();
+    let levels = table["levels"].as_table().unwrap();
+    assert_eq!(levels["unit"].as_integer(), Some(7));
+    assert_eq!(levels["system"].as_integer(), Some(3));
+    assert_eq!(last_record(dir)["pyramid"]["outcome"], "pass");
+
+    // A guard commits in the working tree while the check runs, so HEAD is no more the checked commit.
+    let mover = "[[guards.check]]\nname = \"mover\"\ncommand = 'R=$(git rev-parse --path-format=absolute --git-common-dir); git -C \"${R%/.git}\" -c user.name=mover -c user.email=mover.invalid commit -q --allow-empty -m moved'\n";
+    for baseline in [Some((5, 5)), None] {
+        let f = fixture(&format!("{target}\n{mover}"), baseline, 7, 3, false);
+        let dir = f.repo.path();
+        let rev = std::process::Command::new("git")
+            .args(["rev-parse", "--short=7", "HEAD"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        let checked = String::from_utf8_lossy(&rev.stdout).trim().to_string();
+        let (code, text) = check(&f, "head");
+        assert_eq!(code, 0, "{baseline:?}: {text}");
+        let want = format!("pyramid: pass; baseline not written: checked {checked} is not HEAD");
+        assert!(text.lines().any(|l| l == want), "{baseline:?}: {text}");
+        let path = dir.join("guards/pyramid.toml");
+        if baseline.is_some() {
+            let kept = "[levels]\nunit = 5\ncomponent = 0\nlibrary-api = 0\nsystem = 5\ne2e = 0\n";
+            assert_eq!(std::fs::read_to_string(path).unwrap(), kept);
+        } else {
+            assert!(!path.exists());
+        }
+    }
+}
