@@ -32,6 +32,12 @@ pub const AGENT_SHELL: &str = "only a person writes ledger decisions: this \
      as one plain command so that Claude Code shows the permission dialog, or, from a Zed task \
      started from a Claude Code shell, run it with env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT";
 
+/// The refusal of `pyramid accept` in an agent's shell without a grant (STP-57 AC-14).
+pub const AGENT_SHELL_ACCEPT: &str = "only a person accepts the pyramid: this shell belongs to an \
+     agent (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT is set); run the command as one plain command \
+     so that Claude Code shows the permission dialog, or, from a Zed task started from a Claude \
+     Code shell, run it with env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT";
+
 /// The refusal of `tokens import-records` in an agent's shell without a grant (STP-19 AC-10).
 pub const AGENT_SHELL_TOKENS: &str = "only a person imports token records: this shell belongs \
      to an agent (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT is set); run the command as one plain \

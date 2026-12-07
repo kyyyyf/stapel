@@ -1022,10 +1022,13 @@ fn check_stapel(name: &str, args: &[String], found: &mut Found) {
                 found.grant = true;
             }
         }
-        "tokens" => {
-            if rest
-                .get(at + 1)
-                .is_some_and(|w| w.eq_ignore_ascii_case("import-records"))
+        "tokens" | "pyramid" => {
+            let sub = if rest[at].eq_ignore_ascii_case("tokens") {
+                "import-records"
+            } else {
+                "accept"
+            };
+            if rest.get(at + 1).is_some_and(|w| w.eq_ignore_ascii_case(sub))
                 && rest[at + 2..]
                     .iter()
                     .any(|w| w.starts_with("--grant") || w.contains('$'))
@@ -1616,6 +1619,13 @@ pub fn plain_invocation(command: &str) -> Option<Invocation> {
                 return None;
             }
             ("tokens import-records".to_string(), at + 2)
+        }
+        "pyramid" => {
+            // Only `pyramid accept`; `pyramid`, `pyramid --list` and `--time` run freely.
+            if !rest.get(at + 1)?.eq_ignore_ascii_case("accept") {
+                return None;
+            }
+            ("pyramid accept".to_string(), at + 2)
         }
         _ => return None,
     };

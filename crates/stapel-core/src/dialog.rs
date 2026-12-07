@@ -12,7 +12,7 @@ use crate::guard::{Decision, Invocation, stapel_root};
 use crate::hash::normal_form;
 use crate::identity::user_name;
 use crate::records::{
-    LedgerPlan, TokenRecord, TokensPlan, plan_ledger, plan_tokens,
+    AcceptPlan, LedgerPlan, TokenRecord, TokensPlan, plan_accept, plan_ledger, plan_tokens,
 };
 use crate::ticket::{find, parse};
 use crate::tickets::{Status, resolve};
@@ -110,6 +110,13 @@ fn prepare_ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Result<Decis
         ));
     }
     let root = stapel_root(cwd).ok_or("not inside a stapel repository")?;
+    if inv.action == "pyramid accept" {
+        let path = root.join(".stapel/stapel.toml");
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Config::parse_at(&text, &root).map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+        return prepare_accept(inv, &root);
+    }
     if inv.action == "ledger add" || inv.action == "tokens import-records" {
         // The command reads the configuration first (`repo::open`); so does the dialog, with the
         // same reasons.
@@ -263,6 +270,57 @@ pub fn ledger_facts(plan: &LedgerPlan) -> Facts {
         hash: plan.record.hash.clone(),
         dependencies: Vec::new(),
     }
+}
+
+/// The grant facts of `pyramid accept`: the check run, and the hash of run, worse levels and reason.
+pub fn accept_facts(plan: &AcceptPlan) -> Facts {
+    Facts {
+        key: plan.key.clone(),
+        action: "pyramid-accept".into(),
+        detail: plan.run.clone(),
+        hash: plan.hash.clone(),
+        dependencies: Vec::new(),
+    }
+}
+
+/// The dialog of `pyramid accept`: the same checks as the command, then the grant.
+fn prepare_accept(inv: &Invocation, root: &Path) -> Result<Decision, String> {
+    const USAGE: &str = "usage: stapel pyramid accept [KEY] --reason TEXT";
+    let (mut reason, mut key) = (None, None);
+    let mut it = inv.args.iter();
+    while let Some(a) = it.next() {
+        if a == "--reason" {
+            reason = it.next().cloned();
+        } else if let Some(v) = a.strip_prefix("--reason=") {
+            reason = Some(v.to_string());
+        } else if a.starts_with('-') {
+            return Err(format!("unexpected option {a} for stapel pyramid accept"));
+        } else if key.is_none() {
+            key = Some(a.as_str());
+        } else {
+            return Err(USAGE.into());
+        }
+    }
+    let Some(reason) = reason else {
+        return Err(USAGE.into());
+    };
+    let plan = plan_accept(root, key, &reason)?;
+    let program = program(inv).join(" ");
+    let text = format!(
+        "stapel: accept the pyramid of {}{}: check {}, worse levels: {}; reason: {}; runs: \
+         {program}. Answer Yes or No; do not choose \"don't ask again\".",
+        plan.key,
+        if plan.closed { " (closed)" } else { "" },
+        plan.run,
+        plan.worse.join(", "),
+        shown(&plan.reason, 200),
+    );
+    let tail = format!(
+        "pyramid accept {} --reason {}",
+        quote(&plan.key),
+        quote(&plan.reason)
+    );
+    finish(inv, root, accept_facts(&plan), text, tail)
 }
 
 /// `text` with every control character shown as one space, cut to `max` characters and ended by

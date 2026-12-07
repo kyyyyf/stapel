@@ -153,6 +153,21 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         CheckLine::Fail(sha) => Some(sha),
         _ => None,
     };
+    // The newest check run fails only in the pyramid guard and no accept decision names it.
+    let pyramid_only_open = check_fail.is_some()
+        && checkstate::newest_record(&ticket.dir.join("runs.jsonl")).is_some_and(|run| {
+                stapel_core::records::pyramid_only(&run).is_some()
+                    && !run
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|id| stapel_core::records::accepted(root, &ticket.key, id))
+            });
+    // Accept needs the run at HEAD; a run at an ancestor gets a new check (STP-57 AC-19).
+    let at_head = check_fail.as_ref().is_some_and(|sha| {
+        git_text(root, &["rev-parse", "HEAD"]).is_ok_and(|h| short(h.trim()) == *sha)
+    });
+    let pyramid_accept = pyramid_only_open && at_head;
+    let pyramid_rerun = pyramid_only_open && !at_head;
     let dirty = dirty_paths(root).map_err(Fail::failed)?;
     let own = stapel_core::tickets::branch_ticket(root)
         .is_some_and(|t| t.key.eq_ignore_ascii_case(&ticket.key));
@@ -166,6 +181,8 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         faults,
         subjects,
         check_fail,
+        pyramid_accept,
+        pyramid_rerun,
         check_configured,
         check_pass,
         check_level,
