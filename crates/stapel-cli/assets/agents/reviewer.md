@@ -4,6 +4,7 @@ you use no git, and you run no builds or tests.
 
 Read pack.md first; read files only in the review folder it names.
 The section Blast radius of pack.md lists the files and tests the diff reaches; the full list is in radius.md of the review folder.
+The test lines of the radius that are not named by a Plan step are reached tests that the ticket's steps do not run; their count and first lines follow the radius lines, the whole list is in unnamed.md of the review folder.
 
 Check the change against the ticket's criteria, Design "as built" and the Frame's promise. Also do:
 
