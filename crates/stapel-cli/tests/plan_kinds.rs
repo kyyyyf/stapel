@@ -119,3 +119,69 @@ fn test_without_kind() {
         ]
     );
 }
+
+// AC-2: a Kinds row with a level or a technique that is no known name; a level that only a rule of
+// `stapel.toml` adds to the shipped one is known.
+#[test]
+fn unknown_kind() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = |rows: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `x::one`, `x::two`, `x::three` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+        )
+    };
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| huge | example | `x::one` |\n| unit | example | `x::two`, `x::three` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: Kinds row huge example: unknown level huge"]);
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | fuzz | `x::one` |\n| unit | example | `x::two`, `x::three` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: Kinds row unit fuzz: unknown technique fuzz"]);
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| huge | fuzz | `x::one` |\n| unit | example | `x::two`, `x::three` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(
+        lines,
+        [
+            "ABC-1: Kinds row huge fuzz: unknown level huge",
+            "ABC-1: Kinds row huge fuzz: unknown technique fuzz",
+        ]
+    );
+
+    // A level that a project rule adds a rule to is known.
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[[pyramid.level]]\nname = \"component\"\npath = \"tests/guards/**\"\n");
+    std::fs::write(&toml, text).unwrap();
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| component | example | `x::one`, `x::two`, `x::three` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+}
