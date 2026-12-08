@@ -935,6 +935,14 @@ pub fn refuse_bad_target(top: &std::path::Path) -> Result<(), Fail> {
     read_target(top, &kinds).map(|_| ())
 }
 
+/// The known level and technique names of the project's runner, with the project's additions; `None`
+/// when the rule file cannot be read.
+pub fn known_names(top: &std::path::Path) -> Option<(Vec<String>, Vec<String>)> {
+    let junit = runner_of(top).ok()? == "junit";
+    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" }).ok()?;
+    Some((kinds.levels, kinds.techniques))
+}
+
 /// Whether the project names a target, so that `stapel check` has a pyramid guard; false for a project with
 /// no valid target (the refusals come before).
 pub fn has_target(top: &std::path::Path) -> bool {
