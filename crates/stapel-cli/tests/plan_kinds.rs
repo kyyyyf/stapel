@@ -1,0 +1,94 @@
+//! STP-61: the Kinds table of the Test plan and the Kinds rule of `stapel lint`. No test runs a nested
+//! cargo build (STP-4).
+
+mod common;
+
+use common::{git_config, git_in, stapel, stapel_repo};
+use std::path::Path;
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// An open ticket by hand: the text and a `state.json` without a base.
+fn ticket(dir: &Path, key: &str, text: &str) {
+    write(dir, &format!(".stapel/tickets/{key}/ticket.md"), text);
+    let state = serde_json::json!({
+        "schema_version": 1,
+        "key": key,
+        "title": "t",
+        "confirmations": [],
+    });
+    write(
+        dir,
+        &format!(".stapel/tickets/{key}/state.json"),
+        &state.to_string(),
+    );
+}
+
+/// The exit code and the lines of stdout of `stapel lint KEY`.
+fn lint(dir: &Path, key: &str) -> (i32, Vec<String>, String) {
+    let out = stapel(dir).args(["lint", key]).output().unwrap();
+    let lines = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(String::from)
+        .collect();
+    (
+        out.status.code().unwrap_or(-1),
+        lines,
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// Appends a target and a guards folder to the `stapel.toml` that `stapel init` made in `dir`.
+fn set_target(dir: &Path) {
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [0, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+}
+
+const MISSING: &str = "ABC-1: the Test plan has no Kinds table";
+
+// AC-3: a Test plan with no Kinds table is one fault and no other Kinds check runs.
+#[test]
+fn kinds_table_missing() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = "## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n| One | a | `x::one` |\n";
+
+    // No `### Kinds` at all: the planned test has no kind, but only the missing table is said.
+    ticket(dir, "ABC-1", &format!("# ABC-1\n\n{plan}"));
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, [MISSING]);
+
+    // A `### Kinds` table with another header.
+    ticket(
+        dir,
+        "ABC-1",
+        &format!("# ABC-1\n\n{plan}\n### Kinds\n\n| Level | Kind | Tests |\n|---|---|---|\n| unit | example | `x::one` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, [MISSING]);
+
+    // The Kinds table under another `##` section.
+    ticket(
+        dir,
+        "ABC-1",
+        &format!("# ABC-1\n\n{plan}\n## Notes\n\n### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n| unit | example | `x::one` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, [MISSING]);
+}
