@@ -963,6 +963,13 @@ pub fn target_or_refusal(top: &std::path::Path) -> Result<bool, Fail> {
     let Ok(kinds) = test_kinds::load(top, if junit { "junit" } else { "cargo" }) else {
         return Ok(false);
     };
+    // The target is read only when `[pyramid.target]` exists: a bad tolerance alone changes nothing.
+    let has_table = test_kinds::project_table(top)?
+        .and_then(|t| t.get("pyramid")?.get("target").cloned())
+        .is_some();
+    if !has_table {
+        return Ok(false);
+    }
     read_target(top, &kinds).map(|target| target.is_some())
 }
 
