@@ -37,6 +37,8 @@ change of `crates/stapel-cli/tests/ticket_drift.rs`.
 6. `stapel lint [KEY]` on an open ticket with no step commit warns once when the block differs from a
    new computation or cannot be read, also for a block at the end of the file with no newline; exit
    code and other output do not change.
+6a. A `ticket.md` with CRLF line endings is read as with LF, and the block is written with the line
+   ending of the file; a marker line inside a code fence is no marker for `places`, `lint` and the brief.
 7. The installed skill says to run `stapel places` before the Frame is confirmed and that the packs
    carry the radius.
 8. The Summary records the measure of R8 against STP-58.
@@ -122,6 +124,8 @@ Terms:
 | AC-14 | WHEN the block of AC-1 ends the file with no newline after the end marker and matches the index THE stderr of `stapel lint KEY` holds no stale warning. | `places::lint_block_at_end` |
 | AC-15 | IF a ticket with no step commit names both markers in running text before its block, or holds them only in running text or as an indented pair THEN `stapel lint KEY` gives neither warning for a matching block or for no block. | `places::inline_markers_lint`, `places::inline_markers_before_block_lint` |
 | AC-16 | IF the Frame names both markers in running text or holds an indented pair THEN `stapel places` keeps that text byte for byte and puts or replaces only the block of whole unindented marker lines. | `places::inline_markers_places` |
+| AC-17 | IF `ticket.md` has CRLF line endings THEN `stapel places` writes the block with CRLF, and `stapel lint KEY` gives no stale warning for a matching block. | `places::crlf_ticket` |
+| AC-18 | IF a marker line stands inside a code fence, in the Frame or outside it THEN `stapel places` and `stapel lint KEY` do not take it as a marker, and `stapel brief KEY 1` keeps it in the Frame. | `places::fenced_markers` |
 
 ## Test plan
 
@@ -150,6 +154,8 @@ brief`, step 10 also `--test init_process`.
 | Block at end | a ticket whose Frame and file end with the block and no newline; lint with the matching block | `places::lint_block_at_end` |
 | Inline markers, lint | both markers in backticks in the Spec, no block; the same before a matching block; an indented pair only | `places::inline_markers_lint` |
 | Inline markers above the block | both markers in backticks in the Frame above a matching block; lint gives neither warning | `places::inline_markers_before_block_lint` |
+| CRLF | a CRLF ticket: a first run and a rerun write CRLF lines; lint with the matching block | `places::crlf_ticket` |
+| Fenced markers | a fenced marker pair in the Design; a fenced pair in the Frame above a real block; places, lint and the brief | `places::fenced_markers` |
 | Inline markers, places | a Frame line that names both markers; an indented pair in the Frame; a first run and a rerun | `places::inline_markers_places` |
 
 Old fixtures: the tests of `lint.rs` read the stdout only, and their tickets have no block; the brief
@@ -181,15 +187,16 @@ tests have no block; no old test changes.
 | git | paths with spaces, glob characters | written as given; with a newline or tab refused | `places::refusals` |
 | git | non-UTF-8 paths | refused by clap, exit 2 | — |
 | git | step commits of the ticket | `stapel lint` compares the block only with none | `places::lint_quiet` |
-| os | CRLF in `ticket.md`, case-insensitive file systems | not promised | — |
+| os | CRLF in `ticket.md` | read as LF; the block written with CRLF | `places::crlf_ticket` |
+| os | case-insensitive file systems | not promised | — |
 
 **Review Focus:** a Frame that is the last section of the ticket (`places::writes_block` uses a ticket
-with `### Decisions` after the Frame; not tested otherwise); markers inside a fenced block of the Frame
-(not promised); the radius of the block against that of the pack after STP-59 merges
+with `### Decisions` after the Frame; not tested otherwise); markers inside a fenced block
+(no marker, `places::fenced_markers`); the radius of the block against that of the pack after STP-59 merges
 (`places::same_as_pack`); a lint run that fails while the block is stale (cannot happen with no step commit; no test).
 
 **Author self-check.** Done on 2026-12-07: each promise item maps to a criterion (1: AC-1, AC-3, AC-10, AC-12, AC-16;
-2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7, AC-13; 6: AC-8, AC-9, AC-14, AC-15; 7: AC-11; 8: the Summary, no test).
+2: AC-3, AC-4; 3: AC-1, AC-2, AC-5; 4: AC-6; 5: AC-7, AC-13; 6: AC-8, AC-9, AC-14, AC-15; 6a: AC-17, AC-18; 7: AC-11; 8: the Summary, no test).
 
 ## Design
 
@@ -272,6 +279,8 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
 | AC-14 | `places::lint_block_at_end` |
 | AC-15 | `places::inline_markers_lint`, `places::inline_markers_before_block_lint` |
 | AC-16 | `places::inline_markers_places` |
+| AC-17 | `places::crlf_ticket` |
+| AC-18 | `places::fenced_markers` |
 
 ## Plan
 
@@ -312,6 +321,12 @@ Route: full (tag `interface`), auto.
 15. Fix XR3-1, running text in the Frame above the block (AC-15; test
     `places::inline_markers_before_block_lint`): a coverage test, one commit, since step 14 already
     finds the block by whole lines.
+16. Fix CR3-1, XR3-4, CRLF tickets (AC-17; test `places::crlf_ticket`): the RED adds the test; the
+    GREEN makes `lint_warning` compare without CR and `place` write the block with the line ending of
+    the file.
+17. Fix XR3-3, fenced markers (AC-18; test `places::fenced_markers`): the RED adds the test; the GREEN
+    makes `check_markers`, `block_range`, `has_marker_line` and `brief::frame_of` skip lines inside a
+    code fence.
 
 ## Review
 
@@ -328,7 +343,7 @@ Findings:
 | spec-review | 2 | reviewer | 0 | 1 | 3 | 0 | defer 1, patch 3 |
 | code-review | 1 | drift | 0 | 0 | 4 | 0 | open 2, patch 2 |
 | code-review | 2 | external, reviewer | 0 | 3 | 0 | 0 | patch 3 |
-| code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | open 3, patch 2 |
+| code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | patch 5 |
 
 Check runs:
 

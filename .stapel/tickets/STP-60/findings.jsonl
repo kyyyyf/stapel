@@ -55,3 +55,6 @@
 {"id":"XR3-4","ticket":"STP-60","stage":"code-review","round":3,"role":"external","severity":"LOW","promise":"outside","claim":"a CRLF ticket.md always looks stale to lint_warning; CRLF is not promised","fate":"open","catchable_at":"spec","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-60","id":"XR3-1","fate":"patch","note":"fix step 15: a coverage test places::inline_markers_before_block_lint with the running text in the Frame above a matching block","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-60","id":"XR3-2","fate":"patch","note":"Design as built names block_range, has_marker_line and the shared whole-line rule","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-60","id":"CR3-1","fate":"patch","note":"the person chose patch: fix step 16, lint compares without CR and places writes the block with the line ending of the file","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-60","id":"XR3-4","fate":"patch","note":"the person chose patch: fix step 16, same cause as CR3-1","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-60","id":"XR3-3","fate":"patch","note":"the person chose patch: fix step 17, every marker reader skips lines inside a code fence","imported_by":{"by":"agent","user":"kyyyyf"}}

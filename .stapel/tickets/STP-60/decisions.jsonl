@@ -22,3 +22,8 @@
 {"v":1,"id":"d-ac4e0a0f0d17","at":"2026-12-07T19:39:29Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:10a78f483d5a030b09ffeae7c664e33c89c2e90c0dd86fd4a13c3184d2b9e413","via":"grant"}
 {"v":1,"id":"d-771f6dda2180","at":"2026-12-07T19:39:29Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:2143c3e39719bba4e3ae56a97dac2d4e40a65a0441da8d39bceefd1d0f35893e","via":"grant"}
 {"v":1,"id":"d-00d0129e4065","at":"2026-12-07T19:39:29Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:d9d1f01a4fa264ae04dadeb279085b1cd034856ed5d1e645b486e80a9ee76091","via":"grant"}
+{"v":1,"id":"d-1bf433ac7f77","at":"2026-12-08T08:13:56Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:3518db0cfce8dce5c8cdbc325ca96e014b518f2d9ed68cda0c5d3c8967f5e1af","via":"grant"}
+{"v":1,"id":"d-c26d00a34880","at":"2026-12-08T08:13:56Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:b97995c31f852166b9220ada25911c3e789620990026ebee7c8bc5788271df94","via":"grant"}
+{"v":1,"id":"d-e71605d75bc2","at":"2026-12-08T08:13:56Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:9c2f3fb8c1b0bde1173164e094d4b1889014fb25674a44546fe9efe96632948e","via":"grant"}
+{"v":1,"id":"d-90be2f823c1f","at":"2026-12-08T08:13:56Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:7410844d85ca74563fc11986cef9f2b5d7dcc9bd0ebed42bbaaed8dc7a7a8b30","via":"grant"}
+{"v":1,"id":"d-56a2ed41e59e","at":"2026-12-08T08:13:56Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:133428c87a84a934f415ae1d2c59536022f05a0a6579630a205421edbf800258","via":"grant"}
