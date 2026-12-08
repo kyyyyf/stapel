@@ -402,6 +402,59 @@ fn pyramid_unknown() {
     assert_eq!(section[1], "planned unit example: x::one");
 }
 
+// AC-16 (fix CR1-1, DR-1): a bad baseline gives `pyramid not counted: bad baseline <path>: <reason>` and the
+// planned lines; a bad target gives `pyramid not counted:` with the refusal of STP-57 and the planned lines.
+#[test]
+fn pyramid_faults() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    plan_ticket(dir, "`x::one`", "| unit | example | `x::one` |\n");
+    let toml = dir.join(".stapel/stapel.toml");
+    let original = std::fs::read_to_string(&toml).unwrap();
+    let with_target = |target: &str| {
+        let mut text = original.clone();
+        text.push_str(
+            "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+             [pyramid.target]\n",
+        );
+        text.push_str(target);
+        std::fs::write(&toml, text).unwrap();
+    };
+
+    // A baseline with a negative count.
+    with_target("unit = [0, 100]\n");
+    put(dir, "guards/pyramid.toml", "[levels]\nunit = -1\n");
+    let section = pyramid_section(dir, &home);
+    assert_eq!(section.len(), 2, "{section:?}");
+    let prefix = "pyramid not counted: bad baseline guards/pyramid.toml: ";
+    assert!(
+        section[0].starts_with(prefix) && section[0].len() > prefix.len(),
+        "{section:?}"
+    );
+    assert!(
+        section[0][prefix.len()..].starts_with("unit is not a whole number of 0 or more"),
+        "{section:?}"
+    );
+    assert_eq!(section[1], "planned unit example: x::one");
+
+    // A target with low above high: the pack is written with the refusal of STP-57 as the reason.
+    std::fs::remove_file(dir.join("guards/pyramid.toml")).unwrap();
+    with_target("unit = [60, 40]\n");
+    assert_eq!(
+        pyramid_section(dir, &home),
+        [
+            "pyramid not counted: stapel.toml: pyramid.target.unit: low above high",
+            "planned unit example: x::one",
+        ]
+    );
+}
+
 /// The text with every run of whitespace turned into one space.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
