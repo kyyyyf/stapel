@@ -494,6 +494,31 @@ pub fn run(key: Option<&str>) -> ExitCode {
                         }
                     }
                 }
+                for row in rows.iter().filter(|r| r.tests.is_empty()) {
+                    say!(
+                        "{}: Kinds row {} {} names no test",
+                        ticket.key,
+                        row.level,
+                        row.technique
+                    );
+                    kinds_faults += 1;
+                }
+                let mut seen: Vec<&str> = Vec::new();
+                for (i, row) in rows.iter().enumerate() {
+                    for test in &row.tests {
+                        if seen.contains(&test.as_str()) {
+                            continue;
+                        }
+                        let other = rows[i + 1..]
+                            .iter()
+                            .any(|r| r.tests.iter().any(|t| crate::plan_kinds::same_test(t, test)));
+                        if other {
+                            say!("{}: {test} has two kinds", ticket.key);
+                            kinds_faults += 1;
+                            seen.push(test);
+                        }
+                    }
+                }
             }
         }
     }
