@@ -125,11 +125,18 @@ Terms (the others are those of STP-57: pyramid, share, distance, target, baselin
 | AC-9 | WHEN the project has a target and the tests are counted THE spec pack holds a section `## Pyramid` with one line `<level> <low>-<high> reference <r> distance <rd> after <a> distance <ad>` per level of the rule file in its order (shares and distances in points with one decimal), the line `departs: <level>, <level>` (or `departs: none`), and one line `planned <level> <technique>: <tests>` per Kinds row in table order. | `spec_pack::pyramid_lines` |
 | AC-16 | WHEN the project has no target THE section `## Pyramid` holds the one line `no target in stapel.toml`; WHEN the tests cannot be counted it holds `pyramid not counted: <reason>` and the `planned` lines; WHEN the baseline is bad the reason is `bad baseline <path>: <reason>`, and WHEN the target is bad it is the refusal of STP-57 AC-2. | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults`, `spec_pack::tolerance_without_target_pack` |
 | AC-10 | IF `--stage spec` comes with `--round` THEN `stapel review start` prints `stapel: --round is not used with --stage spec`, exits 2 and writes nothing; IF `--stage` has another value than `code` or `spec` THEN the argument parser refuses it with exit 2; `--stage code` or no `--stage` works as before and needs `--round`. | `spec_pack::round_with_spec_refused` |
-| AC-17 | IF the ticket is closed, legacy, or its Spec has no criteria THEN `stapel review start --stage spec` prints the same refusal line and exits with the same code as `--round 1` on that ticket, and writes nothing. | `spec_pack::ticket_refusals` |
+| AC-17 | IF the ticket is closed, legacy, or its Spec has no criteria THEN `stapel review start --stage spec` prints the same refusal line and exits with the same code as `--round 1` on that ticket in a clean tree with a base commit, and writes nothing. | `spec_pack::ticket_refusals` |
 | AC-11 | WHEN `stapel init` installs the process THE skill holds, in rule 3, the sentence `When the project has [pyramid.target], the Test plan has a table ### Kinds with the columns Level, Technique and Tests that names the kind of each planned test.` and, in rule 4, `Before the spec review, run stapel review start KEY --stage spec and give the reviewer the path of the pack.` | `spec_pack::skill_text` |
 | AC-18 | WHEN `stapel init` installs the agents THE `stapel-spec-reviewer` instructions hold the sentence `Read the ## Pyramid section of the spec pack: report each level on the departs: line that has no dated Decision (pyramid, <level>) line in the ticket, and each Kinds row whose level does not fit the test file that the Plan puts its tests in.` | `spec_pack::reviewer_text` |
 | AC-19 | WHEN `stapel review start [KEY] --round N` starts a code round THE folder `.stapel/scratch/review/<KEY>-spec/` is removed, with the old round copies; `--round merge` leaves it. | `spec_pack::code_round_removes_spec_pack` |
 | AC-20 | WHEN `stapel lint` counts the tests for the Kinds rule THE count stores no index cache; a lint run of an open ticket with a target and no base commit leaves `.stapel/index/` absent. | `plan_kinds::lint_count_stores_no_index` |
+| AC-21 | IF the project has `[pyramid.target]` and the rule file of its runner or the runner cannot be read THEN `stapel lint` of an open ticket exits 2 with the refusal line that `stapel check` prints for it and prints nothing on stdout. | `plan_kinds::bad_rules_refused` |
+| AC-22 | WHEN the project has no `[pyramid.target]` THE spec pack holds `no target in stapel.toml` also when the rule file or the runner cannot be read. | `spec_pack::bad_rules_without_target_pack` |
+| AC-23 | WHEN two levels depart THE lint prints one AC-5 line per level in the order of the rule file, and the spec pack holds `departs: <level>, <level>` in the same order. | `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack` |
+| AC-24 | WHEN the tests are counted with a grammar library (no `pyramid not counted` line) THE lint and the spec pack store no index cache. | `plan_kinds::counted_lint_stores_no_index`, `spec_pack::counted_pack_stores_no_index` |
+| AC-25 | IF a Kinds row has an empty level or technique cell THEN `stapel lint` prints `<KEY>: a Kinds row has an empty level` (or `an empty technique`) in place of the AC-2 line of that name, and exits 1. | `plan_kinds::empty_kind_cell` |
+| AC-26 | IF `.stapel/scratch/review/<KEY>-spec` is a symbolic link THEN `stapel review start --stage spec` prints `stapel: .stapel/scratch/review/<KEY>-spec is a symbolic link`, exits 2 and writes nothing. | `spec_pack::symlinked_spec_folder_refused` |
+| AC-27 | WHEN a code round starts THE `<KEY>-spec` folders of closed tickets are removed, as their round copies are. | `spec_pack::closed_ticket_spec_folders_removed` |
 
 ## Test plan
 
@@ -166,12 +173,21 @@ also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-
 | Spec folder removed (fix CR1-4) | a spec pack, then `--round 1`: the spec folder is gone; a spec pack, then `--round merge` refused or run: the spec folder stays | `spec_pack::code_round_removes_spec_pack` |
 | Tolerance with no target in the pack (fix XR2-1) | `[pyramid] tolerance = 200` and no `[pyramid.target]`: the section holds the one line `no target in stapel.toml` | `spec_pack::tolerance_without_target_pack` |
 | Lint stores no index (fix XR2-4) | a target, a counted test with a grammar library, an open ticket with no base commit and no `.stapel/index/`: after `stapel lint` the folder is absent | `plan_kinds::lint_count_stores_no_index` |
+| Bad rules with a target (fix XR1-3, XR2-2, CR3-1, XR3-1) | a target and `[pyramid] level` with a bad rule; a target and an unknown `[check] runner` | `plan_kinds::bad_rules_refused` |
+| Bad rules with no target (fix CR3-1, XR3-1) | no target and a bad project rule: the pack section is `no target in stapel.toml` | `spec_pack::bad_rules_without_target_pack` |
+| Two departing levels (fix XR1-4) | `unit = [70, 100]`, `e2e = [5, 100]`, planned system tests: two AC-5 lines in rule-file order | `plan_kinds::two_departing_levels` |
+| Two departing levels in the pack (fix XR1-4) | the same fixture: `departs: unit, e2e` | `spec_pack::two_departing_levels_pack` |
+| Counted lint stores no index (fix XR3-2) | the AC-20 fixture; stderr has no `pyramid not counted` line | `plan_kinds::counted_lint_stores_no_index` |
+| Counted pack stores no index (fix CR2-3) | a target, a grammar library, no `.stapel/index/`: the pack has `departs:` and the folder stays absent | `spec_pack::counted_pack_stores_no_index` |
+| Empty kind cell (fix XR1-7) | a row with an empty level; one with an empty technique | `plan_kinds::empty_kind_cell` |
+| Symbolic link spec folder (fix XR2-3) | `ABC-1-spec` a symbolic link to another folder: refused, the target folder unchanged | `spec_pack::symlinked_spec_folder_refused` |
+| Closed tickets' spec folders (fix XR2-3) | a closed ticket with `-spec` and `-r1` folders, then `--round 1` of an open ticket: both removed | `spec_pack::closed_ticket_spec_folders_removed` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `plan_kinds::kinds_table_missing`, `plan_kinds::test_without_kind`, `plan_kinds::unknown_kind`, `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`, `plan_kinds::no_target_no_rule`, `plan_kinds::departure_needs_decision`, `plan_kinds::decision_allows_departure`, `plan_kinds::count_fault_warns`, `plan_kinds::bad_baseline_fails`, `plan_kinds::bad_target_refused`, `spec_pack::writes_spec_pack`, `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`, `spec_pack::round_with_spec_refused`, `spec_pack::ticket_refusals`, `plan_kinds::tolerance_without_target`, `spec_pack::pyramid_faults`, `spec_pack::target_pack_files`, `spec_pack::code_round_removes_spec_pack`, `spec_pack::tolerance_without_target_pack`, `plan_kinds::lint_count_stores_no_index` |
+| system | example | `plan_kinds::kinds_table_missing`, `plan_kinds::test_without_kind`, `plan_kinds::unknown_kind`, `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`, `plan_kinds::no_target_no_rule`, `plan_kinds::departure_needs_decision`, `plan_kinds::decision_allows_departure`, `plan_kinds::count_fault_warns`, `plan_kinds::bad_baseline_fails`, `plan_kinds::bad_target_refused`, `spec_pack::writes_spec_pack`, `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`, `spec_pack::round_with_spec_refused`, `spec_pack::ticket_refusals`, `plan_kinds::tolerance_without_target`, `spec_pack::pyramid_faults`, `spec_pack::target_pack_files`, `spec_pack::code_round_removes_spec_pack`, `spec_pack::tolerance_without_target_pack`, `plan_kinds::lint_count_stores_no_index`, `plan_kinds::bad_rules_refused`, `spec_pack::bad_rules_without_target_pack`, `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack`, `plan_kinds::counted_lint_stores_no_index`, `spec_pack::counted_pack_stores_no_index`, `plan_kinds::empty_kind_cell`, `spec_pack::symlinked_spec_folder_refused`, `spec_pack::closed_ticket_spec_folders_removed` |
 | system | golden | `spec_pack::skill_text`, `spec_pack::reviewer_text` |
 
 ### Inputs
@@ -207,7 +223,8 @@ a target level that the rule file does not have after a project rule removes it 
 
 **Author self-check.** Done on 2026-12-08, again after spec review round 1 and after code review round
 3: each promise item maps to a criterion (1: AC-1, AC-2, AC-3; 2: AC-1 to AC-4, AC-7, AC-12 to AC-15,
-AC-20; 3: AC-5, AC-6; 4: AC-8 to AC-11, AC-16 to AC-19).
+AC-20, AC-21, AC-24, AC-25; 3: AC-5, AC-6, AC-23; 4: AC-8 to AC-11, AC-16 to AC-19, AC-22, AC-24,
+AC-26, AC-27).
 
 ## Design
 
@@ -306,6 +323,13 @@ AC-20; 3: AC-5, AC-6; 4: AC-8 to AC-11, AC-16 to AC-19).
 | AC-18 | `spec_pack::reviewer_text` |
 | AC-19 | `spec_pack::code_round_removes_spec_pack` |
 | AC-20 | `plan_kinds::lint_count_stores_no_index` |
+| AC-21 | `plan_kinds::bad_rules_refused` |
+| AC-22 | `spec_pack::bad_rules_without_target_pack` |
+| AC-23 | `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack` |
+| AC-24 | `plan_kinds::counted_lint_stores_no_index`, `spec_pack::counted_pack_stores_no_index` |
+| AC-25 | `plan_kinds::empty_kind_cell` |
+| AC-26 | `spec_pack::symlinked_spec_folder_refused` |
+| AC-27 | `spec_pack::closed_ticket_spec_folders_removed` |
 
 ## Plan
 
@@ -355,6 +379,21 @@ Route: full (tag `interface`), auto.
     tolerance with no target gives `no target in stapel.toml`.
 19. Fix (XR2-4; AC-20; test `plan_kinds::lint_count_stores_no_index`): the RED adds the test; the GREEN
     makes the Kinds rule of `lint::run` count with `store` false.
+20. Fix (XR1-3, XR2-2, CR3-1, XR3-1; AC-21, AC-22; tests `plan_kinds::bad_rules_refused`,
+    `spec_pack::bad_rules_without_target_pack`): the RED adds the two tests; the GREEN makes
+    `target_or_refusal` decide "no target" first and refuse an unreadable rule file or runner when a
+    target exists, and makes `moves` call it before `runner_of` and `load`.
+21. Coverage (XR1-4; AC-23; tests `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack`):
+    one coverage commit when both pass before any code, else a RED and a GREEN.
+22. Coverage (XR3-2, CR2-3; AC-24; tests `plan_kinds::counted_lint_stores_no_index`,
+    `spec_pack::counted_pack_stores_no_index`): one coverage commit when both pass before any code, else a
+    RED and a GREEN.
+23. Fix (XR1-7; AC-25; test `plan_kinds::empty_kind_cell`): the RED adds the test; the GREEN prints the
+    empty-cell lines, removes the unreachable `--round is needed with --stage code` branch, and rewraps
+    rule 3 of `assets/skill.md` (then `stapel init` here).
+24. Fix (XR2-3; AC-26, AC-27; tests `spec_pack::symlinked_spec_folder_refused`,
+    `spec_pack::closed_ticket_spec_folders_removed`): the RED adds the two tests; the GREEN refuses a
+    symbolic link spec folder and removes the spec folders of closed tickets in `remove_old_copies`.
 
 ## Review
 
@@ -368,9 +407,9 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 9 | 5 | 0 | defer 1, patch 13 |
-| code-review | 1 | drift, external, reviewer | 0 | 3 | 12 | 0 | open 10, patch 5 |
-| code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | open 5, patch 2 |
-| code-review | 3 | external, reviewer | 0 | 0 | 5 | 0 | open 4, patch 1 |
+| code-review | 1 | drift, external, reviewer | 0 | 3 | 12 | 0 | defer 6, patch 9 |
+| code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | defer 2, patch 5 |
+| code-review | 3 | external, reviewer | 0 | 0 | 5 | 0 | defer 1, patch 4 |
 
 Check runs:
 
