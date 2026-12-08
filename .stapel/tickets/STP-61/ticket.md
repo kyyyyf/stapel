@@ -126,6 +126,7 @@ Terms (the others are those of STP-57: pyramid, share, distance, target, baselin
 | AC-17 | IF the ticket is closed, legacy, or its Spec has no criteria THEN `stapel review start --stage spec` prints the same refusal line and exits with the same code as `--round 1` on that ticket, and writes nothing. | `spec_pack::ticket_refusals` |
 | AC-11 | WHEN `stapel init` installs the process THE skill holds, in rule 3, the sentence `When the project has [pyramid.target], the Test plan has a table ### Kinds with the columns Level, Technique and Tests that names the kind of each planned test.` and, in rule 4, `Before the spec review, run stapel review start KEY --stage spec and give the reviewer the path of the pack.` | `spec_pack::skill_text` |
 | AC-18 | WHEN `stapel init` installs the agents THE `stapel-spec-reviewer` instructions hold the sentence `Read the ## Pyramid section of the spec pack: report each level on the departs: line that has no dated Decision (pyramid, <level>) line in the ticket, and each Kinds row whose level does not fit the test file that the Plan puts its tests in.` | `spec_pack::reviewer_text` |
+| AC-19 | WHEN `stapel review start [KEY] --round N` starts a code round THE folder `.stapel/scratch/review/<KEY>-spec/` is removed, with the old round copies; `--round merge` leaves it. | `spec_pack::code_round_removes_spec_pack` |
 
 ## Test plan
 
@@ -159,12 +160,13 @@ also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-
 | Tolerance with no target (fix XR1-1) | `[pyramid] tolerance = 200` and no `[pyramid.target]`: output and exit code as with no `[pyramid]` | `plan_kinds::tolerance_without_target` |
 | Pack faults (fix CR1-1, DR-1) | a baseline `unit = -1`; a target `unit = [60, 40]`; each with a Kinds row | `spec_pack::pyramid_faults` |
 | Pack files with a target (fix XR1-2) | a target fixture with no `.stapel/index/`: the snapshot after the spec pack differs only in the spec folder | `spec_pack::target_pack_files` |
+| Spec folder removed (fix CR1-4) | a spec pack, then `--round 1`: the spec folder is gone; a spec pack, then `--round merge` refused or run: the spec folder stays | `spec_pack::code_round_removes_spec_pack` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `plan_kinds::kinds_table_missing`, `plan_kinds::test_without_kind`, `plan_kinds::unknown_kind`, `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`, `plan_kinds::no_target_no_rule`, `plan_kinds::departure_needs_decision`, `plan_kinds::decision_allows_departure`, `plan_kinds::count_fault_warns`, `plan_kinds::bad_baseline_fails`, `plan_kinds::bad_target_refused`, `spec_pack::writes_spec_pack`, `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`, `spec_pack::round_with_spec_refused`, `spec_pack::ticket_refusals`, `plan_kinds::tolerance_without_target`, `spec_pack::pyramid_faults`, `spec_pack::target_pack_files` |
+| system | example | `plan_kinds::kinds_table_missing`, `plan_kinds::test_without_kind`, `plan_kinds::unknown_kind`, `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`, `plan_kinds::no_target_no_rule`, `plan_kinds::departure_needs_decision`, `plan_kinds::decision_allows_departure`, `plan_kinds::count_fault_warns`, `plan_kinds::bad_baseline_fails`, `plan_kinds::bad_target_refused`, `spec_pack::writes_spec_pack`, `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`, `spec_pack::round_with_spec_refused`, `spec_pack::ticket_refusals`, `plan_kinds::tolerance_without_target`, `spec_pack::pyramid_faults`, `spec_pack::target_pack_files`, `spec_pack::code_round_removes_spec_pack` |
 | system | golden | `spec_pack::skill_text`, `spec_pack::reviewer_text` |
 
 ### Inputs
@@ -285,6 +287,7 @@ AC-16 to AC-18).
 | AC-16 | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults` |
 | AC-17 | `spec_pack::ticket_refusals` |
 | AC-18 | `spec_pack::reviewer_text` |
+| AC-19 | `spec_pack::code_round_removes_spec_pack` |
 
 ## Plan
 
@@ -327,6 +330,8 @@ Route: full (tag `interface`), auto.
     before any code (the pack already prints these lines), else a RED and a GREEN.
 16. Fix (XR1-2; AC-8; test `spec_pack::target_pack_files`): the RED adds the test; the GREEN counts the
     tests of the spec pack without storing the index cache.
+17. Fix (CR1-4; AC-19; test `spec_pack::code_round_removes_spec_pack`): the RED adds the test; the GREEN
+    removes `.stapel/scratch/review/<KEY>-spec/` when a code round starts, with the old round copies.
 
 ## Review
 
@@ -340,7 +345,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 9 | 5 | 0 | defer 1, patch 13 |
-| code-review | 1 | drift, external, reviewer | 0 | 3 | 12 | 0 | open 12, patch 3 |
+| code-review | 1 | drift, external, reviewer | 0 | 3 | 12 | 0 | open 10, patch 5 |
 
 Check runs:
 
