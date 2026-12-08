@@ -974,13 +974,19 @@ pub fn target_or_refusal(top: &std::path::Path) -> Result<bool, Fail> {
 }
 
 /// The tests that `stapel pyramid` counts in the tree at `top`.
-pub(crate) fn counted_tests(top: &std::path::Path, junit: bool) -> Result<Vec<FoundTest>, Fail> {
+///
+/// With `store` false the index cache is not written (the spec pack of STP-61 changes no file but its pack).
+pub(crate) fn counted_tests(
+    top: &std::path::Path,
+    junit: bool,
+    store: bool,
+) -> Result<Vec<FoundTest>, Fail> {
     if junit {
-        crate::index::junit_tests(top)
+        crate::index::junit_tests(top, store)
             .and_then(|(found, _)| with_report(top, found))
             .map(|(tests, _)| tests)
     } else {
-        crate::index::compiled_tests(top).map(|(found, _)| found)
+        crate::index::compiled_tests(top, store).map(|(found, _)| found)
     }
 }
 
@@ -1094,7 +1100,7 @@ pub fn guard(
         Ok(None) => return (true, serde_json::json!({"outcome": "pass", "worse": []})),
         Err(e) => return error(e.message),
     };
-    let tests = match counted_tests(copy, junit) {
+    let tests = match counted_tests(copy, junit, true) {
         Ok(t) => t,
         Err(e) => return error(e.message),
     };
@@ -1239,9 +1245,9 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let target = read_target(&top, &kinds)?;
     validate_config(&top)?;
     let (found, comments) = if junit {
-        crate::index::junit_tests(&top)?
+        crate::index::junit_tests(&top, true)?
     } else {
-        crate::index::compiled_tests(&top)?
+        crate::index::compiled_tests(&top, true)?
     };
     let unknown = unknown_marks(&kinds, &found, &comments);
     let mut tests = found;

@@ -155,7 +155,9 @@ pub enum MovesFault {
 /// The pyramid after the ticket (the counted tests plus each Kinds test that is not among them) and
 /// the reference pyramid (the baseline in the working tree, or the counted tests when there is no
 /// baseline or its counts sum to 0). `Ok(None)` when the project has no target.
-pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, MovesFault> {
+///
+/// With `store` false the index cache is not written.
+pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Moves>, MovesFault> {
     use crate::pyramid;
     let junit = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))? == "junit";
     let kinds = crate::test_kinds::load(top, if junit { "junit" } else { "cargo" })
@@ -186,7 +188,7 @@ pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, MovesFa
             Some(counts).filter(|b| b.iter().sum::<i128>() > 0)
         }
     };
-    let tests = pyramid::counted_tests(top, junit).map_err(|e| MovesFault::Count(e.message))?;
+    let tests = pyramid::counted_tests(top, junit, store).map_err(|e| MovesFault::Count(e.message))?;
     let counted = pyramid::counts_of(&kinds, &tests);
     // The names under which a counted test stands in a ticket.
     let mut forms: Vec<String> = Vec::new();

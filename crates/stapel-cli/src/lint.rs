@@ -529,7 +529,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
                     }
                 }
                 // A count or baseline fault gives no departure.
-                match crate::plan_kinds::moves(&root, &text) {
+                match crate::plan_kinds::moves(&root, &text, true) {
                     Err(crate::plan_kinds::MovesFault::Count(reason)) => {
                         warn!("warning: {}: pyramid not counted: {reason}", ticket.key);
                     }

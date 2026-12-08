@@ -38,7 +38,7 @@ fn pyramid_section(top: &Path, text: &str) -> String {
         })
         .collect();
     let mut lines: Vec<String> = Vec::new();
-    match plan_kinds::moves(top, text) {
+    match plan_kinds::moves(top, text, false) {
         Ok(None) => return "## Pyramid\n\nno target in stapel.toml\n".to_string(),
         Err(MovesFault::Count(reason)) => {
             lines.push(format!("pyramid not counted: {reason}"));
