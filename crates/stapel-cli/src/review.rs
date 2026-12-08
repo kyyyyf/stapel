@@ -584,7 +584,7 @@ fn write_merge_pack(
 }
 
 /// Removes the folders `<KEY>-r<n>` directly under `.stapel/scratch/review/` of this ticket with
-/// another round and of closed tickets. A symlink is removed itself, never followed.
+/// another round, the folder `<KEY>-spec` of this ticket, and the folders of closed tickets. A symlink is removed itself, never followed.
 fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let review = root.join(".stapel/scratch/review");
     let Ok(entries) = std::fs::read_dir(&review) else {
@@ -593,6 +593,18 @@ fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let tickets = stapel_core::tickets::list(root);
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
+        // The spec pack of this ticket goes with the old round copies.
+        if name == format!("{key}-spec") {
+            let path = entry.path();
+            let is_dir = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir());
+            let removed = if is_dir {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            removed.map_err(|e| Fail::failed(format!("{}: {e}", path.display())))?;
+            continue;
+        }
         let Some((owner, n)) = name.rsplit_once("-r") else {
             continue;
         };
