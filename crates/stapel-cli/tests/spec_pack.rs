@@ -643,6 +643,94 @@ fn code_round_removes_spec_pack() {
     assert!(dir.join(".stapel/scratch/review/ABC-1-r1/pack.md").is_file());
 }
 
+// AC-23 (fix XR1-4): two departing levels are one `departs:` line in the order of the rule file.
+#[test]
+fn two_departing_levels_pack() {
+    /// A fake cargo that copies the library built next to the test executable into the build folder.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    put(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+    put(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    put(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    put(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
+    put(dir, ".gitignore", "/target\n");
+    // 14 unit tests and 1 e2e test, no baseline: both levels are inside their ranges now.
+    let mut units = String::new();
+    for i in 0..14 {
+        units.push_str(&format!("// stapel: level=unit\n#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    put(dir, "crates/tiny/tests/u.rs", &units);
+    put(
+        dir,
+        "crates/tiny/tests/e.rs",
+        "// stapel: level=e2e\n#[test]\nfn e2e_0() {}\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\ne2e = [5, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+
+    // Eight planned system tests: 23 tests, 14 unit is 60.9 %, 1 e2e is 4.3 %.
+    let names: Vec<String> = (1..=8).map(|i| format!("`ghost::s{i}`")).collect();
+    let names = names.join(", ");
+    plan_ticket(dir, &names, &format!("| system | example | {names} |\n"));
+    let section = pyramid_section(dir, &home);
+    assert!(
+        section.iter().any(|l| l == "departs: unit, e2e"),
+        "{section:?}"
+    );
+    assert_eq!(
+        section.iter().filter(|l| l.starts_with("departs:")).count(),
+        1,
+        "{section:?}"
+    );
+}
+
 // AC-18: the installed spec reviewer names the comparison with the pyramid section.
 #[test]
 fn reviewer_text() {

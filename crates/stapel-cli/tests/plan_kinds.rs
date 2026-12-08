@@ -924,3 +924,93 @@ fn lint_count_stores_no_index() {
     );
     assert!(!dir.join(".stapel/index").exists());
 }
+
+// AC-23 (fix XR1-4): two departing levels are two AC-5 lines in the order of the rule file.
+#[test]
+fn two_departing_levels() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    // 14 unit tests and 1 e2e test, no baseline: both levels are inside their ranges now.
+    let mut units = String::new();
+    for i in 0..14 {
+        units.push_str(&format!("// stapel: level=unit\n#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/u.rs", &units);
+    write(
+        dir,
+        "crates/tiny/tests/e.rs",
+        "// stapel: level=e2e\n#[test]\nfn e2e_0() {}\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\ne2e = [5, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+
+    // Eight planned system tests: 23 tests, 14 unit is 60.9 %, 1 e2e is 4.3 %.
+    let names: Vec<String> = (1..=8).map(|i| format!("`ghost::s{i}`")).collect();
+    let names = names.join(", ");
+    ticket(
+        dir,
+        "ABC-1",
+        &format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | {names} |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n\
+             | system | example | {names} |\n"
+        ),
+    );
+    let out = stapel(dir)
+        .args(["lint", "ABC-1"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(String::from)
+        .collect();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{lines:?} {err}");
+    assert_eq!(
+        lines,
+        [
+            "ABC-1: level unit moves away from its target: distance 9.1 after the ticket, \
+             0.0 before; add a dated Decision (pyramid, unit) with its reason",
+            "ABC-1: level e2e moves away from its target: distance 0.7 after the ticket, \
+             0.0 before; add a dated Decision (pyramid, e2e) with its reason",
+        ]
+    );
+}
