@@ -326,3 +326,195 @@ fn no_target_no_rule() {
     assert_ne!(with.0, 2, "{with:?}");
     assert!(!with.1.iter().any(|l| l.contains("Kinds")), "{with:?}");
 }
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
+/// of the manifest it runs in into the target folder of the build; returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+// AC-5: a level that moves away from its target after the ticket needs a Decision; the planned tests
+// that the working tree already holds count once; the reference pyramid of a baseline of 0 is the
+// counted one.
+#[test]
+fn departure_needs_decision() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    // 7 unit tests and 3 system tests, the baseline of the same counts.
+    let mut units = String::new();
+    for i in 0..7 {
+        units.push_str(&format!("// stapel: level=unit\n#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/u.rs", &units);
+    let mut systems = String::new();
+    for i in 0..3 {
+        systems.push_str(&format!("// stapel: level=system\n#[test]\nfn sys_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/s.rs", &systems);
+    write(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 7\ncomponent = 0\nlibrary-api = 0\nsystem = 3\ne2e = 0\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lint = |dir: &Path| {
+        let out = stapel(dir)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(String::from)
+            .collect();
+        (
+            out.status.code().unwrap_or(-1),
+            lines,
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let plan = |tests: &str, rows: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | {tests} |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+        )
+    };
+    let departs = |after: &str, before: &str| {
+        format!(
+            "ABC-1: level unit moves away from its target: distance {after} after the ticket, \
+             {before} before; add a dated Decision (pyramid, unit) with its reason"
+        )
+    };
+
+    // Two planned system tests that no file holds: 7 unit of 12 is 58.3 %, 11.7 points below 70.
+    ticket(
+        dir,
+        "ABC-1",
+        &plan(
+            "`ghost::s1`, `ghost::s2`",
+            "| system | example | `ghost::s1`, `ghost::s2` |\n",
+        ),
+    );
+    let (code, lines, err) = lint(dir);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, [departs("11.7", "0.0")]);
+
+    // Two planned unit tests: 9 unit of 12 is 75 %, inside its range.
+    ticket(
+        dir,
+        "ABC-1",
+        &plan(
+            "`ghost::u1`, `ghost::u2`",
+            "| unit | example | `ghost::u1`, `ghost::u2` |\n",
+        ),
+    );
+    let (code, lines, err) = lint(dir);
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+
+    // One planned test is written in the working tree and not committed: it counts once. Counted twice,
+    // 7 unit of 13 would be 16.2 points below 70.
+    write(
+        dir,
+        "crates/tiny/tests/fresh.rs",
+        "// stapel: level=system\n#[test]\nfn fresh_sys() {}\n",
+    );
+    ticket(
+        dir,
+        "ABC-1",
+        &plan(
+            "`fresh::fresh_sys`, `ghost::s2`",
+            "| system | example | `fresh::fresh_sys`, `ghost::s2` |\n",
+        ),
+    );
+    let (code, lines, err) = lint(dir);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, [departs("11.7", "0.0")]);
+
+    // A baseline of all 0 counts as the counted tests (7 unit, 4 system): against the range from 80,
+    // 16.4 points before and 10.8 after two planned unit tests.
+    write(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 0\ncomponent = 0\nlibrary-api = 0\nsystem = 0\ne2e = 0\n",
+    );
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, text.replace("unit = [70, 100]", "unit = [80, 100]")).unwrap();
+    ticket(
+        dir,
+        "ABC-1",
+        &plan(
+            "`ghost::u1`, `ghost::u2`",
+            "| unit | example | `ghost::u1`, `ghost::u2` |\n",
+        ),
+    );
+    let (code, lines, err) = lint(dir);
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+}
