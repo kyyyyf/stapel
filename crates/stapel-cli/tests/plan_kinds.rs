@@ -327,6 +327,27 @@ fn no_target_no_rule() {
     assert!(!with.1.iter().any(|l| l.contains("Kinds")), "{with:?}");
 }
 
+// AC-4 (fix XR1-1): a bad `[pyramid] tolerance` with no `[pyramid.target]` changes nothing.
+#[test]
+fn tolerance_without_target() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+                | One | a | `x::one` |\n";
+    ticket(dir, "ABC-1", plan);
+    let before = lint(dir, "ABC-1");
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[pyramid]\ntolerance = 200\n");
+    std::fs::write(&toml, text).unwrap();
+    let after = lint(dir, "ABC-1");
+    assert_eq!(before, after, "bad tolerance, no target");
+    assert_ne!(after.0, 2, "{after:?}");
+}
+
 /// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
 /// of the manifest it runs in into the target folder of the build; returns the `PATH` that has it first.
 fn fake_cargo_path(bin: &Path) -> String {
