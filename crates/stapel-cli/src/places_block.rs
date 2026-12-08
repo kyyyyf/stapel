@@ -12,6 +12,36 @@ fn is_heading(line: &str) -> bool {
         && rest[hashes..].starts_with([' ', '\t'])
 }
 
+/// The state of a code fence while the lines of a text are read one after another.
+#[derive(Default)]
+struct Fence(Option<(u8, usize)>);
+
+impl Fence {
+    /// Feeds the next line; true when the line is a fence line or stands inside a fence.
+    fn skips(&mut self, bare: &str) -> bool {
+        let rest = bare.trim_start_matches(' ');
+        let indent = bare.len() - rest.len();
+        let ch = rest.bytes().next().unwrap_or(0);
+        let run = rest.bytes().take_while(|b| *b == ch).count();
+        let marks = indent <= 3 && (ch == b'`' || ch == b'~') && run >= 3;
+        match self.0 {
+            None => {
+                if marks && !(ch == b'`' && rest[run..].contains('`')) {
+                    self.0 = Some((ch, run));
+                    return true;
+                }
+                false
+            }
+            Some((open, len)) => {
+                if marks && ch == open && run >= len && rest[run..].trim().is_empty() {
+                    self.0 = None;
+                }
+                true
+            }
+        }
+    }
+}
+
 /// The byte range of the Frame in `text`: from the line after the `### Frame` heading to the start of the
 /// next heading line, or to the end; none when there is no Frame heading.
 pub fn frame_range(text: &str) -> Option<(usize, usize)> {
@@ -50,8 +80,13 @@ pub fn check_markers(text: &str) -> Result<(), String> {
     let mut begins: Vec<usize> = Vec::new();
     let mut ends: Vec<usize> = Vec::new();
     let mut offset = 0;
+    let mut fence = Fence::default();
     for line in text.split_inclusive('\n') {
         let bare = line.trim_end_matches(['\n', '\r']);
+        if fence.skips(bare) {
+            offset += line.len();
+            continue;
+        }
         if bare == BEGIN {
             begins.push(offset);
         } else if bare == END {
@@ -83,10 +118,14 @@ pub fn check_markers(text: &str) -> Result<(), String> {
 pub fn block_range(text: &str) -> Option<(usize, usize)> {
     let mut offset = 0;
     let mut begin = None;
+    let mut fence = Fence::default();
     for line in text.split_inclusive('\n') {
         let at = offset;
         offset += line.len();
         let bare = line.trim_end_matches(['\n', '\r']);
+        if fence.skips(bare) {
+            continue;
+        }
         match begin {
             None if bare == BEGIN => begin = Some(at),
             Some(from) if bare == END => return Some((from, offset)),
@@ -98,8 +137,11 @@ pub fn block_range(text: &str) -> Option<(usize, usize)> {
 
 /// Whether any line of `text` is a whole marker line.
 pub fn has_marker_line(text: &str) -> bool {
-    text.lines()
-        .any(|l| matches!(l.trim_end_matches('\r'), BEGIN | END))
+    let mut fence = Fence::default();
+    text.lines().any(|l| {
+        let bare = l.trim_end_matches('\r');
+        !fence.skips(bare) && matches!(bare, BEGIN | END)
+    })
 }
 
 /// `text` with `block` (the lines from the begin marker to the end marker, each with its newline) put after
