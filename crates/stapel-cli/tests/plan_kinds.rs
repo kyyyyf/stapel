@@ -809,3 +809,70 @@ fn bad_target_refused() {
         assert!(err.lines().any(|l| l == line), "{target:?} {err}");
     }
 }
+
+// AC-20: the count of the Kinds rule stores no index cache; an open ticket with a target and no base
+// commit leaves `.stapel/index/` absent.
+#[test]
+fn lint_count_stores_no_index() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    write(
+        dir,
+        "crates/tiny/tests/u.rs",
+        "// stapel: level=unit\n#[test]\nfn unit_0() {}\n",
+    );
+    set_target(dir);
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    ticket(
+        dir,
+        "ABC-1",
+        "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+         | One | a | `ghost::u1` |\n\n\
+         ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n\
+         | unit | example | `ghost::u1` |\n",
+    );
+    assert!(!dir.join(".stapel/index").exists());
+    let out = stapel(dir)
+        .args(["lint", "ABC-1"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{} {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!dir.join(".stapel/index").exists());
+}
