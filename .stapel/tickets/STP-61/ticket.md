@@ -121,12 +121,13 @@ Terms (the others are those of STP-57: pyramid, share, distance, target, baselin
 | AC-15 | IF the target is bad (the cases of STP-57 AC-2) and the ticket is open THEN `stapel lint` exits 2 with the refusal line of STP-57 AC-2 and prints nothing on stdout. | `plan_kinds::bad_target_refused` |
 | AC-8 | WHEN `stapel review start [KEY] --stage spec` runs on an open ticket THE command writes `.stapel/scratch/review/<KEY>-spec/pack.md` with the line `ticket: .stapel/tickets/<KEY>/ticket.md`, prints `pack: .stapel/scratch/review/<KEY>-spec/pack.md` and exits 0, also with uncommitted changes and no base commit; `ticket.md`, `findings.jsonl` and the other folders under `.stapel/scratch/review/` are unchanged byte for byte, and no `tree` folder is made; with a target, no file outside the spec folder is written, the index cache included. | `spec_pack::writes_spec_pack`, `spec_pack::target_pack_files` |
 | AC-9 | WHEN the project has a target and the tests are counted THE spec pack holds a section `## Pyramid` with one line `<level> <low>-<high> reference <r> distance <rd> after <a> distance <ad>` per level of the rule file in its order (shares and distances in points with one decimal), the line `departs: <level>, <level>` (or `departs: none`), and one line `planned <level> <technique>: <tests>` per Kinds row in table order. | `spec_pack::pyramid_lines` |
-| AC-16 | WHEN the project has no target THE section `## Pyramid` holds the one line `no target in stapel.toml`; WHEN the tests cannot be counted it holds `pyramid not counted: <reason>` and the `planned` lines; WHEN the baseline is bad the reason is `bad baseline <path>: <reason>`, and WHEN the target is bad it is the refusal of STP-57 AC-2. | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults` |
+| AC-16 | WHEN the project has no target THE section `## Pyramid` holds the one line `no target in stapel.toml`; WHEN the tests cannot be counted it holds `pyramid not counted: <reason>` and the `planned` lines; WHEN the baseline is bad the reason is `bad baseline <path>: <reason>`, and WHEN the target is bad it is the refusal of STP-57 AC-2. | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults`, `spec_pack::tolerance_without_target_pack` |
 | AC-10 | IF `--stage spec` comes with `--round` THEN `stapel review start` prints `stapel: --round is not used with --stage spec`, exits 2 and writes nothing; IF `--stage` has another value than `code` or `spec` THEN the argument parser refuses it with exit 2; `--stage code` or no `--stage` works as before and needs `--round`. | `spec_pack::round_with_spec_refused` |
 | AC-17 | IF the ticket is closed, legacy, or its Spec has no criteria THEN `stapel review start --stage spec` prints the same refusal line and exits with the same code as `--round 1` on that ticket, and writes nothing. | `spec_pack::ticket_refusals` |
 | AC-11 | WHEN `stapel init` installs the process THE skill holds, in rule 3, the sentence `When the project has [pyramid.target], the Test plan has a table ### Kinds with the columns Level, Technique and Tests that names the kind of each planned test.` and, in rule 4, `Before the spec review, run stapel review start KEY --stage spec and give the reviewer the path of the pack.` | `spec_pack::skill_text` |
 | AC-18 | WHEN `stapel init` installs the agents THE `stapel-spec-reviewer` instructions hold the sentence `Read the ## Pyramid section of the spec pack: report each level on the departs: line that has no dated Decision (pyramid, <level>) line in the ticket, and each Kinds row whose level does not fit the test file that the Plan puts its tests in.` | `spec_pack::reviewer_text` |
 | AC-19 | WHEN `stapel review start [KEY] --round N` starts a code round THE folder `.stapel/scratch/review/<KEY>-spec/` is removed, with the old round copies; `--round merge` leaves it. | `spec_pack::code_round_removes_spec_pack` |
+| AC-20 | WHEN `stapel lint` counts the tests for the Kinds rule THE count stores no index cache; a lint run of an open ticket with a target and no base commit leaves `.stapel/index/` absent. | `plan_kinds::lint_count_stores_no_index` |
 
 ## Test plan
 
@@ -161,12 +162,14 @@ also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-
 | Pack faults (fix CR1-1, DR-1) | a baseline `unit = -1`; a target `unit = [60, 40]`; each with a Kinds row | `spec_pack::pyramid_faults` |
 | Pack files with a target (fix XR1-2) | a target fixture with no `.stapel/index/`: the snapshot after the spec pack differs only in the spec folder | `spec_pack::target_pack_files` |
 | Spec folder removed (fix CR1-4) | a spec pack, then `--round 1`: the spec folder is gone; a spec pack, then `--round merge` refused or run: the spec folder stays | `spec_pack::code_round_removes_spec_pack` |
+| Tolerance with no target in the pack (fix XR2-1) | `[pyramid] tolerance = 200` and no `[pyramid.target]`: the section holds the one line `no target in stapel.toml` | `spec_pack::tolerance_without_target_pack` |
+| Lint stores no index (fix XR2-4) | a target, a counted test with a grammar library, an open ticket with no base commit and no `.stapel/index/`: after `stapel lint` the folder is absent | `plan_kinds::lint_count_stores_no_index` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `plan_kinds::kinds_table_missing`, `plan_kinds::test_without_kind`, `plan_kinds::unknown_kind`, `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`, `plan_kinds::no_target_no_rule`, `plan_kinds::departure_needs_decision`, `plan_kinds::decision_allows_departure`, `plan_kinds::count_fault_warns`, `plan_kinds::bad_baseline_fails`, `plan_kinds::bad_target_refused`, `spec_pack::writes_spec_pack`, `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`, `spec_pack::round_with_spec_refused`, `spec_pack::ticket_refusals`, `plan_kinds::tolerance_without_target`, `spec_pack::pyramid_faults`, `spec_pack::target_pack_files`, `spec_pack::code_round_removes_spec_pack` |
+| system | example | `plan_kinds::kinds_table_missing`, `plan_kinds::test_without_kind`, `plan_kinds::unknown_kind`, `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`, `plan_kinds::no_target_no_rule`, `plan_kinds::departure_needs_decision`, `plan_kinds::decision_allows_departure`, `plan_kinds::count_fault_warns`, `plan_kinds::bad_baseline_fails`, `plan_kinds::bad_target_refused`, `spec_pack::writes_spec_pack`, `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`, `spec_pack::round_with_spec_refused`, `spec_pack::ticket_refusals`, `plan_kinds::tolerance_without_target`, `spec_pack::pyramid_faults`, `spec_pack::target_pack_files`, `spec_pack::code_round_removes_spec_pack`, `spec_pack::tolerance_without_target_pack`, `plan_kinds::lint_count_stores_no_index` |
 | system | golden | `spec_pack::skill_text`, `spec_pack::reviewer_text` |
 
 ### Inputs
@@ -292,10 +295,11 @@ AC-16 to AC-18).
 | AC-13 | `plan_kinds::test_of_two_kinds` |
 | AC-14 | `plan_kinds::bad_baseline_fails` |
 | AC-15 | `plan_kinds::bad_target_refused` |
-| AC-16 | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults` |
+| AC-16 | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults`, `spec_pack::tolerance_without_target_pack` |
 | AC-17 | `spec_pack::ticket_refusals` |
 | AC-18 | `spec_pack::reviewer_text` |
 | AC-19 | `spec_pack::code_round_removes_spec_pack` |
+| AC-20 | `plan_kinds::lint_count_stores_no_index` |
 
 ## Plan
 
@@ -340,6 +344,11 @@ Route: full (tag `interface`), auto.
     tests of the spec pack without storing the index cache.
 17. Fix (CR1-4; AC-19; test `spec_pack::code_round_removes_spec_pack`): the RED adds the test; the GREEN
     removes `.stapel/scratch/review/<KEY>-spec/` when a code round starts, with the old round copies.
+18. Fix (XR2-1; AC-16; test `spec_pack::tolerance_without_target_pack`): the RED adds the test; the GREEN
+    makes `plan_kinds::moves` decide "no target" with `target_or_refusal`, as the lint does, so a bad
+    tolerance with no target gives `no target in stapel.toml`.
+19. Fix (XR2-4; AC-20; test `plan_kinds::lint_count_stores_no_index`): the RED adds the test; the GREEN
+    makes the Kinds rule of `lint::run` count with `store` false.
 
 ## Review
 
@@ -354,6 +363,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 9 | 5 | 0 | defer 1, patch 13 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 12 | 0 | open 10, patch 5 |
+| code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | open 5, patch 2 |
 
 Check runs:
 
