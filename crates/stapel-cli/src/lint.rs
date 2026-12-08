@@ -463,9 +463,23 @@ pub fn run(key: Option<&str>) -> ExitCode {
     // The Kinds rule (STP-61): only for a project with a target and an open ticket.
     let mut kinds_faults = 0;
     if !closed && crate::pyramid::has_target(&root) {
-        if crate::plan_kinds::kinds_table(&text).is_none() {
-            say!("{}: the Test plan has no Kinds table", ticket.key);
-            kinds_faults += 1;
+        match crate::plan_kinds::kinds_table(&text) {
+            None => {
+                say!("{}: the Test plan has no Kinds table", ticket.key);
+                kinds_faults += 1;
+            }
+            Some(rows) => {
+                for test in crate::plan_kinds::planned_tests(&text) {
+                    let kinded = rows
+                        .iter()
+                        .flat_map(|r| &r.tests)
+                        .any(|k| crate::plan_kinds::same_test(&test, k));
+                    if !kinded {
+                        say!("{}: {test} has no kind in the Kinds table", ticket.key);
+                        kinds_faults += 1;
+                    }
+                }
+            }
         }
     }
     if missing.is_empty() && unnamed.is_empty() && kinds_faults == 0 {

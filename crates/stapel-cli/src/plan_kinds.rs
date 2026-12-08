@@ -38,6 +38,55 @@ fn cells(line: &str) -> Vec<&str> {
     inner.split('|').map(str::trim).collect()
 }
 
+fn test_names(cell: &str) -> Vec<String> {
+    cell.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|s| s.contains("::"))
+        .map(|s| s.trim().to_string())
+        .collect()
+}
+
+/// The tests named in the tables of the Test plan other than the Kinds table, in the order of the text.
+pub fn planned_tests(text: &str) -> Vec<String> {
+    let lines = test_plan_lines(text);
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        if !lines[at].starts_with('|') {
+            at += 1;
+            continue;
+        }
+        let end = lines[at..]
+            .iter()
+            .position(|l| !l.starts_with('|'))
+            .map_or(lines.len(), |n| at + n);
+        let block = &lines[at..end];
+        at = end;
+        let head = cells(block[0]);
+        if block.len() < 2 || head == ["Level", "Technique", "Tests"] {
+            continue;
+        }
+        for row in &block[2..] {
+            for (i, cell) in cells(row).into_iter().enumerate() {
+                if matches!(head.get(i).copied(), Some("Test" | "Tests")) {
+                    for name in test_names(cell) {
+                        if !out.contains(&name) {
+                            out.push(name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// True when `a` and `b` name the same test: the names are equal byte for byte.
+pub fn same_test(a: &str, b: &str) -> bool {
+    a == b
+}
+
 /// The rows of the Kinds table of the Test plan; `None` when the section has no `### Kinds` heading
 /// followed, before the next heading, by a table with the header `Level`, `Technique`, `Tests`.
 pub fn kinds_table(text: &str) -> Option<Vec<KindsRow>> {
