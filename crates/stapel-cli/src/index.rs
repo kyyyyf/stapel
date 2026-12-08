@@ -374,6 +374,11 @@ fn previous(
 /// content hash is the stored one is not parsed again. Definitions of a language without a usable
 /// library are not stored.
 fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
+    build_with(top, incremental, true)
+}
+
+/// As `build`; with `store` false the index is read and brought up to date in memory, and no file is written.
+fn build_with(top: &Path, incremental: bool, store: bool) -> Result<Built, Fail> {
     let files = file_list(top)?;
     let table = stapel_index::adapters();
     let (mut old, old_libraries, old_queries, current) = if incremental {
@@ -634,27 +639,29 @@ fn build(top: &Path, incremental: bool) -> Result<Built, Fail> {
         entry["test_uses"] = serde_json::json!(test_uses.get(path).cloned().unwrap_or_default());
     }
 
-    let folder = top.join(".stapel/index");
-    std::fs::create_dir_all(&folder)
-        .map_err(|e| Fail::failed(format!("cannot make {}: {e}", folder.display())))?;
-    let ignore = folder.join(".gitignore");
-    if !ignore.is_file() {
-        write_replacing(&ignore, b"*\n")?;
+    if store {
+        let folder = top.join(".stapel/index");
+        std::fs::create_dir_all(&folder)
+            .map_err(|e| Fail::failed(format!("cannot make {}: {e}", folder.display())))?;
+        let ignore = folder.join(".gitignore");
+        if !ignore.is_file() {
+            write_replacing(&ignore, b"*\n")?;
+        }
+        let document = serde_json::json!({
+            "stapel": env!("CARGO_PKG_VERSION"),
+            "extractor": EXTRACTOR,
+            "queries": table
+                .iter()
+                .map(|a| (a.language.to_string(), serde_json::json!(query_hash(a))))
+                .collect::<serde_json::Map<_, _>>(),
+            "libraries": hashes,
+            "files": stored,
+        });
+        write_replacing(
+            &folder.join("index.json"),
+            serde_json::to_string(&document).unwrap().as_bytes(),
+        )?;
     }
-    let document = serde_json::json!({
-        "stapel": env!("CARGO_PKG_VERSION"),
-        "extractor": EXTRACTOR,
-        "queries": table
-            .iter()
-            .map(|a| (a.language.to_string(), serde_json::json!(query_hash(a))))
-            .collect::<serde_json::Map<_, _>>(),
-        "libraries": hashes,
-        "files": stored,
-    });
-    write_replacing(
-        &folder.join("index.json"),
-        serde_json::to_string(&document).unwrap().as_bytes(),
-    )?;
 
     let counts = (0..table.len())
         .filter(|i| grammars[*i].is_some())
@@ -793,9 +800,12 @@ impl Built {
 /// the paths, whose module tree holds it. The index is brought up to date first; only a missing or
 /// refused `rust` grammar library is refused, as by `stapel q` (STP-52 DRM-1). The second value holds the
 /// `// stapel:` line comments of the files read.
-pub(crate) fn compiled_tests(top: &Path) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
+pub(crate) fn compiled_tests(
+    top: &Path,
+    store: bool,
+) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
     use crate::test_kinds::Place;
-    let built = build(top, true)?;
+    let built = build_with(top, true, store)?;
     // Only the `rust` library stops the count; a failed `typescript` library says nothing here.
     built.rust_library_failure()?;
     // A Rust file of the file list that the index did not store holds no test: a warning counts them.
@@ -895,8 +905,11 @@ pub(crate) fn compiled_tests(top: &Path) -> Result<(Vec<FoundTest>, Vec<MarkComm
 /// The tests of the stored TS test files of the tree at `top` under the junit runner (STP-54), in path and
 /// line order, and the `// stapel:` line comments of those files. No Rust file is read, and the library of
 /// a language that has no test file is not asked.
-pub(crate) fn junit_tests(top: &Path) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
-    let built = build(top, true)?;
+pub(crate) fn junit_tests(
+    top: &Path,
+    store: bool,
+) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {
+    let built = build_with(top, true, store)?;
     let ts_test_file = |file: &str| {
         let extension = Path::new(file).extension().and_then(|e| e.to_str());
         stapel_index::adapters()

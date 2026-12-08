@@ -300,7 +300,7 @@ fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, String> {
 }
 
 /// The names under which a step test may stand in a table row of a ticket.
-fn forms_of(test: &TestId) -> Vec<String> {
+pub(crate) fn forms_of(test: &TestId) -> Vec<String> {
     if test.dir.is_empty() {
         return vec![test.to_string()];
     }
@@ -367,6 +367,15 @@ pub fn run(key: Option<&str>) -> ExitCode {
         return refuse(e);
     }
     let closed = matches!(ticket.status, Status::Closed(_));
+    // A closed ticket does not read the target; a bad target of an open one is a refusal.
+    let has_target = if closed {
+        false
+    } else {
+        match crate::pyramid::target_or_refusal(&root) {
+            Ok(v) => v,
+            Err(e) => return refuse(e.message),
+        }
+    };
     let head = match read_head(&root) {
         Ok(h) => h,
         Err(e) => return refuse(e),
@@ -460,7 +469,102 @@ pub fn run(key: Option<&str>) -> ExitCode {
         let base = crate::review::pack_base(&root, base, branch, &head);
         radius_warnings(&root, &base, &head, config.radius_lines(), &text);
     }
-    if missing.is_empty() && unnamed.is_empty() {
+    // The Kinds rule (STP-61): only for a project with a target and an open ticket.
+    let mut kinds_faults = 0;
+    if !closed && has_target {
+        match crate::plan_kinds::kinds_table(&text) {
+            None => {
+                say!("{}: the Test plan has no Kinds table", ticket.key);
+                kinds_faults += 1;
+            }
+            Some(rows) => {
+                let planned = crate::plan_kinds::planned_tests(&text);
+                let known = crate::pyramid::known_names(&root);
+                for test in planned {
+                    let kinded = rows
+                        .iter()
+                        .flat_map(|r| &r.tests)
+                        .any(|k| crate::plan_kinds::same_test(&test, k));
+                    if !kinded {
+                        say!("{}: {test} has no kind in the Kinds table", ticket.key);
+                        kinds_faults += 1;
+                    }
+                }
+                if let Some((levels, techniques)) = known {
+                    for row in &rows {
+                        let at = format!("Kinds row {} {}", row.level, row.technique);
+                        if row.level.is_empty() {
+                            say!("{}: a Kinds row has an empty level", ticket.key);
+                            kinds_faults += 1;
+                        } else if !levels.contains(&row.level) {
+                            say!("{}: {at}: unknown level {}", ticket.key, row.level);
+                            kinds_faults += 1;
+                        }
+                        if row.technique.is_empty() {
+                            say!("{}: a Kinds row has an empty technique", ticket.key);
+                            kinds_faults += 1;
+                        } else if !techniques.contains(&row.technique) {
+                            say!("{}: {at}: unknown technique {}", ticket.key, row.technique);
+                            kinds_faults += 1;
+                        }
+                    }
+                }
+                for row in rows.iter().filter(|r| r.tests.is_empty()) {
+                    say!(
+                        "{}: Kinds row {} {} names no test",
+                        ticket.key,
+                        row.level,
+                        row.technique
+                    );
+                    kinds_faults += 1;
+                }
+                let mut seen: Vec<&str> = Vec::new();
+                for (i, row) in rows.iter().enumerate() {
+                    for test in &row.tests {
+                        if seen.contains(&test.as_str()) {
+                            continue;
+                        }
+                        let other = rows[i + 1..]
+                            .iter()
+                            .any(|r| r.tests.iter().any(|t| crate::plan_kinds::same_test(t, test)));
+                        if other {
+                            say!("{}: {test} has two kinds", ticket.key);
+                            kinds_faults += 1;
+                            seen.push(test);
+                        }
+                    }
+                }
+                // A count or baseline fault gives no departure.
+                match crate::plan_kinds::moves(&root, &text, false) {
+                    Err(crate::plan_kinds::MovesFault::Count(reason)) => {
+                        warn!("warning: {}: pyramid not counted: {reason}", ticket.key);
+                    }
+                    Err(crate::plan_kinds::MovesFault::Baseline { path, reason }) => {
+                        say!("{}: bad baseline {path}: {reason}", ticket.key);
+                        kinds_faults += 1;
+                    }
+                    Ok(None) => {}
+                    Ok(Some(moves)) => {
+                        for d in crate::plan_kinds::departures(&moves) {
+                            if crate::plan_kinds::has_decision(&text, &d.level) {
+                                continue;
+                            }
+                            say!(
+                                "{}: level {} moves away from its target: distance {} after the ticket, {} before; add a dated Decision (pyramid, {}) with its reason",
+                                ticket.key,
+                                d.level,
+                                crate::pyramid::shown_distance(d.after),
+                                crate::pyramid::shown_distance(d.before),
+                                d.level
+                            );
+                            kinds_faults += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if missing.is_empty() && unnamed.is_empty() && kinds_faults == 0 {
         say!("lint: {} clean", ticket.key);
         return ExitCode::SUCCESS;
     }

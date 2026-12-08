@@ -1,0 +1,371 @@
+{
+  "schema_version": 1,
+  "key": "STP-61",
+  "title": "Kinds in the Test plan",
+  "base": "c2f2aa6aa5542a4a2e8863587a9f33ce122274c0",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-08T09:28:43Z",
+      "hash": "sha256:0287b3d4187609791d8b192d1d3e8ba54ec44c69d9d3383c579153eda3bdb6b5",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-08T09:28:43Z",
+      "hash": "sha256:500f1792ef304d51ed308fddb2e5482923a1d3d19b08e31cb2f2b825948ba405",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T09:28:43Z",
+      "hash": "sha256:e4841ca3ee9e067d7300bc31951979a2b7320735afada53ad849249f0b472d81",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:500f1792ef304d51ed308fddb2e5482923a1d3d19b08e31cb2f2b825948ba405"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T09:28:43Z",
+      "hash": "sha256:297e45fa5456880532b618a63ca0eb08dba3744e1c7ded44651eb546f4b99431",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:e4841ca3ee9e067d7300bc31951979a2b7320735afada53ad849249f0b472d81",
+        "spec": "sha256:500f1792ef304d51ed308fddb2e5482923a1d3d19b08e31cb2f2b825948ba405"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T09:28:43Z",
+      "hash": "sha256:e964c567ef9e833ff7686798a52d789ed6b2859c50726c3f6307434e3c77d7fc",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:e4841ca3ee9e067d7300bc31951979a2b7320735afada53ad849249f0b472d81",
+        "spec": "sha256:500f1792ef304d51ed308fddb2e5482923a1d3d19b08e31cb2f2b825948ba405"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-08T11:01:19Z",
+      "hash": "sha256:45d861e5e0c596f95009a5803106a926bc9bd8ba33a006ba8d99e1d89f8ad4fb",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-08T11:01:19Z",
+      "hash": "sha256:688c0cd39926482d5d218ad341ec6819f8fd4c0326182cf4e01cf3d53d3bb876",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T11:01:19Z",
+      "hash": "sha256:3e7aca656428d61213b14aa58828e62ecf583d31764dbaa668c9d7598944f174",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:688c0cd39926482d5d218ad341ec6819f8fd4c0326182cf4e01cf3d53d3bb876"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T11:01:19Z",
+      "hash": "sha256:297e45fa5456880532b618a63ca0eb08dba3744e1c7ded44651eb546f4b99431",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:3e7aca656428d61213b14aa58828e62ecf583d31764dbaa668c9d7598944f174",
+        "spec": "sha256:688c0cd39926482d5d218ad341ec6819f8fd4c0326182cf4e01cf3d53d3bb876"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T11:01:19Z",
+      "hash": "sha256:e964c567ef9e833ff7686798a52d789ed6b2859c50726c3f6307434e3c77d7fc",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:3e7aca656428d61213b14aa58828e62ecf583d31764dbaa668c9d7598944f174",
+        "spec": "sha256:688c0cd39926482d5d218ad341ec6819f8fd4c0326182cf4e01cf3d53d3bb876"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-08T13:09:11Z",
+      "hash": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T13:09:11Z",
+      "hash": "sha256:3e7aca656428d61213b14aa58828e62ecf583d31764dbaa668c9d7598944f174",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T13:09:11Z",
+      "hash": "sha256:dbd37b336615e4b676e4e49e79d308da858495a053d2a4a1babeab0c5f0e4f2f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:3e7aca656428d61213b14aa58828e62ecf583d31764dbaa668c9d7598944f174",
+        "spec": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T13:09:11Z",
+      "hash": "sha256:7a3f2ea15f31d212bb44a5cc9c15b9518b55ac03f00bc1d79e9da841a07f8fed",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:3e7aca656428d61213b14aa58828e62ecf583d31764dbaa668c9d7598944f174",
+        "spec": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T14:07:29Z",
+      "hash": "sha256:9e029e6c5b83df6dc78097cb3a28dde9728dcc95a7ba59f5aee41683a77e60da",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T14:07:29Z",
+      "hash": "sha256:dbd37b336615e4b676e4e49e79d308da858495a053d2a4a1babeab0c5f0e4f2f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e029e6c5b83df6dc78097cb3a28dde9728dcc95a7ba59f5aee41683a77e60da",
+        "spec": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T14:07:29Z",
+      "hash": "sha256:7a3f2ea15f31d212bb44a5cc9c15b9518b55ac03f00bc1d79e9da841a07f8fed",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e029e6c5b83df6dc78097cb3a28dde9728dcc95a7ba59f5aee41683a77e60da",
+        "spec": "sha256:a16e8ab49680070207496ed9a47270f121d4e13721def4ea7bb5904039d95bbe"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-08T15:07:17Z",
+      "hash": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T15:07:17Z",
+      "hash": "sha256:9e029e6c5b83df6dc78097cb3a28dde9728dcc95a7ba59f5aee41683a77e60da",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T15:07:17Z",
+      "hash": "sha256:71f5455319f9b7abd1014318cde9a4b6022b83b9cc59625eabc514efac0f30d7",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e029e6c5b83df6dc78097cb3a28dde9728dcc95a7ba59f5aee41683a77e60da",
+        "spec": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T15:07:17Z",
+      "hash": "sha256:35f2fccf593ff9b833342dd46bcd2d445f57f70a4838ed2f1f81a5f4ca68f168",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e029e6c5b83df6dc78097cb3a28dde9728dcc95a7ba59f5aee41683a77e60da",
+        "spec": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:27:23Z",
+      "hash": "sha256:9e4c842d5c92a4ab68e108625a5299cabf9655e0acb44a39699c1e2de55f2d67",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:27:23Z",
+      "hash": "sha256:71f5455319f9b7abd1014318cde9a4b6022b83b9cc59625eabc514efac0f30d7",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e4c842d5c92a4ab68e108625a5299cabf9655e0acb44a39699c1e2de55f2d67",
+        "spec": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:27:23Z",
+      "hash": "sha256:35f2fccf593ff9b833342dd46bcd2d445f57f70a4838ed2f1f81a5f4ca68f168",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e4c842d5c92a4ab68e108625a5299cabf9655e0acb44a39699c1e2de55f2d67",
+        "spec": "sha256:3f60fc7eda9170f0162312879d2ef4b979cd1832e13037bcfaf106601759ce87"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:53:47Z",
+      "hash": "sha256:bcc865298b39ee214c1cd51644a742bfdfae7dc8ec2434a275650af5bae10e2e",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 5, item 5.2d (ledger 2026-11-26 and 2026-11-28); ticket 5 of\n`.stapel/features/test-pyramid.md`, requirements R9 and R10.\n\n### Frame\n\n**Problem.** STP-57 gave a project a target pyramid and a guard in `stapel check`, but the guard sees a\nworse pyramid only after the code is built. A ticket's Test plan does not say which kind of test it adds,\nso neither the ticket lint nor the spec review can see before code that a ticket moves the pyramid away\nfrom its target.\n\n**Plan item:** 5.2d.\n\n**Risk tags:** `interface` (the `### Kinds` table of the Test plan, new lines of `stapel lint`, the spec\npack of `stapel review start`, the spec reviewer's instructions).\n\n**Non-goals.** Suites and CI runs (ticket 6); the proposed target and the review of a changed target\n(ticket 7); the target of this repository (ticket 8); kinds in this repository's own lint\n`ticket_drift.rs`; a check that a built test has the kind its ticket planned; time per kind; `--json`.\n\n**Promise (closed list).**\n\n1. Kinds table: a ticket names the kind of each planned test in a table `### Kinds` under `## Test plan`\n   with the header `| Level | Technique | Tests |`; a level and a technique are names of the active rule\n   file of `test-kinds` with the project's additions.\n2. Lint: when the project has `[pyramid.target]` and the ticket is open, `stapel lint KEY` fails (exit 1)\n   on a missing Kinds table, on a test named in a Test plan table and in no Kinds row, on a level or a\n   technique that the rule file does not know, on a Kinds row with no test, and on a test in two Kinds\n   rows. A project with no target and a closed ticket give the same result as before. A bad target exits\n   2 (STP-57); a bad baseline fails (exit 1); tests that cannot be counted (a missing grammar library of\n   the runner's language) give a warning, and the table checks still run. The count of the Kinds rule\n   stores no index cache.\n3. Departure: the pyramid after the ticket is the tests that `stapel pyramid` counts in the working\n   tree, plus each Kinds test that is not among them. When a level's distance from its target range after\n   the ticket is larger than its distance in the baseline `<guards dir>/pyramid.toml` (no tolerance), the\n   lint fails unless the ticket has a dated Decision line `- YYYY-MM-DD: Decision (pyramid, <level>): `\n   with a reason, outside a code block, for each such level. With no baseline the lint compares with the\n   counted tests.\n4. Spec pack: `stapel review start KEY --stage spec` writes a spec `pack.md` with the ticket path and a\n   pyramid section: the target, the shares and distances of the baseline and after the ticket, the\n   departing levels and the kinds of the planned tests; with no target, or tests that cannot be counted,\n   the section says so. It changes no file but its pack, needs no base commit and no clean tree; with\n   `--round`, and for a ticket that a code round refuses, it is refused. The skill names the Kinds table\n   and the command before the spec review, and `spec-reviewer.md` names the comparison.\n\nNot promised: a built test whose kind by the rules differs from the kind its Kinds row names; kinds of a\nclosed ticket; the time and the build cost of counting the tests (SR1-12, deferred; its index write\npart is AC-20, XR2-4).\n\n**Prior art.** STP-57 (target, baseline, distance), STP-55 and STP-59 (review packs), STP-58 (test names\nfrom the last cell of a row), STP-51 to STP-54 (kinds and rule files).\n\n**Size.** About 450 source and 800 test lines. Route: full, auto (risk tags).\n\n### Decisions\n\nTyped lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.\n\n- 2026-12-08: Decision (scope, the human): this ticket is ticket 5 of 5.2d, taken while STP-60 (5.3\n  ticket 3) is open; ticket 4 of 5.3 waits for the places block of STP-60.\n- 2026-12-08: Decision (kind form, the human, recommended): a table `### Kinds` with `| Level | Technique\n  | Tests |`, one row per kind; the Tests cell stays last for `ticket_drift.rs`. Rejected: a Kind column in\n  the Category table; a mark after each test name.\n- 2026-12-08: Decision (scope of the rule, the human, recommended): kinds are required only in a project\n  with `[pyramid.target]`, and only in open tickets. Rejected: in every open ticket; in closed tickets too.\n- 2026-12-08: Decision (departure, the human, recommended): any growth of a level's distance against the\n  baseline needs a Decision; the tolerance stays with the guard. Rejected: growth beyond the tolerance.\n- 2026-12-08: Decision (spec pack, the human, recommended): `stapel review start KEY --stage spec` writes\n  a spec pack file. Rejected: a block that `stapel pyramid --ticket KEY` prints into the prompt.\n- 2026-12-08: Assumption: the shares are taken over the tests with a level, as in STP-57; a planned test\n  counts once even when several tables name it.\n- 2026-12-08: Decision (SR1-1, agent): a Kinds name and a Test plan name are the same test only when they\n  are equal byte for byte; a ticket writes each test in one form. Rejected: matching the cargo forms of\n  one test, which the lint of this repository already keeps equal across tables.\n- 2026-12-08: Decision (SR1-2, SR1-3, agent): a planned test is already counted when the counted tests of\n  the working tree hold it under any of its name forms, as `stapel lint` forms them; no HEAD check, so a\n  written but uncommitted test counts once, and a junit project works when `stapel pyramid` can count it.\n- 2026-12-08: Decision (SR1-12, agent): the cost of counting the tests in the lint and the spec pack is\n  outside the promise and deferred to the Summary.",
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:53:47Z",
+      "hash": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms (the others are those of STP-57: pyramid, share, distance, target, baseline):\n\n- **Kinds table**: the first table under a heading `### Kinds` inside `## Test plan` whose header row is\n  `| Level | Technique | Tests |`; each row names one level, one technique and, in backticks, its tests.\n- **Planned test**: a test name in backticks with `::` in the `Test` or `Tests` column of a table inside\n  `## Test plan`, Kinds table included, read as `stapel lint` reads test columns; two names are one test\n  only when they are equal byte for byte.\n- **Counted tests**: the tests that `stapel pyramid` counts in the working tree; a planned test is among\n  them when one of its name forms, as `stapel lint` forms them, is the name of a counted test.\n- **Known names**: the levels and techniques of the rule file of the project's runner, with the project's\n  additions in `stapel.toml` (STP-54).\n- **Pyramid after the ticket**: the counted tests, plus one test of its Kinds level for each planned test\n  of the Kinds table that is not among the counted tests.\n- **Reference pyramid**: the baseline in the working tree; with no baseline file, or one whose counts sum\n  to 0, the counted tests.\n- **Departing level**: a level whose distance in the pyramid after the ticket is larger than its distance\n  in the reference pyramid, compared exactly as in STP-57 (a pyramid of 0 tests with a level has distance\n  0 at every level).\n- **Pyramid Decision**: a line of `ticket.md`, outside a fenced code block, that starts with\n  `- YYYY-MM-DD: Decision (pyramid, <level>): ` followed by text that is not only white space.\n- **Kinds rule**: the lint checks AC-1 to AC-3, AC-5, AC-7, AC-12 to AC-15, which run only when the\n  project has a target (read with the refusals of STP-57 AC-2) and the ticket is open. Their lines come\n  after the lines the lint printed before, in the order AC-3, AC-1, AC-2, AC-12, AC-13, AC-5, each kind of\n  line in the order of the ticket text.\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-3 | IF `## Test plan` has no Kinds table THEN `stapel lint` prints `<KEY>: the Test plan has no Kinds table`, runs no other Kinds check and exits 1. | `plan_kinds::kinds_table_missing` |\n| AC-1 | IF a planned test is in no row of the Kinds table THEN `stapel lint` prints `<KEY>: <test> has no kind in the Kinds table` and exits 1. | `plan_kinds::test_without_kind` |\n| AC-2 | IF a Kinds row names a level or a technique that is not a known name THEN `stapel lint` prints `<KEY>: Kinds row <level> <technique>: unknown level <level>`, then `<KEY>: Kinds row <level> <technique>: unknown technique <technique>`, each when its name is unknown, and exits 1. | `plan_kinds::unknown_kind` |\n| AC-12 | IF a Kinds row names no test THEN `stapel lint` prints `<KEY>: Kinds row <level> <technique> names no test` and exits 1. | `plan_kinds::row_without_test` |\n| AC-13 | IF one test is in two Kinds rows THEN `stapel lint` prints `<KEY>: <test> has two kinds` once and exits 1. | `plan_kinds::test_of_two_kinds` |\n| AC-4 | WHEN the project has no `[pyramid.target]`, or the ticket is closed THE `stapel lint` runs no Kinds rule, and its output and exit code are those of the same ticket without a Kinds table, also when `[pyramid] tolerance` is bad. | `plan_kinds::no_target_no_rule`, `plan_kinds::tolerance_without_target` |\n| AC-5 | IF a level is a departing level and the ticket has no pyramid Decision of that level THEN `stapel lint` prints `<KEY>: level <level> moves away from its target: distance <a> after the ticket, <b> before; add a dated Decision (pyramid, <level>) with its reason` (one decimal) and exits 1. | `plan_kinds::departure_needs_decision` |\n| AC-6 | WHEN each departing level has a pyramid Decision THE lint prints no line of AC-5; a Decision of a level that does not depart is no fault. | `plan_kinds::decision_allows_departure` |\n| AC-7 | IF the tests cannot be counted (a missing grammar library of the runner's language, cargo or junit) THEN `stapel lint` prints `warning: <KEY>: pyramid not counted: <reason>` on stderr, runs the table checks and no check of AC-5. | `plan_kinds::count_fault_warns` |\n| AC-14 | IF the baseline is bad (the cases of STP-57 AC-10) THEN `stapel lint` prints `<KEY>: bad baseline <path>: <reason>`, runs no check of AC-5 and exits 1. | `plan_kinds::bad_baseline_fails` |\n| AC-15 | IF the target is bad (the cases of STP-57 AC-2) and the ticket is open THEN `stapel lint` exits 2 with the refusal line of STP-57 AC-2 and prints nothing on stdout. | `plan_kinds::bad_target_refused` |\n| AC-8 | WHEN `stapel review start [KEY] --stage spec` runs on an open ticket THE command writes `.stapel/scratch/review/<KEY>-spec/pack.md` with the line `ticket: .stapel/tickets/<KEY>/ticket.md`, prints `pack: .stapel/scratch/review/<KEY>-spec/pack.md` and exits 0, also with uncommitted changes and no base commit; `ticket.md`, `findings.jsonl` and the other folders under `.stapel/scratch/review/` are unchanged byte for byte, and no `tree` folder is made; with a target, no file outside the spec folder is written, the index cache included. | `spec_pack::writes_spec_pack`, `spec_pack::target_pack_files` |\n| AC-9 | WHEN the project has a target and the tests are counted THE spec pack holds a section `## Pyramid` with one line `<level> <low>-<high> reference <r> distance <rd> after <a> distance <ad>` per level of the rule file in its order (shares and distances in points with one decimal), the line `departs: <level>, <level>` (or `departs: none`), and one line `planned <level> <technique>: <tests>` per Kinds row in table order. | `spec_pack::pyramid_lines` |\n| AC-16 | WHEN the project has no target THE section `## Pyramid` holds the one line `no target in stapel.toml`; WHEN the tests cannot be counted it holds `pyramid not counted: <reason>` and the `planned` lines; WHEN the baseline is bad the reason is `bad baseline <path>: <reason>`, and WHEN the target is bad it is the refusal of STP-57 AC-2. | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults`, `spec_pack::tolerance_without_target_pack` |\n| AC-10 | IF `--stage spec` comes with `--round` THEN `stapel review start` prints `stapel: --round is not used with --stage spec`, exits 2 and writes nothing; IF `--stage` has another value than `code` or `spec` THEN the argument parser refuses it with exit 2; `--stage code` or no `--stage` works as before and needs `--round`. | `spec_pack::round_with_spec_refused` |\n| AC-17 | IF the ticket is closed, legacy, or its Spec has no criteria THEN `stapel review start --stage spec` prints the same refusal line and exits with the same code as `--round 1` on that ticket in a clean tree with a base commit, and writes nothing. | `spec_pack::ticket_refusals` |\n| AC-11 | WHEN `stapel init` installs the process THE skill holds, in rule 3, the sentence `When the project has [pyramid.target], the Test plan has a table ### Kinds with the columns Level, Technique and Tests that names the kind of each planned test.` and, in rule 4, `Before the spec review, run stapel review start KEY --stage spec and give the reviewer the path of the pack.` | `spec_pack::skill_text` |\n| AC-18 | WHEN `stapel init` installs the agents THE `stapel-spec-reviewer` instructions hold the sentence `Read the ## Pyramid section of the spec pack: report each level on the departs: line that has no dated Decision (pyramid, <level>) line in the ticket, and each Kinds row whose level does not fit the test file that the Plan puts its tests in.` | `spec_pack::reviewer_text` |\n| AC-19 | WHEN `stapel review start [KEY] --round N` starts a code round THE folder `.stapel/scratch/review/<KEY>-spec/` is removed, with the old round copies; `--round merge` leaves it. | `spec_pack::code_round_removes_spec_pack` |\n| AC-20 | WHEN `stapel lint` counts the tests for the Kinds rule THE count stores no index cache; a lint run of an open ticket with a target and no base commit leaves `.stapel/index/` absent. | `plan_kinds::lint_count_stores_no_index` |\n| AC-21 | IF the project has `[pyramid.target]` and the rule file of its runner or the runner cannot be read THEN `stapel lint` of an open ticket exits 2 with the refusal line that `stapel check` prints for it and prints nothing on stdout. | `plan_kinds::bad_rules_refused` |\n| AC-22 | WHEN the project has no `[pyramid.target]` THE spec pack holds `no target in stapel.toml` also when the rule file or the runner cannot be read. | `spec_pack::bad_rules_without_target_pack` |\n| AC-23 | WHEN two levels depart THE lint prints one AC-5 line per level in the order of the rule file, and the spec pack holds `departs: <level>, <level>` in the same order. | `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack` |\n| AC-24 | WHEN the tests are counted with a grammar library (no `pyramid not counted` line) THE lint and the spec pack store no index cache. | `plan_kinds::counted_lint_stores_no_index`, `spec_pack::counted_pack_stores_no_index` |\n| AC-25 | IF a Kinds row has an empty level or technique cell THEN `stapel lint` prints `<KEY>: a Kinds row has an empty level` (or `an empty technique`) in place of the AC-2 line of that name, and exits 1. | `plan_kinds::empty_kind_cell` |\n| AC-26 | IF `.stapel/scratch/review/<KEY>-spec` is a symbolic link THEN `stapel review start --stage spec` prints `stapel: .stapel/scratch/review/<KEY>-spec is a symbolic link`, exits 2 and writes nothing. | `spec_pack::symlinked_spec_folder_refused` |\n| AC-27 | WHEN a code round starts THE `<KEY>-spec` folders of closed tickets are removed, as their round copies are. | `spec_pack::closed_ticket_spec_folders_removed` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:53:47Z",
+      "hash": "sha256:9e4c842d5c92a4ab68e108625a5299cabf9655e0acb44a39699c1e2de55f2d67",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:53:47Z",
+      "hash": "sha256:3f803976808bcf9adadf2cc2e4016f4764bb711ec0f420e7ef4b23bd061fdb01",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e4c842d5c92a4ab68e108625a5299cabf9655e0acb44a39699c1e2de55f2d67",
+        "spec": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T16:53:47Z",
+      "hash": "sha256:3432298f2185031fef45fbe36d1210bc3b4d9f3c5eb0060bdd20440f74e22a3c",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:9e4c842d5c92a4ab68e108625a5299cabf9655e0acb44a39699c1e2de55f2d67",
+        "spec": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-08T19:39:30Z",
+      "hash": "sha256:be70a3ad45ff4088296650b697696b9acf0f237463a74ff2829e62c0b5944734",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513"
+      },
+      "text": "### Facts\n\n- F-1: `crates/stapel-cli/src/lint.rs` `run` resolves one ticket, reads test names from the `Test` and\n  `Tests` columns of every headed table (`table_names`) and from the Plan, and exits 0, 1 or 2.\n- F-2: `crates/stapel-cli/src/pyramid.rs` has `read_target`, `has_target`, `distance_of`, `level_for` and\n  `read_baseline`; `run` and `guard` count the levels inline from `index::compiled_tests` or\n  `index::junit_tests`.\n- F-3: `crates/stapel-cli/src/review.rs` `start` takes `--round N|merge`, copies the tree and writes\n  `pack.md` under `.stapel/scratch/review/<KEY>-r<N>/`; it refuses uncommitted changes.\n- F-4: `crates/stapel-cli/assets/agents/spec-reviewer.md` reads the ticket and the coverage taxonomy; it\n  has no pack.\n\n### Shape\n\n- `crates/stapel-cli/src/pyramid.rs`: `counted_tests(top, junit)` and `counts_of(kinds, tests)` shared by\n  `guard` and the new code; `known_names(top)`; `target_or_refusal(top)`; `pub(crate)` on `distance_of`,\n  `read_baseline`, `shown_distance`, `level_for` and `runner_of`.\n- `crates/stapel-cli/src/plan_kinds.rs` (new): the Kinds table parse, the planned tests, the pyramid after\n  the ticket, the departing levels and the Decision lines; used by `lint::run` and the spec pack.\n- `crates/stapel-cli/src/lint.rs`: the Kinds rule after the existing checks.\n- `crates/stapel-cli/src/review.rs`, `main.rs`: `--stage`, the spec pack.\n- `crates/stapel-cli/assets/skill.md`, `assets/agents/spec-reviewer.md`: the text of AC-11; `stapel init`\n  installs it here.\n\n### Decisions (before the build)\n\n- 2026-12-08, agent (SR1-7): `lint::run` reads the target with `read_target`, not `has_target`, so a bad\n  target is refused (AC-15) and not read as no target; for a closed ticket it does not read the target.\n- 2026-12-08, agent (SR1-10): the spec pack is a branch of `review::start` before the dirty-tree check,\n  the base checks, `remove_old_copies`, `copy_head` and `review_block::write`; it writes only its own\n  `pack.md`.\n- 2026-12-08, agent (SR1-2): a planned test is among the counted tests when `forms_of` of a counted test\n  holds its name; the HEAD `exists` check is not used.\n\n### Decisions (as built)\n\n- 2026-12-08, agent: `plan_kinds.rs` holds `kinds_table`, `planned_tests`, `same_test` (byte equality),\n  `moves(top, text)` with `MovesFault::Count` and `MovesFault::Baseline`, `departures` and\n  `has_decision(text, level)` (fences of three backticks or tildes); the lint and the spec pack both take\n  their numbers from `moves` and `departures`, so they cannot differ.\n- 2026-12-08, agent (step 2): the first GREEN matched names by a `::` suffix, against SR1-1; the step was\n  rebuilt as one RED and one GREEN with byte equality.\n- 2026-12-08, agent (step 6): the planned `counts(top, kinds)` became `counted_tests` and `counts_of`,\n  because `moves` needs the counted tests as well as their counts.\n- 2026-12-08, agent (step 8): `moves` reads the baseline before it counts, so a bad baseline fails even\n  when the count fails; a baseline that is a folder or a symbolic link is bad, as in STP-57.\n- 2026-12-08, agent (step 8, spec change AC-7): a junit project with no report is counted from its test\n  files and gives no warning; AC-7 now names a missing grammar library of the runner's language, and the\n  junit case of its test is a missing TypeScript grammar library.\n- 2026-12-08, agent (step 10): `--stage` is a value enum `code` or `spec`; clap requires `--round` unless\n  `--stage spec`; `start_spec` runs before the dirty-tree check and refuses closed, legacy and unreadable\n  tickets with the lines of a code round.\n- 2026-12-08, agent (step 11): the step 10 RED was rebuilt to give `writes_spec_pack` a Spec with one\n  criterion, because AC-17 refuses a Spec with none.\n- 2026-12-08, agent (step 12): `review::pyramid_section(top, text)`; the `planned` line joins the names\n  with `, ` without backticks; a bad baseline shows `pyramid not counted: bad baseline <path>: <reason>`\n  and the planned lines, a case no test checks.\n- 2026-12-08, agent (step 5): `no_target_no_rule` passed before any code and is one coverage commit.\n- 2026-12-08, agent (step 14, XR1-1): `target_or_refusal` returns no target before `read_target` when\n  `[pyramid.target]` is absent; `stapel check` and `stapel pyramid` still refuse a bad tolerance alone.\n- 2026-12-08, agent (step 15, CR1-1, DR-1): one coverage commit; a first build refused a bad target in\n  the spec pack with exit 2, against AC-16, and was reset before the coverage commit.\n- 2026-12-08, agent (step 16, XR1-2): `index::build_with(top, incremental, store)`; `compiled_tests`,\n  `junit_tests`, `counted_tests` and `moves` take `store`; only the spec pack passes `false`.\n- 2026-12-08, agent (step 17, CR1-4): `remove_old_copies` also removes `<KEY>-spec`; `--round merge` does\n  not call it.\n- 2026-12-08, agent (step 18, XR2-1): `plan_kinds::moves` calls `target_or_refusal` first and returns no\n  target when it says so, so the lint and the spec pack agree on a bad tolerance with no target.\n- 2026-12-08, agent (step 19, XR2-4): the Kinds rule of `lint::run` calls `moves` with `store` false; the\n  radius warnings of STP-59 still build and store the index on their own.\n- 2026-12-08, agent (step 20): `target_or_refusal` returns no target before it reads the runner or the rule\n  file; with a target it refuses their errors with `?`. `runner_of` takes any runner name and treats a\n  name other than `junit` as cargo, so \"the runner cannot be read\" is tested as `runner = \"junit\"` with no\n  junit rule file.\n- 2026-12-08, agent (steps 21, 22): coverage commits; the tests passed before any code.\n- 2026-12-08, agent (step 23): the empty-cell lines replace the AC-2 line of that cell; `--round` with\n  `--stage code` is required by the argument parser only.\n- 2026-12-08, agent (step 24): `start_spec` refuses a symbolic link `<KEY>-spec` before it creates any\n  folder; `remove_old_copies` removes `<X>-spec` of the reviewed ticket and of closed tickets.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-08T19:39:30Z",
+      "hash": "sha256:3f803976808bcf9adadf2cc2e4016f4764bb711ec0f420e7ef4b23bd061fdb01",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:be70a3ad45ff4088296650b697696b9acf0f237463a74ff2829e62c0b5944734",
+        "spec": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `plan_kinds::test_without_kind` |\n| AC-2 | `plan_kinds::unknown_kind` |\n| AC-3 | `plan_kinds::kinds_table_missing` |\n| AC-4 | `plan_kinds::no_target_no_rule`, `plan_kinds::tolerance_without_target` |\n| AC-5 | `plan_kinds::departure_needs_decision` |\n| AC-6 | `plan_kinds::decision_allows_departure` |\n| AC-7 | `plan_kinds::count_fault_warns` |\n| AC-8 | `spec_pack::writes_spec_pack`, `spec_pack::target_pack_files` |\n| AC-9 | `spec_pack::pyramid_lines` |\n| AC-10 | `spec_pack::round_with_spec_refused` |\n| AC-11 | `spec_pack::skill_text` |\n| AC-12 | `plan_kinds::row_without_test` |\n| AC-13 | `plan_kinds::test_of_two_kinds` |\n| AC-14 | `plan_kinds::bad_baseline_fails` |\n| AC-15 | `plan_kinds::bad_target_refused` |\n| AC-16 | `spec_pack::pyramid_unknown`, `spec_pack::pyramid_faults`, `spec_pack::tolerance_without_target_pack` |\n| AC-17 | `spec_pack::ticket_refusals` |\n| AC-18 | `spec_pack::reviewer_text` |\n| AC-19 | `spec_pack::code_round_removes_spec_pack` |\n| AC-20 | `plan_kinds::lint_count_stores_no_index` |\n| AC-21 | `plan_kinds::bad_rules_refused` |\n| AC-22 | `spec_pack::bad_rules_without_target_pack` |\n| AC-23 | `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack` |\n| AC-24 | `plan_kinds::counted_lint_stores_no_index`, `spec_pack::counted_pack_stores_no_index` |\n| AC-25 | `plan_kinds::empty_kind_cell` |\n| AC-26 | `spec_pack::symlinked_spec_folder_refused` |\n| AC-27 | `spec_pack::closed_ticket_spec_folders_removed` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-08T19:39:30Z",
+      "hash": "sha256:3432298f2185031fef45fbe36d1210bc3b4d9f3c5eb0060bdd20440f74e22a3c",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:be70a3ad45ff4088296650b697696b9acf0f237463a74ff2829e62c0b5944734",
+        "spec": "sha256:3959226b62654c957410845223bc97e75d2bd3730faa59a59f061d58d65cf513"
+      },
+      "text": "Route: full (tag `interface`), auto.\n\n1. Missing table (AC-3; test `plan_kinds::kinds_table_missing`): the RED adds the test file and the test;\n   the GREEN adds `plan_kinds.rs` with the Kinds table parse, and the Kinds rule in `lint::run` when the\n   target is set and the ticket is open.\n2. No kind (AC-1; test `plan_kinds::test_without_kind`): the RED adds the test; the GREEN reads the\n   planned tests and reports those in no Kinds row.\n3. Unknown kind (AC-2; test `plan_kinds::unknown_kind`): the RED adds the test; the GREEN checks the\n   Kinds names against the known names.\n4. Row faults (AC-12, AC-13; tests `plan_kinds::row_without_test`, `plan_kinds::test_of_two_kinds`): the\n   RED adds the two tests; the GREEN reports a row with no test and a test of two rows.\n5. Rule off (AC-4; test `plan_kinds::no_target_no_rule`): one coverage commit when the test passes\n   before any code, else a RED and a GREEN that keep the rule off.\n6. Departure (AC-5; test `plan_kinds::departure_needs_decision`): the RED adds the test; the GREEN factors\n   `counts` out of `pyramid.rs`, builds the pyramid after the ticket and the reference pyramid, and\n   reports each departing level.\n7. Decision (AC-6; test `plan_kinds::decision_allows_departure`): the RED adds the test; the GREEN reads\n   the pyramid Decision lines outside code blocks.\n8. Count and baseline faults (AC-7, AC-14; tests `plan_kinds::count_fault_warns`,\n   `plan_kinds::bad_baseline_fails`): the RED adds the two tests; the GREEN warns on a count that failed\n   and fails a bad baseline.\n9. Bad target (AC-15; test `plan_kinds::bad_target_refused`): the RED adds the test; the GREEN refuses a\n   bad target with exit 2.\n10. Spec pack (AC-8, AC-10; tests `spec_pack::writes_spec_pack`, `spec_pack::round_with_spec_refused`):\n    the RED adds the test file and the two tests; the GREEN adds `--stage` and writes the spec pack with\n    the ticket path.\n11. Ticket refusals (AC-17; test `spec_pack::ticket_refusals`): one coverage commit when the test passes\n    before any code, else a RED and a GREEN.\n12. Pyramid section (AC-9, AC-16; tests `spec_pack::pyramid_lines`, `spec_pack::pyramid_unknown`): the RED\n    adds the two tests; the GREEN writes the `## Pyramid` section.\n13. Process text (AC-11, AC-18; tests `spec_pack::skill_text`, `spec_pack::reviewer_text`): the RED adds\n    the two tests; the GREEN changes `skill.md` and `agents/spec-reviewer.md` in the assets and runs\n    `stapel init` in this repository.\n14. Fix (XR1-1; AC-4; test `plan_kinds::tolerance_without_target`): the RED adds the test; the GREEN makes\n    the lint read the target only when `[pyramid.target]` exists, so a bad tolerance alone changes nothing.\n15. Fix (CR1-1, DR-1; AC-16; test `spec_pack::pyramid_faults`): one coverage commit when the test passes\n    before any code (the pack already prints these lines), else a RED and a GREEN.\n16. Fix (XR1-2; AC-8; test `spec_pack::target_pack_files`): the RED adds the test; the GREEN counts the\n    tests of the spec pack without storing the index cache.\n17. Fix (CR1-4; AC-19; test `spec_pack::code_round_removes_spec_pack`): the RED adds the test; the GREEN\n    removes `.stapel/scratch/review/<KEY>-spec/` when a code round starts, with the old round copies.\n18. Fix (XR2-1; AC-16; test `spec_pack::tolerance_without_target_pack`): the RED adds the test; the GREEN\n    makes `plan_kinds::moves` decide \"no target\" with `target_or_refusal`, as the lint does, so a bad\n    tolerance with no target gives `no target in stapel.toml`.\n19. Fix (XR2-4; AC-20; test `plan_kinds::lint_count_stores_no_index`): the RED adds the test; the GREEN\n    makes the Kinds rule of `lint::run` count with `store` false.\n20. Fix (XR1-3, XR2-2, CR3-1, XR3-1; AC-21, AC-22; tests `plan_kinds::bad_rules_refused`,\n    `spec_pack::bad_rules_without_target_pack`): the RED adds the two tests; the GREEN makes\n    `target_or_refusal` decide \"no target\" first and refuse an unreadable rule file or runner when a\n    target exists, and makes `moves` call it before `runner_of` and `load`.\n21. Coverage (XR1-4; AC-23; tests `plan_kinds::two_departing_levels`, `spec_pack::two_departing_levels_pack`):\n    one coverage commit when both pass before any code, else a RED and a GREEN.\n22. Coverage (XR3-2, CR2-3; AC-24; tests `plan_kinds::counted_lint_stores_no_index`,\n    `spec_pack::counted_pack_stores_no_index`): one coverage commit when both pass before any code, else a\n    RED and a GREEN.\n23. Fix (XR1-7; AC-25; test `plan_kinds::empty_kind_cell`): the RED adds the test; the GREEN prints the\n    empty-cell lines, removes the unreachable `--round is needed with --stage code` branch, and rewraps\n    rule 3 of `assets/skill.md` (then `stapel init` here).\n24. Fix (XR2-3; AC-26, AC-27; tests `spec_pack::symlinked_spec_folder_refused`,\n    `spec_pack::closed_ticket_spec_folders_removed`): the RED adds the two tests; the GREEN refuses a\n    symbolic link spec folder and removes the spec folders of closed tickets in `remove_old_copies`.",
+      "via": "grant"
+    }
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-08T20:34:49Z",
+    "reason": "Kinds tables are checked by the lint against the rule file and the pyramid target, the spec pack shows the pyramid after the ticket, all 24 steps pass the check, and round 4 left no HIGH or MEDIUM finding."
+  }
+}

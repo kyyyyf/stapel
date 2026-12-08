@@ -16,6 +16,121 @@ use stapel_core::worktree::dirty_paths;
 use std::path::Path;
 use std::process::Command;
 
+/// The stage of `review start`: a code review round or the pack of the spec review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Stage {
+    Code,
+    Spec,
+}
+
+/// The section `## Pyramid` of the spec pack (STP-61): the numbers come from `plan_kinds::moves` and
+/// `departures`, as the lint has them.
+fn pyramid_section(top: &Path, text: &str) -> String {
+    use crate::plan_kinds::{self, MovesFault};
+    use crate::pyramid::{distance_of, shown_distance};
+    let planned: Vec<String> = plan_kinds::kinds_table(text)
+        .unwrap_or_default()
+        .iter()
+        .map(|row| {
+            format!("planned {} {}: {}", row.level, row.technique, row.tests.join(", "))
+                .trim_end()
+                .to_string()
+        })
+        .collect();
+    let mut lines: Vec<String> = Vec::new();
+    match plan_kinds::moves(top, text, false) {
+        Ok(None) => return "## Pyramid\n\nno target in stapel.toml\n".to_string(),
+        Err(MovesFault::Count(reason)) => {
+            lines.push(format!("pyramid not counted: {reason}"));
+            lines.extend(planned);
+        }
+        Err(MovesFault::Baseline { path, reason }) => {
+            lines.push(format!("pyramid not counted: bad baseline {path}: {reason}"));
+            lines.extend(planned);
+        }
+        Ok(Some(moves)) => {
+            let sum_after: i128 = moves.after.iter().sum();
+            let sum_ref: i128 = moves.reference.iter().sum();
+            let share = |count: i128, sum: i128| {
+                shown_distance(if sum == 0 { (0, 1) } else { (100 * count, sum) })
+            };
+            for (at, (level, low, high)) in moves.ranges.iter().enumerate() {
+                let (after, reference) = (moves.after[at], moves.reference[at]);
+                lines.push(format!(
+                    "{level} {low}-{high} reference {} distance {} after {} distance {}",
+                    share(reference, sum_ref),
+                    shown_distance(distance_of(reference, sum_ref, *low, *high)),
+                    share(after, sum_after),
+                    shown_distance(distance_of(after, sum_after, *low, *high)),
+                ));
+            }
+            let departs: Vec<String> = plan_kinds::departures(&moves)
+                .into_iter()
+                .map(|d| d.level)
+                .collect();
+            lines.push(if departs.is_empty() {
+                "departs: none".to_string()
+            } else {
+                format!("departs: {}", departs.join(", "))
+            });
+            lines.extend(planned);
+        }
+    }
+    format!("## Pyramid\n\n{}\n", lines.join("\n"))
+}
+
+/// `review start --stage spec` (STP-61): writes only `.stapel/scratch/review/<KEY>-spec/pack.md`; it
+/// needs no base commit and no clean tree.
+fn start_spec(key: Option<&str>) -> Result<(), Fail> {
+    let (root, _config) = repo::open().map_err(Fail::failed)?;
+    let ticket = resolve(&root, key).map_err(Fail::refused)?;
+    match &ticket.status {
+        Status::Open(_) => {}
+        Status::Closed(_) => {
+            return Err(Fail::refused(format!(
+                "ticket {} is closed; it has no review round",
+                ticket.key
+            )));
+        }
+        Status::Legacy(_) => {
+            return Err(Fail::failed(format!(
+                "ticket {} is in the STP-1 format; it has no review pack",
+                ticket.key
+            )));
+        }
+        Status::Unreadable(reason) => return Err(Fail::failed(reason.clone())),
+    }
+    let ticket_text =
+        stapel_core::ticket::read(&ticket.dir.join("ticket.md")).map_err(Fail::failed)?;
+    let ticket_sections = stapel_core::ticket::parse(&ticket_text);
+    let has_criteria = match stapel_core::ticket::find(&ticket_sections, "Spec") {
+        stapel_core::ticket::Lookup::Found(spec) => !stapel_core::review::criteria(spec).is_empty(),
+        _ => false,
+    };
+    if !has_criteria {
+        return Err(Fail::refused(format!(
+            "the Spec of {} has no criteria; a review pack needs them",
+            ticket.key
+        )));
+    }
+    let rel = format!(".stapel/scratch/review/{}-spec", ticket.key);
+    let folder = root.join(&rel);
+    if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Fail::refused(format!("{rel} is a symbolic link")));
+    }
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
+    let pack = format!(
+        "ticket: .stapel/tickets/{}/ticket.md\n\n{}",
+        ticket.key,
+        pyramid_section(&root, &ticket_text)
+    );
+    std::fs::write(folder.join("pack.md"), pack)
+        .map_err(|e| Fail::failed(format!("cannot write {rel}/pack.md: {e}")))?;
+    say!("pack: {rel}/pack.md");
+    Ok(())
+}
+
 /// The round of `review start`: a number or the review of the merge of the base branch.
 #[derive(Clone, Copy, Debug)]
 pub enum Round {
@@ -39,7 +154,14 @@ impl std::str::FromStr for Round {
     }
 }
 
-pub fn start(key: Option<&str>, round: Round) -> Result<(), Fail> {
+pub fn start(key: Option<&str>, stage: Stage, round: Option<Round>) -> Result<(), Fail> {
+    if stage == Stage::Spec && round.is_some() {
+        return Err(Fail::refused("--round is not used with --stage spec"));
+    }
+    if stage == Stage::Spec {
+        return start_spec(key);
+    }
+    let round = round.unwrap_or(Round::Invalid);
     let number = match round {
         Round::Number(n) => Some(n),
         _ => None,
@@ -462,7 +584,8 @@ fn write_merge_pack(
 }
 
 /// Removes the folders `<KEY>-r<n>` directly under `.stapel/scratch/review/` of this ticket with
-/// another round and of closed tickets. A symlink is removed itself, never followed.
+/// another round, the folder `<KEY>-spec` of this ticket, and the round and spec folders of closed
+/// tickets. A symlink is removed itself, never followed.
 fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let review = root.join(".stapel/scratch/review");
     let Ok(entries) = std::fs::read_dir(&review) else {
@@ -471,6 +594,24 @@ fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let tickets = stapel_core::tickets::list(root);
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
+        // The spec pack of this ticket and of a closed ticket goes with the old round copies.
+        let spec_owner = name.strip_suffix("-spec");
+        if spec_owner.is_some_and(|owner| {
+            owner == key
+                || tickets
+                    .iter()
+                    .any(|t| t.key == owner && matches!(t.status, Status::Closed(_)))
+        }) {
+            let path = entry.path();
+            let is_dir = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir());
+            let removed = if is_dir {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            removed.map_err(|e| Fail::failed(format!("{}: {e}", path.display())))?;
+            continue;
+        }
         let Some((owner, n)) = name.rsplit_once("-r") else {
             continue;
         };
