@@ -702,9 +702,52 @@ pub fn frame_of(description: &str) -> String {
     let mut kept: Vec<&str> = Vec::new();
     let mut skipping = false;
     let mut paragraph_start = true;
-    for line in lines {
-        if is_heading(line) {
-            break;
+    let frame: Vec<&str> = lines.take_while(|l| !is_heading(l)).collect();
+    // A block is whole unindented markers, the begin first and an end after it; other marker lines stay.
+    // A marker line inside a code fence is no marker.
+    let mut open: Option<(u8, usize)> = None;
+    let fenced: Vec<bool> = frame
+        .iter()
+        .map(|line| {
+            let rest = line.trim_start_matches(' ');
+            let ch = rest.bytes().next().unwrap_or(0);
+            let run = rest.bytes().take_while(|b| *b == ch).count();
+            let marks = line.len() - rest.len() <= 3 && (ch == b'`' || ch == b'~') && run >= 3;
+            match open {
+                None if marks && !(ch == b'`' && rest[run..].contains('`')) => {
+                    open = Some((ch, run));
+                    true
+                }
+                None => false,
+                Some((c, n)) => {
+                    if marks && ch == c && run >= n && rest[run..].trim().is_empty() {
+                        open = None;
+                    }
+                    true
+                }
+            }
+        })
+        .collect();
+    let mut hidden = vec![false; frame.len()];
+    let mut i = 0;
+    while i < frame.len() {
+        if frame[i] == "<!-- stapel:places:begin -->" && !fenced[i] {
+            if let Some(j) = (i + 1..frame.len())
+                .find(|&k| frame[k] == "<!-- stapel:places:end -->" && !fenced[k])
+                .map(|k| k - i - 1)
+            {
+                for h in &mut hidden[i..=i + 1 + j] {
+                    *h = true;
+                }
+                i += j + 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    for (line, hide) in frame.into_iter().zip(hidden) {
+        if hide {
+            continue;
         }
         if line.trim().is_empty() {
             paragraph_start = true;

@@ -438,6 +438,11 @@ pub fn run(key: Option<&str>) -> ExitCode {
         .map(|t| t.to_string())
         .collect();
 
+    if !closed && commits.is_empty() {
+        if let Some(message) = crate::places::lint_warning(&root, config.radius_lines(), &text) {
+            warn!("{message}");
+        }
+    }
     for name in &missing {
         say!("{} names {name}, which does not exist", ticket.key);
     }
