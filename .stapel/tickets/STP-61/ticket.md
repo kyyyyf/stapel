@@ -298,6 +298,15 @@ AC-26, AC-27).
   target when it says so, so the lint and the spec pack agree on a bad tolerance with no target.
 - 2026-12-08, agent (step 19, XR2-4): the Kinds rule of `lint::run` calls `moves` with `store` false; the
   radius warnings of STP-59 still build and store the index on their own.
+- 2026-12-08, agent (step 20): `target_or_refusal` returns no target before it reads the runner or the rule
+  file; with a target it refuses their errors with `?`. `runner_of` takes any runner name and treats a
+  name other than `junit` as cargo, so "the runner cannot be read" is tested as `runner = "junit"` with no
+  junit rule file.
+- 2026-12-08, agent (steps 21, 22): coverage commits; the tests passed before any code.
+- 2026-12-08, agent (step 23): the empty-cell lines replace the AC-2 line of that cell; `--round` with
+  `--stage code` is required by the argument parser only.
+- 2026-12-08, agent (step 24): `start_spec` refuses a symbolic link `<KEY>-spec` before it creates any
+  folder; `remove_old_copies` removes `<X>-spec` of the reviewed ticket and of closed tickets.
 
 ## Proof
 
@@ -415,7 +424,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 9feb118 | 2026-12-08T15:28:54Z | cached 15, pass 2 |
+| head | pass | 5ad581a | 2026-12-08T17:55:04Z | cached 17, pass 3 |
 <!-- stapel:review:end -->
 
 ## Summary
