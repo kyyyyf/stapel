@@ -16,6 +16,45 @@ use stapel_core::worktree::dirty_paths;
 use std::path::Path;
 use std::process::Command;
 
+/// The stage of `review start`: a code review round or the pack of the spec review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Stage {
+    Code,
+    Spec,
+}
+
+/// `review start --stage spec` (STP-61): writes only `.stapel/scratch/review/<KEY>-spec/pack.md`; it
+/// needs no base commit and no clean tree.
+fn start_spec(key: Option<&str>) -> Result<(), Fail> {
+    let (root, _config) = repo::open().map_err(Fail::failed)?;
+    let ticket = resolve(&root, key).map_err(Fail::refused)?;
+    match &ticket.status {
+        Status::Open(_) => {}
+        Status::Closed(_) => {
+            return Err(Fail::refused(format!(
+                "ticket {} is closed; it has no review round",
+                ticket.key
+            )));
+        }
+        Status::Legacy(_) => {
+            return Err(Fail::failed(format!(
+                "ticket {} is in the STP-1 format; it has no review pack",
+                ticket.key
+            )));
+        }
+        Status::Unreadable(reason) => return Err(Fail::failed(reason.clone())),
+    }
+    let rel = format!(".stapel/scratch/review/{}-spec", ticket.key);
+    let folder = root.join(&rel);
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
+    let pack = format!("ticket: .stapel/tickets/{}/ticket.md\n", ticket.key);
+    std::fs::write(folder.join("pack.md"), pack)
+        .map_err(|e| Fail::failed(format!("cannot write {rel}/pack.md: {e}")))?;
+    say!("pack: {rel}/pack.md");
+    Ok(())
+}
+
 /// The round of `review start`: a number or the review of the merge of the base branch.
 #[derive(Clone, Copy, Debug)]
 pub enum Round {
@@ -39,7 +78,17 @@ impl std::str::FromStr for Round {
     }
 }
 
-pub fn start(key: Option<&str>, round: Round) -> Result<(), Fail> {
+pub fn start(key: Option<&str>, stage: Stage, round: Option<Round>) -> Result<(), Fail> {
+    if stage == Stage::Spec && round.is_some() {
+        return Err(Fail::refused("--round is not used with --stage spec"));
+    }
+    if stage == Stage::Code && round.is_none() {
+        return Err(Fail::refused("--round is needed with --stage code"));
+    }
+    if stage == Stage::Spec {
+        return start_spec(key);
+    }
+    let round = round.unwrap_or(Round::Invalid);
     let number = match round {
         Round::Number(n) => Some(n),
         _ => None,

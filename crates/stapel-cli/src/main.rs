@@ -343,11 +343,19 @@ enum FindingsAction {
 
 #[derive(Subcommand)]
 enum ReviewAction {
-    /// Prepare one code review round of a ticket.
+    /// Prepare one code review round of a ticket, or the pack of its spec review.
     Start {
-        /// The round: a whole number of 1 or more, or `merge`.
-        #[arg(long, allow_hyphen_values = true)]
-        round: review::Round,
+        /// The round: a whole number of 1 or more, or `merge`; needed with `--stage code`.
+        #[arg(
+            long,
+            allow_hyphen_values = true,
+            required_unless_present = "stage",
+            required_if_eq("stage", "code")
+        )]
+        round: Option<review::Round>,
+        /// `code` (the default) or `spec`.
+        #[arg(long, value_enum)]
+        stage: Option<review::Stage>,
         /// The ticket key; without it the ticket of the current branch.
         key: Option<String>,
     },
@@ -497,8 +505,12 @@ fn main() -> ExitCode {
         Command::Findings(FindingsAction::Triage { file, key }) => {
             return fail::finish(findings::triage(&file, key.as_deref()));
         }
-        Command::Review(ReviewAction::Start { key, round }) => {
-            return fail::finish(review::start(key.as_deref(), round));
+        Command::Review(ReviewAction::Start { key, round, stage }) => {
+            return fail::finish(review::start(
+                key.as_deref(),
+                stage.unwrap_or(review::Stage::Code),
+                round,
+            ));
         }
         Command::Ledger(LedgerAction::Add {
             kind,
