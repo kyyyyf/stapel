@@ -162,6 +162,10 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
     let junit = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))? == "junit";
     let kinds = crate::test_kinds::load(top, if junit { "junit" } else { "cargo" })
         .map_err(|e| MovesFault::Count(e.message))?;
+    // "No target" is decided as the lint does: a bad tolerance alone changes nothing.
+    if !pyramid::target_or_refusal(top).map_err(|e| MovesFault::Count(e.message))? {
+        return Ok(None);
+    }
     let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| MovesFault::Count(e.message))?
     else {
         return Ok(None);
