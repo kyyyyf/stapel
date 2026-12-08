@@ -988,3 +988,85 @@ fn crlf_ticket() {
     assert!(!stderr.contains(STALE), "{stderr}");
     assert!(!stderr.contains(UNREADABLE), "{stderr}");
 }
+
+#[test]
+fn fenced_markers() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let fence = format!("```\n{BEGIN}\n- place: src/old.rs\n{END}\n```");
+    let whole = |text: &str, marker: &str| text.lines().filter(|l| *l == marker).count();
+    let lint = |fx: &Fixture| -> String {
+        let out = stapel(&fx.wt)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &fx.home)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let brief = |fx: &Fixture| -> String {
+        let out = stapel(&fx.wt)
+            .args(["brief", "ABC-1", "1"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    };
+    let places = |fx: &Fixture| {
+        stapel(&fx.wt)
+            .args(["places", "ABC-1", "src/b.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0);
+    };
+    let quiet = |name: &str, stderr: &str| {
+        assert!(!stderr.contains(STALE), "{name}: {stderr}");
+        assert!(!stderr.contains(UNREADABLE), "{name}: {stderr}");
+    };
+
+    // A fenced pair in the Spec, outside the Frame.
+    let fx = Fixture::new(false);
+    set_section(&fx.wt, "ABC-1", "Plan", "Route: full, auto.\n\n1. One. Names AC-1.");
+    set_section(&fx.wt, "ABC-1", "Spec", &format!("{SPEC}\n\n{fence}"));
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: fenced pair"]);
+    places(&fx);
+    let ticket = fx.ticket();
+    assert_eq!(whole(&ticket, BEGIN), 2, "{ticket}");
+    assert!(ticket.contains("- place: src/b.rs"), "{ticket}");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places"]);
+    quiet("fenced pair in the Spec", &lint(&fx));
+    places(&fx);
+    assert_eq!(fx.ticket(), ticket);
+
+    // A fenced pair in the Frame, above the real block.
+    let fx = Fixture::new(false);
+    set_section(&fx.wt, "ABC-1", "Plan", "Route: full, auto.\n\n1. One. Names AC-1.");
+    let description = format!(
+        "### Frame\n\n**Problem.** The thing.\n\n{fence}\n\n**Promise.** One item.\n\n### Decisions\n\n- after the Frame."
+    );
+    set_section(&fx.wt, "ABC-1", "Description", &description);
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: fenced pair"]);
+    places(&fx);
+    let ticket = fx.ticket();
+    assert_eq!(whole(&ticket, BEGIN), 2, "{ticket}");
+    assert!(ticket.contains(&fence), "{ticket}");
+    assert!(ticket.contains("- place: src/b.rs"), "{ticket}");
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places"]);
+    quiet("fenced pair in the Frame", &lint(&fx));
+    places(&fx);
+    assert_eq!(fx.ticket(), ticket);
+    let shown = brief(&fx);
+    for line in fence.lines() {
+        assert!(shown.lines().any(|l| l == line), "missing {line:?}\n{shown}");
+    }
+    assert!(!shown.contains("- place: src/b.rs"), "{shown}");
+}
