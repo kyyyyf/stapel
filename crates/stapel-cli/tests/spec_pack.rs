@@ -533,6 +533,67 @@ fn skill_text() {
     );
 }
 
+// AC-19: a code round removes the spec pack folder; a merge round leaves it.
+#[test]
+fn code_round_removes_spec_pack() {
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.email=none", "-c", "user.name=test-user"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Spec", SPEC);
+    // A project ignores its scratch folder, so the packs leave the tree clean.
+    put(dir, ".gitignore", "/.stapel/scratch/\n");
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "initial"]);
+    let base = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let mut state = common::state_json(dir, "ABC-1");
+    state["base"] = serde_json::json!(base);
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/state.json"),
+        serde_json::to_string_pretty(&state).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("code.txt"), "one\n").unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: code"]);
+
+    let spec = dir.join(".stapel/scratch/review/ABC-1-spec");
+    let spec_pack = || {
+        let out = stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "spec"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(spec.join("pack.md").is_file());
+    };
+
+    // A merge round, run or refused, leaves the spec folder.
+    spec_pack();
+    stapel(dir)
+        .args(["review", "start", "ABC-1", "--round", "merge"])
+        .output()
+        .unwrap();
+    assert!(spec.join("pack.md").is_file());
+
+    // A code round removes it, and keeps the folder of its own round.
+    let out = stapel(dir)
+        .args(["review", "start", "ABC-1", "--round", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!spec.exists());
+    assert!(dir.join(".stapel/scratch/review/ABC-1-r1/pack.md").is_file());
+}
+
 // AC-18: the installed spec reviewer names the comparison with the pyramid section.
 #[test]
 fn reviewer_text() {
