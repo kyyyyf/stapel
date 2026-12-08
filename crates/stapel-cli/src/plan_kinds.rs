@@ -210,6 +210,45 @@ pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, String>
     }))
 }
 
+/// True when the ticket has a line `- YYYY-MM-DD: Decision (pyramid, <level>): <reason>` outside fenced
+/// code blocks, with the level byte for byte and a reason that is not only white space.
+pub fn has_decision(text: &str, level: &str) -> bool {
+    let head = format!("Decision (pyramid, {level}):");
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let Some(rest) = line.strip_prefix("- ") else {
+            continue;
+        };
+        let Some((date, rest)) = rest.split_at_checked(10) else {
+            continue;
+        };
+        let b = date.as_bytes();
+        let dated = b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            _ => c.is_ascii_digit(),
+        });
+        if !dated {
+            continue;
+        }
+        let Some(rest) = rest.strip_prefix(": ") else {
+            continue;
+        };
+        if let Some(reason) = rest.strip_prefix(head.as_str()) {
+            if !reason.trim().is_empty() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// The levels whose distance after the ticket is larger than in the reference pyramid, in the order of
 /// the rule file; empty when the project has no target.
 pub fn departures(moves: &Moves) -> Vec<Departure> {

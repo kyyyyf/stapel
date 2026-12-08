@@ -522,6 +522,9 @@ pub fn run(key: Option<&str>) -> ExitCode {
                 // A count or baseline fault gives no departure here.
                 if let Ok(Some(moves)) = crate::plan_kinds::moves(&root, &text) {
                     for d in crate::plan_kinds::departures(&moves) {
+                        if crate::plan_kinds::has_decision(&text, &d.level) {
+                            continue;
+                        }
                         say!(
                             "{}: level {} moves away from its target: distance {} after the ticket, {} before; add a dated Decision (pyramid, {}) with its reason",
                             ticket.key,
