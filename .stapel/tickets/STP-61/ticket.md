@@ -31,7 +31,8 @@ pack of `stapel review start`, the spec reviewer's instructions).
    technique that the rule file does not know, on a Kinds row with no test, and on a test in two Kinds
    rows. A project with no target and a closed ticket give the same result as before. A bad target exits
    2 (STP-57); a bad baseline fails (exit 1); tests that cannot be counted (a missing grammar library of
-   the runner's language) give a warning, and the table checks still run.
+   the runner's language) give a warning, and the table checks still run. The count of the Kinds rule
+   stores no index cache.
 3. Departure: the pyramid after the ticket is the tests that `stapel pyramid` counts in the working
    tree, plus each Kinds test that is not among them. When a level's distance from its target range after
    the ticket is larger than its distance in the baseline `<guards dir>/pyramid.toml` (no tolerance), the
@@ -46,7 +47,8 @@ pack of `stapel review start`, the spec reviewer's instructions).
    and the command before the spec review, and `spec-reviewer.md` names the comparison.
 
 Not promised: a built test whose kind by the rules differs from the kind its Kinds row names; kinds of a
-closed ticket; the time or the build cost of counting the tests (SR1-12, deferred).
+closed ticket; the time and the build cost of counting the tests (SR1-12, deferred; its index write
+part is AC-20, XR2-4).
 
 **Prior art.** STP-57 (target, baseline, distance), STP-55 and STP-59 (review packs), STP-58 (test names
 from the last cell of a row), STP-51 to STP-54 (kinds and rule files).
@@ -203,9 +205,9 @@ a target level that the rule file does not have after a project rule removes it 
 `plan_kinds::bad_target_refused`); a Kinds table with a level column in another letter case
 (`plan_kinds::unknown_kind`).
 
-**Author self-check.** Done on 2026-12-08, again after spec review round 1: each promise item maps to a
-criterion (1: AC-1, AC-2, AC-3; 2: AC-1 to AC-4, AC-7, AC-12 to AC-15; 3: AC-5, AC-6; 4: AC-8 to AC-11,
-AC-16 to AC-18).
+**Author self-check.** Done on 2026-12-08, again after spec review round 1 and after code review round
+3: each promise item maps to a criterion (1: AC-1, AC-2, AC-3; 2: AC-1 to AC-4, AC-7, AC-12 to AC-15,
+AC-20; 3: AC-5, AC-6; 4: AC-8 to AC-11, AC-16 to AC-19).
 
 ## Design
 
@@ -368,6 +370,7 @@ Findings:
 | spec-review | 1 | reviewer | 0 | 9 | 5 | 0 | defer 1, patch 13 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 12 | 0 | open 10, patch 5 |
 | code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | open 5, patch 2 |
+| code-review | 3 | external, reviewer | 0 | 0 | 5 | 0 | open 4, patch 1 |
 
 Check runs:
 
