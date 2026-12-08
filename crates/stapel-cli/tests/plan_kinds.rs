@@ -810,6 +810,54 @@ fn bad_target_refused() {
     }
 }
 
+// AC-21 (fix XR1-3, XR2-2, CR3-1, XR3-1): with a target, a rule file or a runner that cannot be read is a
+// refusal: exit 2, the line that `stapel pyramid` prints for it, no stdout.
+#[test]
+fn bad_rules_refused() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    ticket(
+        dir,
+        "ABC-1",
+        "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+         | One | a | `x::one` |\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let original = std::fs::read_to_string(&toml).unwrap();
+    let rest = "[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 100]\n";
+    for (extra, want) in [
+        (
+            format!("\n[pyramid]\nlevel = 1\n\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n{rest}"),
+            Some("stapel: stapel.toml: pyramid.level: "),
+        ),
+        (
+            format!("\n[check]\nrunner = \"junit\"\ncommand = \"true {{file}}\"\nreport = \"junit.xml\"\ntimeout_secs = 3600\n\n{rest}"),
+            None,
+        ),
+    ] {
+        let _ = std::fs::remove_file(dir.join(".stapel/config/test-kinds/junit.toml"));
+        std::fs::write(&toml, format!("{original}{extra}")).unwrap();
+        let reference = stapel(dir).args(["pyramid", "--list"]).output().unwrap();
+        assert_eq!(reference.status.code(), Some(2), "{extra}");
+        let reference = String::from_utf8_lossy(&reference.stderr).into_owned();
+        let line = reference
+            .lines()
+            .find(|l| l.starts_with("stapel: "))
+            .unwrap_or_else(|| panic!("{extra}: {reference}"))
+            .to_string();
+        if let Some(prefix) = want {
+            assert!(line.starts_with(prefix), "{line}");
+        }
+        let (code, lines, err) = lint(dir, "ABC-1");
+        assert_eq!(code, 2, "{extra} {lines:?} {err}");
+        assert!(lines.is_empty(), "{extra} {lines:?}");
+        assert!(err.lines().any(|l| l == line), "{extra} want {line:?} in {err}");
+    }
+}
+
 // AC-20: the count of the Kinds rule stores no index cache; an open ticket with a target and no base
 // commit leaves `.stapel/index/` absent.
 #[test]
