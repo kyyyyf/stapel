@@ -23,6 +23,62 @@ pub enum Stage {
     Spec,
 }
 
+/// The section `## Pyramid` of the spec pack (STP-61): the numbers come from `plan_kinds::moves` and
+/// `departures`, as the lint has them.
+fn pyramid_section(top: &Path, text: &str) -> String {
+    use crate::plan_kinds::{self, MovesFault};
+    use crate::pyramid::{distance_of, shown_distance};
+    let planned: Vec<String> = plan_kinds::kinds_table(text)
+        .unwrap_or_default()
+        .iter()
+        .map(|row| {
+            format!("planned {} {}: {}", row.level, row.technique, row.tests.join(", "))
+                .trim_end()
+                .to_string()
+        })
+        .collect();
+    let mut lines: Vec<String> = Vec::new();
+    match plan_kinds::moves(top, text) {
+        Ok(None) => return "## Pyramid\n\nno target in stapel.toml\n".to_string(),
+        Err(MovesFault::Count(reason)) => {
+            lines.push(format!("pyramid not counted: {reason}"));
+            lines.extend(planned);
+        }
+        Err(MovesFault::Baseline { path, reason }) => {
+            lines.push(format!("pyramid not counted: bad baseline {path}: {reason}"));
+            lines.extend(planned);
+        }
+        Ok(Some(moves)) => {
+            let sum_after: i128 = moves.after.iter().sum();
+            let sum_ref: i128 = moves.reference.iter().sum();
+            let share = |count: i128, sum: i128| {
+                shown_distance(if sum == 0 { (0, 1) } else { (100 * count, sum) })
+            };
+            for (at, (level, low, high)) in moves.ranges.iter().enumerate() {
+                let (after, reference) = (moves.after[at], moves.reference[at]);
+                lines.push(format!(
+                    "{level} {low}-{high} reference {} distance {} after {} distance {}",
+                    share(reference, sum_ref),
+                    shown_distance(distance_of(reference, sum_ref, *low, *high)),
+                    share(after, sum_after),
+                    shown_distance(distance_of(after, sum_after, *low, *high)),
+                ));
+            }
+            let departs: Vec<String> = plan_kinds::departures(&moves)
+                .into_iter()
+                .map(|d| d.level)
+                .collect();
+            lines.push(if departs.is_empty() {
+                "departs: none".to_string()
+            } else {
+                format!("departs: {}", departs.join(", "))
+            });
+            lines.extend(planned);
+        }
+    }
+    format!("## Pyramid\n\n{}\n", lines.join("\n"))
+}
+
 /// `review start --stage spec` (STP-61): writes only `.stapel/scratch/review/<KEY>-spec/pack.md`; it
 /// needs no base commit and no clean tree.
 fn start_spec(key: Option<&str>) -> Result<(), Fail> {
@@ -61,7 +117,11 @@ fn start_spec(key: Option<&str>) -> Result<(), Fail> {
     let folder = root.join(&rel);
     std::fs::create_dir_all(&folder)
         .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
-    let pack = format!("ticket: .stapel/tickets/{}/ticket.md\n", ticket.key);
+    let pack = format!(
+        "ticket: .stapel/tickets/{}/ticket.md\n\n{}",
+        ticket.key,
+        pyramid_section(&root, &ticket_text)
+    );
     std::fs::write(folder.join("pack.md"), pack)
         .map_err(|e| Fail::failed(format!("cannot write {rel}/pack.md: {e}")))?;
     say!("pack: {rel}/pack.md");
