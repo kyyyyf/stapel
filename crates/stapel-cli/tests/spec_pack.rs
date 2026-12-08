@@ -822,3 +822,94 @@ fn reviewer_text() {
         "{text}"
     );
 }
+
+// AC-26 (fix XR2-3): a symbolic link spec folder is refused, and its target stays as it was.
+#[test]
+fn symlinked_spec_folder_refused() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Spec", SPEC);
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("keep"), "x").unwrap();
+    let review = dir.join(".stapel/scratch/review");
+    std::fs::create_dir_all(&review).unwrap();
+    std::os::unix::fs::symlink(outside.path(), review.join("ABC-1-spec")).unwrap();
+    let before = snapshot(dir);
+
+    let out = stapel(dir)
+        .args(["review", "start", "ABC-1", "--stage", "spec"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim_end(),
+        "stapel: .stapel/scratch/review/ABC-1-spec is a symbolic link"
+    );
+    assert!(out.stdout.is_empty());
+    let names: Vec<_> = std::fs::read_dir(outside.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("keep")]);
+    assert_eq!(snapshot(dir).len(), before.len());
+}
+
+// AC-27 (fix XR2-3): a code round removes the spec folders of closed tickets with their round copies.
+#[test]
+fn closed_ticket_spec_folders_removed() {
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.email=none", "-c", "user.name=test-user"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Spec", SPEC);
+    // ABC-2 is a closed ticket: the files of ABC-1 under its key, with a close in its state.
+    let two = dir.join(".stapel/tickets/ABC-2");
+    std::fs::create_dir_all(&two).unwrap();
+    std::fs::copy(dir.join(TICKET), two.join("ticket.md")).unwrap();
+    let mut closed = common::state_json(dir, "ABC-1");
+    closed["key"] = serde_json::json!("ABC-2");
+    closed["closed"] =
+        serde_json::json!({"by": "test-user", "at": "2026-10-19T10:00:00Z", "reason": "done"});
+    std::fs::write(
+        two.join("state.json"),
+        serde_json::to_string_pretty(&closed).unwrap(),
+    )
+    .unwrap();
+    put(dir, ".gitignore", "/.stapel/scratch/\n");
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "initial"]);
+    let base = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let mut state = common::state_json(dir, "ABC-1");
+    state["base"] = serde_json::json!(base);
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/state.json"),
+        serde_json::to_string_pretty(&state).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("code.txt"), "one\n").unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: code"]);
+
+    let review = dir.join(".stapel/scratch/review");
+    for name in ["ABC-2-spec", "ABC-2-r1"] {
+        put(dir, &format!(".stapel/scratch/review/{name}/pack.md"), "x\n");
+    }
+
+    let out = stapel(dir)
+        .args(["review", "start", "ABC-1", "--round", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!review.join("ABC-2-r1").exists());
+    assert!(!review.join("ABC-2-spec").exists());
+    assert!(review.join("ABC-1-r1/pack.md").is_file());
+}
