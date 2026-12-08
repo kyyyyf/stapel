@@ -388,7 +388,7 @@ fn known_mark<'a>(
 
 /// The level of `test`: the one its mark names when `kinds` knows every name of the mark, else the first
 /// level rule that holds.
-fn level_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
+pub(crate) fn level_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
     known_mark(kinds, test)
         .and_then(|(level, _)| level)
         .or_else(|| level_of(&kinds.level_rules, test))
@@ -448,7 +448,7 @@ fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, F
 
 /// The `[check] runner` of the raw TOML of the project's `stapel.toml`; `cargo` when it has none. A
 /// `stapel.toml` that is not TOML is refused.
-fn runner_of(top: &std::path::Path) -> Result<String, Fail> {
+pub(crate) fn runner_of(top: &std::path::Path) -> Result<String, Fail> {
     let runner = test_kinds::project_table(top)?
         .and_then(|mut table| table.remove("check"))
         .and_then(|check| check.get("runner").and_then(|r| r.as_str().map(str::to_string)));
@@ -955,9 +955,34 @@ pub fn has_target(top: &std::path::Path) -> bool {
         .is_some_and(|target| target.is_some())
 }
 
+/// The tests that `stapel pyramid` counts in the tree at `top`.
+pub(crate) fn counted_tests(top: &std::path::Path, junit: bool) -> Result<Vec<FoundTest>, Fail> {
+    if junit {
+        crate::index::junit_tests(top)
+            .and_then(|(found, _)| with_report(top, found))
+            .map(|(tests, _)| tests)
+    } else {
+        crate::index::compiled_tests(top).map(|(found, _)| found)
+    }
+}
+
+/// The count of the tests of each level of `kinds`, in its order.
+pub(crate) fn counts_of(kinds: &test_kinds::Kinds, tests: &[FoundTest]) -> Vec<i128> {
+    kinds
+        .levels
+        .iter()
+        .map(|level| {
+            tests
+                .iter()
+                .filter(|t| level_for(kinds, t) == Some(level.as_str()))
+                .count() as i128
+        })
+        .collect()
+}
+
 /// The distance of a level with `count` tests of `sum` from its range, in points, as a fraction
 /// `(numerator, denominator)` so that comparisons are exact.
-fn distance_of(count: i128, sum: i128, low: i64, high: i64) -> (i128, i128) {
+pub(crate) fn distance_of(count: i128, sum: i128, low: i64, high: i64) -> (i128, i128) {
     if sum == 0 {
         return (0, 1);
     }
@@ -977,12 +1002,12 @@ fn warn_outside(ranges: &[(String, i64, i64)], counts: &[i128]) {
     }
 }
 
-fn shown_distance(d: (i128, i128)) -> String {
+pub(crate) fn shown_distance(d: (i128, i128)) -> String {
     format!("{:.1}", d.0 as f64 / d.1 as f64)
 }
 
 /// The counts of the baseline file text: one count for each level of `kinds`, an absent level 0.
-fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, String> {
+pub(crate) fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec<i128>, String> {
     let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
         e.message().to_string()
     })?;
@@ -1051,27 +1076,11 @@ pub fn guard(
         Ok(None) => return (true, serde_json::json!({"outcome": "pass", "worse": []})),
         Err(e) => return error(e.message),
     };
-    let counted = if junit {
-        crate::index::junit_tests(copy)
-            .and_then(|(found, _)| with_report(copy, found))
-            .map(|(tests, _)| tests)
-    } else {
-        crate::index::compiled_tests(copy).map(|(found, _)| found)
-    };
-    let tests = match counted {
+    let tests = match counted_tests(copy, junit) {
         Ok(t) => t,
         Err(e) => return error(e.message),
     };
-    let counts: Vec<i128> = kinds
-        .levels
-        .iter()
-        .map(|level| {
-            tests
-                .iter()
-                .filter(|t| level_for(&kinds, t) == Some(level.as_str()))
-                .count() as i128
-        })
-        .collect();
+    let counts = counts_of(&kinds, &tests);
     let mut counts_json = serde_json::Map::new();
     for (level, count) in kinds.levels.iter().zip(&counts) {
         counts_json.insert(level.clone(), serde_json::json!(*count as u64));

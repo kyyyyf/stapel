@@ -129,3 +129,103 @@ pub fn kinds_table(text: &str) -> Option<Vec<KindsRow>> {
     }
     None
 }
+
+/// A level that moves away from its target: its distance as a fraction `(numerator, denominator)`
+/// after the ticket and in the reference pyramid.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Departure {
+    pub level: String,
+    pub after: (i128, i128),
+    pub before: (i128, i128),
+}
+
+/// The counts of the pyramid after the ticket and of the reference pyramid, with the target ranges.
+pub struct Moves {
+    pub ranges: Vec<(String, i64, i64)>,
+    pub after: Vec<i128>,
+    pub reference: Vec<i128>,
+}
+
+/// The pyramid after the ticket (the counted tests plus each Kinds test that is not among them) and
+/// the reference pyramid (the baseline in the working tree, or the counted tests when there is no
+/// baseline or its counts sum to 0). `Ok(None)` when the project has no target.
+pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, String> {
+    use crate::pyramid;
+    let junit = pyramid::runner_of(top).map_err(|e| e.message)? == "junit";
+    let kinds = crate::test_kinds::load(top, if junit { "junit" } else { "cargo" })
+        .map_err(|e| e.message)?;
+    let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| e.message)? else {
+        return Ok(None);
+    };
+    let tests = pyramid::counted_tests(top, junit).map_err(|e| e.message)?;
+    let counted = pyramid::counts_of(&kinds, &tests);
+    // The names under which a counted test stands in a ticket.
+    let mut forms: Vec<String> = Vec::new();
+    for test in &tests {
+        let id = match crate::lint::cargo_file(&test.path) {
+            Some((dir, file)) => stapel_core::steps::TestId {
+                dir: dir.to_string(),
+                file: file.to_string(),
+                name: test.name.clone(),
+            },
+            None => stapel_core::steps::TestId {
+                dir: String::new(),
+                file: test.path.clone(),
+                name: test.name.clone(),
+            },
+        };
+        forms.extend(crate::lint::forms_of(&id));
+    }
+    let mut after = counted.clone();
+    let mut seen: Vec<&str> = Vec::new();
+    for row in kinds_table(text).unwrap_or_default().iter() {
+        let Some(at) = kinds.levels.iter().position(|l| *l == row.level) else {
+            continue;
+        };
+        for test in &row.tests {
+            if seen.contains(&test.as_str()) {
+                continue;
+            }
+            seen.push(test);
+            if !forms.iter().any(|f| same_test(f, test)) {
+                after[at] += 1;
+            }
+        }
+    }
+    let guards = crate::test_kinds::project_table(top)
+        .ok()
+        .flatten()
+        .and_then(|t| Some(t.get("guards")?.get("dir")?.as_str()?.to_string()))
+        .unwrap_or_default();
+    let file = format!("{}/pyramid.toml", guards.strip_suffix('/').unwrap_or(&guards));
+    let reference = std::fs::read_to_string(top.join(file))
+        .ok()
+        .and_then(|t| pyramid::read_baseline(&t, &kinds).ok())
+        .filter(|b| b.iter().sum::<i128>() > 0)
+        .unwrap_or(counted);
+    Ok(Some(Moves {
+        ranges,
+        after,
+        reference,
+    }))
+}
+
+/// The levels whose distance after the ticket is larger than in the reference pyramid, in the order of
+/// the rule file; empty when the project has no target.
+pub fn departures(moves: &Moves) -> Vec<Departure> {
+    let sum_after: i128 = moves.after.iter().sum();
+    let sum_ref: i128 = moves.reference.iter().sum();
+    let mut out = Vec::new();
+    for (at, (level, low, high)) in moves.ranges.iter().enumerate() {
+        let after = crate::pyramid::distance_of(moves.after[at], sum_after, *low, *high);
+        let before = crate::pyramid::distance_of(moves.reference[at], sum_ref, *low, *high);
+        if after.0 * before.1 > before.0 * after.1 {
+            out.push(Departure {
+                level: level.clone(),
+                after,
+                before,
+            });
+        }
+    }
+    out
+}

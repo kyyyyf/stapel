@@ -300,7 +300,7 @@ fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, String> {
 }
 
 /// The names under which a step test may stand in a table row of a ticket.
-fn forms_of(test: &TestId) -> Vec<String> {
+pub(crate) fn forms_of(test: &TestId) -> Vec<String> {
     if test.dir.is_empty() {
         return vec![test.to_string()];
     }
@@ -517,6 +517,20 @@ pub fn run(key: Option<&str>) -> ExitCode {
                             kinds_faults += 1;
                             seen.push(test);
                         }
+                    }
+                }
+                // A count or baseline fault gives no departure here.
+                if let Ok(Some(moves)) = crate::plan_kinds::moves(&root, &text) {
+                    for d in crate::plan_kinds::departures(&moves) {
+                        say!(
+                            "{}: level {} moves away from its target: distance {} after the ticket, {} before; add a dated Decision (pyramid, {}) with its reason",
+                            ticket.key,
+                            d.level,
+                            crate::pyramid::shown_distance(d.after),
+                            crate::pyramid::shown_distance(d.before),
+                            d.level
+                        );
+                        kinds_faults += 1;
                     }
                 }
             }
