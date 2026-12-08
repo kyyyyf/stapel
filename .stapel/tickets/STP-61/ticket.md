@@ -30,8 +30,8 @@ pack of `stapel review start`, the spec reviewer's instructions).
    on a missing Kinds table, on a test named in a Test plan table and in no Kinds row, on a level or a
    technique that the rule file does not know, on a Kinds row with no test, and on a test in two Kinds
    rows. A project with no target and a closed ticket give the same result as before. A bad target exits
-   2 (STP-57); a bad baseline fails (exit 1); tests that cannot be counted (a missing grammar library, a
-   junit project with no report) give a warning, and the table checks still run.
+   2 (STP-57); a bad baseline fails (exit 1); tests that cannot be counted (a missing grammar library of
+   the runner's language) give a warning, and the table checks still run.
 3. Departure: the pyramid after the ticket is the tests that `stapel pyramid` counts in the working
    tree, plus each Kinds test that is not among them. When a level's distance from its target range after
    the ticket is larger than its distance in the baseline `<guards dir>/pyramid.toml` (no tolerance), the
@@ -116,7 +116,7 @@ Terms (the others are those of STP-57: pyramid, share, distance, target, baselin
 | AC-4 | WHEN the project has no `[pyramid.target]`, or the ticket is closed THE `stapel lint` runs no Kinds rule, and its output and exit code are those of the same ticket without a Kinds table. | `plan_kinds::no_target_no_rule` |
 | AC-5 | IF a level is a departing level and the ticket has no pyramid Decision of that level THEN `stapel lint` prints `<KEY>: level <level> moves away from its target: distance <a> after the ticket, <b> before; add a dated Decision (pyramid, <level>) with its reason` (one decimal) and exits 1. | `plan_kinds::departure_needs_decision` |
 | AC-6 | WHEN each departing level has a pyramid Decision THE lint prints no line of AC-5; a Decision of a level that does not depart is no fault. | `plan_kinds::decision_allows_departure` |
-| AC-7 | IF the tests cannot be counted (a missing grammar library, a junit project with no report) THEN `stapel lint` prints `warning: <KEY>: pyramid not counted: <reason>` on stderr, runs the table checks and no check of AC-5. | `plan_kinds::count_fault_warns` |
+| AC-7 | IF the tests cannot be counted (a missing grammar library of the runner's language, cargo or junit) THEN `stapel lint` prints `warning: <KEY>: pyramid not counted: <reason>` on stderr, runs the table checks and no check of AC-5. | `plan_kinds::count_fault_warns` |
 | AC-14 | IF the baseline is bad (the cases of STP-57 AC-10) THEN `stapel lint` prints `<KEY>: bad baseline <path>: <reason>`, runs no check of AC-5 and exits 1. | `plan_kinds::bad_baseline_fails` |
 | AC-15 | IF the target is bad (the cases of STP-57 AC-2) and the ticket is open THEN `stapel lint` exits 2 with the refusal line of STP-57 AC-2 and prints nothing on stdout. | `plan_kinds::bad_target_refused` |
 | AC-8 | WHEN `stapel review start [KEY] --stage spec` runs on an open ticket THE command writes `.stapel/scratch/review/<KEY>-spec/pack.md` with the line `ticket: .stapel/tickets/<KEY>/ticket.md`, prints `pack: .stapel/scratch/review/<KEY>-spec/pack.md` and exits 0, also with uncommitted changes and no base commit; `ticket.md`, `findings.jsonl` and the other folders under `.stapel/scratch/review/` are unchanged byte for byte, and no `tree` folder is made. | `spec_pack::writes_spec_pack` |
@@ -146,7 +146,7 @@ also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-
 | Rule off | no target with a Kinds fault; a closed ticket with a Kinds fault and a bad target; output and exit code equal to the ticket with no Kinds table | `plan_kinds::no_target_no_rule` |
 | Departure | `unit = [70, 100]`, baseline 7 unit 3 system, 2 planned system tests; a planned test that the working tree holds uncommitted counts once; a level inside its range after the ticket; a baseline of all 0 with 10 unit tests counted | `plan_kinds::departure_needs_decision` |
 | Decision | a Decision for the level; one for another level; one with no date; one in the form `Decision (pyramid):`; one inside a fenced code block; one whose reason is white space; one for a level that does not depart | `plan_kinds::decision_allows_departure` |
-| Count fault | the grammar library missing, with a Kinds fault that is still printed; a junit project with no report | `plan_kinds::count_fault_warns` |
+| Count fault | the grammar library missing, with a Kinds fault that is still printed; a junit project whose TypeScript grammar library is missing | `plan_kinds::count_fault_warns` |
 | Bad baseline | a baseline `unit = -1`; one that is not TOML | `plan_kinds::bad_baseline_fails` |
 | Bad target | `unit = [60, 40]`; an unknown level `huge = [0, 10]` | `plan_kinds::bad_target_refused` |
 | Spec pack | an open ticket with an uncommitted `ticket.md` and no base commit; the review folder of round 1 kept; `ticket.md` and `findings.jsonl` byte for byte; no `tree` | `spec_pack::writes_spec_pack` |
@@ -185,7 +185,8 @@ also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-
 | grammar library | missing | warning; table checks still run | `plan_kinds::count_fault_warns` |
 | git | a planned test written in the working tree, not committed | counted once | `plan_kinds::departure_needs_decision` |
 | git | uncommitted `ticket.md`, no base commit at the spec review | read from the working tree | `spec_pack::writes_spec_pack` |
-| junit runner | no report | warning of AC-7 | `plan_kinds::count_fault_warns` |
+| junit runner | the TypeScript grammar library missing | warning of AC-7 | `plan_kinds::count_fault_warns` |
+| junit runner | no report | counted from the test files, as `stapel pyramid` counts them | not promised |
 | junit runner | a report | counted as `stapel pyramid` counts it | not promised |
 | ticket state | closed, legacy | no Kinds rule; spec pack refused | `plan_kinds::no_target_no_rule`, `spec_pack::ticket_refusals` |
 
@@ -214,8 +215,9 @@ AC-16 to AC-18).
 
 ### Shape
 
-- `crates/stapel-cli/src/pyramid.rs`: `counts(top, kinds) -> Result<Vec<i128>, String>` shared by `run`,
-  `guard` and the new code; `pub(crate)` on `distance_of`, `read_baseline`.
+- `crates/stapel-cli/src/pyramid.rs`: `counted_tests(top, junit)` and `counts_of(kinds, tests)` shared by
+  `guard` and the new code; `known_names(top)`; `target_or_refusal(top)`; `pub(crate)` on `distance_of`,
+  `read_baseline`, `shown_distance`, `level_for` and `runner_of`.
 - `crates/stapel-cli/src/plan_kinds.rs` (new): the Kinds table parse, the planned tests, the pyramid after
   the ticket, the departing levels and the Decision lines; used by `lint::run` and the spec pack.
 - `crates/stapel-cli/src/lint.rs`: the Kinds rule after the existing checks.
@@ -232,6 +234,31 @@ AC-16 to AC-18).
   `pack.md`.
 - 2026-12-08, agent (SR1-2): a planned test is among the counted tests when `forms_of` of a counted test
   holds its name; the HEAD `exists` check is not used.
+
+### Decisions (as built)
+
+- 2026-12-08, agent: `plan_kinds.rs` holds `kinds_table`, `planned_tests`, `same_test` (byte equality),
+  `moves(top, text)` with `MovesFault::Count` and `MovesFault::Baseline`, `departures` and
+  `has_decision(text, level)` (fences of three backticks or tildes); the lint and the spec pack both take
+  their numbers from `moves` and `departures`, so they cannot differ.
+- 2026-12-08, agent (step 2): the first GREEN matched names by a `::` suffix, against SR1-1; the step was
+  rebuilt as one RED and one GREEN with byte equality.
+- 2026-12-08, agent (step 6): the planned `counts(top, kinds)` became `counted_tests` and `counts_of`,
+  because `moves` needs the counted tests as well as their counts.
+- 2026-12-08, agent (step 8): `moves` reads the baseline before it counts, so a bad baseline fails even
+  when the count fails; a baseline that is a folder or a symbolic link is bad, as in STP-57.
+- 2026-12-08, agent (step 8, spec change AC-7): a junit project with no report is counted from its test
+  files and gives no warning; AC-7 now names a missing grammar library of the runner's language, and the
+  junit case of its test is a missing TypeScript grammar library.
+- 2026-12-08, agent (step 10): `--stage` is a value enum `code` or `spec`; clap requires `--round` unless
+  `--stage spec`; `start_spec` runs before the dirty-tree check and refuses closed, legacy and unreadable
+  tickets with the lines of a code round.
+- 2026-12-08, agent (step 11): the step 10 RED was rebuilt to give `writes_spec_pack` a Spec with one
+  criterion, because AC-17 refuses a Spec with none.
+- 2026-12-08, agent (step 12): `review::pyramid_section(top, text)`; the `planned` line joins the names
+  with `, ` without backticks; a bad baseline shows `pyramid not counted: bad baseline <path>: <reason>`
+  and the planned lines, a case no test checks.
+- 2026-12-08, agent (step 5): `no_target_no_rule` passed before any code and is one coverage commit.
 
 ## Proof
 
@@ -305,7 +332,11 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 9 | 5 | 0 | defer 1, patch 13 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | acc44a8 | 2026-12-08T10:38:26Z | pass 12 |
 <!-- stapel:review:end -->
 
 ## Summary
