@@ -174,3 +174,230 @@ fn ticket_refusals() {
     write_state(dir, &state);
     same_as_round(dir, "legacy");
 }
+
+/// An open ticket by hand with a Spec of one criterion and the given Test plan.
+fn plan_ticket(dir: &Path, tests: &str, rows: &str) {
+    let text = format!(
+        "# ABC-1\n\n## Spec\n\n{SPEC}\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+         | One | a | {tests} |\n\n\
+         ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+    );
+    put(dir, TICKET, &text);
+    let state = serde_json::json!({
+        "schema_version": 1, "key": "ABC-1", "title": "t", "confirmations": [],
+    });
+    put(dir, ".stapel/tickets/ABC-1/state.json", &state.to_string());
+}
+
+/// The lines of the section `## Pyramid` of the spec pack of ABC-1, up to the next heading.
+fn pyramid_section(dir: &Path, home: &Path) -> Vec<String> {
+    let out = stapel(dir)
+        .args(["review", "start", "ABC-1", "--stage", "spec"])
+        .env("HOME", home)
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let pack = common::read(dir, ".stapel/scratch/review/ABC-1-spec/pack.md");
+    let mut lines = pack.lines().skip_while(|l| *l != "## Pyramid").skip(1);
+    let mut section = Vec::new();
+    for line in &mut lines {
+        if line.starts_with("## ") {
+            break;
+        }
+        if !line.is_empty() {
+            section.push(line.to_string());
+        }
+    }
+    assert!(pack.lines().any(|l| l == "## Pyramid"), "{pack}");
+    section
+}
+
+// AC-9: the section has one line per level with shares and distances, the departing levels and the
+// planned kinds; the reference pyramid is the baseline, or the counted tests when there is no baseline.
+#[test]
+fn pyramid_lines() {
+    /// A fake cargo that copies the library built next to the test executable into the build folder.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    put(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+    put(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    put(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    put(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
+    put(dir, ".gitignore", "/target\n");
+    // 7 unit tests and 3 system tests.
+    let mut units = String::new();
+    for i in 0..7 {
+        units.push_str(&format!("// stapel: level=unit\n#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    put(dir, "crates/tiny/tests/u.rs", &units);
+    let mut systems = String::new();
+    for i in 0..3 {
+        systems.push_str(&format!("// stapel: level=system\n#[test]\nfn sys_{i}() {{}}\n"));
+    }
+    put(dir, "crates/tiny/tests/s.rs", &systems);
+    // The baseline differs from the counted tests: 10 unit and no system test.
+    put(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 10\ncomponent = 0\nlibrary-api = 0\nsystem = 0\ne2e = 0\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+
+    let tail = [
+        "component 0-100 reference 0.0 distance 0.0 after 0.0 distance 0.0",
+        "library-api 0-100 reference 0.0 distance 0.0 after 0.0 distance 0.0",
+    ];
+
+    // Two planned system tests that no file holds: 7 unit of 12 is 58.3 %, 11.7 points below 70.
+    plan_ticket(
+        dir,
+        "`ghost::s1`, `ghost::s2`",
+        "| system | example | `ghost::s1`, `ghost::s2` |\n",
+    );
+    assert_eq!(
+        pyramid_section(dir, &home),
+        [
+            "unit 70-100 reference 100.0 distance 0.0 after 58.3 distance 11.7",
+            tail[0],
+            tail[1],
+            "system 0-100 reference 0.0 distance 0.0 after 41.7 distance 0.0",
+            "e2e 0-100 reference 0.0 distance 0.0 after 0.0 distance 0.0",
+            "departs: unit",
+            "planned system example: ghost::s1, ghost::s2",
+        ]
+    );
+
+    // Three planned unit tests: 10 unit of 13 is 76.9 %, inside its range; one line per Kinds row.
+    plan_ticket(
+        dir,
+        "`ghost::u1`, `ghost::u2`, `ghost::u3`",
+        "| unit | example | `ghost::u1`, `ghost::u2` |\n| unit | golden | `ghost::u3` |\n",
+    );
+    assert_eq!(
+        pyramid_section(dir, &home),
+        [
+            "unit 70-100 reference 100.0 distance 0.0 after 76.9 distance 0.0",
+            tail[0],
+            tail[1],
+            "system 0-100 reference 0.0 distance 0.0 after 23.1 distance 0.0",
+            "e2e 0-100 reference 0.0 distance 0.0 after 0.0 distance 0.0",
+            "departs: none",
+            "planned unit example: ghost::u1, ghost::u2",
+            "planned unit golden: ghost::u3",
+        ]
+    );
+
+    // No baseline: the reference pyramid is the counted tests, 7 unit and 3 system.
+    std::fs::remove_file(dir.join("guards/pyramid.toml")).unwrap();
+    plan_ticket(
+        dir,
+        "`ghost::s1`, `ghost::s2`",
+        "| system | example | `ghost::s1`, `ghost::s2` |\n",
+    );
+    assert_eq!(
+        pyramid_section(dir, &home),
+        [
+            "unit 70-100 reference 70.0 distance 0.0 after 58.3 distance 11.7",
+            tail[0],
+            tail[1],
+            "system 0-100 reference 30.0 distance 0.0 after 41.7 distance 0.0",
+            "e2e 0-100 reference 0.0 distance 0.0 after 0.0 distance 0.0",
+            "departs: unit",
+            "planned system example: ghost::s1, ghost::s2",
+        ]
+    );
+}
+
+// AC-16: with no target the section is one line; with tests that cannot be counted it says so and still
+// has the planned lines.
+#[test]
+fn pyramid_unknown() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    plan_ticket(dir, "`x::one`", "| unit | example | `x::one` |\n");
+    // A Rust file, which the count reads with the grammar library.
+    put(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+    put(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    put(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    put(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
+    common::git_config(dir, "user.email", "test-user.invalid");
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+
+    // No target.
+    assert_eq!(pyramid_section(dir, &home), ["no target in stapel.toml"]);
+
+    // A target and no grammar library under the empty home.
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [0, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    let section = pyramid_section(dir, &home);
+    assert_eq!(section.len(), 2, "{section:?}");
+    let reason = section[0].strip_prefix("pyramid not counted: ").unwrap_or("");
+    assert!(!reason.is_empty(), "{section:?}");
+    assert_eq!(section[1], "planned unit example: x::one");
+}
