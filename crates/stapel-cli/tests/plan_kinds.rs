@@ -92,3 +92,30 @@ fn kinds_table_missing() {
     assert_eq!(code, 1, "{lines:?} {err}");
     assert_eq!(lines, [MISSING]);
 }
+
+// AC-1: a planned test in no Kinds row is one line each; two forms of one name are two tests.
+#[test]
+fn test_without_kind() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = "## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+                | One | a | `x::one`, `x::two` |\n| Two | b | `a::b` |\n\n\
+                | Input | Cases | Tests |\n|---|---|---|\n| Three | c | `x::three` |\n\n\
+                ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n\
+                | unit | example | `x::one` |\n| unit | example | `y::x::three`, `z::a::b` |\n";
+    ticket(dir, "ABC-1", &format!("# ABC-1\n\n{plan}"));
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(
+        lines,
+        [
+            "ABC-1: x::two has no kind in the Kinds table",
+            "ABC-1: a::b has no kind in the Kinds table",
+            "ABC-1: x::three has no kind in the Kinds table",
+        ]
+    );
+}
