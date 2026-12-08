@@ -401,3 +401,51 @@ fn pyramid_unknown() {
     assert!(!reason.is_empty(), "{section:?}");
     assert_eq!(section[1], "planned unit example: x::one");
 }
+
+/// The text with every run of whitespace turned into one space.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// AC-11: the installed skill names the Kinds table in rule 3 and the spec pack command in rule 4.
+#[test]
+fn skill_text() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    let skill = common::read(dir, ".claude/skills/stapel/SKILL.md");
+    let rule = |from: &str, to: &str| -> String {
+        let start = skill.find(from).unwrap_or_else(|| panic!("no {from}"));
+        let end = skill[start..].find(to).map(|i| start + i).unwrap_or(skill.len());
+        flat(&skill[start..end])
+    };
+    let three = rule("3. **Short criteria.**", "\n4. **");
+    let four = rule("4. **One spec review, in order.**", "\n5. **");
+    assert!(
+        three.contains(
+            "When the project has [pyramid.target], the Test plan has a table ### Kinds with the columns Level, Technique and Tests that names the kind of each planned test."
+        ),
+        "{three}"
+    );
+    assert!(
+        four.contains(
+            "Before the spec review, run stapel review start KEY --stage spec and give the reviewer the path of the pack."
+        ),
+        "{four}"
+    );
+}
+
+// AC-18: the installed spec reviewer names the comparison with the pyramid section.
+#[test]
+fn reviewer_text() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    let text = flat(&common::read(dir, ".claude/agents/stapel-spec-reviewer.md"));
+    assert!(
+        text.contains(
+            "Read the ## Pyramid section of the spec pack: report each level on the departs: line that has no dated Decision (pyramid, <level>) line in the ticket, and each Kinds row whose level does not fit the test file that the Plan puts its tests in."
+        ),
+        "{text}"
+    );
+}
