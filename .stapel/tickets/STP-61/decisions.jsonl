@@ -30,3 +30,4 @@
 {"v":1,"id":"d-c50ba9944530","at":"2026-12-08T19:39:30Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:be70a3ad45ff4088296650b697696b9acf0f237463a74ff2829e62c0b5944734","via":"grant"}
 {"v":1,"id":"d-c179f0983202","at":"2026-12-08T19:39:30Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:3f803976808bcf9adadf2cc2e4016f4764bb711ec0f420e7ef4b23bd061fdb01","via":"grant"}
 {"v":1,"id":"d-f454a9f73715","at":"2026-12-08T19:39:30Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:3432298f2185031fef45fbe36d1210bc3b4d9f3c5eb0060bdd20440f74e22a3c","via":"grant"}
+{"v":1,"id":"d-4e2cc5254bae","at":"2026-12-08T20:34:49Z","by":"kyyyyf","action":"close","reason":"Kinds tables are checked by the lint against the rule file and the pyramid target, the spec pack shows the pyramid after the ticket, all 24 steps pass the check, and round 4 left no HIGH or MEDIUM finding."}
