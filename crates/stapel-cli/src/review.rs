@@ -115,6 +115,9 @@ fn start_spec(key: Option<&str>) -> Result<(), Fail> {
     }
     let rel = format!(".stapel/scratch/review/{}-spec", ticket.key);
     let folder = root.join(&rel);
+    if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Fail::refused(format!("{rel} is a symbolic link")));
+    }
     std::fs::create_dir_all(&folder)
         .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
     let pack = format!(
@@ -581,7 +584,8 @@ fn write_merge_pack(
 }
 
 /// Removes the folders `<KEY>-r<n>` directly under `.stapel/scratch/review/` of this ticket with
-/// another round, the folder `<KEY>-spec` of this ticket, and the folders of closed tickets. A symlink is removed itself, never followed.
+/// another round, the folder `<KEY>-spec` of this ticket, and the round and spec folders of closed
+/// tickets. A symlink is removed itself, never followed.
 fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let review = root.join(".stapel/scratch/review");
     let Ok(entries) = std::fs::read_dir(&review) else {
@@ -590,8 +594,14 @@ fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let tickets = stapel_core::tickets::list(root);
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        // The spec pack of this ticket goes with the old round copies.
-        if name == format!("{key}-spec") {
+        // The spec pack of this ticket and of a closed ticket goes with the old round copies.
+        let spec_owner = name.strip_suffix("-spec");
+        if spec_owner.is_some_and(|owner| {
+            owner == key
+                || tickets
+                    .iter()
+                    .any(|t| t.key == owner && matches!(t.status, Status::Closed(_)))
+        }) {
             let path = entry.path();
             let is_dir = std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir());
             let removed = if is_dir {
