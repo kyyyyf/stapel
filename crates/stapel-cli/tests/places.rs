@@ -848,6 +848,38 @@ fn inline_markers_lint() {
 }
 
 #[test]
+fn inline_markers_before_block_lint() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let fx = Fixture::new(false);
+    stapel(&fx.wt)
+        .args(["places", "ABC-1", "src/b.rs"])
+        .env("HOME", &fx.home)
+        .assert()
+        .code(0);
+    // Both markers in running text of the Frame, above the matching block.
+    let path = fx.wt.join(".stapel/tickets/ABC-1/ticket.md");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let old = "**Problem.** The thing.";
+    assert!(text.contains(old));
+    let new = format!("**Problem.** The block sits between `{BEGIN}` and `{END}`.");
+    std::fs::write(&path, text.replacen(old, &new, 1)).unwrap();
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: frame names the markers"]);
+    let out = stapel(&fx.wt)
+        .args(["lint", "ABC-1"])
+        .env("HOME", &fx.home)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(!stderr.contains(STALE), "{stderr}");
+    assert!(!stderr.contains(UNREADABLE), "{stderr}");
+}
+
+#[test]
 fn inline_markers_places() {
     const BEGIN: &str = "<!-- stapel:places:begin -->";
     const END: &str = "<!-- stapel:places:end -->";
