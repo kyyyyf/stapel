@@ -455,6 +455,26 @@ fn pyramid_faults() {
     );
 }
 
+// AC-16 (fix XR2-1): `[pyramid] tolerance = 200` and no `[pyramid.target]` is a project with no target; the
+// section holds the one line `no target in stapel.toml`, as the lint decides.
+#[test]
+fn tolerance_without_target_pack() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    plan_ticket(dir, "`x::one`", "| unit | example | `x::one` |\n");
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[pyramid]\ntolerance = 200\n");
+    std::fs::write(&toml, text).unwrap();
+    assert_eq!(pyramid_section(dir, &home), ["no target in stapel.toml"]);
+}
+
 // AC-8 (fix XR1-2): with a target and no `.stapel/index/`, the spec pack writes no file outside its folder,
 // the index cache included.
 #[test]
