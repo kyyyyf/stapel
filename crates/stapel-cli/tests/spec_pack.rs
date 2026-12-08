@@ -361,6 +361,83 @@ fn pyramid_lines() {
     );
 }
 
+// AC-24 (fix CR2-3): a target and a grammar library, so the count succeeds; the pack has `departs:` and
+// `.stapel/index/` stays absent.
+#[test]
+fn counted_pack_stores_no_index() {
+    /// A fake cargo that copies the library built next to the test executable into the build folder.
+    fn fake_cargo_path(bin: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\n\
+             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+             T=target\n\
+             while [ $# -gt 0 ]; do\n\
+             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+             \x20 shift\n\
+             done\n\
+             mkdir -p \"$T/release\"\n\
+             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+             exit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+    }
+
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    put(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+    put(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    put(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    put(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
+    put(dir, ".gitignore", "/target\n");
+    put(
+        dir,
+        "crates/tiny/tests/u.rs",
+        "// stapel: level=unit\n#[test]\nfn unit_0() {}\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    plan_ticket(dir, "`ghost::u1`", "| unit | example | `ghost::u1` |\n");
+    assert!(!dir.join(".stapel/index").exists());
+    let section = pyramid_section(dir, &home);
+    assert!(section.iter().any(|l| l.starts_with("departs:")), "{section:?}");
+    assert!(
+        !section.iter().any(|l| l.contains("pyramid not counted")),
+        "{section:?}"
+    );
+    assert!(!dir.join(".stapel/index").exists());
+}
+
 // AC-16: with no target the section is one line; with tests that cannot be counted it says so and still
 // has the planned lines.
 #[test]
