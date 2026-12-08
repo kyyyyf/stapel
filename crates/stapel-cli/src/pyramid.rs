@@ -955,6 +955,17 @@ pub fn has_target(top: &std::path::Path) -> bool {
         .is_some_and(|target| target.is_some())
 }
 
+/// Like `has_target`, but a bad target is a refusal (STP-57 AC-2), not "no target".
+pub fn target_or_refusal(top: &std::path::Path) -> Result<bool, Fail> {
+    let Ok(junit) = runner_of(top).map(|r| r == "junit") else {
+        return Ok(false);
+    };
+    let Ok(kinds) = test_kinds::load(top, if junit { "junit" } else { "cargo" }) else {
+        return Ok(false);
+    };
+    read_target(top, &kinds).map(|target| target.is_some())
+}
+
 /// The tests that `stapel pyramid` counts in the tree at `top`.
 pub(crate) fn counted_tests(top: &std::path::Path, junit: bool) -> Result<Vec<FoundTest>, Fail> {
     if junit {

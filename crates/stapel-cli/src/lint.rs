@@ -367,6 +367,15 @@ pub fn run(key: Option<&str>) -> ExitCode {
         return refuse(e);
     }
     let closed = matches!(ticket.status, Status::Closed(_));
+    // A closed ticket does not read the target; a bad target of an open one is a refusal.
+    let has_target = if closed {
+        false
+    } else {
+        match crate::pyramid::target_or_refusal(&root) {
+            Ok(v) => v,
+            Err(e) => return refuse(e.message),
+        }
+    };
     let head = match read_head(&root) {
         Ok(h) => h,
         Err(e) => return refuse(e),
@@ -462,7 +471,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
     }
     // The Kinds rule (STP-61): only for a project with a target and an open ticket.
     let mut kinds_faults = 0;
-    if !closed && crate::pyramid::has_target(&root) {
+    if !closed && has_target {
         match crate::plan_kinds::kinds_table(&text) {
             None => {
                 say!("{}: the Test plan has no Kinds table", ticket.key);
