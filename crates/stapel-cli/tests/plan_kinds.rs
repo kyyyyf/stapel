@@ -185,3 +185,85 @@ fn unknown_kind() {
     assert_eq!(code, 0, "{lines:?} {err}");
     assert_eq!(lines, ["lint: ABC-1 clean"]);
 }
+
+// AC-12: a Kinds row that names no test is one line; a name with no `::` is no test.
+#[test]
+fn row_without_test() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = |rows: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `x::one` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+        )
+    };
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | example | `x::one` |\n| unit | golden | — |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: Kinds row unit golden names no test"]);
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | example | `x::one` |\n| unit | golden | `plain` |\n| unit | property-based | |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(
+        lines,
+        [
+            "ABC-1: Kinds row unit golden names no test",
+            "ABC-1: Kinds row unit property-based names no test",
+        ]
+    );
+}
+
+// AC-13: a test in two Kinds rows is one line, however many rows name it; a test twice in one row is
+// no fault.
+#[test]
+fn test_of_two_kinds() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = |rows: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `x::one`, `x::two` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+        )
+    };
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan(
+            "| unit | example | `x::one`, `x::two` |\n| unit | golden | `x::one` |\n\
+             | unit | property-based | `x::one` |\n",
+        ),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: x::one has two kinds"]);
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | example | `x::one`, `x::one`, `x::two` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+}
