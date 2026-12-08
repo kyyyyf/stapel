@@ -96,8 +96,8 @@ list must not only grow.
    failure modes no planned test exercises, each with a test or a refusal. Name the step's tests in
    backticks in every Plan step. Before the spec review, run stapel brief on every Plan step and split the
    steps it refuses. When the project has [pyramid.target], the Test plan has a table ### Kinds with the
-   columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or security has an Abuse table: each attempt of a careless agent
-   and its outcome.
+   columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or
+   security has an Abuse table: each attempt of a careless agent and its outcome.
 4. **One spec review, in order.** The agent `stapel-spec-reviewer` first reads only the Frame and the
    criteria and writes its own list of inputs, external states and bypass attempts; then it reads Design,
    the tables and the promise and compares. It returns a Clear/Partial/Missing map over the coverage

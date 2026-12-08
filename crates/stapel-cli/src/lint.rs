@@ -493,11 +493,17 @@ pub fn run(key: Option<&str>) -> ExitCode {
                 if let Some((levels, techniques)) = known {
                     for row in &rows {
                         let at = format!("Kinds row {} {}", row.level, row.technique);
-                        if !levels.contains(&row.level) {
+                        if row.level.is_empty() {
+                            say!("{}: a Kinds row has an empty level", ticket.key);
+                            kinds_faults += 1;
+                        } else if !levels.contains(&row.level) {
                             say!("{}: {at}: unknown level {}", ticket.key, row.level);
                             kinds_faults += 1;
                         }
-                        if !techniques.contains(&row.technique) {
+                        if row.technique.is_empty() {
+                            say!("{}: a Kinds row has an empty technique", ticket.key);
+                            kinds_faults += 1;
+                        } else if !techniques.contains(&row.technique) {
                             say!("{}: {at}: unknown technique {}", ticket.key, row.technique);
                             kinds_faults += 1;
                         }

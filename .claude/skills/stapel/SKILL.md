@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:6c13d8657a62c989ff0d7afeb6580a69cb5bbb3e47a13c1080feedcb26ccfe1a
+# stapel: 0.1.0 sha256:af07bd07053627d85b3fa34944eda429b6c9b375c6d868c4011c6d3a7f844a9d
 ---
 # The stapel process
 
@@ -101,8 +101,8 @@ list must not only grow.
    failure modes no planned test exercises, each with a test or a refusal. Name the step's tests in
    backticks in every Plan step. Before the spec review, run stapel brief on every Plan step and split the
    steps it refuses. When the project has [pyramid.target], the Test plan has a table ### Kinds with the
-   columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or security has an Abuse table: each attempt of a careless agent
-   and its outcome.
+   columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or
+   security has an Abuse table: each attempt of a careless agent and its outcome.
 4. **One spec review, in order.** The agent `stapel-spec-reviewer` first reads only the Frame and the
    criteria and writes its own list of inputs, external states and bypass attempts; then it reads Design,
    the tables and the promise and compares. It returns a Clear/Partial/Missing map over the coverage

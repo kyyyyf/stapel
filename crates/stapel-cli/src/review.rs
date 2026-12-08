@@ -155,9 +155,6 @@ pub fn start(key: Option<&str>, stage: Stage, round: Option<Round>) -> Result<()
     if stage == Stage::Spec && round.is_some() {
         return Err(Fail::refused("--round is not used with --stage spec"));
     }
-    if stage == Stage::Code && round.is_none() {
-        return Err(Fail::refused("--round is needed with --stage code"));
-    }
     if stage == Stage::Spec {
         return start_spec(key);
     }
