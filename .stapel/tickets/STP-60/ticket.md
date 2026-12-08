@@ -349,6 +349,7 @@ Findings:
 | code-review | 1 | drift | 0 | 0 | 4 | 0 | open 2, patch 2 |
 | code-review | 2 | external, reviewer | 0 | 3 | 0 | 0 | patch 3 |
 | code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | patch 5 |
+| code-review | 4 | external, reviewer | 0 | 0 | 5 | 0 | open 5 |
 
 Check runs:
 
