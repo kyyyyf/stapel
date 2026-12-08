@@ -258,6 +258,11 @@ with `### Decisions` after the Frame; not tested otherwise); markers inside a fe
   ticket with exit 1; the step became a RED and a GREEN that give exit 2, as AC-13 says.
 - 2026-12-07, agent: `check_markers`, `block_range`, `has_marker_line` and `brief::frame_of` share one
   rule: a marker is a whole line with no indentation (CR2-1, XR2-1, XR2-2, XR3-2).
+- 2026-12-08, agent: the fence tracker of step 17 is written twice, in `places_block.rs` and in
+  `brief::frame_of`, since the CLI crate has no public core helper for it; a heading line inside a fence
+  still ends the Frame, as before this ticket.
+- 2026-12-08, agent: `place` writes the block with CRLF when the file holds `\r\n`, and `lint_warning`
+  compares with CRLF read as LF (step 16).
 
 ## Proof
 
