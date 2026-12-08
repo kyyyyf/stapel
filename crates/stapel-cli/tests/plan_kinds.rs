@@ -754,3 +754,37 @@ fn bad_baseline_fails() {
         assert!(lines[0].len() > prefix.len(), "{text:?} {lines:?}");
     }
 }
+
+// AC-15: a bad target of an open ticket is a refusal: exit 2, the STP-57 line on stderr, no stdout.
+#[test]
+fn bad_target_refused() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    ticket(
+        dir,
+        "ABC-1",
+        "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+         | One | a | `x::one` |\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let original = std::fs::read_to_string(&toml).unwrap();
+    for (target, line) in [
+        ("unit = [60, 40]\n", "stapel: stapel.toml: pyramid.target.unit: low above high"),
+        ("huge = [0, 10]\n", "stapel: stapel.toml: pyramid.target.huge: unknown level"),
+    ] {
+        let mut text = original.clone();
+        text.push_str(
+            "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+             [pyramid.target]\n",
+        );
+        text.push_str(target);
+        std::fs::write(&toml, text).unwrap();
+        let (code, lines, err) = lint(dir, "ABC-1");
+        assert_eq!(code, 2, "{target:?} {lines:?} {err}");
+        assert!(lines.is_empty(), "{target:?} {lines:?}");
+        assert!(err.lines().any(|l| l == line), "{target:?} {err}");
+    }
+}
