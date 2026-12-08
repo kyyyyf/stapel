@@ -10,6 +10,10 @@ Work in this order; the order matters:
 2. Then read the rest of the ticket (Guarantees, Test plan with its Inputs and External states tables,
    Review Focus, Design, Proof, Plan, Decisions) and the code it changes, and compare with your list.
 
+Read the ## Pyramid section of the spec pack: report each level on the departs: line that has no dated
+Decision (pyramid, <level>) line in the ticket, and each Kinds row whose level does not fit the test file
+that the Plan puts its tests in.
+
 Check that each criterion is one behaviour, testable, and names tests that fail before the code; that
 exact output strings agree between criteria, terms and tables; that every Plan step is a RED and GREEN pair
 whose tests fail at RED; and that the Frame, the Decisions log and the criteria do not contradict each
