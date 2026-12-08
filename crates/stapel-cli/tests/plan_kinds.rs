@@ -518,3 +518,130 @@ fn departure_needs_decision() {
     assert_eq!(code, 0, "{lines:?} {err}");
     assert_eq!(lines, ["lint: ABC-1 clean"]);
 }
+
+// AC-6: a dated pyramid Decision with a reason, outside a code block, for the level byte for byte, lets
+// the level depart; every other form does not, and a Decision of a level that does not depart is no fault.
+#[test]
+fn decision_allows_departure() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    let mut units = String::new();
+    for i in 0..7 {
+        units.push_str(&format!("// stapel: level=unit\n#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/u.rs", &units);
+    let mut systems = String::new();
+    for i in 0..3 {
+        systems.push_str(&format!("// stapel: level=system\n#[test]\nfn sys_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/s.rs", &systems);
+    write(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 7\ncomponent = 0\nlibrary-api = 0\nsystem = 3\ne2e = 0\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let lint = |dir: &Path| {
+        let out = stapel(dir)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(String::from)
+            .collect();
+        (
+            out.status.code().unwrap_or(-1),
+            lines,
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    // Two planned system tests that no file holds: the unit level departs by 11.7 points.
+    let with = |extra: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `ghost::s1`, `ghost::s2` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n\
+             | system | example | `ghost::s1`, `ghost::s2` |\n\n{extra}"
+        )
+    };
+    let departs = "ABC-1: level unit moves away from its target: distance 11.7 after the ticket, \
+                   0.0 before; add a dated Decision (pyramid, unit) with its reason";
+
+    // The forms that do not count: the lint still prints the line of AC-5.
+    let bad = [
+        "- 2026-12-08: Decision (pyramid, system): the system tests are needed\n",
+        "- Decision (pyramid, unit): the system tests are needed\n",
+        "- 2026-12-08: Decision (pyramid): the system tests are needed\n",
+        "- 2026-12-08: Decision (pyramid, Unit): the system tests are needed\n",
+        "```\n- 2026-12-08: Decision (pyramid, unit): the system tests are needed\n```\n",
+        "- 2026-12-08: Decision (pyramid, unit):   \n",
+    ];
+    for extra in bad {
+        ticket(dir, "ABC-1", &with(extra));
+        let (code, lines, err) = lint(dir);
+        assert_eq!(code, 1, "{extra:?} {lines:?} {err}");
+        assert_eq!(lines, [departs], "{extra:?}");
+    }
+
+    // A Decision for the level lets it depart.
+    ticket(
+        dir,
+        "ABC-1",
+        &with("- 2026-12-08: Decision (pyramid, unit): the system tests are needed\n"),
+    );
+    let (code, lines, err) = lint(dir);
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+
+    // A Decision of a level that does not depart is no fault.
+    ticket(
+        dir,
+        "ABC-1",
+        &with(
+            "- 2026-12-08: Decision (pyramid, unit): the system tests are needed\n\
+             - 2026-12-08: Decision (pyramid, e2e): no e2e test is added\n",
+        ),
+    );
+    let (code, lines, err) = lint(dir);
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+}
