@@ -267,3 +267,62 @@ fn test_of_two_kinds() {
     assert_eq!(code, 0, "{lines:?} {err}");
     assert_eq!(lines, ["lint: ABC-1 clean"]);
 }
+
+// AC-4: with no target, or for a closed ticket, no Kinds rule runs: the output and the exit code are
+// those of the same ticket with no Kinds table.
+#[test]
+fn no_target_no_rule() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+                | One | a | `x::one`, `x::two` |\n";
+    // Faults of every Kinds check: a test with no kind, an unknown level and technique, a row with
+    // no test, a test of two kinds.
+    let faulty = format!(
+        "{plan}\n### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n\
+         | huge | fuzz | `x::one` |\n| unit | example | `x::one` |\n| unit | golden | — |\n"
+    );
+    let close = |dir: &Path, text: &str| {
+        write(dir, ".stapel/tickets/ABC-1/ticket.md", text);
+        let state = serde_json::json!({
+            "schema_version": 1,
+            "key": "ABC-1",
+            "title": "t",
+            "confirmations": [],
+            "closed": {"by": "test-user", "at": "2026-01-01T00:00:00Z", "reason": "done"},
+        });
+        write(dir, ".stapel/tickets/ABC-1/state.json", &state.to_string());
+    };
+
+    // No target: a Kinds fault is no fault.
+    ticket(dir, "ABC-1", &faulty);
+    let with = lint(dir, "ABC-1");
+    ticket(dir, "ABC-1", plan);
+    let without = lint(dir, "ABC-1");
+    assert_eq!(with, without, "no target");
+    assert!(!with.1.iter().any(|l| l.contains("Kinds")), "{with:?}");
+
+    // A target and a closed ticket with a Kinds fault.
+    set_target(dir);
+    close(dir, &faulty);
+    let with = lint(dir, "ABC-1");
+    close(dir, plan);
+    let without = lint(dir, "ABC-1");
+    assert_eq!(with, without, "closed");
+    assert!(!with.1.iter().any(|l| l.contains("Kinds")), "{with:?}");
+
+    // A closed ticket with a Kinds fault and a bad target: the target is not read.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, text.replace("unit = [0, 100]", "unit = [60, 40]")).unwrap();
+    close(dir, &faulty);
+    let with = lint(dir, "ABC-1");
+    close(dir, plan);
+    let without = lint(dir, "ABC-1");
+    assert_eq!(with, without, "closed, bad target");
+    assert_ne!(with.0, 2, "{with:?}");
+    assert!(!with.1.iter().any(|l| l.contains("Kinds")), "{with:?}");
+}
