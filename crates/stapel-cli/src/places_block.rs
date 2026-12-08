@@ -108,6 +108,9 @@ pub fn has_marker_line(text: &str) -> bool {
 pub fn place(text: &str, block: &str) -> Option<String> {
     let (from, to) = frame_range(text)?;
     let frame = &text[from..to];
+    // The block takes the line ending of the file.
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let block = &block.replace("\r\n", "\n").replace('\n', eol);
     // A block in the Frame is replaced where it stands.
     if let Some((b, e)) = block_range(frame) {
         let mut out = String::with_capacity(text.len() + block.len());
@@ -130,13 +133,13 @@ pub fn place(text: &str, block: &str) -> Option<String> {
     let mut out = String::with_capacity(text.len() + block.len() + 2);
     out.push_str(&text[..at]);
     if !out.ends_with('\n') {
-        out.push('\n');
+        out.push_str(eol);
     }
-    out.push('\n');
+    out.push_str(eol);
     out.push_str(block);
     let rest = &text[at..];
-    if !rest.is_empty() && !rest.starts_with('\n') {
-        out.push('\n');
+    if !rest.is_empty() && !rest.starts_with(['\r', '\n']) {
+        out.push_str(eol);
     }
     out.push_str(rest);
     Some(out)

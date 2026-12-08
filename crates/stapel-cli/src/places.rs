@@ -133,7 +133,8 @@ pub fn lint_warning(top: &Path, radius_lines: usize, text: &str) -> Option<Strin
         return unreadable(&cause);
     }
     let (from, to) = crate::places_block::block_range(text)?;
-    let block = &text[from..to];
+    let block = text[from..to].replace("\r\n", "\n");
+    let block = block.as_str();
     let places: Vec<String> = block
         .lines()
         .filter_map(|l| {
