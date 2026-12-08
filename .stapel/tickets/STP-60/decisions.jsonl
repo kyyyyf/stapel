@@ -30,3 +30,4 @@
 {"v":1,"id":"d-a17ffdb6c952","at":"2026-12-08T08:53:34Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:36615665770d5638b4bcf875c792f36308bb31b50a3d3d59ca682b428ddc3579","via":"grant"}
 {"v":1,"id":"d-80bc843f23d6","at":"2026-12-08T08:53:34Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:7410844d85ca74563fc11986cef9f2b5d7dcc9bd0ebed42bbaaed8dc7a7a8b30","via":"grant"}
 {"v":1,"id":"d-14da90c27d16","at":"2026-12-08T08:53:34Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:133428c87a84a934f415ae1d2c59536022f05a0a6579630a205421edbf800258","via":"grant"}
+{"v":1,"id":"d-9e2a502647d0","at":"2026-12-08T09:28:49Z","by":"kyyyyf","action":"close","reason":"stapel places writes the places block with its radius into the Frame, the brief leaves it out, stapel lint warns on a stale block before the build, and every step passed RED, GREEN and the full check after the main merge (1492 tests)."}
