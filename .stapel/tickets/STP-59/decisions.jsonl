@@ -20,3 +20,4 @@
 {"v":1,"id":"d-6e20b60b4dd9","at":"2026-12-08T07:40:56Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:964c5a59245252a272851a5f017ccacca64dc15d6d4aeeec23b68d6008ad211e","via":"grant"}
 {"v":1,"id":"d-0cf687a2fc48","at":"2026-12-08T07:40:56Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:31d512ca92b427984501064f9ea9ab74c285bee153d558dc3850225dbd4b230f","via":"grant"}
 {"v":1,"id":"d-e1eb82b0c3cc","at":"2026-12-08T08:28:31Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:2cb337cc401f9ea1abd48c4fc0abbcf9e3ec2a611e609f9eb5aeea72efadb064","via":"grant"}
+{"v":1,"id":"d-537016ea3b62","at":"2026-12-08T08:37:23Z","by":"kyyyyf","action":"close","reason":"Every criterion AC-1 to AC-11 has a passing test, the full check passed at 83692c5 with 1473 tests, and code review round 3 left only LOW findings, fixed or deferred at the person's word."}
