@@ -22,6 +22,7 @@ mod ok;
 mod page;
 mod places;
 mod places_block;
+mod plan_kinds;
 mod repo;
 mod review;
 mod status;
