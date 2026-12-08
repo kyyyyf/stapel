@@ -275,6 +275,10 @@ AC-16 to AC-18).
   `junit_tests`, `counted_tests` and `moves` take `store`; only the spec pack passes `false`.
 - 2026-12-08, agent (step 17, CR1-4): `remove_old_copies` also removes `<KEY>-spec`; `--round merge` does
   not call it.
+- 2026-12-08, agent (step 18, XR2-1): `plan_kinds::moves` calls `target_or_refusal` first and returns no
+  target when it says so, so the lint and the spec pack agree on a bad tolerance with no target.
+- 2026-12-08, agent (step 19, XR2-4): the Kinds rule of `lint::run` calls `moves` with `store` false; the
+  radius warnings of STP-59 still build and store the index on their own.
 
 ## Proof
 
@@ -369,7 +373,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 99fd097 | 2026-12-08T13:41:34Z | cached 12, pass 3 |
+| head | pass | 9feb118 | 2026-12-08T15:28:54Z | cached 15, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
