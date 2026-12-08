@@ -135,7 +135,7 @@ fn plan_items(text: &str) -> Vec<(String, String)> {
 }
 
 /// Named tests in the items of the Plan section that `keep` accepts.
-fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
+pub(crate) fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
     plan_items(text)
         .into_iter()
         .filter(|(label, _)| keep(label))
@@ -150,7 +150,7 @@ fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
         .collect()
 }
 
-fn is_script(path: &str) -> bool {
+pub(crate) fn is_script(path: &str) -> bool {
     path.rsplit('/')
         .next()
         .and_then(|n| n.rsplit_once('.'))
@@ -160,8 +160,8 @@ fn is_script(path: &str) -> bool {
 }
 
 /// The names a cargo test file `crates/<dir>/tests/<stem>.rs` goes by in a ticket: `<stem>`,
-/// `<dir>/<stem>`, and `<suffix>/<stem>` with the crate suffix after any `-` of the folder name.
-fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
+/// `<dir>/<stem>`, and `<suffix>::<stem>` with the crate suffix after any `-` of the folder name.
+pub(crate) fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
     let mut forms = vec![stem.to_string(), format!("{dir}/{stem}")];
     for (i, _) in dir.match_indices('-') {
         forms.push(format!("{}::{stem}", &dir[i + 1..]));
@@ -170,7 +170,7 @@ fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
 }
 
 /// `(dir, stem)` of `crates/<dir>/tests/<stem>.rs`.
-fn cargo_file(path: &str) -> Option<(&str, &str)> {
+pub(crate) fn cargo_file(path: &str) -> Option<(&str, &str)> {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
         ["crates", dir, "tests", file] => Some((dir, file.strip_suffix(".rs")?)),
@@ -310,8 +310,49 @@ fn forms_of(test: &TestId) -> Vec<String> {
         .collect()
 }
 
+/// The warnings of the test lines of the radius of `base..HEAD` that no Plan step names (STP-59), cut at
+/// `limit` lines; an unknown radius gives one line.
+fn radius_warnings(root: &Path, base: &str, head: &str, limit: usize, text: &str) {
+    let radius = match crate::review::changed_paths(root, base, head) {
+        Ok((changed, _)) => crate::index::radius(root, &changed),
+        Err(e) => {
+            warn!("stapel: lint: radius unknown: {}", e.message);
+            return;
+        }
+    };
+    if let Some(reason) = &radius.unavailable {
+        warn!("stapel: lint: radius unknown: {reason}");
+        return;
+    }
+    if let Some(reason) = &radius.reason {
+        warn!(
+            "stapel: lint: radius unknown for {} paths: {reason}",
+            radius.unknown
+        );
+    }
+    let names = plan_names(text, |_| true);
+    let (lines, total) = crate::unnamed::unnamed(&radius.lines, &names);
+    if lines.is_empty() {
+        return;
+    }
+    warn!(
+        "stapel: lint: not named by a Plan step: {} of {total} test lines",
+        lines.len()
+    );
+    for line in lines.iter().take(limit) {
+        warn!("stapel: lint: {line}");
+    }
+    if lines.len() > limit {
+        warn!(
+            "stapel: lint: left out: {} of {} lines",
+            lines.len() - limit,
+            lines.len()
+        );
+    }
+}
+
 pub fn run(key: Option<&str>) -> ExitCode {
-    let (root, _) = match repo::open() {
+    let (root, config) = match repo::open() {
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
@@ -405,6 +446,14 @@ pub fn run(key: Option<&str>) -> ExitCode {
             "{name} is a step test of {} and no ticket names it",
             ticket.key
         );
+    }
+    if let (false, Some(base)) = (closed, base.as_deref()) {
+        let branch = match &ticket.status {
+            Status::Open(state) => state.base_branch.as_deref(),
+            _ => None,
+        };
+        let base = crate::review::pack_base(&root, base, branch, &head);
+        radius_warnings(&root, &base, &head, config.radius_lines(), &text);
     }
     if missing.is_empty() && unnamed.is_empty() {
         say!("lint: {} clean", ticket.key);

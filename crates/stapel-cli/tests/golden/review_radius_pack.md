@@ -9,3 +9,10 @@ test tests/t.rs
 dependent src/a.rs
 ```
 
+- not named by a Plan step: 1 of 1 test lines
+- full list: <folder>/unnamed.md
+
+```
+test tests/t.rs
+```
+

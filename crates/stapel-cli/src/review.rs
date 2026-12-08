@@ -208,7 +208,7 @@ fn diff(root: &Path, extra: &[&str], base: &str, head: &str) -> Result<Vec<u8>, 
 
 /// The paths that `base..head` changes with rename detection off, in byte order: the paths that still
 /// exist, and the removed ones.
-fn changed_paths(
+pub(crate) fn changed_paths(
     root: &Path,
     base: &str,
     head: &str,
@@ -252,13 +252,14 @@ fn radius_texts(
     base: &str,
     head: &str,
     limit: usize,
-) -> Result<(String, String), Fail> {
+    names: &std::collections::BTreeSet<String>,
+) -> Result<(String, String, Option<String>), Fail> {
     let (changed, removed) = changed_paths(root, base, head)?;
     let radius = crate::index::radius(root, &changed);
     if let Some(reason) = &radius.unavailable {
         let line = format!("- radius unknown: {reason}\n");
         warn!("stapel: review: radius unknown: {reason}");
-        return Ok((line.clone(), line));
+        return Ok((line.clone(), line, None));
     }
     let unknown_line = radius
         .reason
@@ -306,8 +307,42 @@ fn radius_texts(
             section.push_str(&format!("- left out: {} of {total} lines\n", total - limit));
         }
     }
+    let mut unnamed_file = None;
+    if let Some((lines, file)) = crate::unnamed::texts(relative, limit, &radius.lines, names) {
+        section.push_str(&lines);
+        unnamed_file = file;
+    }
     let file = format!("{}{file}", unknown_line.as_deref().unwrap_or(""));
-    Ok((section, file))
+    Ok((section, file, unnamed_file))
+}
+
+/// The pack base: the merge base of `head` with the base branch, else the ticket base. `write_pack` and
+/// `stapel lint` both take their diff from it.
+pub(crate) fn pack_base(
+    root: &Path,
+    ticket_base: &str,
+    base_branch: Option<&str>,
+    head: &str,
+) -> String {
+    base_branch
+        .and_then(|branch| {
+            // The local branch first, then the remote one (a clone that has only `origin/<branch>`).
+            [
+                format!("refs/heads/{branch}"),
+                format!("refs/remotes/origin/{branch}"),
+            ]
+            .iter()
+            .find_map(|reference| {
+                let out = Command::new("git")
+                    .args(["merge-base", reference, head])
+                    .current_dir(root)
+                    .output()
+                    .ok()?;
+                let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                (out.status.success() && !found.is_empty()).then_some(found)
+            })
+        })
+        .unwrap_or_else(|| ticket_base.to_string())
 }
 
 /// Writes `diff.patch` and then `pack.md` into the review folder of the round.
@@ -328,23 +363,20 @@ fn write_pack(
         std::fs::write(&path, bytes).map_err(|e| Fail::failed(format!("{}: {e}", path.display())))
     };
     // The pack base is the merge base with the base branch, so a later base commit stays out.
-    let merge_base = base_branch.and_then(|branch| {
-        let out = Command::new("git")
-            .args(["merge-base", &format!("refs/heads/{branch}"), head])
-            .current_dir(root)
-            .output()
-            .ok()?;
-        let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        (out.status.success() && !found.is_empty()).then_some(found)
-    });
-    let base = merge_base.as_deref().unwrap_or(ticket_base);
+    let base = pack_base(root, ticket_base, base_branch, head);
+    let base = base.as_str();
     let differs = (base != ticket_base).then_some(ticket_base);
     write("diff.patch", &diff(root, &[], base, head)?)?;
     let stat = diff(root, &["--stat=120", "--stat-graph-width=20"], base, head)?;
-    let (radius_section, radius_file) = radius_texts(root, &relative, base, head, radius_lines)?;
-    write("radius.md", radius_file.as_bytes())?;
     let ticket_md = ticket_dir.join("ticket.md");
     let text = stapel_core::ticket::read(&ticket_md).map_err(Fail::failed)?;
+    let names = crate::lint::plan_names(&text, |_| true);
+    let (radius_section, radius_file, unnamed_file) =
+        radius_texts(root, &relative, base, head, radius_lines, &names)?;
+    write("radius.md", radius_file.as_bytes())?;
+    if let Some(file) = unnamed_file {
+        write("unnamed.md", file.as_bytes())?;
+    }
     let sections = stapel_core::ticket::parse(&text);
     let spec = match stapel_core::ticket::find(&sections, "Spec") {
         stapel_core::ticket::Lookup::Found(body) => body,
