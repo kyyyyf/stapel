@@ -455,6 +455,51 @@ fn pyramid_faults() {
     );
 }
 
+// AC-8 (fix XR1-2): with a target and no `.stapel/index/`, the spec pack writes no file outside its folder,
+// the index cache included.
+#[test]
+fn target_pack_files() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    put(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+    put(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    put(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    put(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
+    plan_ticket(dir, "`x::one`", "| unit | example | `x::one` |\n");
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [0, 100]\n",
+    );
+    std::fs::write(&toml, text).unwrap();
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    assert!(!dir.join(".stapel/index").exists());
+    let before = snapshot(dir);
+
+    let _ = pyramid_section(dir, &home);
+
+    let after = snapshot(dir);
+    let kept: Vec<_> = after
+        .iter()
+        .filter(|(rel, _, _)| !rel.starts_with(".stapel/scratch/review/ABC-1-spec"))
+        .map(|(rel, bytes, _)| (rel.clone(), bytes.clone()))
+        .collect();
+    let was: Vec<_> = before.iter().map(|(rel, bytes, _)| (rel.clone(), bytes.clone())).collect();
+    let names: Vec<&str> = kept.iter().map(|(r, _)| r.as_str()).collect();
+    assert_eq!(kept, was, "files outside the spec folder changed: {names:?}");
+    assert!(!dir.join(".stapel/index").exists());
+}
+
 /// The text with every run of whitespace turned into one space.
 fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
