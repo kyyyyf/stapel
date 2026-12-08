@@ -264,6 +264,14 @@ AC-16 to AC-18).
   with `, ` without backticks; a bad baseline shows `pyramid not counted: bad baseline <path>: <reason>`
   and the planned lines, a case no test checks.
 - 2026-12-08, agent (step 5): `no_target_no_rule` passed before any code and is one coverage commit.
+- 2026-12-08, agent (step 14, XR1-1): `target_or_refusal` returns no target before `read_target` when
+  `[pyramid.target]` is absent; `stapel check` and `stapel pyramid` still refuse a bad tolerance alone.
+- 2026-12-08, agent (step 15, CR1-1, DR-1): one coverage commit; a first build refused a bad target in
+  the spec pack with exit 2, against AC-16, and was reset before the coverage commit.
+- 2026-12-08, agent (step 16, XR1-2): `index::build_with(top, incremental, store)`; `compiled_tests`,
+  `junit_tests`, `counted_tests` and `moves` take `store`; only the spec pack passes `false`.
+- 2026-12-08, agent (step 17, CR1-4): `remove_old_copies` also removes `<KEY>-spec`; `--round merge` does
+  not call it.
 
 ## Proof
 
@@ -351,7 +359,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | acc44a8 | 2026-12-08T10:38:26Z | pass 12 |
+| head | pass | 99fd097 | 2026-12-08T13:41:34Z | cached 12, pass 3 |
 <!-- stapel:review:end -->
 
 ## Summary
