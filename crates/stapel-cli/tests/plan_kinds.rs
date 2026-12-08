@@ -645,3 +645,112 @@ fn decision_allows_departure() {
     assert_eq!(code, 0, "{lines:?} {err}");
     assert_eq!(lines, ["lint: ABC-1 clean"]);
 }
+
+// AC-7: tests that cannot be counted give a warning on stderr; the table checks still run and no
+// departure is checked.
+#[test]
+fn count_fault_warns() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "pub fn f() {}\n#[test]\nfn u() {}\n");
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = |rows: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `x::one`, `x::two` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+        )
+    };
+    let warned = |err: &str, what: &str| {
+        let lines: Vec<&str> = err
+            .lines()
+            .filter(|l| l.starts_with("warning: ABC-1: pyramid not counted: "))
+            .collect();
+        assert_eq!(lines.len(), 1, "{what}: {err}");
+        assert!(lines[0].contains("grammar library"), "{what}: {err}");
+    };
+
+    // The grammar library of Rust is missing; a Kinds fault is still printed.
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | example | `x::one` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: x::two has no kind in the Kinds table"]);
+    warned(&err, "cargo");
+
+    // A clean table: the warning, and no departure.
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | example | `x::one`, `x::two` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+    warned(&err, "cargo clean");
+
+    // A junit project with a test file and no report, and no grammar library of TypeScript.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(
+        &toml,
+        text.replace(
+            "runner = \"cargo\"\ntimeout_secs = 3600",
+            "runner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"",
+        ),
+    )
+    .unwrap();
+    write(dir, "a.test.ts", "it('works', () => {});\n");
+    git_in(dir, &["add", "a.test.ts"]);
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | example | `x::one` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: x::two has no kind in the Kinds table"]);
+    warned(&err, "junit");
+}
+
+// AC-14: a bad baseline is one line with its path and reason, exit 1, and no departure check.
+#[test]
+fn bad_baseline_fails() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    ticket(
+        dir,
+        "ABC-1",
+        "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+         | One | a | `x::one` |\n\n\
+         ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n| unit | example | `x::one` |\n",
+    );
+    for (text, reason) in [
+        ("[levels]\nunit = -1\n", "unit is not a whole number of 0 or more"),
+        ("this is = = not toml\n", ""),
+    ] {
+        write(dir, "guards/pyramid.toml", text);
+        let (code, lines, err) = lint(dir, "ABC-1");
+        assert_eq!(code, 1, "{text:?} {lines:?} {err}");
+        assert_eq!(lines.len(), 1, "{text:?} {lines:?} {err}");
+        let prefix = "ABC-1: bad baseline guards/pyramid.toml: ";
+        assert!(lines[0].starts_with(prefix), "{text:?} {lines:?}");
+        assert!(lines[0][prefix.len()..].starts_with(reason), "{text:?} {lines:?}");
+        assert!(lines[0].len() > prefix.len(), "{text:?} {lines:?}");
+    }
+}
