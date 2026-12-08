@@ -186,6 +186,42 @@ fn unknown_kind() {
     assert_eq!(lines, ["lint: ABC-1 clean"]);
 }
 
+// AC-25: a Kinds row with an empty level or technique cell has its own line, not the AC-2 line.
+#[test]
+fn empty_kind_cell() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let plan = |rows: &str| {
+        format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `x::one`, `x::two` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n{rows}"
+        )
+    };
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| | example | `x::one` |\n| unit | example | `x::two` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: a Kinds row has an empty level"]);
+
+    ticket(
+        dir,
+        "ABC-1",
+        &plan("| unit | | `x::one` |\n| unit | example | `x::two` |\n"),
+    );
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1: a Kinds row has an empty technique"]);
+}
+
 // AC-12: a Kinds row that names no test is one line; a name with no `::` is no test.
 #[test]
 fn row_without_test() {
