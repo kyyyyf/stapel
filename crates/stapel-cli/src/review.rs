@@ -44,6 +44,19 @@ fn start_spec(key: Option<&str>) -> Result<(), Fail> {
         }
         Status::Unreadable(reason) => return Err(Fail::failed(reason.clone())),
     }
+    let ticket_text =
+        stapel_core::ticket::read(&ticket.dir.join("ticket.md")).map_err(Fail::failed)?;
+    let ticket_sections = stapel_core::ticket::parse(&ticket_text);
+    let has_criteria = match stapel_core::ticket::find(&ticket_sections, "Spec") {
+        stapel_core::ticket::Lookup::Found(spec) => !stapel_core::review::criteria(spec).is_empty(),
+        _ => false,
+    };
+    if !has_criteria {
+        return Err(Fail::refused(format!(
+            "the Spec of {} has no criteria; a review pack needs them",
+            ticket.key
+        )));
+    }
     let rel = format!(".stapel/scratch/review/{}-spec", ticket.key);
     let folder = root.join(&rel);
     std::fs::create_dir_all(&folder)
