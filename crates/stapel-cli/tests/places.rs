@@ -948,3 +948,43 @@ fn inline_markers_places() {
         assert_eq!(outside(&second), cut, "{name}");
     }
 }
+
+#[test]
+fn crlf_ticket() {
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let fx = Fixture::new(false);
+    let path = fx.wt.join(".stapel/tickets/ABC-1/ticket.md");
+    let crlf = fx.ticket().replace("\r\n", "\n").replace('\n', "\r\n");
+    std::fs::write(&path, &crlf).unwrap();
+    let run = || {
+        stapel(&fx.wt)
+            .args(["places", "ABC-1", "src/b.rs"])
+            .env("HOME", &fx.home)
+            .assert()
+            .code(0);
+    };
+    let only_crlf = |text: &str| {
+        assert!(text.contains("<!-- stapel:places:begin -->\r\n"), "{text}");
+        assert_eq!(text.matches('\n').count(), text.matches("\r\n").count(), "{text:?}");
+    };
+    run();
+    let first = fx.ticket();
+    only_crlf(&first);
+    run();
+    let second = fx.ticket();
+    only_crlf(&second);
+    assert_eq!(second, first);
+
+    git_in(&fx.wt, &["add", "-A"]);
+    git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places"]);
+    let out = stapel(&fx.wt)
+        .args(["lint", "ABC-1"])
+        .env("HOME", &fx.home)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(!stderr.contains(STALE), "{stderr}");
+    assert!(!stderr.contains(UNREADABLE), "{stderr}");
+}
