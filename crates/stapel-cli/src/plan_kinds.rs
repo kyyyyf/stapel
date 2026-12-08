@@ -146,18 +146,47 @@ pub struct Moves {
     pub reference: Vec<i128>,
 }
 
+/// Why `moves` gives no pyramid: the tests could not be counted, or the baseline is bad.
+pub enum MovesFault {
+    Count(String),
+    Baseline { path: String, reason: String },
+}
+
 /// The pyramid after the ticket (the counted tests plus each Kinds test that is not among them) and
 /// the reference pyramid (the baseline in the working tree, or the counted tests when there is no
 /// baseline or its counts sum to 0). `Ok(None)` when the project has no target.
-pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, String> {
+pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, MovesFault> {
     use crate::pyramid;
-    let junit = pyramid::runner_of(top).map_err(|e| e.message)? == "junit";
+    let junit = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))? == "junit";
     let kinds = crate::test_kinds::load(top, if junit { "junit" } else { "cargo" })
-        .map_err(|e| e.message)?;
-    let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| e.message)? else {
+        .map_err(|e| MovesFault::Count(e.message))?;
+    let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| MovesFault::Count(e.message))?
+    else {
         return Ok(None);
     };
-    let tests = pyramid::counted_tests(top, junit).map_err(|e| e.message)?;
+    // The baseline of the working tree is read before the count, so a bad one fails in any case.
+    let guards = crate::test_kinds::project_table(top)
+        .ok()
+        .flatten()
+        .and_then(|t| Some(t.get("guards")?.get("dir")?.as_str()?.to_string()))
+        .unwrap_or_default();
+    let file = format!("{}/pyramid.toml", guards.strip_suffix('/').unwrap_or(&guards));
+    let bad = |reason: String| MovesFault::Baseline {
+        path: file.clone(),
+        reason,
+    };
+    let at = top.join(&file);
+    let baseline = match std::fs::symlink_metadata(&at) {
+        Err(_) => None,
+        Ok(m) if m.file_type().is_symlink() => return Err(bad("a symbolic link".to_string())),
+        Ok(m) if m.is_dir() => return Err(bad("a folder".to_string())),
+        Ok(_) => {
+            let text = std::fs::read_to_string(&at).map_err(|e| bad(e.to_string()))?;
+            let counts = pyramid::read_baseline(&text, &kinds).map_err(bad)?;
+            Some(counts).filter(|b| b.iter().sum::<i128>() > 0)
+        }
+    };
+    let tests = pyramid::counted_tests(top, junit).map_err(|e| MovesFault::Count(e.message))?;
     let counted = pyramid::counts_of(&kinds, &tests);
     // The names under which a counted test stands in a ticket.
     let mut forms: Vec<String> = Vec::new();
@@ -192,17 +221,7 @@ pub fn moves(top: &std::path::Path, text: &str) -> Result<Option<Moves>, String>
             }
         }
     }
-    let guards = crate::test_kinds::project_table(top)
-        .ok()
-        .flatten()
-        .and_then(|t| Some(t.get("guards")?.get("dir")?.as_str()?.to_string()))
-        .unwrap_or_default();
-    let file = format!("{}/pyramid.toml", guards.strip_suffix('/').unwrap_or(&guards));
-    let reference = std::fs::read_to_string(top.join(file))
-        .ok()
-        .and_then(|t| pyramid::read_baseline(&t, &kinds).ok())
-        .filter(|b| b.iter().sum::<i128>() > 0)
-        .unwrap_or(counted);
+    let reference = baseline.unwrap_or(counted);
     Ok(Some(Moves {
         ranges,
         after,

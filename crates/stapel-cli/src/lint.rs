@@ -519,21 +519,31 @@ pub fn run(key: Option<&str>) -> ExitCode {
                         }
                     }
                 }
-                // A count or baseline fault gives no departure here.
-                if let Ok(Some(moves)) = crate::plan_kinds::moves(&root, &text) {
-                    for d in crate::plan_kinds::departures(&moves) {
-                        if crate::plan_kinds::has_decision(&text, &d.level) {
-                            continue;
-                        }
-                        say!(
-                            "{}: level {} moves away from its target: distance {} after the ticket, {} before; add a dated Decision (pyramid, {}) with its reason",
-                            ticket.key,
-                            d.level,
-                            crate::pyramid::shown_distance(d.after),
-                            crate::pyramid::shown_distance(d.before),
-                            d.level
-                        );
+                // A count or baseline fault gives no departure.
+                match crate::plan_kinds::moves(&root, &text) {
+                    Err(crate::plan_kinds::MovesFault::Count(reason)) => {
+                        warn!("warning: {}: pyramid not counted: {reason}", ticket.key);
+                    }
+                    Err(crate::plan_kinds::MovesFault::Baseline { path, reason }) => {
+                        say!("{}: bad baseline {path}: {reason}", ticket.key);
                         kinds_faults += 1;
+                    }
+                    Ok(None) => {}
+                    Ok(Some(moves)) => {
+                        for d in crate::plan_kinds::departures(&moves) {
+                            if crate::plan_kinds::has_decision(&text, &d.level) {
+                                continue;
+                            }
+                            say!(
+                                "{}: level {} moves away from its target: distance {} after the ticket, {} before; add a dated Decision (pyramid, {}) with its reason",
+                                ticket.key,
+                                d.level,
+                                crate::pyramid::shown_distance(d.after),
+                                crate::pyramid::shown_distance(d.before),
+                                d.level
+                            );
+                            kinds_faults += 1;
+                        }
                     }
                 }
             }
