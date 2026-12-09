@@ -313,3 +313,34 @@ fn refusals() {
     }
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-9: in an agent's shell `pyramid set` with no grant, or with a grant of one's own, exits 1 and
+// changes neither the file nor the ledger.
+#[test]
+fn set_dialog() {
+    let repo = fixture();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let ledger = dir.join(".stapel/process-ledger.jsonl");
+    let before = std::fs::read(&toml).unwrap();
+    let ledger_before = std::fs::read(&ledger).ok();
+    let refusal = "only a person sets the pyramid target: this shell belongs to an agent";
+    for extra in [vec![], vec!["--grant", "abc"]] {
+        for var in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
+            let want = if extra.is_empty() {
+                refusal
+            } else {
+                "the grant does not match"
+            };
+            stapel(dir)
+                .args(["pyramid", "set", "--kind", "library", "--reason", "fits"])
+                .args(&extra)
+                .env(var, "1")
+                .assert()
+                .code(1)
+                .stderr(predicates::str::contains(want));
+            assert_eq!(std::fs::read(&toml).unwrap(), before);
+            assert_eq!(std::fs::read(&ledger).ok(), ledger_before);
+        }
+    }
+}
