@@ -95,7 +95,7 @@ exit 0
 /// Test-only switch: treat stdin as a terminal so the prefix prompt can be driven from a pipe.
 const ASSUME_TTY: &str = "STAPEL_ASSUME_TTY";
 
-pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
+pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail> {
     let root = repo_root()?;
 
     // Read and check everything first, so a refusal leaves the repository untouched.
@@ -117,7 +117,8 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
                 "{CONFIG} is in shared mode; --local applies only to the first stapel init. To \
                  switch, add [repository] with history = \"local\" to it, remove stapel's lines \
                  from .gitignore and .gitattributes, and run stapel init"
-            ));
+            )
+            .into());
         }
         if prefix.is_some() {
             say!(
@@ -197,6 +198,7 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
     let mut junit_note = false;
     if !is_local {
         check_workflow_path(&root)?;
+        check_suite_paths(&root)?;
         junit_note = plan_workflow(&config, &root, &mut plan, &mut kept);
         plan_suite_workflows(&config, &root, &mut plan, &mut kept);
     }
@@ -256,6 +258,19 @@ fn check_workflow_path(root: &Path) -> Result<(), String> {
     }
     if std::fs::symlink_metadata(root.join(WORKFLOW)).is_ok_and(|m| m.is_dir()) {
         return Err(format!("{WORKFLOW} is a directory; nothing was written"));
+    }
+    Ok(())
+}
+
+/// Refuses with exit 2 when a folder stands at the path of a suite workflow.
+fn check_suite_paths(root: &Path) -> Result<(), crate::fail::Fail> {
+    for name in ["push", "release", "schedule"] {
+        let rel = format!(".github/workflows/stapel-{name}.yml");
+        if std::fs::symlink_metadata(root.join(&rel)).is_ok_and(|m| m.is_dir()) {
+            return Err(crate::fail::Fail::refused(format!(
+                "{rel} is a directory; nothing was written"
+            )));
+        }
     }
     Ok(())
 }
@@ -335,7 +350,11 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
     else {
         return;
     };
-    if crate::suites::refuse_bad(root).is_err() {
+    if let Err(e) = crate::suites::refuse_bad(root) {
+        // The junit runner has no suite workflows and no warning; a bad table has a warning.
+        if config.check.as_ref().is_none_or(|c| c.runner != "junit") {
+            warn!("warning: no suite workflow was written: {}", e.message);
+        }
         return;
     }
     let Ok(Some(table)) = crate::test_kinds::project_table(root) else {

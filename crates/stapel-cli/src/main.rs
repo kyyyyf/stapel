@@ -425,7 +425,7 @@ enum HookCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::Init { prefix, local } => init::run(prefix, local),
+        Command::Init { prefix, local } => return fail::finish(init::run(prefix, local)),
         Command::New { title, tracker } => {
             return fail::finish(new::run(&title, tracker.as_deref()));
         }
