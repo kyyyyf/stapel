@@ -679,6 +679,64 @@ pub fn target_form(tolerance: i64, ranges: &[(String, i64, i64)]) -> String {
     format!("tolerance {tolerance}; {}", levels.join(", "))
 }
 
+/// The table header a line opens, if it is one: `[name]` with no array-of-tables form.
+fn header_of(line: &str) -> Option<&str> {
+    let t = line.trim();
+    if t.starts_with("[[") {
+        return Some("[[");
+    }
+    t.strip_prefix('[')?.split(']').next().map(str::trim)
+}
+
+/// The text of `old` with only the `tolerance` line of `[pyramid]` and the key lines of
+/// `[pyramid.target]` replaced (STP-64 AC-7). Every other line stays byte for byte. A form it does not
+/// rewrite is an error, and so is a result that does not read back as the target.
+fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result<String, String> {
+    let refuse = || "stapel.toml has a [pyramid] form that set does not rewrite".to_string();
+    let lines: Vec<&str> = old.split_inclusive('\n').collect();
+    let mut out = String::new();
+    let mut section = String::new();
+    let (mut tolerance_done, mut target_done, mut target_seen) = (false, false, false);
+    for line in lines {
+        if !line.ends_with('\n') || line.ends_with("\r\n") {
+            return Err(refuse());
+        }
+        if let Some(name) = header_of(line) {
+            section = name.to_string();
+            target_seen |= section == "pyramid.target";
+            out.push_str(line);
+            continue;
+        }
+        let t = line.trim_start();
+        let is_key = !t.trim().is_empty() && !t.starts_with('#');
+        if section == "pyramid" && is_key && t.starts_with("tolerance") {
+            if tolerance_done {
+                return Err(refuse());
+            }
+            tolerance_done = true;
+            out.push_str(&format!("tolerance = {tolerance}\n"));
+        } else if section == "pyramid.target" && is_key {
+            if !target_done {
+                target_done = true;
+                out.extend(target_lines.iter().map(String::as_str));
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    if !tolerance_done || !target_seen || !target_done {
+        return Err(refuse());
+    }
+    let read: toml::Table = out.parse().map_err(|_| refuse())?;
+    let pyramid = read.get("pyramid").ok_or_else(refuse)?;
+    let same = pyramid.get("tolerance").and_then(|v| v.as_integer()) == Some(tolerance)
+        && pyramid
+            .get("target")
+            .and_then(|t| t.as_table())
+            .is_some_and(|t| t.len() == target_lines.len());
+    if same { Ok(out) } else { Err(refuse()) }
+}
+
 /// Every check of `pyramid set`, shared by the dialog and the command: the branch ticket, the reason,
 /// `[guards] dir`, `[check]`, the form of the file, the new text and the decision line.
 pub fn plan_set(
@@ -706,17 +764,21 @@ pub fn plan_set(
     if !table.contains_key("check") {
         return Err("stapel.toml has no [check]; a target needs it".into());
     }
-    if table.contains_key("pyramid") {
-        return Err("stapel.toml has a [pyramid] table already; set does not rewrite it yet".into());
-    }
-    let mut file = old;
-    if !file.is_empty() && !file.ends_with('\n') {
-        file.push('\n');
-    }
-    file.push_str(&format!("\n[pyramid]\ntolerance = {tolerance}\n\n[pyramid.target]\n"));
-    for (level, low, high) in ranges {
-        file.push_str(&format!("{level} = [{low}, {high}]\n"));
-    }
+    let target_lines: Vec<String> = ranges
+        .iter()
+        .map(|(level, low, high)| format!("{level} = [{low}, {high}]\n"))
+        .collect();
+    let file = if table.contains_key("pyramid") {
+        rewrite_pyramid(&old, tolerance, &target_lines)?
+    } else {
+        let mut file = old;
+        if !file.is_empty() && !file.ends_with('\n') {
+            file.push('\n');
+        }
+        file.push_str(&format!("\n[pyramid]\ntolerance = {tolerance}\n\n[pyramid.target]\n"));
+        file.extend(target_lines.iter().map(String::as_str));
+        file
+    };
     let form = target_form(tolerance, ranges);
     let note = format!("pyramid target: {form}: {reason}");
     let record = check_ledger(root, "decision", &ticket.key, &note, None)?;
