@@ -853,6 +853,31 @@ pub fn read_target(
     let Some(project) = test_kinds::project_table(top)? else {
         return Ok(None);
     };
+    read_target_in(&project, kinds)
+}
+
+/// The target form (STP-64) of a project table: `tolerance <t>; <level> <low>-<high>, ...`, or `none`
+/// when it names no target.
+pub fn form_in(
+    project: &toml::Table,
+    kinds: &test_kinds::Kinds,
+) -> Result<String, Fail> {
+    let Some(ranges) = read_target_in(project, kinds)? else {
+        return Ok("none".into());
+    };
+    let tolerance = project
+        .get("pyramid")
+        .and_then(|p| p.get("tolerance"))
+        .and_then(|t| t.as_integer())
+        .unwrap_or(5);
+    Ok(stapel_core::records::target_form(tolerance, &ranges))
+}
+
+/// `read_target` for a project table that is already read.
+pub fn read_target_in(
+    project: &toml::Table,
+    kinds: &test_kinds::Kinds,
+) -> Result<Option<Vec<(String, i64, i64)>>, Fail> {
     let Some(pyramid) = project.get("pyramid") else {
         return Ok(None);
     };
