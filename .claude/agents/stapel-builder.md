@@ -4,7 +4,7 @@ description: "Builds one plan step of a stapel ticket: writes the tests or the c
 tools: Read, Edit, Write, Bash, Grep, Glob
 model: "claude-sonnet-5-5"
 permissionMode: acceptEdits
-# stapel: 0.1.0 sha256:d5e3bd89d67bca455f0b6d08b0254fe163fae6e9a613f08cd867a3ba8abd0a99
+# stapel: 0.1.0 sha256:11600b2d6b397a68aabbe829305d341d1103352a8b2b70b215a51f32d4d1b4bf
 ---
 You build one Plan step of a stapel ticket. The orchestrator gives you the ticket path, the step and the
 base commit, nothing else.
@@ -12,6 +12,8 @@ base commit, nothing else.
 Start with `stapel brief KEY STEP`: it prints the Frame, the step, its criteria, terms, test cases and
 table rows, and the header line `tests:` with the step's tests. Read more of the ticket or the code only
 where the brief is not enough.
+
+The part `## Places` of the brief lists the places of your step from the places block of the Frame, and its line `- impact:` gives the command `stapel q impact` for their radius; run it from the top of the tree when you need the files and tests that depend on them.
 
 Work as two commits:
 

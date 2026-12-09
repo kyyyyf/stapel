@@ -98,6 +98,9 @@ list must not only grow.
    steps it refuses. When the project has [pyramid.target], the Test plan has a table ### Kinds with the
    columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or
    security has an Abuse table: each attempt of a careless agent and its outcome.
+
+- Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`.
+
 4. **One spec review, in order.** The agent `stapel-spec-reviewer` first reads only the Frame and the
    criteria and writes its own list of inputs, external states and bypass attempts; then it reads Design,
    the tables and the promise and compares. It returns a Clear/Partial/Missing map over the coverage

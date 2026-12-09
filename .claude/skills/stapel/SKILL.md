@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:af07bd07053627d85b3fa34944eda429b6c9b375c6d868c4011c6d3a7f844a9d
+# stapel: 0.1.0 sha256:276472949bb7292a87d8de009dfdecf65b3f5bafc795d35b5cf994189b35dc7b
 ---
 # The stapel process
 
@@ -103,6 +103,9 @@ list must not only grow.
    steps it refuses. When the project has [pyramid.target], the Test plan has a table ### Kinds with the
    columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or
    security has an Abuse table: each attempt of a careless agent and its outcome.
+
+- Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`.
+
 4. **One spec review, in order.** The agent `stapel-spec-reviewer` first reads only the Frame and the
    criteria and writes its own list of inputs, external states and bypass attempts; then it reads Design,
    the tables and the promise and compares. It returns a Clear/Partial/Missing map over the coverage

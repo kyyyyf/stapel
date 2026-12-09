@@ -5,6 +5,8 @@ Start with `stapel brief KEY STEP`: it prints the Frame, the step, its criteria,
 table rows, and the header line `tests:` with the step's tests. Read more of the ticket or the code only
 where the brief is not enough.
 
+The part `## Places` of the brief lists the places of your step from the places block of the Frame, and its line `- impact:` gives the command `stapel q impact` for their radius; run it from the top of the tree when you need the files and tests that depend on them.
+
 Work as two commits:
 
 1. RED: tests only, exactly the step's tests. Run them: each must fail. A test that passes before the code

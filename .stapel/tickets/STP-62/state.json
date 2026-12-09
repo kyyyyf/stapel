@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "key": "STP-62",
+  "title": "The places of a step in the brief",
+  "base": "445586357f9bc6a664d11953a279851ab505ae74",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-09T05:35:30Z",
+      "hash": "sha256:07997e0565962c62f7a10eaac0f08f855d3f12679672842b63122a35319ca023",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-09T05:35:30Z",
+      "hash": "sha256:6c35de25ade21c2233dbf2030248a1f9786e494a42a3e87907235d4000ca5e11",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-09T05:35:30Z",
+      "hash": "sha256:94593bcdbd707b6e9ddc51f962ecbb8b1a22a18e35c5026a27f2abbea9344f4c",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:6c35de25ade21c2233dbf2030248a1f9786e494a42a3e87907235d4000ca5e11"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-09T05:35:30Z",
+      "hash": "sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:94593bcdbd707b6e9ddc51f962ecbb8b1a22a18e35c5026a27f2abbea9344f4c",
+        "spec": "sha256:6c35de25ade21c2233dbf2030248a1f9786e494a42a3e87907235d4000ca5e11"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-09T05:35:30Z",
+      "hash": "sha256:037521ceb7d0d1f83c87d26b087be9e55eb0e713becac279499f810b979e771f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:94593bcdbd707b6e9ddc51f962ecbb8b1a22a18e35c5026a27f2abbea9344f4c",
+        "spec": "sha256:6c35de25ade21c2233dbf2030248a1f9786e494a42a3e87907235d4000ca5e11"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:19:21Z",
+      "hash": "sha256:c3f9a76c81f57e9257f87b6be533048084711259815afbf732a1b670a0fcfaf2",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:19:21Z",
+      "hash": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms:\n\n- **Block**: the places block of STP-60, as the brief leaves it out of its Frame: whole unindented\n  marker lines outside a code fence, the begin line first and the first end line after it. The brief\n  reads places only when it leaves out exactly one block and that block holds a place line.\n- **Place line**: a line of the block that starts with `- place: ` or `- new: `; the rest of the line,\n  byte for byte, is the **path**. **Existing place**: a `- place:` line. **File name**: the part of the\n  path after its last `/`. **Indexed place**: an existing place whose file name ends in `.` and an\n  extension that an adapter of `stapel_index::adapters()` owns.\n- **Named**: a place is named by the step when a backticked word of the step item, trimmed, equals its\n  path or its file name.\n- **Part**: the brief part `## Places`, printed after the part `## Step`, in this order: when the step\n  names no place, the line `- the step names no place; the first places of the block:`, the first 10\n  place lines of the block and, with more, `- left out: <k> of <n> places`; else the place lines of the\n  named places, in block order, each once; the block's line that starts with `- radius unknown`, when\n  it has one; the **command line** `- impact: stapel q impact <path> ...` with the indexed places of\n  the part as quoted paths, left out when the part has none.\n- **Quoted path**: a path of only `A-Z a-z 0-9 . _ / -` stands as it is; any other path stands in single\n  quotes, each `'` written as `'\\''`. When a path starts with `-`, the command line has `--` after\n  `impact`.\n- **Skill line**, a whole line of `crates/stapel-cli/assets/skill.md`:\n\n```text\n- Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`.\n```\n\n- **Builder line**, a whole line of `crates/stapel-cli/assets/agents/builder.md`:\n\n```text\nThe part `## Places` of the brief lists the places of your step from the places block of the Frame, and its line `- impact:` gives the command `stapel q impact` for their radius; run it from the top of the tree when you need the files and tests that depend on them.\n```\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN `stapel brief KEY 1` runs on a ticket whose block lists `- place: src/a.rs`, `- place: src/b.rs` and `- new: src/c.rs`, and step 1 names `` `b.rs` `` and `` `src/c.rs` `` THE output equals the golden file `brief_places.txt`, whose part holds `- place: src/b.rs`, `- new: src/c.rs` and `- impact: stapel q impact src/b.rs`, and the exit code is 0. | `brief_places::names_places` |\n| AC-2 | WHEN the block lists `- place: core/brief.rs` and `- place: cli/brief.rs` and the step names `` `brief.rs` `` twice and `` `cli/brief.rs` `` once THE part lists both places once each, in block order, and the command line names both. | `brief_places::shared_file_name` |\n| AC-3 | IF the step names no place of a block of 12 places, all existing THEN the part is the line `- the step names no place; the first places of the block:`, the first 10 place lines in block order, `- left out: 2 of 12 places` and the command line with those 10 places; with 3 places it has the 3 lines and no `- left out:` line. | `brief_places::no_place_named` |\n| AC-4 | IF every place the step names is a `- new:` place THEN the part has no command line. | `brief_places::only_new_places` |\n| AC-5 | WHEN the block holds `- radius unknown: <reason>` or `- radius unknown for 1 paths: <reason>` THE part holds that line after the place lines and before the command line. | `brief_places::radius_unknown` |\n| AC-6 | IF the ticket has no block, a lone begin marker, the end marker first, an indented marker pair, a marker pair inside a code fence, two blocks, or one block whose only line is `- radius unknown: x` THEN the brief holds no line `## Places` and exits 0. | `brief_places::no_block_no_part` |\n| AC-7 | IF the step names in backticks a path that no place has (`src/d.rs`), a part of a place path that is neither the path nor its file name (`src`, `rc/a.rs`, `a`), the path with a leading `./` (`./src/a.rs`), or a module path (`a::run`) THEN that word names no place. | `brief_places::other_words` |\n| AC-8 | IF an indexed place path holds a space or a `'`, or starts with `-` THEN the command line gives it as a quoted path, with `--` after `impact` for the leading `-`. | `brief_places::command_quotes` |\n| AC-9 | IF the part makes the brief longer than 1600 estimated tokens THEN `stapel brief` exits with the size error of STP-21, whose list names `places <n>`. | `brief_places::size_counts_places` |\n| AC-11 | IF a block holds a second begin line before its end line, or a place line with a trailing space THEN the second begin line is no place line; the path of that place keeps its trailing space, so no trimmed word names it, and the part of a step that names no place lists it with that space and leaves it out of the command line. | `brief_places::odd_block_lines` |\n| AC-12 | WHEN the step names `- place: notes/a.md`, `- place: src/b.rs` and `- place: web/c.tsx` THE part lists all three and the command line is `- impact: stapel q impact src/b.rs web/c.tsx`; IF it names only `notes/a.md`, or a place with no `.` in its file name (`Makefile`) or with an extension in another letter case (`src/D.RS`) THEN the part has no command line. | `brief_places::command_indexed_only` |\n| AC-10 | WHEN `stapel init` installs the process THE file `.claude/skills/stapel/SKILL.md` holds the Skill line and `.claude/agents/stapel-builder.md` holds the Builder line, each as a whole line. | `brief_places::skill_and_builder_lines` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:19:21Z",
+      "hash": "sha256:385a94e021d6614c401fb0f55feb5e97b6b21b2771af49064d1a51e6a08eb480",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:19:21Z",
+      "hash": "sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:385a94e021d6614c401fb0f55feb5e97b6b21b2771af49064d1a51e6a08eb480",
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:19:21Z",
+      "hash": "sha256:02fc8a0de36415755ca823c22fee80e0bae47ef19a1ee10376689697475c1b1f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:385a94e021d6614c401fb0f55feb5e97b6b21b2771af49064d1a51e6a08eb480",
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:49:47Z",
+      "hash": "sha256:7d811e7feea83e0b87b573ae82d593d2d2f96c9c339faf3b663214d5377b588b",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:49:47Z",
+      "hash": "sha256:79e060c094cffe13f158c7543f923547432c1c6c4da9da2eab594f42ce2ebc01",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:385a94e021d6614c401fb0f55feb5e97b6b21b2771af49064d1a51e6a08eb480",
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-09T06:50:17Z",
+      "hash": "sha256:62a5c4514e638c40f75b7f240f0a82e29dc45e120ea338f759051715597cdb62",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:385a94e021d6614c401fb0f55feb5e97b6b21b2771af49064d1a51e6a08eb480",
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-09T08:08:45Z",
+      "hash": "sha256:945705d77ae60779aa42965289f56677ef2382d13e81f18fb90e3a7e2955667c",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 5, item 5.3 (ledger 2026-12-04: taken in parallel with 5.2d, no MCP\nserver); ticket 4 of `.stapel/features/blast-radius.md`, requirements R5, R6 (the brief part of the\nskill), R7 (the brief part) and R8 (its own measure). Built in parallel with STP-63 (5.2d ticket 6).\n\n### Frame\n\n**Problem.** The brief leaves the places block out of its Frame (STP-60), so a builder does not see\nwhich places belong to its step and finds its files by reading the code.\n\n**Plan item:** 5.3.\n\n**Risk tags:** `interface` (a new part of the `stapel brief` output, the skill and builder texts).\n\n**Non-goals.** A lint rule for steps and places; a change of the block format; the packs; a change of\n`crates/stapel-cli/tests/ticket_drift.rs`.\n\n**Promise (closed list).**\n\n1. `stapel brief KEY STEP` prints a part `## Places` with the place lines of the places block that the\n   step names in backticks, by path or file name (a shared file name names each place), in block order.\n2. The part ends with a `stapel q impact` command line for its existing places whose extension a\n   language adapter owns, left out when it has none.\n3. A radius unknown line of the block is carried into the part.\n4. A step that names no place gets the first 10 places, a line that says so and a left-out count.\n5. No block, broken markers, or a block with no place line: the brief is as before. A backticked path\n   that is not a place is ignored.\n6. The size limit counts the new part.\n7. The installed skill says that steps name their files in backticks; the builder text names the part.\n8. The Summary records the R8 measure against STP-61 (`stapel tokens`, builder turns to the first\n   passing GREEN); a record, not a test.\n\nNot promised: a radius of one step (the brief does not read the index); places named only in words or\nas a module path; backticks inside a code fence of a step; a stale block (STP-60); hand edits inside\nthe markers.\n\n**Prior art.** STP-60 (`stapel places`, `places_block.rs`, `brief::frame_of` leaves the block out);\nSTP-21 (the brief and its parts, the size limit); STP-55 (the radius text).\n\n**Size.** About 130 source and 660 test lines; 13 Plan steps. Route: full, auto (risk tag).\n\n<!-- stapel:places:begin -->\n- places: 5 indexed, 0 unknown, 0 new, 5 not indexed\n- place: crates/stapel-core/src/brief.rs\n- place: crates/stapel-cli/src/brief.rs\n- place: crates/stapel-cli/src/next.rs\n- place: crates/stapel-cli/tests/brief_places.rs\n- place: crates/stapel-cli/tests/places.rs\n- place: crates/stapel-cli/tests/golden/brief_places.txt\n- place: crates/stapel-cli/assets/skill.md\n- place: crates/stapel-cli/assets/agents/builder.md\n- place: .claude/skills/stapel/SKILL.md\n- place: .claude/agents/stapel-builder.md\n- radius: 46 dependent, 0 unit, 2 test, 79 system\n\n```\nsystem crates/stapel-cli/tests/answer.rs\nsystem crates/stapel-cli/tests/attention.rs\nsystem crates/stapel-cli/tests/brief.rs\nsystem crates/stapel-cli/tests/brief_places.rs\nsystem crates/stapel-cli/tests/cargo_lock.rs\nsystem crates/stapel-cli/tests/check.rs\nsystem crates/stapel-cli/tests/check_cache.rs\nsystem crates/stapel-cli/tests/check_failing.rs\nsystem crates/stapel-cli/tests/check_guards.rs\nsystem crates/stapel-cli/tests/check_history.rs\nsystem crates/stapel-cli/tests/check_history_reason.rs\nsystem crates/stapel-cli/tests/check_junit.rs\nsystem crates/stapel-cli/tests/check_levels.rs\nsystem crates/stapel-cli/tests/check_node.rs\nsystem crates/stapel-cli/tests/check_project.rs\nsystem crates/stapel-cli/tests/check_times.rs\nsystem crates/stapel-cli/tests/cli.rs\nsystem crates/stapel-cli/tests/cli_config.rs\nsystem crates/stapel-cli/tests/close.rs\nsystem crates/stapel-cli/tests/close_ledger.rs\nsystem crates/stapel-cli/tests/closed_pipe.rs\nsystem crates/stapel-cli/tests/decisions.rs\nsystem crates/stapel-cli/tests/depends.rs\nsystem crates/stapel-cli/tests/export.rs\nsystem crates/stapel-cli/tests/flow.rs\nsystem crates/stapel-cli/tests/grammar_build.rs\nsystem crates/stapel-cli/tests/hook.rs\nsystem crates/stapel-cli/tests/hook_guards.rs\nsystem crates/stapel-cli/tests/hook_post.rs\nsystem crates/stapel-cli/tests/hook_session.rs\nsystem crates/stapel-cli/tests/hook_tokens.rs\nsystem crates/stapel-cli/tests/hooks_install.rs\nsystem crates/stapel-cli/tests/impact_query.rs\nsystem crates/stapel-cli/tests/import_graph.rs\nsystem crates/stapel-cli/tests/inbox.rs\nsystem crates/stapel-cli/tests/index_query.rs\nsystem crates/stapel-cli/tests/init.rs\nsystem crates/stapel-cli/tests/init_elaborate.rs\nsystem crates/stapel-cli/tests/init_local.rs\nsystem crates/stapel-cli/tests/init_process.rs\n```\n- left out: 87 of 127 lines\n<!-- stapel:places:end -->\n\n### Decisions\n\nTyped lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Assumption, Open question.\n\n- 2026-12-08: Decision (scope, the human): this ticket is ticket 4 of 5.3, taken in parallel with\n  STP-63 (5.2d ticket 6), each in its own worktree.\n- 2026-12-08: Decision (naming, the human, recommended): a step names a place by its path or its file\n  name in backticks; a shared file name names every place with it. Rejected: the full path only; a new\n  `places:` line in the step.\n- 2026-12-08: Decision (content, the human, recommended): the places of the step and a ready\n  `stapel q impact` command line; the brief does not read the index. Rejected: the places only; a radius\n  of the step computed by the brief.\n- 2026-12-08: Decision (no place named, the human, recommended): the brief lists every place of the\n  block after a line that says the step names none. Rejected: no Places part; one \"no places\" line.\n- 2026-12-08: Decision (path outside the block, the human, recommended): ignored; the completeness of\n  the block is not promised. Rejected: a `- not in the places block:` line.\n- 2026-12-08: Assumption: the measure compares with STP-61, the last closed ticket whose brief had no\n  places; it is not a controlled run of the same ticket twice.\n- 2026-12-08: Decision (agent, SR1-1): the fallback of a step that names no place lists at most the\n  first 10 places and a `- left out:` line, so that a ticket with many places keeps its briefs under the\n  size limit; this narrows the choice \"every place of the block\" of the person, listed in the Summary.\n- 2026-12-08: Decision (agent, SR1-2): a block with no place line gives no part; a stray begin line\n  inside a block is no place line and is ignored.\n- 2026-12-08: Decision (agent, SR1-4, SR1-5): the command line starts with `- impact:`, not `- radius:`,\n  so it differs from the radius count line of the block; its paths are from the top of the tree, and a\n  `--` stands before them when a path starts with `-`.\n- 2026-12-09: Decision (SR1-8, the human: widen the promise): the command line passes only the existing\n  places whose extension an adapter of `stapel_index::adapters()` owns (`rs`, `ts`, `tsx`, ...), so a\n  Markdown place stays in the part but not in the command. Rejected: defer; no change.\n- 2026-12-09: Decision (agent): the extensions are compared byte for byte after the last `.` of the file\n  name; `stapel brief` gives the list of `stapel_index::adapters()` to the core, which reads no index.\n- 2026-12-09: Decision (agent, XR1-2, XR2-1): every brief of a ticket whose Frame holds one block with a\n  place line now has the part `## Places`, also by the fallback when the step names no place; this\n  narrows the STP-60 promise \"the brief as before\" to the Frame part, which is what its criteria say,\n  and fix step 11 narrows its two tests to the Frame part.",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-09T08:08:45Z",
+      "hash": "sha256:723209b19894c3a39e0484e76eed66fed457e97ca4fae51548a807fdede3c00f",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "text": "### Facts\n\n- F-1: `crates/stapel-core/src/brief.rs` `assemble` prints the parts of the brief; its closure `part`\n  records the size of each part, and the size error lists them (STP-21 AC-15).\n- F-2: `crates/stapel-core/src/brief.rs` `frame_of` finds the block lines and leaves them out of the\n  Frame (STP-60 AC-10, AC-12, AC-18).\n- F-3: `crates/stapel-cli/src/places.rs` `block_of` writes the place lines and the unknown lines.\n- F-4: `crates/stapel-cli/assets/skill.md` and `crates/stapel-cli/assets/agents/builder.md` are\n  installed by `stapel init`; `init_process::this_repository_has_the_current_files` compares them.\n\n### Shape\n\n- `crates/stapel-core/src/brief.rs`: `frame_of` is split so that one function finds the block lines and\n  returns them with the Frame; a new `places_part(description, item, extensions)` gives the text of the part; `assemble`\n  prints it after the part `## Step` through `part`, so the size error counts it; `assemble` takes the\n  adapter extensions as a new argument.\n- `crates/stapel-cli/src/brief.rs`: gives the extensions of `stapel_index::adapters()` to `assemble`.\n- `crates/stapel-cli/assets/skill.md`, `crates/stapel-cli/assets/agents/builder.md`: the two lines; the\n  installed copies `.claude/skills/stapel/SKILL.md` and `.claude/agents/stapel-builder.md` are refreshed\n  with the built `stapel init`.\n\n### As built\n\n- `crates/stapel-core/src/brief.rs`: `frame_lines` gives the Frame lines up to the next heading;\n  `block_ranges` gives the begin and end index of each block (whole unindented markers outside a code\n  fence, the begin first and the first end after it); `frame_of` hides every block of `block_ranges`;\n  `places_part(description, item, extensions)` returns `None` unless `block_ranges` gives exactly one\n  block with a place line, matches each place against the trimmed backticked words of the step by path\n  or file name, takes the first 10 places when none is named, carries the first `- radius unknown` line,\n  and builds the command line from the shown `- place:` paths whose file name ends in `.` and an adapter\n  extension; `quoted` quotes a path for the shell. `assemble` takes `extensions: &[&str]` last and prints\n  the part after `## Step` through `part`.\n- `crates/stapel-cli/src/brief.rs` and `crates/stapel-cli/src/next.rs` (which builds the brief to check\n  its size) pass the extensions of every adapter of `stapel_index::adapters()`.\n- The step 1 GREEN built the whole part, so steps 2 to 8 and 10 are coverage commits of tests only;\n  step 9 is a RED and a GREEN.\n\n### Decisions\n\n- 2026-12-08: Decision (agent): the part stands after the part `## Step`, so the Frame and the Step stay\n  at the top of the brief as before.\n- 2026-12-08: Decision (agent): the brief does not read the file system for the places; an existing\n  place is a `- place:` line of the block as written.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-09T08:08:45Z",
+      "hash": "sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:723209b19894c3a39e0484e76eed66fed457e97ca4fae51548a807fdede3c00f",
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `brief_places::names_places` |\n| AC-2 | `brief_places::shared_file_name` |\n| AC-3 | `brief_places::no_place_named` |\n| AC-4 | `brief_places::only_new_places` |\n| AC-5 | `brief_places::radius_unknown` |\n| AC-6 | `brief_places::no_block_no_part` |\n| AC-7 | `brief_places::other_words` |\n| AC-8 | `brief_places::command_quotes` |\n| AC-9 | `brief_places::size_counts_places` |\n| AC-10 | `brief_places::skill_and_builder_lines` |\n| AC-11 | `brief_places::odd_block_lines` |\n| AC-12 | `brief_places::command_indexed_only` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-09T08:08:45Z",
+      "hash": "sha256:bce1926aeecb7ea3cab841873f1b256064ea2edee80414b097ff4f67ed0766ec",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:723209b19894c3a39e0484e76eed66fed457e97ca4fae51548a807fdede3c00f",
+        "spec": "sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d"
+      },
+      "text": "Route: full (tag `interface`), auto. Each step names its files by path, as the Skill line asks. As\nbuilt: the step 1 GREEN built the whole part, so the tests of steps 2 to 8 and 10 passed before any\ncode and each of these steps is one coverage commit.\n\n1. Named places (AC-1; test `brief_places::names_places`): the RED adds\n   `crates/stapel-cli/tests/brief_places.rs` with its fixture and the golden file\n   `crates/stapel-cli/tests/golden/brief_places.txt`; the GREEN reads the block in\n   `crates/stapel-core/src/brief.rs` and prints the part with the places named by path or file name,\n   shared names included, and the command line.\n2. Shared file name (AC-2; test `brief_places::shared_file_name`): the step 1 GREEN names every place\n   of a file name, so one coverage commit in `crates/stapel-cli/tests/brief_places.rs` when the test\n   passes before any code, else a RED and a GREEN in `crates/stapel-core/src/brief.rs`.\n3. No place named (AC-3; built as a coverage commit; test `brief_places::no_place_named`): the RED adds the test to\n   `crates/stapel-cli/tests/brief_places.rs`; the GREEN prints the first 10 places and the left-out line\n   in `crates/stapel-core/src/brief.rs`.\n4. Only new places (AC-4; test `brief_places::only_new_places`): the step 1 GREEN gives the command line\n   only existing places, so one coverage commit in `crates/stapel-cli/tests/brief_places.rs` when the\n   test passes before any code, else a RED and a GREEN in `crates/stapel-core/src/brief.rs`.\n5. Unknown radius (AC-5; built as a coverage commit; test `brief_places::radius_unknown`): the RED adds the test to\n   `crates/stapel-cli/tests/brief_places.rs`; the GREEN carries the unknown line of the block in\n   `crates/stapel-core/src/brief.rs`.\n6. No part and other words (AC-6, AC-7; tests `brief_places::no_block_no_part`,\n   `brief_places::other_words`): the RED adds the tests to `crates/stapel-cli/tests/brief_places.rs`; the\n   GREEN in `crates/stapel-core/src/brief.rs` gives no part for a block with no place line; a test that\n   passes before any code goes in a coverage commit of its own.\n7. Quoting and size (AC-8, AC-9; tests `brief_places::command_quotes`,\n   `brief_places::size_counts_places`): the RED adds the tests that fail to\n   `crates/stapel-cli/tests/brief_places.rs`; the GREEN quotes the paths of the command line and adds\n   `--` in `crates/stapel-core/src/brief.rs`; a test that passes before any code goes in a coverage\n   commit of its own.\n8. Odd block lines (AC-11; test `brief_places::odd_block_lines`): one coverage commit in\n   `crates/stapel-cli/tests/brief_places.rs` when the test passes before any code, else a RED and a\n   GREEN in `crates/stapel-core/src/brief.rs`.\n9. Skill and builder lines (AC-10; test `brief_places::skill_and_builder_lines`): the RED adds the test\n   to `crates/stapel-cli/tests/brief_places.rs`; the GREEN adds the lines to\n   `crates/stapel-cli/assets/skill.md` and `crates/stapel-cli/assets/agents/builder.md` and refreshes\n   `.claude/skills/stapel/SKILL.md` and `.claude/agents/stapel-builder.md` with the built `stapel init`.\n10. Indexed places only (AC-12; built as a coverage commit; test `brief_places::command_indexed_only`): the RED adds the test to\n    `crates/stapel-cli/tests/brief_places.rs`; the GREEN passes the extensions of\n    `stapel_index::adapters()` from `crates/stapel-cli/src/brief.rs` to `assemble` in\n    `crates/stapel-core/src/brief.rs`, which keeps only the indexed places in the command line.\n11. Fix XR1-1 (tests `places::brief_leaves_block_out`, `places::fenced_markers`): one commit of tests\n    only in `crates/stapel-cli/tests/places.rs` that compares the Frame part of the brief, not the whole\n    brief, since the STP-60 criteria of these tests promise only the Frame; with a `history:` line, because the\n    tests of a closed ticket change.\n12. Fix CR1-1 (test `brief_places::empty_word`): the RED adds the test to\n    `crates/stapel-cli/tests/brief_places.rs`; the GREEN in `crates/stapel-core/src/brief.rs` lets no\n    empty backticked word name a place.\n13. Fix CR1-3 (test `brief_places::next_counts_places`): the test in\n    `crates/stapel-cli/tests/brief_places.rs` checks that `stapel next` refuses the build step whose\n    Places part makes the brief too long, as `crates/stapel-cli/src/next.rs` passes the extensions; one\n    coverage commit when it passes before any code, else a RED and a GREEN in\n    `crates/stapel-cli/src/next.rs`.",
+      "via": "grant"
+    }
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-09T08:28:58Z",
+    "reason": "The brief of a step now lists the places of the Frame block that the step names, with a stapel q impact command line, and every criterion passes stapel check with two code review rounds done."
+  }
+}

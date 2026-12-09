@@ -470,6 +470,10 @@ fn lines_inner(
                 state.base.as_deref(),
                 &def.title,
                 &findings,
+                &stapel_index::adapters()
+                    .iter()
+                    .flat_map(|a| a.extensions.iter().copied())
+                    .collect::<Vec<&str>>(),
             )
             .err();
             with_brief = History {

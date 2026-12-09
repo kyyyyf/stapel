@@ -1,0 +1,18 @@
+{"v":1,"id":"d-c0b3d7c45e04","at":"2026-12-09T05:35:30Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:07997e0565962c62f7a10eaac0f08f855d3f12679672842b63122a35319ca023","via":"grant"}
+{"v":1,"id":"d-2041131d92cf","at":"2026-12-09T05:35:30Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:6c35de25ade21c2233dbf2030248a1f9786e494a42a3e87907235d4000ca5e11","via":"grant"}
+{"v":1,"id":"d-acbfdc00404b","at":"2026-12-09T05:35:30Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:94593bcdbd707b6e9ddc51f962ecbb8b1a22a18e35c5026a27f2abbea9344f4c","via":"grant"}
+{"v":1,"id":"d-9982d65f7aca","at":"2026-12-09T05:35:30Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f","via":"grant"}
+{"v":1,"id":"d-aef01927f660","at":"2026-12-09T05:35:30Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:037521ceb7d0d1f83c87d26b087be9e55eb0e713becac279499f810b979e771f","via":"grant"}
+{"v":1,"id":"d-2fde704c1289","at":"2026-12-09T06:19:21Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:c3f9a76c81f57e9257f87b6be533048084711259815afbf732a1b670a0fcfaf2","via":"grant"}
+{"v":1,"id":"d-a6a6092484eb","at":"2026-12-09T06:19:21Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:d4479d74974bf883517059489e1788b6d3852504a25e53bf23fa16d866dcf51d","via":"grant"}
+{"v":1,"id":"d-734f46ab546b","at":"2026-12-09T06:19:21Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:385a94e021d6614c401fb0f55feb5e97b6b21b2771af49064d1a51e6a08eb480","via":"grant"}
+{"v":1,"id":"d-2cc45b7ef024","at":"2026-12-09T06:19:21Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f","via":"grant"}
+{"v":1,"id":"d-a64e84ee4f0c","at":"2026-12-09T06:19:21Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:02fc8a0de36415755ca823c22fee80e0bae47ef19a1ee10376689697475c1b1f","via":"grant"}
+{"v":1,"id":"d-5901abd2e11a","at":"2026-12-09T06:49:47Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:7d811e7feea83e0b87b573ae82d593d2d2f96c9c339faf3b663214d5377b588b","via":"grant"}
+{"v":1,"id":"d-7423a93660ef","at":"2026-12-09T06:49:47Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:79e060c094cffe13f158c7543f923547432c1c6c4da9da2eab594f42ce2ebc01","via":"grant"}
+{"v":1,"id":"d-714ef94e0aba","at":"2026-12-09T06:50:17Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:62a5c4514e638c40f75b7f240f0a82e29dc45e120ea338f759051715597cdb62","via":"grant"}
+{"v":1,"id":"d-4ebad8179014","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:945705d77ae60779aa42965289f56677ef2382d13e81f18fb90e3a7e2955667c","via":"grant"}
+{"v":1,"id":"d-53514011446d","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:723209b19894c3a39e0484e76eed66fed457e97ca4fae51548a807fdede3c00f","via":"grant"}
+{"v":1,"id":"d-6c799a57ad90","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f","via":"grant"}
+{"v":1,"id":"d-db5eca3f5d12","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:bce1926aeecb7ea3cab841873f1b256064ea2edee80414b097ff4f67ed0766ec","via":"grant"}
+{"v":1,"id":"d-057ddde128fe","at":"2026-12-09T08:28:58Z","by":"kyyyyf","action":"close","reason":"The brief of a step now lists the places of the Frame block that the step names, with a stapel q impact command line, and every criterion passes stapel check with two code review rounds done."}
