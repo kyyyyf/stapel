@@ -189,7 +189,8 @@ baseline, pyramid guard, departure Decision, release and schedule suites):
   `pyramid.no_level` of its newest check record that has both.
 - **Flags**, computed over the window when the project has a target: **no-level flag** when the share of
   `no_level` in `no_level` plus the sum of the counts is higher in the newest ticket with counts than in
-  the oldest; **level flag** for each level named in `[pyramid.target]` whose count in the newest ticket
+  the oldest; **level flag** for each level named in `[pyramid.target]` with a range that starts above 0
+  and whose count in the newest ticket
   with counts is not above its count in the oldest; **departure flag** for each level with a departure
   Decision in two or more tickets of the window. The no-level and level flags need two tickets with counts
   in the window. A ticket with a sum of 0 and no test of no level has a no-level share of 0. Shares
@@ -229,8 +230,12 @@ baseline, pyramid guard, departure Decision, release and schedule suites):
 | AC-17 | WHEN the changed target has a target decision of the ticket, a removed target has one for `none`, or only the spacing, the key order or the comments of the target changed, or the ticket has no base THE check passes this point, prints no `pyramid target:` line and records `target` with the outcome `decided`, `same` or `no-base`; IF the only target decision is of another ticket THEN the check fails as in AC-16. | `check_target_change::decided_passes` |
 | AC-18 | WHEN the base branch changed the target after the ticket base and the ticket merged it, or the ticket branch was rebased onto it THE check reads the target of the merge base, passes this point and prints no `pyramid target:` line. | `check_target_change::merged_base` |
 | AC-19 | WHEN `[pyramid]` has no `tolerance` line, `[pyramid.target]` stands with no `[pyramid]` header, the file has CRLF line ends, or it has no final line end THE `stapel pyramid set` puts the tolerance line right after the `[pyramid]` header, puts a `[pyramid]` header with it right before `[pyramid.target]`, gives new lines the line end of the first line, and adds a line end after the old last line, in turn; the file reads as the proposal. | `pyramid_set::layouts` |
-| AC-20 | WHEN the agent runs `stapel pyramid set` as one plain command THE PreToolUse hook asks the person with the kind, the target form and the reason; IF it runs in a pipe or a script THEN the hook denies it. | `pyramid_set::hook_dialog` |
+| AC-20 | WHEN the agent runs `stapel pyramid set` as one plain command THE PreToolUse hook asks the person with the kind, the target form and the reason; IF it runs in a pipe or a script THEN the hook gives no dialog and no grant, and the command exits 1 as in AC-9. | `pyramid_set::hook_dialog` |
 | AC-21 | WHEN `stapel suite schedule` runs on the fixture of AC-11 THE flag lines are those of `release`; WHEN `stapel suite push` or `ticket` runs, or the project has no target THE run prints no flag and no review line. | `pyramid_flags::suite_modes` |
+| AC-22 | WHEN `stapel pyramid set --kind library --reason R` runs on a fixture whose `[pyramid]` has `components`, no `tolerance` and no `[pyramid.target]` THE file gains the tolerance line after the `[pyramid]` header and `[pyramid.target]` with the proposal at its end, its other lines are byte for byte as before, and the exit code is 0. | `pyramid_set::adds_target_table` |
+| AC-23 | WHEN `stapel pyramid set` writes the target THE last line of stdout ends with `commit .stapel/stapel.toml and .stapel/process-ledger.jsonl`, and after a commit of those two files `stapel check` passes the target point with the outcome `decided`. | `pyramid_set::set_then_check` |
+| AC-24 | IF the range of a level in `[pyramid.target]` starts at 0 THEN that level has no level flag, though its count did not grow; a level whose range starts above 0 keeps the flag of AC-12. | `pyramid_flags::optional_level` |
+| AC-25 | IF the agent runs `stapel pyramid set` with its own `--grant` in a pipe or a script THEN the PreToolUse hook denies it with the grant reason, as for `stapel pyramid accept`, and issues no grant. | `pyramid_set::denies_own_grant` |
 
 ## Test plan
 
@@ -271,6 +276,10 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 | Undecided change | a range widened; the tolerance changed; a target added; at `steps`, `head`, `full` | `check_target_change::undecided_fails` |
 | Decided change | a target decision of the ticket; a removed target with `none`; only spacing, key order, comments; a target naming only some levels; an added `[0, 100]` range; the record outcomes; no base commit; a decision of another ticket | `check_target_change::decided_passes` |
 | Merged base | `main` changes the target, merged into the ticket; the ticket rebased onto it | `check_target_change::merged_base` |
+| Target table added | `[pyramid]` with `components` only; with `tolerance` and `[[pyramid.level]]`; the other lines byte for byte | `pyramid_set::adds_target_table` |
+| Set then check | the last line of `set`; a commit of both files; `stapel check` at `steps` | `pyramid_set::set_then_check` |
+| Optional level | `e2e = [0, 10]` with no e2e test over three tickets; `system = [5, 20]` with no new test | `pyramid_flags::optional_level` |
+| Own grant | `echo x \| stapel pyramid set ... --grant T`; `sh -c '... --grant T'`; `--grant=T`; no grant issued | `pyramid_set::denies_own_grant` |
 
 ### Inputs
 
@@ -308,7 +317,8 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 
 | Attempt of a careless agent | Outcome | Test |
 |---|---|---|
-| runs `stapel pyramid set` in a pipe or a script | the hook denies it; with no grant the command exits 1 | `pyramid_set::hook_dialog`, `pyramid_set::set_dialog` |
+| runs `stapel pyramid set` in a pipe or a script | no dialog and no grant; with no grant the command exits 1 | `pyramid_set::hook_dialog`, `pyramid_set::set_dialog` |
+| runs `stapel pyramid set` with its own `--grant` in a pipe or a script | the hook denies it with the grant reason | `pyramid_set::denies_own_grant` |
 | raises `review_every` to 1000 to silence `review-pyramid` | not caught | not promised (SR1-12, deferred) |
 | widens `[pyramid.target]` with Edit and commits | the check fails with `pyramid target: changed with no decision` | `check_target_change::undecided_fails` |
 | changes only the tolerance | the same failure | `check_target_change::undecided_fails` |
@@ -324,8 +334,8 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 (`pyramid_flags::each_flag`, no flag).
 
 **Author self-check.** Done on 2026-12-09, again after spec review round 1: each promise item maps to a
-criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20; 3: AC-5; 4: AC-10 to AC-14, AC-21; 5: AC-15;
-6: AC-16 to AC-18).
+criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20, AC-22, AC-23, AC-25; 3: AC-5; 4: AC-10 to
+AC-14, AC-21, AC-24; 5: AC-15; 6: AC-16 to AC-18). Again after code review round 1, for AC-22 to AC-25.
 
 ## Design
 
@@ -412,6 +422,17 @@ criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20; 3: AC-5; 4: AC-10 to 
   their fixtures put the target in the base commit and assert `target.outcome` `same`.
 - 2026-12-09: Decision (agent, step 15): this repository tracks `.stapel/config/test-kinds/targets.toml`
   that `stapel init` installs, as it tracks `cargo.toml`.
+- 2026-12-09: Decision (agent, DR1-1): in a pipe or a script the hook gives no dialog and no grant and
+  the command refuses itself (AC-9), as for `stapel ok` and `stapel pyramid accept`; AC-20 now says so in
+  place of "the hook denies it". Only a pipe or a script with its own `--grant` is denied (AC-25).
+- 2026-12-09: Decision (agent, XR1-3): a level whose range starts at 0 is optional and has no level
+  flag (AC-24); otherwise the flag of an empty optional level, such as `e2e = [0, 10]` in a library,
+  holds after every close.
+- 2026-12-09: Decision (agent, XR1-1): `stapel pyramid set` on a `[pyramid]` table with no
+  `[pyramid.target]` puts the tolerance line after the `[pyramid]` header when it has none and the
+  `[pyramid.target]` table at the end of the file (AC-22).
+- 2026-12-09: Decision (agent, XR1-4): steps 2, 4, 13 and 21 were built as coverage commits, since
+  their code came with the GREENs of steps 1 and 11; the Plan says so.
 
 ## Proof
 
@@ -438,6 +459,10 @@ criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20; 3: AC-5; 4: AC-10 to 
 | AC-19 | `pyramid_set::layouts` |
 | AC-20 | `pyramid_set::hook_dialog` |
 | AC-21 | `pyramid_flags::suite_modes` |
+| AC-22 | `pyramid_set::adds_target_table` |
+| AC-23 | `pyramid_set::set_then_check` |
+| AC-24 | `pyramid_flags::optional_level` |
+| AC-25 | `pyramid_set::denies_own_grant` |
 
 ## Plan
 
@@ -449,14 +474,16 @@ Route: full (tags `interface`, `guard`, `data`), auto. Each step names its files
    `crates/stapel-cli/src/upkeep.rs`, the target data
    `crates/stapel-cli/assets/config/test-kinds/targets.toml`, its install in
    `crates/stapel-cli/src/init.rs` and the command in `crates/stapel-cli/src/main.rs`.
-2. Detection (AC-2; test `pyramid_propose::detects_kinds`): the RED adds the test to
-   `crates/stapel-cli/tests/pyramid_propose.rs`; the GREEN adds the signals of both runners in
-   `crates/stapel-cli/src/upkeep.rs` and `crates/stapel-cli/assets/config/test-kinds/targets.toml`.
+2. Detection (AC-2; test `pyramid_propose::detects_kinds`): one coverage commit in
+   `crates/stapel-cli/tests/pyramid_propose.rs`; the signals of both runners in
+   `crates/stapel-cli/src/upkeep.rs` and `crates/stapel-cli/assets/config/test-kinds/targets.toml` came
+   with the GREEN of step 1.
 3. Kind option (AC-3; test `pyramid_propose::kind_option`): one coverage commit in
    `crates/stapel-cli/tests/pyramid_propose.rs` when the test passes before any code, else a RED and a
    GREEN in `crates/stapel-cli/src/upkeep.rs`.
-4. Propose refusals (AC-4; test `pyramid_propose::refusals`): the RED adds the test to
-   `crates/stapel-cli/tests/pyramid_propose.rs`; the GREEN refuses in `crates/stapel-cli/src/upkeep.rs`.
+4. Propose refusals (AC-4; test `pyramid_propose::refusals`): one coverage commit in
+   `crates/stapel-cli/tests/pyramid_propose.rs`; the refusals in `crates/stapel-cli/src/upkeep.rs` came
+   with the GREEN of step 1.
 5. No-target note (AC-5; test `pyramid_propose::no_target_note`): the RED adds the test to
    `crates/stapel-cli/tests/pyramid_propose.rs`; the GREEN prints the note in
    `crates/stapel-cli/src/pyramid.rs` and `crates/stapel-cli/src/init.rs`.
@@ -483,9 +510,9 @@ Route: full (tags `interface`, `guard`, `data`), auto. Each step names its files
 12. Each flag (AC-12; test `pyramid_flags::each_flag`): one coverage commit in
     `crates/stapel-cli/tests/pyramid_flags.rs` when the test passes before any code, else a RED and a
     GREEN in `crates/stapel-cli/src/upkeep.rs`.
-13. Short history (AC-13; test `pyramid_flags::short_history`): the RED adds the test to
-    `crates/stapel-cli/tests/pyramid_flags.rs`; the GREEN prints the history line in
-    `crates/stapel-cli/src/upkeep.rs`.
+13. Short history (AC-13; test `pyramid_flags::short_history`): one coverage commit in
+    `crates/stapel-cli/tests/pyramid_flags.rs`; the history line in `crates/stapel-cli/src/upkeep.rs`
+    came with the GREEN of step 11.
 14. Review every (AC-14; test `pyramid_flags::review_every`): the RED adds the test to
     `crates/stapel-cli/tests/pyramid_flags.rs`; the GREEN lets `crates/stapel-cli/src/test_kinds.rs`
     accept the key and reads and refuses `review_every` in `crates/stapel-cli/src/upkeep.rs` and
@@ -509,9 +536,24 @@ Route: full (tags `interface`, `guard`, `data`), auto. Each step names its files
 20. Hook dialog (AC-20; test `pyramid_set::hook_dialog`): the RED adds the test to
     `crates/stapel-cli/tests/pyramid_set.rs`; the GREEN adds the dialog in
     `crates/stapel-core/src/dialog.rs` and `crates/stapel-core/src/guard.rs`.
-21. Suite modes (AC-21; test `pyramid_flags::suite_modes`): the RED adds the test to
-    `crates/stapel-cli/tests/pyramid_flags.rs`; the GREEN limits the flag lines to `release` and
-    `schedule` with a target in `crates/stapel-cli/src/suites.rs`.
+21. Suite modes (AC-21; test `pyramid_flags::suite_modes`): one coverage commit in
+    `crates/stapel-cli/tests/pyramid_flags.rs`; the limit of the flag lines to `release` and `schedule`
+    with a target in `crates/stapel-cli/src/suites.rs` came with the GREEN of step 11.
+
+Fix steps after code review round 1:
+
+22. Target table added (AC-22; XR1-1, CR1-2; test `pyramid_set::adds_target_table`): the RED adds the
+    test to `crates/stapel-cli/tests/pyramid_set.rs`; the GREEN adds the table in
+    `crates/stapel-core/src/records.rs`.
+23. Set then check (AC-23; XR1-2, CR1-4; test `pyramid_set::set_then_check`): the RED adds the test to
+    `crates/stapel-cli/tests/pyramid_set.rs`; the GREEN changes the last line in
+    `crates/stapel-cli/src/upkeep.rs`.
+24. Optional level (AC-24; XR1-3; test `pyramid_flags::optional_level`): the RED adds the test to
+    `crates/stapel-cli/tests/pyramid_flags.rs`; the GREEN skips a level whose range starts at 0 in
+    `crates/stapel-cli/src/upkeep.rs`.
+25. Own grant (AC-25; DR1-2; test `pyramid_set::denies_own_grant`): the RED adds the test to
+    `crates/stapel-cli/tests/pyramid_set.rs`; the GREEN adds `set` to the grant scan in
+    `crates/stapel-core/src/guard.rs`.
 
 ## Review
 
@@ -526,6 +568,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 6 | 5 | 0 | defer 1, no-change 1, patch 10 |
 | spec-review | 2 | external | 2 | 5 | 4 | 0 | no-change 1, patch 10 |
+| code-review | 1 | drift, external, reviewer | 0 | 6 | 16 | 0 | bad_plan 2, defer 14, patch 6 |
 
 Check runs:
 
