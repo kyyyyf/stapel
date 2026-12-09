@@ -574,7 +574,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | fail | e62936f | 2026-12-09T18:52:07Z | cached 15, no-red 1, pass 3 |
+| steps | fail | 28e2cd5 | 2026-12-09T18:55:57Z | cached 12, pass 6, tests-changed 1 |
 | head | pass | cfdef7d | 2026-12-09T18:19:55Z | cached 15 |
 <!-- stapel:review:end -->
 
