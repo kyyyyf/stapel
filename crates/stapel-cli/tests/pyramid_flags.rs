@@ -615,3 +615,143 @@ fn short_history() {
     ));
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-14: `review_every = 2` gives a window of two tickets; 0, 1001 and "ten" refuse `suite release` and
+// `next` with a target; with no target, and in the other commands, the key is not read.
+#[test]
+fn review_every() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    write(
+        dir,
+        ".stapel/config/test-kinds/cargo.toml",
+        &std::fs::read_to_string(shipped).unwrap(),
+    );
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.path().join("standin"));
+    let base = read(dir, ".stapel/stapel.toml");
+    let mut ledger = String::new();
+    for key in ["ABC-1", "ABC-2", "ABC-3", "ABC-4"] {
+        ledger.push_str(&format!(
+            "{{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"catches\",\"ticket\":\"{key}\",\"note\":\"At the close: counted findings: none\"}}\n"
+        ));
+    }
+    write(dir, ".stapel/process-ledger.jsonl", &ledger);
+    // The two oldest tickets have counts, the two newest none: only a window of two shows no counts.
+    for key in ["ABC-1", "ABC-2"] {
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/runs.jsonl"),
+            "{\"v\":1,\"kind\":\"check\",\"pyramid\":{\"outcome\":\"pass\",\"counts\":{\"unit\":2,\"component\":0,\"library-api\":0,\"system\":1,\"e2e\":0},\"no_level\":1,\"worse\":[]}}\n",
+        );
+    }
+    // The project's config: a target when `target`, and `review_every = value` when there is a value.
+    let configure = |target: bool, value: Option<&str>| {
+        let mut config = base.clone();
+        config.push_str(&format!(
+            "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
+             [suites.release]\nlevels = [\"unit\"]\n\n[suites.push]\nlevels = [\"unit\"]\n\n\
+             [guards]\ndir = \"guards\"\n",
+            cargo.display()
+        ));
+        if target {
+            config.push_str("\n[pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n");
+        }
+        if let Some(v) = value {
+            config.push_str(&format!("\n[pyramid]\nreview_every = {v}\n"));
+        }
+        write(dir, ".stapel/stapel.toml", &config);
+    };
+    let run = |args: &[&str]| {
+        let out = stapel(dir)
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+    let mut failed: Vec<String> = Vec::new();
+
+    // A window of two: the two newest tickets have no counts.
+    configure(true, Some("2"));
+    let (code, stdout, stderr) = run(&["suite", "release"]);
+    let line = "pyramid: flags: 0 of 2 closed tickets with counts";
+    if code != Some(0) || !stdout.contains(line) {
+        failed.push(format!("review_every = 2: code {code:?}, want {line:?}:\n{stdout}{stderr}"));
+    }
+    // Absent: ten, so the two tickets with counts are in the window.
+    configure(true, None);
+    let (code, stdout, stderr) = run(&["suite", "release"]);
+    if code != Some(0) || stdout.contains("flags: 0 of 2") {
+        failed.push(format!("review_every absent: code {code:?}:\n{stdout}{stderr}"));
+    }
+
+    // A bad value with a target refuses `suite release` and `next` with the cause.
+    for value in ["0", "1001", "\"ten\""] {
+        configure(true, Some(value));
+        for args in [&["suite", "release"][..], &["next"][..]] {
+            let (code, stdout, stderr) = run(args);
+            if code != Some(2) || !stderr.contains("pyramid.review_every") {
+                failed.push(format!(
+                    "review_every = {value}, {args:?}: code {code:?}, want 2 and the cause:\n{stdout}{stderr}"
+                ));
+            }
+        }
+    }
+
+    // With no target the key is not read.
+    configure(false, Some("0"));
+    for args in [&["suite", "release"][..], &["next"][..]] {
+        let (code, stdout, stderr) = run(args);
+        if code != Some(0) || stderr.contains("review_every") {
+            failed.push(format!(
+                "no target, review_every = 0, {args:?}: code {code:?}:\n{stdout}{stderr}"
+            ));
+        }
+    }
+
+    // With a target and a bad value the other commands do not read the key.
+    configure(true, Some("0"));
+    for args in [
+        &["suite", "push"][..],
+        &["suite", "ticket"][..],
+        &["pyramid"][..],
+        &["check", "ABC-1"][..],
+    ] {
+        let (code, stdout, stderr) = run(args);
+        if stderr.contains("review_every") || stdout.contains("review_every") {
+            failed.push(format!(
+                "review_every = 0, {args:?}: code {code:?}, the key was read:\n{stdout}{stderr}"
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
