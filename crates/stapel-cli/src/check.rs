@@ -1137,6 +1137,21 @@ fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'
     if was == now {
         return "same";
     }
+    let prefix = format!("pyramid target: {now}: ");
+    let decided = git_text(root, &["show", &format!("{at}:.stapel/process-ledger.jsonl")])
+        .map(|text| {
+            text.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .any(|r| {
+                    r["kind"] == "decision"
+                        && r["ticket"] == key
+                        && r["note"].as_str().is_some_and(|n| n.starts_with(&prefix))
+                })
+        })
+        .unwrap_or(false);
+    if decided {
+        return "decided";
+    }
     say!(
         "pyramid target: changed with no decision; record: stapel ledger add --kind decision \
          --note \"pyramid target: {now}: <reason>\" {key}"
