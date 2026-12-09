@@ -374,8 +374,8 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | pass | d40f583 | 2026-12-09T06:20:30Z | pass 2 |
-| head | fail | d40f583 | 2026-12-09T06:31:43Z | cached 2 |
+| steps | pass | 97d5114 | 2026-12-09T06:59:28Z | cached 2, pass 1 |
+| head | pass | 97d5114 | 2026-12-09T07:19:29Z | cached 3 |
 <!-- stapel:review:end -->
 
 ## Summary
