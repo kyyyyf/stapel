@@ -374,3 +374,49 @@ fn decided_passes() {
         assert_eq!(last_record(dir)["target"]["outcome"], outcome, "{name}");
     }
 }
+
+// AC-18: the base branch changed the target after the ticket base and the ticket merged it, or was
+// rebased onto it: the reference commit is the merge base, so the point passes with no
+// `pyramid target:` line.
+#[test]
+fn merged_base() {
+    for how in ["merged", "rebased"] {
+        let f = fixture("", "[pyramid.target]\nunit = [50, 100]\n");
+        let dir = f.repo.path();
+        let ticket_branch = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]);
+        let base = common::state_json(dir, "ABC-1")["base"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        // The ticket names `trunk` as its base branch.
+        let path = dir.join(".stapel/tickets/ABC-1/state.json");
+        let mut state = common::state_json(dir, "ABC-1");
+        state["base_branch"] = serde_json::Value::String("trunk".into());
+        std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+        commit(dir, "ABC-1: the base branch");
+        // `trunk` leaves the ticket base and changes the target the way the ticket did.
+        git(dir, &["branch", "trunk", &base]);
+        git(dir, &["checkout", "-q", "trunk"]);
+        git(dir, &["checkout", &ticket_branch, "--", ".stapel/stapel.toml"]);
+        commit(dir, "trunk: the target");
+        git(dir, &["checkout", "-q", &ticket_branch]);
+        if how == "merged" {
+            git(dir, &["merge", "-q", "--no-edit", "trunk"]);
+        } else {
+            git(dir, &["rebase", "-q", "trunk"]);
+        }
+        for level in ["steps", "head", "full"] {
+            let (code, text) = check(&f, level);
+            assert!(
+                !text.lines().any(|l| l.starts_with("pyramid target:")),
+                "{how} {level}: {text}"
+            );
+            assert_eq!(code, 0, "{how} {level}: {text}");
+            assert_eq!(
+                last_record(dir)["target"]["outcome"],
+                "same",
+                "{how} {level}"
+            );
+        }
+    }
+}
