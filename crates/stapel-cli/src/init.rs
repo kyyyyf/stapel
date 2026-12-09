@@ -333,7 +333,7 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
     junit && (plan.len() > before || equal)
 }
 
-/// The cron line of `.github/workflows/stapel-schedule.yml`.
+/// The cron line of `.github/workflows/stapel-schedule.yml` when `[suites.schedule]` has no `cron`.
 const SCHEDULE_CRON: &str = "0 3 * * 1";
 
 /// Plans `.github/workflows/stapel-<name>.yml` for each valid table `[suites.push]`, `[suites.release]`
@@ -368,6 +368,12 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
         ("release", include_str!("../assets/stapel-release.yml")),
         ("schedule", include_str!("../assets/stapel-schedule.yml")),
     ];
+    // `refuse_bad` has checked that `cron` is a valid string of `[suites.schedule]`.
+    let cron = suites
+        .get("schedule")
+        .and_then(|s| s.get("cron"))
+        .and_then(|c| c.as_str())
+        .unwrap_or(SCHEDULE_CRON);
     for (name, template) in files {
         if !suites.contains_key(name) {
             continue;
@@ -375,7 +381,7 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
         let text = template
             .replace("{PREFIX}", prefix)
             .replace("{COMMIT}", &commit)
-            .replace("{CRON}", SCHEDULE_CRON);
+            .replace("{CRON}", cron);
         use sha2::{Digest, Sha256};
         let hash: String = Sha256::digest(text.as_bytes())
             .iter()
