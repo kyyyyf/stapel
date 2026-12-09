@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 /// The most names one run of cargo gets.
 const NAMES_PER_RUN: usize = 500;
 
+/// The four names a suite may have.
+const NAMES: [&str; 4] = ["ticket", "push", "release", "schedule"];
+
 /// The table `[suites.<name>]` of the project: the names of the levels it selects, none for no list.
 struct Table {
     levels: Option<Vec<String>>,
@@ -37,6 +40,12 @@ fn passes(list: &Option<Vec<String>>, got: Option<&str>, unkinded: bool) -> bool
 
 /// Reads `[suites.<name>]` of the project's `stapel.toml`.
 fn read_table(top: &Path, name: &str) -> Result<Table, Fail> {
+    if !NAMES.contains(&name) {
+        return Err(Fail::refused(format!(
+            "suite {name}: not one of {}",
+            NAMES.join(", ")
+        )));
+    }
     let table = crate::test_kinds::project_table(top)?
         .and_then(|mut t| t.remove("suites"))
         .and_then(|s| s.as_table().and_then(|s| s.get(name).cloned()));
