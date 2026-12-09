@@ -575,7 +575,7 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | 132f51a | 2026-12-09T18:59:30Z | cached 13, pass 6 |
-| head | pass | cfdef7d | 2026-12-09T18:19:55Z | cached 15 |
+| head | pass | efb8845 | 2026-12-09T19:22:51Z | cached 19 |
 <!-- stapel:review:end -->
 
 ## Summary
