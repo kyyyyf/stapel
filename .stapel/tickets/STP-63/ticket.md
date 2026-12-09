@@ -30,7 +30,8 @@ kind (`stapel pyramid --time`); the step runs of `stapel check`.
    `schedule` print the report of `stapel pyramid` and the guard lines as warnings; none writes a file
    of the guards folder.
 4. With `[suites.ticket]`, the suite run of `stapel check` at the level `head` runs only its members, with
-   the outcomes of the check's suite run as before. Without it, or at `full`, the check is as before.
+   the outcomes of the check's suite run as before, and is unverified when a member did not run.
+   Without it, or at `full`, the check is as before.
 5. `stapel init` writes `.github/workflows/stapel-<name>.yml` for each valid table of `push`, `release`
    and `schedule`, by the rules of `stapel-check.yml`.
 
@@ -213,6 +214,13 @@ Terms:
 | AC-14 | WHEN `stapel init` runs again THE unchanged suite workflows are rewritten as `stapel-check.yml` is; IF one was edited THEN it is kept and the warning of `stapel-check.yml` names it; IF its table was removed THEN the file stays as it is. | `init_suites::reruns` |
 | AC-15 | IF the project has no suite table but `ticket`, its runner is junit, its key has no `<PREFIX>-{n}` form, or a suite table is bad THEN `stapel init` writes no suite workflow and warns for the bad table, and its other output and exit code are as before; IF a folder stands at a suite workflow path THEN `stapel init` exits 2 and writes nothing. | `init_suites::no_workflows` |
 | AC-16 | WHEN `[suites.schedule]` has `cron = "15 2 * * *"` THE schedule workflow holds that cron in place of `0 3 * * 1`. | `init_suites::schedule_cron` |
+| AC-17 | IF two members in two test files share one libtest name and one of them fails THEN `stapel suite push` counts each result line, lists the name in `failing:` and exits 1. | `suites::duplicate_names` |
+| AC-18 | WHEN `stapel init` writes a suite workflow THE workflow runs `stapel grammar build` before `stapel suite <name>`. | `init_suites::writes_workflows` |
+| AC-19 | IF `[pyramid] target` is bad THEN `stapel suite NAME` exits 2 with the cause that `stapel check` gives and runs no cargo. | `suites::bad_target` |
+| AC-20 | WHEN `stapel suite push` runs in a linked worktree THE list file is in the git dir of that worktree, not in the common git dir. | `suites::runs_members` |
+| AC-21 | IF the ticket suite cannot be selected in the check copy (its table is bad at the checked commit) THEN the check prints `suite: unverified: the ticket suite cannot be read: <cause>`, writes its record and exits 1. | `suites::check_ticket_suite_unreadable` |
+| AC-22 | IF a member of the ticket suite is on no result line of the check's suite run THEN the check prints `suite: unverified: <r> members of the ticket suite did not run: <names>` and exits 1. | `suites::check_ticket_suite_not_run` |
+| AC-23 | WHEN a suite has 501 members THE stapel suite run and the check's suite run each make two cargo runs, of 500 and 1 names, and count 501 results. | `suites::many_members` |
 
 ## Test plan
 
@@ -228,7 +236,7 @@ test); steps 9 to 12 also `--test pyramid_guard --test check --test check_times 
 
 | Category | Cases | Tests |
 |---|---|---|
-| Members run | two unit and one system test, `levels = ["unit"]`; the list file; the fake cargo arguments; a linked worktree: the list file in the common git dir | `suites::runs_members` |
+| Members run | two unit and one system test, `levels = ["unit"]`; the list file; the fake cargo arguments; a linked worktree: the list file in the git dir of the worktree | `suites::runs_members` |
 | Selection | an empty `[suites.push]`; only `unkinded = true`; `techniques = ["golden"]`; `levels = ["unit"]` with a unit test of no technique; no list; `unkinded = true` with a test of no level; a test of no level, `unkinded` absent | `suites::members` |
 | Member fails | one of two members fails; one is on no result line; one is ignored | `suites::member_fails` |
 | Name refusals | no NAME; `stapel suite nightly`; no `[suites.push]` | `suites::name_refusals` |
@@ -244,6 +252,11 @@ test); steps 9 to 12 also `--test pyramid_guard --test check --test check_times 
 | Init again | unchanged; edited; table removed | `init_suites::reruns` |
 | No workflows | only `[suites.ticket]`; junit runner; key `T{n}`; `levels = ["huge"]` in `[suites.push]`; a folder at `.github/workflows/stapel-push.yml` | `init_suites::no_workflows` |
 | Cron | `cron = "15 2 * * *"` | `init_suites::schedule_cron` |
+| Duplicate names | `tests/a.rs` and `tests/b.rs` both define `smoke`, one fails | `suites::duplicate_names` |
+| Bad target | `[pyramid] target` with an unknown level, for `push` and `release` | `suites::bad_target` |
+| Check suite unreadable | `[suites.ticket]` bad at HEAD, valid in the working tree | `suites::check_ticket_suite_unreadable` |
+| Check suite not run | the fake cargo prints no result line for one member | `suites::check_ticket_suite_not_run` |
+| Many members | 501 unit tests, `stapel suite push` and `stapel check` at `head` | `suites::many_members` |
 
 ### Inputs
 
@@ -310,6 +323,24 @@ AC-13 to AC-16).
 
 - 2026-12-09: Decision (agent): the suite tables are read in `stapel-cli`, next to the rule files of
   `test-kinds`, since their names are checked against those files.
+- 2026-12-09: Decision (XR1-6, the human): widen promise 4: the check's ticket suite is unverified when
+  a member did not run (AC-22).
+- 2026-12-09: Decision (agent, XR1-8): a folder at a suite workflow path exits 2 as AC-15 says, though
+  a folder at `stapel-check.yml` exits 1; listed in the Summary.
+
+### As built
+
+- `suites.rs`: `read_tables` and `read_table` validate every `[suites.*]` table; `refuse_bad` is the
+  check's entry; `select` gives the members; `list_text` and the temporary-file rename write the list;
+  `run` makes chunks of 500 names, each in its own process group with the deadline of
+  `[check] timeout_secs`, and classifies a cargo fault by the text of its output.
+- `pyramid.rs`: `guard_run` and `guard_run_warned` run `guard` with no write; an empty head prints plain
+  `pyramid: pass`; `out::capture` keeps the stdout of `say!` for the warning form.
+- `check.rs`: `Runner::ticket_members` selects in the check copy at `head`; `Runner::suite(skip,
+  chosen)` passes `--exact` and the names in chunks of 500 and sums the results; `refuse_bad` runs
+  right after `refuse_bad_target`.
+- `init.rs`: `plan_suite_workflows` after `plan_workflow`; `check_suite_paths` after
+  `check_workflow_path`; `init::run` returns `Fail`, with `From<String>` mapping old errors to exit 1.
 
 ## Proof
 
@@ -331,6 +362,13 @@ AC-13 to AC-16).
 | AC-14 | `init_suites::reruns` |
 | AC-15 | `init_suites::no_workflows` |
 | AC-16 | `init_suites::schedule_cron` |
+| AC-17 | `suites::duplicate_names` |
+| AC-18 | `init_suites::writes_workflows` |
+| AC-19 | `suites::bad_target` |
+| AC-20 | `suites::runs_members` |
+| AC-21 | `suites::check_ticket_suite_unreadable` |
+| AC-22 | `suites::check_ticket_suite_not_run` |
+| AC-23 | `suites::many_members` |
 
 ## Plan
 
@@ -377,6 +415,28 @@ Route: full (tag `interface`), auto. Each step names its files by path.
 16. Cron (AC-16; test `init_suites::schedule_cron`): the RED adds the test; the GREEN fills `{CRON}`
     from `[suites.schedule] cron` in `crates/stapel-cli/src/init.rs`.
 
+Fix steps after code review round 1:
+
+17. Duplicate names (AC-17; DR1-1, XR1-1, XR1-11; test `suites::duplicate_names`): the RED adds the
+    test to `crates/stapel-cli/tests/suites.rs`; the GREEN counts each result line and keeps a failure
+    of a name in `crates/stapel-cli/src/suites.rs`.
+18. Grammar build in the workflows (AC-18; XR1-2; test `init_suites::writes_workflows`): the RED adds
+    the step to the golden files `crates/stapel-cli/tests/golden/stapel_push.yml`, `stapel_release.yml`,
+    `stapel_schedule.yml`; the GREEN adds it to the assets `crates/stapel-cli/assets/stapel-push.yml`,
+    `stapel-release.yml`, `stapel-schedule.yml`.
+19. Bad target (AC-19; XR1-3; test `suites::bad_target`): the RED adds the test; the GREEN refuses a bad
+    target before cargo in `crates/stapel-cli/src/suites.rs`.
+20. List file per worktree (AC-20; XR1-4; test `suites::runs_members`): the RED changes the worktree
+    case of the test; the GREEN uses the git dir of the worktree in `crates/stapel-cli/src/suites.rs`.
+21. Check suite unreadable (AC-21; XR1-5, CR1-2, XR1-12; test `suites::check_ticket_suite_unreadable`):
+    the RED adds the test; the GREEN turns an error of the ticket suite selection into an unverified
+    suite in `crates/stapel-cli/src/check.rs`.
+22. Check suite not run (AC-22; XR1-6, CR1-3; test `suites::check_ticket_suite_not_run`): the RED adds
+    the test; the GREEN compares the result lines with the members in `crates/stapel-cli/src/check.rs`.
+23. Many members (AC-23; XR1-7; test `suites::many_members`): one coverage commit when the test passes
+    before any code, else a RED and a GREEN in `crates/stapel-cli/src/suites.rs` and
+    `crates/stapel-cli/src/check.rs`.
+
 ## Review
 
 TODO
@@ -390,8 +450,14 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 2 | 11 | 3 | 0 | defer 1, patch 15 |
 | spec-review | 2 | reviewer | 1 | 6 | 2 | 0 | patch 9 |
+| code-review | 1 | drift, external, reviewer | 2 | 6 | 8 | 0 | open 4, patch 12 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | pass | 50681f2 | 2026-12-09T11:03:48Z | pass 14 |
+| head | pass | 50681f2 | 2026-12-09T11:25:31Z | cached 14 |
 <!-- stapel:review:end -->
 
 ## Summary
