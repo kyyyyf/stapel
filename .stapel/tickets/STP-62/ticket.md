@@ -40,7 +40,7 @@ the markers.
 **Prior art.** STP-60 (`stapel places`, `places_block.rs`, `brief::frame_of` leaves the block out);
 STP-21 (the brief and its parts, the size limit); STP-55 (the radius text).
 
-**Size.** About 120 source and 400 test lines; 9 Plan steps. Route: full, auto (risk tag).
+**Size.** About 120 source and 400 test lines; 10 Plan steps. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 2 indexed, 0 unknown, 2 new, 4 not indexed
@@ -177,7 +177,7 @@ The part `## Places` of the brief lists the places of your step from the places 
 | AC-8 | IF an indexed place path holds a space or a `'`, or starts with `-` THEN the command line gives it as a quoted path, with `--` after `impact` for the leading `-`. | `brief_places::command_quotes` |
 | AC-9 | IF the part makes the brief longer than 1600 estimated tokens THEN `stapel brief` exits with the size error of STP-21, whose list names `places <n>`. | `brief_places::size_counts_places` |
 | AC-11 | IF a block holds a second begin line before its end line, or a place line with a trailing space THEN the second begin line is no place line; the path of that place keeps its trailing space, so no trimmed word names it, and the part of a step that names no place lists it with that space and leaves it out of the command line. | `brief_places::odd_block_lines` |
-| AC-12 | WHEN the step names `- place: docs/a.md`, `- place: src/b.rs` and `- place: web/c.tsx` THE part lists all three and the command line is `- impact: stapel q impact src/b.rs web/c.tsx`; IF it names only `docs/a.md`, or a place with no `.` in its file name (`Makefile`) or with an extension in another letter case (`src/D.RS`) THEN the part has no command line. | `brief_places::command_indexed_only` |
+| AC-12 | WHEN the step names `- place: notes/a.md`, `- place: src/b.rs` and `- place: web/c.tsx` THE part lists all three and the command line is `- impact: stapel q impact src/b.rs web/c.tsx`; IF it names only `notes/a.md`, or a place with no `.` in its file name (`Makefile`) or with an extension in another letter case (`src/D.RS`) THEN the part has no command line. | `brief_places::command_indexed_only` |
 | AC-10 | WHEN `stapel init` installs the process THE file `.claude/skills/stapel/SKILL.md` holds the Skill line and `.claude/agents/stapel-builder.md` holds the Builder line, each as a whole line. | `brief_places::skill_and_builder_lines` |
 
 ## Test plan
@@ -200,7 +200,7 @@ test -j 4 -p stapel-cli --test brief_places --test brief -- --test-threads=4`; b
 | Other words | `src/d.rs`; `src`; `rc/a.rs`; `a`; `./src/a.rs`; `a::run`; `` ` b.rs ` `` with spaces inside the backticks names `b.rs` | `brief_places::other_words` |
 | Quoting | `src/my file.rs`; `src/it's.rs`; `-x.rs` | `brief_places::command_quotes` |
 | Odd block lines | a second begin line inside the block; `- place: src/t.rs ` with a trailing space | `brief_places::odd_block_lines` |
-| Indexed only | `docs/a.md`, `src/b.rs`, `web/c.tsx`; only `docs/a.md`; `Makefile`; `src/D.RS` | `brief_places::command_indexed_only` |
+| Indexed only | `notes/a.md`, `src/b.rs`, `web/c.tsx`; only `notes/a.md`; `Makefile`; `src/D.RS` | `brief_places::command_indexed_only` |
 | Size | a block of 400 places that share one file name, named by the step | `brief_places::size_counts_places` |
 | Skill and builder | the installed files | `brief_places::skill_and_builder_lines` |
 
@@ -255,6 +255,22 @@ criterion (1: AC-1, AC-2, AC-7, AC-11; 2: AC-1, AC-4, AC-8, AC-12; 3: AC-5; 4: A
   installed copies `.claude/skills/stapel/SKILL.md` and `.claude/agents/stapel-builder.md` are refreshed
   with the built `stapel init`.
 
+### As built
+
+- `crates/stapel-core/src/brief.rs`: `frame_lines` gives the Frame lines up to the next heading;
+  `block_ranges` gives the begin and end index of each block (whole unindented markers outside a code
+  fence, the begin first and the first end after it); `frame_of` hides every block of `block_ranges`;
+  `places_part(description, item, extensions)` returns `None` unless `block_ranges` gives exactly one
+  block with a place line, matches each place against the trimmed backticked words of the step by path
+  or file name, takes the first 10 places when none is named, carries the first `- radius unknown` line,
+  and builds the command line from the shown `- place:` paths whose file name ends in `.` and an adapter
+  extension; `quoted` quotes a path for the shell. `assemble` takes `extensions: &[&str]` last and prints
+  the part after `## Step` through `part`.
+- `crates/stapel-cli/src/brief.rs` and `crates/stapel-cli/src/next.rs` (which builds the brief to check
+  its size) pass the extensions of every adapter of `stapel_index::adapters()`.
+- The step 1 GREEN built the whole part, so steps 2 to 8 and 10 are coverage commits of tests only;
+  step 9 is a RED and a GREEN.
+
 ### Decisions
 
 - 2026-12-08: Decision (agent): the part stands after the part `## Step`, so the Frame and the Step stay
@@ -281,7 +297,9 @@ criterion (1: AC-1, AC-2, AC-7, AC-11; 2: AC-1, AC-4, AC-8, AC-12; 3: AC-5; 4: A
 
 ## Plan
 
-Route: full (tag `interface`), auto. Each step names its files by path, as the Skill line asks.
+Route: full (tag `interface`), auto. Each step names its files by path, as the Skill line asks. As
+built: the step 1 GREEN built the whole part, so the tests of steps 2 to 8 and 10 passed before any
+code and each of these steps is one coverage commit.
 
 1. Named places (AC-1; test `brief_places::names_places`): the RED adds
    `crates/stapel-cli/tests/brief_places.rs` with its fixture and the golden file
