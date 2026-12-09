@@ -335,6 +335,7 @@ fn lines_inner(
     json: bool,
 ) -> Result<Vec<String>, Fail> {
     let (root, config) = (root.to_path_buf(), config.clone());
+    crate::upkeep::next_review_every(&root)?;
     let mut out = Vec::new();
     // A checkout without a branch ticket names the tickets that can go on (STP-27 AC-24).
     if key.is_none() && !json {

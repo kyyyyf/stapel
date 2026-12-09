@@ -95,6 +95,9 @@ pub struct Pyramid {
     /// `[pyramid] tolerance` (STP-57): whole points, kept raw; `stapel pyramid` checks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tolerance: Option<toml::Value>,
+    /// `[pyramid] review_every` (STP-64): kept raw; the suite and next code read it only with a target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_every: Option<toml::Value>,
 }
 
 /// The slots of the cargo lock when `[cargo] slots` is absent.

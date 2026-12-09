@@ -253,6 +253,22 @@ pub fn review_every(project: &toml::Table) -> Result<usize, Fail> {
     }
 }
 
+/// The refusal of `stapel next` for a bad `[pyramid] review_every`, read only when the project has a
+/// target; a project table that cannot be read is no refusal here.
+pub fn next_review_every(top: &Path) -> Result<(), Fail> {
+    let Ok(Some(project)) = test_kinds::project_table(top) else {
+        return Ok(());
+    };
+    let has_target = project
+        .get("pyramid")
+        .and_then(|p| p.get("target"))
+        .is_some();
+    if has_target {
+        review_every(&project)?;
+    }
+    Ok(())
+}
+
 /// The closed tickets: the tickets of the `catches` records of the ledger, each once, in the order of
 /// their first record.
 pub fn closed_tickets(top: &Path) -> Vec<String> {
