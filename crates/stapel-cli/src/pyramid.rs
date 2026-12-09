@@ -1117,6 +1117,8 @@ pub fn guard(
     for (level, count) in kinds.levels.iter().zip(&counts) {
         counts_json.insert(level.clone(), serde_json::json!(*count as u64));
     }
+    // The tests with no level (STP-64): the flag of a growing share of them reads this field.
+    let no_level = tests.iter().filter(|t| level_for(&kinds, t).is_none()).count() as u64;
     let tolerance = test_kinds::project_table(copy)
         .ok()
         .flatten()
@@ -1139,7 +1141,7 @@ pub fn guard(
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
             false,
-            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "no_level": no_level, "worse": []}),
         );
     }
     // No baseline, or a baseline of no tests with a level (AC-18): the pass of AC-5, with the first
@@ -1164,7 +1166,7 @@ pub fn guard(
         warn_outside(&ranges, &counts);
         (
             true,
-            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "no_level": no_level, "worse": [], "wrote": wrote}),
         )
     };
     let Some(text) = baseline else {
@@ -1186,7 +1188,7 @@ pub fn guard(
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
             false,
-            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "no_level": no_level, "worse": []}),
         );
     }
     if sum_then == 0 {
@@ -1241,7 +1243,7 @@ pub fn guard(
     let outcome = if worse.is_empty() { "pass" } else { "worse" };
     (
         worse.is_empty(),
-        serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse, "wrote": wrote}),
+        serde_json::json!({"outcome": outcome, "counts": counts_json, "no_level": no_level, "worse": worse, "wrote": wrote}),
     )
 }
 
