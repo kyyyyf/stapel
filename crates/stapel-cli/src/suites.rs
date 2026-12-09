@@ -254,6 +254,8 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
         .map_err(|e| Fail::refused(format!("suite: cargo did not start: {e}")))?;
     let lock = crate::cargo::take(&format!("stapel suite {name}")).map_err(Fail::refused)?;
+    // The time limit counts from here, so the wait for the slot is outside it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
     let mut results: std::collections::BTreeMap<String, String> = Default::default();
     for chunk in names.chunks(NAMES_PER_RUN) {
         let mut cmd = std::process::Command::new(&cargo);
@@ -271,13 +273,51 @@ pub fn run(name: &str) -> Result<(), Fail> {
         }
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
-        let output = cmd
-            .output()
-            .map_err(|e| Fail::refused(format!("suite: cargo did not start: {e}")))?;
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            .stderr(std::process::Stdio::piped());
+        let mut child = crate::pyramid::spawn_in_group(&mut cmd)
+            .map_err(|e| Fail::refused(e.message.replace("pyramid:", "suite:")))?;
+        let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                if let Some(mut pipe) = pipe {
+                    let _ = pipe.read_to_end(&mut bytes);
+                }
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+        };
+        let out_reader = drain(child.stdout.take().map(|p| Box::new(p) as _));
+        let err_reader = drain(child.stderr.take().map(|p| Box::new(p) as _));
+        let status = crate::pyramid::wait_or_kill(&mut child, deadline);
+        let stdout = out_reader.join().unwrap_or_default();
+        let stderr = err_reader.join().unwrap_or_default();
+        let Some(status) = status else {
+            say!("result: time limit after {} s", check.timeout_secs);
+            return Err(Fail::failed(format!("suite {name}: time limit")));
+        };
+        let mut ran = false;
+        for line in stdout.lines() {
             if let Some((test, result)) = result_line(line) {
+                ran = true;
                 results.insert(test.to_string(), result.to_string());
+            }
+        }
+        if !status.success() {
+            let both = format!("{stdout}\n{stderr}");
+            let cause = if both.contains("--locked was passed") {
+                Some("Cargo.lock is out of date".to_string())
+            } else if both.lines().any(|l| l.starts_with("error: could not compile")) {
+                Some("the workspace does not compile".to_string())
+            } else if !ran {
+                Some(match status.code() {
+                    Some(code) => format!("cargo exited with status {code}"),
+                    None => "cargo was stopped by a signal".to_string(),
+                })
+            } else {
+                None
+            };
+            if let Some(cause) = cause {
+                say!("result: cargo failed: {cause}");
+                return Err(Fail::failed(format!("suite {name}: cargo failed")));
             }
         }
     }

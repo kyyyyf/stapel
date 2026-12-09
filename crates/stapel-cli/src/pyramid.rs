@@ -504,7 +504,7 @@ fn build(
 }
 
 /// Starts `cmd` in its own process group, so that a kill reaches what cargo started.
-fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
+pub(crate) fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
     use std::os::unix::process::CommandExt;
     cmd.process_group(0)
         .spawn()
@@ -513,7 +513,7 @@ fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child
 
 /// Waits for `child` until `deadline`; at the deadline the whole group of the child is killed and the
 /// result is none.
-fn wait_or_kill(
+pub(crate) fn wait_or_kill(
     child: &mut std::process::Child,
     deadline: std::time::Instant,
 ) -> Option<std::process::ExitStatus> {
