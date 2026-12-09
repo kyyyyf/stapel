@@ -482,3 +482,136 @@ fn each_flag() {
     ));
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-13: with fewer than two closed tickets with counts, the release run prints the history line, still
+// prints a departure flag, and exits 0.
+#[test]
+fn short_history() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    write(
+        dir,
+        ".stapel/config/test-kinds/cargo.toml",
+        &std::fs::read_to_string(shipped).unwrap(),
+    );
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.path().join("standin"));
+    let mut config = read(dir, ".stapel/stapel.toml");
+    config.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
+         [suites.release]\nlevels = [\"unit\"]\n\n\
+         [guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n",
+        cargo.display()
+    ));
+    write(dir, ".stapel/stapel.toml", &config);
+
+    // One release run; `closes` are the closed tickets of the ledger (with a record of another kind
+    // first), `with_counts` the tickets with a check record that counts, `with_text` the tickets with a
+    // `ticket.md` and the reason of their departure from `unit`. Returns the failure text of the case.
+    let run = |name: &str,
+               closes: &[&str],
+               with_counts: &[&str],
+               with_text: &[(&str, &str)],
+               expected: &[&str]|
+     -> Option<String> {
+        let mut ledger = String::from(
+            "{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"decision\",\"ticket\":\"ABC-9\",\"note\":\"pyramid target: other\"}\n",
+        );
+        for key in closes {
+            ledger.push_str(&format!(
+                "{{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"catches\",\"ticket\":\"{key}\",\"note\":\"At the close: counted findings: none\"}}\n"
+            ));
+        }
+        write(dir, ".stapel/process-ledger.jsonl", &ledger);
+        for key in with_counts {
+            write(
+                dir,
+                &format!(".stapel/tickets/{key}/runs.jsonl"),
+                "{\"v\":1,\"kind\":\"check\",\"pyramid\":{\"outcome\":\"pass\",\"counts\":{\"unit\":2,\"component\":0,\"library-api\":0,\"system\":1,\"e2e\":0},\"no_level\":1,\"worse\":[]}}\n\
+                 {\"v\":1,\"kind\":\"check\",\"pyramid\":{\"outcome\":\"pass\",\"counts\":{\"unit\":9},\"worse\":[]}}\n",
+            );
+        }
+        for (key, reason) in with_text {
+            write(
+                dir,
+                &format!(".stapel/tickets/{key}/ticket.md"),
+                &format!("# {key}\n\n## Decisions\n\n- 2026-12-09: Decision (pyramid, unit): {reason}\n"),
+            );
+        }
+        let out = stapel(dir)
+            .args(["suite", "release"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(0);
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let lines: Vec<&str> = stdout
+            .lines()
+            .filter(|l| l.starts_with("pyramid: flag") || l.starts_with("pyramid: review"))
+            .collect();
+        let tail = format!("{}\n", expected.join("\n"));
+        if lines == expected && stdout.ends_with(&tail) {
+            None
+        } else {
+            Some(format!("{name}: expected {expected:?}, got:\n{stdout}"))
+        }
+    };
+
+    let review = "pyramid: review the target with the person: stapel pyramid propose";
+    let mut failed: Vec<String> = Vec::new();
+    let mut check = |result: Option<String>| failed.extend(result);
+
+    // One closed ticket with counts and two departures (the second ticket has no counts).
+    check(run(
+        "one with counts, two departures",
+        &["ABC-1", "ABC-2"],
+        &["ABC-1"],
+        &[("ABC-1", "reason one"), ("ABC-2", "reason two")],
+        &[
+            "pyramid: flags: 1 of 2 closed tickets with counts",
+            "pyramid: flag: departures from unit in 2 tickets: ABC-1: reason one; ABC-2: reason two",
+            review,
+        ],
+    ));
+    // No closed ticket.
+    check(run(
+        "no closed ticket",
+        &[],
+        &[],
+        &[],
+        &["pyramid: flags: 0 of 2 closed tickets with counts", review],
+    ));
+    // A closed ticket with counts and no `ticket.md` gives no departure.
+    check(run(
+        "closed ticket with no ticket.md",
+        &["ABC-3"],
+        &["ABC-3"],
+        &[],
+        &["pyramid: flags: 1 of 2 closed tickets with counts", review],
+    ));
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
