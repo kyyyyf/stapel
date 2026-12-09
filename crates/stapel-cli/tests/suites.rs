@@ -1002,6 +1002,103 @@ fn check_ticket_suite_faults() {
 }
 
 #[test]
+fn check_ticket_suite_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let good = std::fs::read_to_string(&toml).unwrap();
+    // A run with `--workspace` is a run of the suite; any other run is the step's test.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if [ -f src/extra.rs ]; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         echo 'test u ... ok'\n\
+         echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured'\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/extra.rs", "pub fn two() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    // The table is bad in the commit and valid in the working tree: the file is committed bad, then
+    // restored and hidden from `git status`, so that the check does not refuse a dirty tree.
+    std::fs::write(
+        &toml,
+        good.replace("levels = [\"unit\"]", "levels = [\"nonsuch\"]"),
+    )
+    .unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the table is bad"]);
+    std::fs::write(&toml, &good).unwrap();
+    git_in(dir, &["update-index", "--skip-worktree", ".stapel/stapel.toml"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("suite: "))
+        .unwrap_or_else(|| panic!("no suite line in: {text}"));
+    assert!(
+        line.starts_with("suite: unverified: the ticket suite cannot be read: "),
+        "{text}"
+    );
+    assert!(
+        !log_lines(folder).iter().any(|l| l.contains("--workspace")),
+        "{text}"
+    );
+    // The record is written.
+    let records = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    let last = records
+        .lines()
+        .rfind(|l| l.contains("\"kind\":\"check\""))
+        .unwrap_or_else(|| panic!("no check record in: {text}"));
+    let record: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert_eq!(record["suite"]["outcome"], "unverified", "{record}");
+}
+
+#[test]
 fn check_without_ticket_suite() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = tempfile::tempdir().unwrap();
