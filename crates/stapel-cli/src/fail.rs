@@ -26,6 +26,12 @@ impl Fail {
     }
 }
 
+impl From<String> for Fail {
+    fn from(message: String) -> Fail {
+        Fail::failed(message)
+    }
+}
+
 /// The refusal of `ledger add --kind decision` in an agent's shell without a grant (STP-23 AC-2).
 pub const AGENT_SHELL: &str = "only a person writes ledger decisions: this \
      shell belongs to an agent (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT is set); run the command \

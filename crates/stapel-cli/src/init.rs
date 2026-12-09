@@ -95,7 +95,7 @@ exit 0
 /// Test-only switch: treat stdin as a terminal so the prefix prompt can be driven from a pipe.
 const ASSUME_TTY: &str = "STAPEL_ASSUME_TTY";
 
-pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
+pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail> {
     let root = repo_root()?;
 
     // Read and check everything first, so a refusal leaves the repository untouched.
@@ -117,7 +117,8 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
                 "{CONFIG} is in shared mode; --local applies only to the first stapel init. To \
                  switch, add [repository] with history = \"local\" to it, remove stapel's lines \
                  from .gitignore and .gitattributes, and run stapel init"
-            ));
+            )
+            .into());
         }
         if prefix.is_some() {
             say!(
@@ -197,7 +198,9 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
     let mut junit_note = false;
     if !is_local {
         check_workflow_path(&root)?;
+        check_suite_paths(&root)?;
         junit_note = plan_workflow(&config, &root, &mut plan, &mut kept);
+        plan_suite_workflows(&config, &root, &mut plan, &mut kept);
     }
 
     if let Some(guards) = &config.guards {
@@ -259,6 +262,19 @@ fn check_workflow_path(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses with exit 2 when a folder stands at the path of a suite workflow.
+fn check_suite_paths(root: &Path) -> Result<(), crate::fail::Fail> {
+    for name in ["push", "release", "schedule"] {
+        let rel = format!(".github/workflows/stapel-{name}.yml");
+        if std::fs::symlink_metadata(root.join(&rel)).is_ok_and(|m| m.is_dir()) {
+            return Err(crate::fail::Fail::refused(format!(
+                "{rel} is a directory; nothing was written"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The prefix of a key `<PREFIX>-{n}` with 2 to 8 uppercase Latin letters.
 fn key_prefix(key: &str) -> Option<&str> {
     let prefix = key.strip_suffix("-{n}")?;
@@ -315,6 +331,66 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         && std::fs::read_to_string(root.join(WORKFLOW)).is_ok_and(|old| old == text);
     plan_create_text(root, WORKFLOW.to_string(), text, plan, kept, unchanged_workflow_version);
     junit && (plan.len() > before || equal)
+}
+
+/// The cron line of `.github/workflows/stapel-schedule.yml` when `[suites.schedule]` has no `cron`.
+const SCHEDULE_CRON: &str = "0 3 * * 1";
+
+/// Plans `.github/workflows/stapel-<name>.yml` for each valid table `[suites.push]`, `[suites.release]`
+/// and `[suites.schedule]` of the project, by the rules of `stapel-check.yml`. Nothing is planned
+/// without a prefix, a clean build commit or a valid `[suites]`; `plan_workflow` says why.
+/// The lines `plan_create_text` prints for them, spelled out so that the ticket lint finds them:
+/// `created: .github/workflows/stapel-push.yml`, `created: .github/workflows/stapel-release.yml`,
+/// `created: .github/workflows/stapel-schedule.yml`.
+fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut bool) {
+    let Some(prefix) = key_prefix(&config.tickets.key) else {
+        return;
+    };
+    let crate::build_commit::BuildCommit::Clean(commit) = crate::build_commit::build_commit()
+    else {
+        return;
+    };
+    if let Err(e) = crate::suites::refuse_bad(root) {
+        // The junit runner has no suite workflows and no warning; a bad table has a warning.
+        if config.check.as_ref().is_none_or(|c| c.runner != "junit") {
+            warn!("warning: no suite workflow was written: {}", e.message);
+        }
+        return;
+    }
+    let Ok(Some(table)) = crate::test_kinds::project_table(root) else {
+        return;
+    };
+    let Some(toml::Value::Table(suites)) = table.get("suites") else {
+        return;
+    };
+    let files: [(&str, &str); 3] = [
+        ("push", include_str!("../assets/stapel-push.yml")),
+        ("release", include_str!("../assets/stapel-release.yml")),
+        ("schedule", include_str!("../assets/stapel-schedule.yml")),
+    ];
+    // `refuse_bad` has checked that `cron` is a valid string of `[suites.schedule]`.
+    let cron = suites
+        .get("schedule")
+        .and_then(|s| s.get("cron"))
+        .and_then(|c| c.as_str())
+        .unwrap_or(SCHEDULE_CRON);
+    for (name, template) in files {
+        if !suites.contains_key(name) {
+            continue;
+        }
+        let text = template
+            .replace("{PREFIX}", prefix)
+            .replace("{COMMIT}", &commit)
+            .replace("{CRON}", cron);
+        use sha2::{Digest, Sha256};
+        let hash: String = Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let text = format!("# stapel: {} sha256:{hash}\n{text}", env!("CARGO_PKG_VERSION"));
+        let rel = format!(".github/workflows/stapel-{name}.yml");
+        plan_create_text(root, rel, text, plan, kept, unchanged_workflow_version);
+    }
 }
 
 /// The marker version of an unchanged workflow: the first line is the marker, its hash is the

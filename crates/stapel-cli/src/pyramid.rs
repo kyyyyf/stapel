@@ -314,7 +314,7 @@ fn template_matches(name: &str, text: &str) -> bool {
 }
 
 /// The `<path>:<line>` of `test` as the term Report-only test says: `-` for no file and for no line.
-fn shown(test: &FoundTest) -> String {
+pub(crate) fn shown(test: &FoundTest) -> String {
     let path = if test.path.is_empty() { "-" } else { &test.path };
     if test.line == 0 {
         format!("{path}:-")
@@ -396,7 +396,7 @@ pub(crate) fn level_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -
 
 /// The technique of `test`: the one its mark names when `kinds` knows every name of the mark, else the
 /// first technique rule that holds.
-fn technique_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
+pub(crate) fn technique_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
     known_mark(kinds, test)
         .and_then(|(_, technique)| technique)
         .or_else(|| level_of(&kinds.technique_rules, test))
@@ -429,7 +429,7 @@ fn validate_config(top: &std::path::Path) -> Result<(), Fail> {
 }
 
 /// The `[check]` section of the project's `stapel.toml`; the default one when the project has none.
-fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
+pub(crate) fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
     let Some(root) = stapel_core::guard::stapel_root(top) else {
         return Ok(default_check());
     };
@@ -504,7 +504,7 @@ fn build(
 }
 
 /// Starts `cmd` in its own process group, so that a kill reaches what cargo started.
-fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
+pub(crate) fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
     use std::os::unix::process::CommandExt;
     cmd.process_group(0)
         .spawn()
@@ -513,7 +513,7 @@ fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child
 
 /// Waits for `child` until `deadline`; at the deadline the whole group of the child is killed and the
 /// result is none.
-fn wait_or_kill(
+pub(crate) fn wait_or_kill(
     child: &mut std::process::Child,
     deadline: std::time::Instant,
 ) -> Option<std::process::ExitStatus> {
@@ -1147,6 +1147,7 @@ pub fn guard(
                 }
                 Err(e) => say!("pyramid: pass; baseline not written: {e}"),
             },
+            None if head.is_empty() => say!("pyramid: pass"),
             None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
         }
         warn_outside(&ranges, &counts);
@@ -1216,6 +1217,7 @@ pub fn guard(
                     }
                     Err(e) => say!("pyramid: pass; baseline not tightened: {e}"),
                 },
+                None if head.is_empty() => say!("pyramid: pass"),
                 None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
             }
         }
@@ -1230,6 +1232,48 @@ pub fn guard(
         worse.is_empty(),
         serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse, "wrote": wrote}),
     )
+}
+
+/// The guard run of `stapel suite` (STP-63): the pyramid guard on the working tree at `top` with the
+/// baseline file `<guards dir>/pyramid.toml` of the working tree and no write. Prints the guard lines,
+/// nothing when the project names no target; returns whether the guard passes.
+pub fn guard_run(top: &std::path::Path) -> bool {
+    if !has_target(top) {
+        return true;
+    }
+    let dir = test_kinds::project_table(top)
+        .ok()
+        .flatten()
+        .and_then(|t| Some(t.get("guards")?.get("dir")?.as_str()?.to_string()))
+        .unwrap_or_default();
+    let path = format!("{}/pyramid.toml", dir.strip_suffix('/').unwrap_or(&dir));
+    let (baseline, odd) = match std::fs::symlink_metadata(top.join(&path)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            say!("pyramid: no baseline at {path}");
+            return true;
+        }
+        Err(e) => (None, Some(e.to_string())),
+        Ok(m) if m.is_dir() => (None, Some("a folder".to_string())),
+        Ok(m) if m.file_type().is_symlink() => (None, Some("a symbolic link".to_string())),
+        Ok(_) => match std::fs::read_to_string(top.join(&path)) {
+            Ok(text) => (Some(text), None),
+            Err(e) => (None, Some(e.to_string())),
+        },
+    };
+    guard(top, &path, baseline, odd.as_deref(), None, None, "").0
+}
+
+/// The guard run in the warning form (STP-63): each guard line but `pyramid: pass` gets `warning: `
+/// before it. The result of the guard is dropped.
+pub fn guard_run_warned(top: &std::path::Path) {
+    let (_, text) = crate::out::capture(|| guard_run(top));
+    for line in text.lines() {
+        if line == "pyramid: pass" {
+            say!("{line}");
+        } else {
+            say!("warning: {line}");
+        }
+    }
 }
 
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests

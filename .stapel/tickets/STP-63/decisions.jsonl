@@ -1,0 +1,11 @@
+{"v":1,"id":"d-e31ae6e9cd30","at":"2026-12-09T09:38:25Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:551f9ba11bc2d3b2f65a16c99d589e8bc26294b81a8fffe3a669ce9838f69a8b","via":"grant"}
+{"v":1,"id":"d-c6672a5a5377","at":"2026-12-09T09:38:25Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:4c359420405929a57f98d64dd3f0a184230ebc1aa4d2295a7c589f9fe8eb4ae4","via":"grant"}
+{"v":1,"id":"d-117da2bfb691","at":"2026-12-09T09:38:25Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:f92fa6990c46cdc4cc03801ab7175a03871bf935519c8ae3f6ffec25407f1ff7","via":"grant"}
+{"v":1,"id":"d-94e3ea3ca7b3","at":"2026-12-09T09:38:25Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:81c2a807fac3ab53e0e6578243430cb2cb33d23c0b0763496b0ca604ba84ce67","via":"grant"}
+{"v":1,"id":"d-ed89159d3af7","at":"2026-12-09T09:38:25Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:48be61b1752f0fe0265f35d401145cd10417ce6b1304b2bbe6405458fe9bae2e","via":"grant"}
+{"v":1,"id":"d-4193b9aba51b","at":"2026-12-09T11:57:31Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:d2b66686b2e67206a49ff05ad93e1c65430374fca0b0c6399c34f81a8ac86132","via":"grant"}
+{"v":1,"id":"d-683a13c92499","at":"2026-12-09T11:57:31Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:239f497e95ab6e3ffca4cde24ce5391ae60aa98495184e1f01c37cee86dd40ec","via":"grant"}
+{"v":1,"id":"d-104a24f4e37a","at":"2026-12-09T11:57:31Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c1403c01b02f178d1eec86a3883992b8018cf53b3be4842b621d775f10718c5e","via":"grant"}
+{"v":1,"id":"d-8e13c38aafff","at":"2026-12-09T11:57:31Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:7a1805ae055cb088b55f17731ea69b673da5bc4f6677ed20836bf62a2894d4cf","via":"grant"}
+{"v":1,"id":"d-c4698a5f656b","at":"2026-12-09T11:57:31Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:2a98ae4af8d1f4d8c1967da87eece7205204ed14b1c39838cc06dea1e7a69ad6","via":"grant"}
+{"v":1,"id":"d-de8da7e5101d","at":"2026-12-09T13:37:50Z","by":"kyyyyf","action":"close","reason":"Named suites, stapel suite, the ticket suite of the check and three CI workflows are built with 23 criteria, two code review rounds left no HIGH finding, and the steps and head checks pass."}

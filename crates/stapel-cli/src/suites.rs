@@ -1,0 +1,460 @@
+//! `stapel suite NAME` (STP-63): runs the member tests of a named suite of `.stapel/stapel.toml` in one
+//! cargo run and prints their counts and the path of the file that lists them.
+
+use crate::fail::Fail;
+use crate::index::FoundTest;
+use std::path::{Path, PathBuf};
+
+/// The most names one run of cargo gets.
+const NAMES_PER_RUN: usize = 500;
+
+/// The four names a suite may have.
+const NAMES: [&str; 4] = ["ticket", "push", "release", "schedule"];
+
+/// The table `[suites.<name>]` of the project: the names of the levels it selects, none for no list.
+struct Table {
+    levels: Option<Vec<String>>,
+    techniques: Option<Vec<String>>,
+    unkinded: bool,
+}
+
+/// Reads the list of names under `key` that `known` holds, none when the key is absent. An empty list,
+/// a value that is no list of strings, or a name that is not known is refused.
+fn names_of(
+    name: &str,
+    table: &toml::Table,
+    key: &str,
+    known: &[String],
+) -> Result<Option<Vec<String>>, Fail> {
+    let Some(value) = table.get(key) else {
+        return Ok(None);
+    };
+    let bad = || Fail::refused(format!("suite {name}: {key} must be a non-empty list of names"));
+    let list = value.as_array().filter(|l| !l.is_empty()).ok_or_else(bad)?;
+    let mut names = Vec::new();
+    for item in list {
+        let item = item.as_str().ok_or_else(bad)?;
+        if !known.iter().any(|k| k == item) {
+            let axis = if key == "levels" { "level" } else { "technique" };
+            return Err(Fail::refused(format!("suite {name}: unknown {axis} {item}")));
+        }
+        names.push(item.to_string());
+    }
+    Ok(Some(names))
+}
+
+/// Whether `cron` is five fields of `0-9 * , - /` separated by one space.
+fn cron_ok(cron: &str) -> bool {
+    let fields: Vec<&str> = cron.split(' ').collect();
+    fields.len() == 5
+        && fields
+            .iter()
+            .all(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit() || "*,-/".contains(c)))
+}
+
+/// Checks the table `[suites.<name>]` and reads it.
+fn parse_table(name: &str, value: &toml::Value, kinds: &crate::test_kinds::Kinds) -> Result<Table, Fail> {
+    let Some(table) = value.as_table() else {
+        return Err(Fail::refused(format!("suite {name}: not a table")));
+    };
+    for (key, value) in table {
+        match key.as_str() {
+            "levels" | "techniques" => {}
+            "unkinded" if value.is_bool() => {}
+            "unkinded" => {
+                return Err(Fail::refused(format!("suite {name}: unkinded must be a boolean")));
+            }
+            "cron" if name != "schedule" => {
+                return Err(Fail::refused(format!(
+                    "suite {name}: cron is only for [suites.schedule]"
+                )));
+            }
+            "cron" => match value.as_str() {
+                None => return Err(Fail::refused(format!("suite {name}: cron must be a string"))),
+                Some(cron) if !cron_ok(cron) => {
+                    return Err(Fail::refused(format!(
+                        "suite {name}: cron must be five fields of 0-9 * , - / separated by one space"
+                    )));
+                }
+                Some(_) => {}
+            },
+            other => return Err(Fail::refused(format!("suite {name}: unknown key {other}"))),
+        }
+    }
+    Ok(Table {
+        levels: names_of(name, table, "levels", &kinds.levels)?,
+        techniques: names_of(name, table, "techniques", &kinds.techniques)?,
+        unkinded: table.get("unkinded").and_then(|b| b.as_bool()).unwrap_or(false),
+    })
+}
+
+/// Whether a test with the name `got` on an axis passes the list `list` of that axis.
+fn passes(list: &Option<Vec<String>>, got: Option<&str>, unkinded: bool) -> bool {
+    match list {
+        None => true,
+        Some(list) => match got {
+            Some(g) => list.iter().any(|n| n == g),
+            None => unkinded,
+        },
+    }
+}
+
+/// The tables `[suites]` of the project's `stapel.toml` when `[suites.<name>]` is there, and the runner
+/// is not junit.
+fn read_tables(top: &Path, name: &str) -> Result<toml::Table, Fail> {
+    if !NAMES.contains(&name) {
+        return Err(Fail::refused(format!(
+            "suite {name}: not one of {}",
+            NAMES.join(", ")
+        )));
+    }
+    let suites = crate::test_kinds::project_table(top)?
+        .and_then(|mut t| t.remove("suites"))
+        .and_then(|s| match s {
+            toml::Value::Table(t) => Some(t),
+            _ => None,
+        });
+    let Some(suites) = suites.filter(|s| s.contains_key(name)) else {
+        return Err(Fail::refused(format!("suite {name}: no [suites.{name}] table")));
+    };
+    if crate::pyramid::runner_of(top)? == "junit" {
+        return Err(Fail::refused(format!(
+            "suite {name}: the junit runner is not supported"
+        )));
+    }
+    Ok(suites)
+}
+
+/// Checks every table of `suites`: another name is a bad table too. Returns the table `name`.
+fn read_table(
+    suites: &toml::Table,
+    name: &str,
+    kinds: &crate::test_kinds::Kinds,
+) -> Result<Table, Fail> {
+    let mut found = None;
+    for (key, value) in suites {
+        if !NAMES.contains(&key.as_str()) {
+            return Err(Fail::refused(format!(
+                "suite {key}: not one of {}",
+                NAMES.join(", ")
+            )));
+        }
+        let table = parse_table(key, value, kinds)?;
+        if key == name {
+            found = Some(table);
+        }
+    }
+    Ok(found.expect("the table of the suite is there"))
+}
+
+/// Refuses a bad `[suites]` of the project at `top`, with the cause of `stapel suite`; no `[suites]`
+/// is no fault. It runs before any cargo run of `stapel check`.
+pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
+    let Some(suites) = crate::test_kinds::project_table(top)?.and_then(|mut t| t.remove("suites"))
+    else {
+        return Ok(());
+    };
+    let toml::Value::Table(table) = &suites else {
+        return Err(Fail::refused("suites: must be a table of suites"));
+    };
+    let Some(first) = table.keys().next() else {
+        return Ok(());
+    };
+    if crate::pyramid::runner_of(top)? == "junit" {
+        let named = table.keys().find(|k| NAMES.contains(&k.as_str())).unwrap_or(first);
+        return Err(Fail::refused(format!(
+            "suite {named}: the junit runner is not supported"
+        )));
+    }
+    let kinds = crate::test_kinds::load(top, "cargo")?;
+    // `read_table` checks every table and refuses an unknown name; `first` is a key, so it is found.
+    read_table(table, first, &kinds).map(|_| ())
+}
+
+/// The list file of the suite `name`: in the git dir of the working tree at `top`.
+fn list_path(top: &Path, name: &str) -> Result<PathBuf, Fail> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--git-dir"])
+        .current_dir(top)
+        .output()
+        .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
+    if !out.status.success() {
+        return Err(Fail::failed("not a git working tree"));
+    }
+    let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n'));
+    let dir = if dir.is_absolute() { dir } else { top.join(dir) };
+    Ok(dir.join("stapel/suite-lists").join(format!("{name}.txt")))
+}
+
+/// Writes `text` to `path` through a temporary file that is renamed.
+fn write_list(path: &Path, text: &str) -> Result<(), Fail> {
+    let fail = |e: std::io::Error| Fail::failed(format!("suite: {}: {e}", path.display()));
+    std::fs::create_dir_all(path.parent().expect("a folder")).map_err(fail)?;
+    let temporary = path.with_extension("txt.tmp");
+    std::fs::write(&temporary, text).map_err(fail)?;
+    std::fs::rename(&temporary, path).map_err(fail)
+}
+
+/// The libtest name and the result word of a line `test <name> ... <result>`.
+pub(crate) fn result_line(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("test ")?;
+    let (name, result) = rest.rsplit_once(" ... ")?;
+    Some((name.strip_suffix(" - should panic").unwrap_or(name), result))
+}
+
+/// A member: the test, its level and its technique.
+type Member<'a> = (&'a FoundTest, Option<&'a str>, Option<&'a str>);
+
+/// The members of `table` among `found`, in path and line order.
+fn select<'a>(
+    found: &'a [FoundTest],
+    kinds: &'a crate::test_kinds::Kinds,
+    table: &Table,
+) -> Vec<Member<'a>> {
+    let mut sorted: Vec<&FoundTest> = found.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.path
+            .as_bytes()
+            .cmp(b.path.as_bytes())
+            .then(a.line.cmp(&b.line))
+    });
+    sorted
+        .into_iter()
+        .map(|t| {
+            (
+                t,
+                crate::pyramid::level_for(kinds, t),
+                crate::pyramid::technique_for(kinds, t),
+            )
+        })
+        .filter(|(_, level, technique)| {
+            passes(&table.levels, *level, table.unkinded)
+                && passes(&table.techniques, *technique, table.unkinded)
+        })
+        .collect()
+}
+
+/// The text of the list file: one line per member.
+fn list_text(members: &[Member]) -> String {
+    members
+        .iter()
+        .map(|(t, level, technique)| {
+            format!(
+                "{} {} {} {}\n",
+                level.unwrap_or("-"),
+                technique.unwrap_or("-"),
+                crate::pyramid::shown(t),
+                t.libtest
+            )
+        })
+        .collect()
+}
+
+/// The ticket suite of a check: the libtest names of the members, each once, and the list file.
+pub(crate) struct Chosen {
+    pub names: Vec<String>,
+    pub count: usize,
+    pub list: PathBuf,
+}
+
+/// Whether the project at `top` has the table `[suites.ticket]`.
+pub(crate) fn has_ticket_table(top: &Path) -> Result<bool, Fail> {
+    Ok(crate::test_kinds::project_table(top)?
+        .and_then(|mut t| t.remove("suites"))
+        .is_some_and(|s| s.as_table().is_some_and(|t| t.contains_key("ticket"))))
+}
+
+/// The members of `[suites.ticket]` in the check copy `copy`, less those whose libtest name holds an
+/// entry of `excluded`; none when the project has no such table. The list file of the check is written
+/// in the git dir of `root`.
+pub(crate) fn ticket_members(
+    copy: &Path,
+    root: &Path,
+    key: &str,
+    excluded: &[String],
+) -> Result<Option<Chosen>, Fail> {
+    if !has_ticket_table(copy)? {
+        return Ok(None);
+    }
+    let suites = read_tables(copy, "ticket")?;
+    let kinds = crate::test_kinds::load(copy, "cargo")?;
+    let table = read_table(&suites, "ticket", &kinds)?;
+    let (found, _) = crate::index::compiled_tests(copy, true)?;
+    let members: Vec<Member> = select(&found, &kinds, &table)
+        .into_iter()
+        .filter(|(t, _, _)| !excluded.iter().any(|e| t.libtest.contains(e.as_str())))
+        .collect();
+    let list = list_path(root, &format!("{key}-ticket"))?;
+    write_list(&list, &list_text(&members))?;
+    let mut names: Vec<String> = Vec::new();
+    for (t, _, _) in &members {
+        if !names.contains(&t.libtest) {
+            names.push(t.libtest.clone());
+        }
+    }
+    Ok(Some(Chosen {
+        names,
+        count: members.len(),
+        list,
+    }))
+}
+
+/// Runs the suite `name`.
+pub fn run(name: &str) -> Result<(), Fail> {
+    let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
+    // A bad target is refused as `stapel check` does, before any cargo run.
+    crate::pyramid::refuse_bad_target(&top)?;
+    let suites = read_tables(&top, name)?;
+    let kinds = crate::test_kinds::load(&top, "cargo")?;
+    let table = read_table(&suites, name, &kinds)?;
+    let (found, _) = crate::index::compiled_tests(&top, true)?;
+    let members = select(&found, &kinds, &table);
+
+    say!("suite {name}: {} tests", members.len());
+    for level in &kinds.levels {
+        let count = members.iter().filter(|m| m.1 == Some(level.as_str())).count();
+        if count > 0 {
+            say!("level {level} {count}");
+        }
+    }
+    for technique in &kinds.techniques {
+        let count = members.iter().filter(|m| m.2 == Some(technique.as_str())).count();
+        if count > 0 {
+            say!("technique {technique} {count}");
+        }
+    }
+    let unkinded = members.iter().filter(|m| m.1.is_none() || m.2.is_none()).count();
+    if unkinded > 0 {
+        say!("no-kind {unkinded}");
+    }
+    let list = list_path(&top, name)?;
+    write_list(&list, &list_text(&members))?;
+    say!("list: {}", list.display());
+    if members.is_empty() {
+        say!("result: no member");
+        return Err(Fail::failed(format!("suite {name}: no member")));
+    }
+
+    let mut names: Vec<&str> = Vec::new();
+    for (test, _, _) in &members {
+        if !names.contains(&test.libtest.as_str()) {
+            names.push(test.libtest.as_str());
+        }
+    }
+    let check = crate::pyramid::check_settings(&top)?;
+    let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
+        .map_err(|e| Fail::refused(format!("suite: cargo did not start: {e}")))?;
+    let lock = crate::cargo::take(&format!("stapel suite {name}")).map_err(Fail::refused)?;
+    // The time limit counts from here, so the wait for the slot is outside it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+    // Each result line of a member name, in the order of the lines.
+    let mut results: Vec<(String, String)> = Vec::new();
+    for chunk in names.chunks(NAMES_PER_RUN) {
+        let mut cmd = std::process::Command::new(&cargo);
+        cmd.args(["test", "--workspace", "--locked"]).current_dir(&top);
+        if let Some(jobs) = check.jobs {
+            cmd.arg("-j").arg(jobs.to_string());
+        }
+        cmd.arg("--");
+        if let Some(threads) = check.test_threads {
+            cmd.arg(format!("--test-threads={threads}"));
+        }
+        cmd.arg("--exact").args(chunk);
+        if lock.is_some() {
+            cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = crate::pyramid::spawn_in_group(&mut cmd)
+            .map_err(|e| Fail::refused(e.message.replace("pyramid:", "suite:")))?;
+        let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                if let Some(mut pipe) = pipe {
+                    let _ = pipe.read_to_end(&mut bytes);
+                }
+                String::from_utf8_lossy(&bytes).into_owned()
+            })
+        };
+        let out_reader = drain(child.stdout.take().map(|p| Box::new(p) as _));
+        let err_reader = drain(child.stderr.take().map(|p| Box::new(p) as _));
+        let status = crate::pyramid::wait_or_kill(&mut child, deadline);
+        let stdout = out_reader.join().unwrap_or_default();
+        let stderr = err_reader.join().unwrap_or_default();
+        let Some(status) = status else {
+            say!("result: time limit after {} s", check.timeout_secs);
+            return Err(Fail::failed(format!("suite {name}: time limit")));
+        };
+        let mut ran = false;
+        for line in stdout.lines() {
+            if let Some((test, result)) = result_line(line) {
+                ran = true;
+                results.push((test.to_string(), result.to_string()));
+            }
+        }
+        if !status.success() {
+            let both = format!("{stdout}\n{stderr}");
+            let cause = if both.contains("--locked was passed") {
+                Some("Cargo.lock is out of date".to_string())
+            } else if both.lines().any(|l| l.starts_with("error: could not compile")) {
+                Some("the workspace does not compile".to_string())
+            } else if !ran {
+                Some(match status.code() {
+                    Some(code) => format!("cargo exited with status {code}"),
+                    None => "cargo was stopped by a signal".to_string(),
+                })
+            } else {
+                None
+            };
+            if let Some(cause) = cause {
+                say!("result: cargo failed: {cause}");
+                return Err(Fail::failed(format!("suite {name}: cargo failed")));
+            }
+        }
+    }
+    // Each result line of a member name counts once; a name with a failed line is failing.
+    let lines_of = |pick: &dyn Fn(&str) -> bool| {
+        results
+            .iter()
+            .filter(|(n, r)| names.contains(&n.as_str()) && pick(r))
+            .count()
+    };
+    let passed = lines_of(&|r| r == "ok");
+    let failed = lines_of(&|r| r.starts_with("FAILED"));
+    let ignored = lines_of(&|r| r.starts_with("ignored"));
+    let named = |pick: &dyn Fn(&[&str]) -> bool| {
+        names
+            .iter()
+            .filter(|n| {
+                let own: Vec<&str> = results
+                    .iter()
+                    .filter(|(t, _)| t == **n)
+                    .map(|(_, r)| r.as_str())
+                    .collect();
+                pick(&own)
+            })
+            .copied()
+            .collect::<Vec<&str>>()
+    };
+    let failing = named(&|own| own.iter().any(|r| r.starts_with("FAILED")));
+    let missing = named(&|own| own.is_empty());
+    let not_run = missing.len();
+    say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
+    if failed > 0 {
+        say!("failing: {}", failing.join(", "));
+    }
+    if not_run > 0 {
+        say!("not run: {}", missing.join(", "));
+    }
+    if name == "release" || name == "schedule" {
+        crate::pyramid::run(false, false)?;
+        crate::pyramid::guard_run_warned(&top);
+    }
+    let guard_passes = name != "push" || crate::pyramid::guard_run(&top);
+    if failed == 0 && not_run == 0 && guard_passes {
+        Ok(())
+    } else {
+        Err(Fail::failed(format!("suite {name}: not every member passed")))
+    }
+}

@@ -1,0 +1,5 @@
+suite push: 2 tests
+level unit 2
+technique example 2
+list: {LIST}
+result: 2 passed, 0 failed, 0 ignored, 0 not run

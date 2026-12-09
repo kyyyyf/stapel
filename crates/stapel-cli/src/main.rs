@@ -26,6 +26,7 @@ mod plan_kinds;
 mod repo;
 mod review;
 mod status;
+mod suites;
 mod token_records;
 mod pyramid;
 mod test_kinds;
@@ -248,6 +249,11 @@ enum Command {
     Q(QueryCommand),
     /// Run the language server for an editor on standard input and output.
     Lsp,
+    /// Run the member tests of a named suite of `.stapel/stapel.toml` (`[suites.<name>]`).
+    Suite {
+        /// One of `ticket`, `push`, `release`, `schedule`.
+        name: String,
+    },
     /// Review findings kept in a ticket's findings.jsonl.
     #[command(subcommand)]
     Findings(FindingsAction),
@@ -419,7 +425,7 @@ enum HookCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::Init { prefix, local } => init::run(prefix, local),
+        Command::Init { prefix, local } => return fail::finish(init::run(prefix, local)),
         Command::New { title, tracker } => {
             return fail::finish(new::run(&title, tracker.as_deref()));
         }
@@ -563,6 +569,7 @@ fn main() -> ExitCode {
         Command::Q(QueryCommand::Impact { paths, json }) => {
             return fail::finish(index::impact(&paths, json))
         }
+        Command::Suite { name } => return fail::finish(suites::run(&name)),
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),
         Command::Brief { key, step } => return fail::finish(brief::run(&key, &step)),
         Command::Places { key, paths } => return fail::finish(places::run(&key, &paths)),

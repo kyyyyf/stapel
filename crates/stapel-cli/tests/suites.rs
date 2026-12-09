@@ -1,0 +1,1481 @@
+//! STP-63: `stapel suite NAME`. The `[check] cargo` program of each fixture is a stand-in script that
+//! logs its arguments; no test runs a nested cargo build (STP-4).
+
+mod common;
+
+use common::{git_config, git_in, stapel, stapel_repo};
+use std::path::{Path, PathBuf};
+
+const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+
+/// The shipped rule file, read at run time so that the asset is no build input of this test.
+fn shipped_rules() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
+/// of the manifest it runs in into the target folder of the build (the grammar library); returns the
+/// `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The `[check] cargo` stand-in in `folder`: it appends its arguments to `folder/log`; in a run, each
+/// name after `--exact` gets a line `test <name> ... ok`. Returns its path.
+fn standin(folder: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(folder).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         S=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    let path = folder.join("cargo");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// The lines the stand-in logged, none when it never ran.
+fn log_lines(folder: &Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join("log"))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// A repository with `stapel init`, the shipped rule file, the grammar library built, two unit tests
+/// `u` and `v`, one system test `sys`, and a `[check]` table that names the stand-in; `extra` is added
+/// to the file `.stapel/stapel.toml` after it. Returns the repository, `HOME` and the stand-in.
+fn fixture(scratch: &Path, extra: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let home = scratch.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.join("bin"));
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    write(dir, RULE_FILE, &shipped_rules());
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.join("standin"));
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n{extra}\n",
+        cargo.display()
+    ));
+    std::fs::write(&toml, text).unwrap();
+    (repo, home, cargo)
+}
+
+fn golden(name: &str) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+/// The standard output of `stapel suite NAME` run in `dir` that exits `code`.
+fn suite_stdout(dir: &Path, home: &Path, name: &str, code: i32) -> String {
+    let out = stapel(dir)
+        .args(["suite", name])
+        .env("HOME", home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(code);
+    String::from_utf8(out.get_output().stdout.clone()).unwrap()
+}
+
+/// The path of the line `list: <path>` of `stdout`.
+fn list_path(stdout: &str) -> PathBuf {
+    let path = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("list: "))
+        .unwrap_or_else(|| panic!("no list line in: {stdout}"));
+    PathBuf::from(path)
+}
+
+#[test]
+fn runs_members() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+
+    // The output equals the golden file; the list file is in the git dir of the repository.
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    let list = list_path(&stdout);
+    assert_eq!(
+        stdout,
+        golden("suite_push.txt").replace("{LIST}", &list.display().to_string())
+    );
+    let expected = dir.join(".git/stapel/suite-lists/push.txt");
+    assert_eq!(
+        list.canonicalize().unwrap(),
+        expected.canonicalize().unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "unit example src/lib.rs:2 u\nunit example src/lib.rs:4 v\n"
+    );
+
+    // One run of the stand-in, with `--exact` and the two unit tests, none of the system test.
+    assert_eq!(
+        log_lines(folder),
+        ["test --workspace --locked -j 3 -- --test-threads=2 --exact u v"]
+    );
+
+    // A linked worktree: the list file is in the git dir of that worktree.
+    git_config(dir, "user.email", "test@example.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "fixture"]);
+    let linked = scratch.path().join("linked");
+    git_in(
+        dir,
+        &["worktree", "add", "-q", linked.to_str().unwrap(), "-b", "other"],
+    );
+    std::fs::remove_file(&list).unwrap();
+    let stdout = suite_stdout(&linked, &home, "push", 0);
+    let list = list_path(&stdout);
+    let linked_list = dir.join(".git/worktrees/linked/stapel/suite-lists/push.txt");
+    assert_eq!(
+        list.canonicalize().unwrap(),
+        linked_list.canonicalize().unwrap()
+    );
+    assert!(!expected.exists());
+    assert!(!linked.join(".git").is_dir());
+    assert_eq!(
+        stdout,
+        golden("suite_push.txt").replace("{LIST}", &list.display().to_string())
+    );
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "unit example src/lib.rs:2 u\nunit example src/lib.rs:4 v\n"
+    );
+    assert_eq!(log_lines(folder).len(), 2);
+}
+
+#[test]
+fn members() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, _cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    // Rules with no catch-all technique and one level: `u` has a level only, `v` a level and the
+    // technique golden, `sys` neither.
+    write(
+        dir,
+        RULE_FILE,
+        "levels = [\"unit\"]\ntechniques = [\"golden\"]\n\n[[level]]\nname = \"unit\"\nplace = \"src\"\n\n\
+         [[technique]]\nname = \"golden\"\ncall_prefix = \"golden\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn v() { golden(\"x\"); }\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let u = "unit - src/lib.rs:2 u\n";
+    let v = "unit golden src/lib.rs:4 v\n";
+    let sys = "- - tests/sys.rs:3 sys\n";
+    let cases: [(&str, String); 7] = [
+        ("", format!("{u}{v}{sys}")),
+        ("unkinded = true\n", format!("{u}{v}{sys}")),
+        ("techniques = [\"golden\"]\n", v.to_string()),
+        ("levels = [\"unit\"]\n", format!("{u}{v}")),
+        ("levels = [\"unit\"]\nunkinded = true\n", format!("{u}{v}{sys}")),
+        ("levels = [\"unit\"]\ntechniques = [\"golden\"]\n", v.to_string()),
+        (
+            "techniques = [\"golden\"]\nunkinded = true\n",
+            format!("{u}{v}{sys}"),
+        ),
+    ];
+    for (table, expected) in &cases {
+        std::fs::write(&toml, format!("{base}\n[suites.push]\n{table}")).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 0);
+        assert_eq!(
+            std::fs::read_to_string(list_path(&stdout)).unwrap(),
+            *expected,
+            "table: {table}"
+        );
+    }
+}
+
+#[test]
+fn member_fails() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+
+    // The stand-in prints the given result lines for `u` and `v` and exits 0.
+    let set_results = |lines: &str| {
+        let script = format!("#!/bin/sh\n{lines}exit 0\n");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    // One of two members fails.
+    set_results("echo 'test u ... ok'\necho 'test v ... FAILED'\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 1 failed, 0 ignored, 0 not run", "failing: v"]
+    );
+
+    // One member is on no result line.
+    set_results("echo 'test u ... ok'\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 0 failed, 0 ignored, 1 not run", "not run: v"]
+    );
+
+    // One member is ignored: counted, exit 0, no extra line.
+    set_results("echo 'test u ... ok'\necho 'test v ... ignored'\n");
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 0 failed, 1 ignored, 0 not run"]
+    );
+}
+
+#[test]
+fn duplicate_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\n");
+    let dir = repo.path();
+    write(dir, "tests/a.rs", "#[test]\nfn smoke() {}\n");
+    write(dir, "tests/b.rs", "#[test]\nfn smoke() {}\n");
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    // Two members share the name `smoke`; one result line fails and one passes, in either order.
+    for lines in [
+        "echo 'test smoke ... FAILED'\necho 'test smoke ... ok'\n",
+        "echo 'test smoke ... ok'\necho 'test smoke ... FAILED'\n",
+    ] {
+        let script = format!(
+            "#!/bin/sh\necho 'test u ... ok'\necho 'test v ... ok'\necho 'test sys ... ok'\n{lines}exit 0\n"
+        );
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        assert_eq!(
+            tail(&stdout),
+            ["result: 4 passed, 1 failed, 0 ignored, 0 not run", "failing: smoke"],
+            "lines: {lines}"
+        );
+    }
+}
+
+#[test]
+fn name_refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.nightly]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // The standard error of `stapel suite <args>` that exits 2.
+    let refused = |args: &[&str]| -> String {
+        let out = stapel(dir)
+            .arg("suite")
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+
+    // No name: the argument parser refuses and names the argument.
+    assert!(refused(&[]).contains("<NAME>"));
+
+    // Another name, even with a table of that name: the message names the four allowed names.
+    assert_eq!(
+        refused(&["nightly"]),
+        "stapel: suite nightly: not one of ticket, push, release, schedule\n"
+    );
+
+    // An allowed name without a table: the message names the table.
+    assert_eq!(
+        refused(&["push"]),
+        "stapel: suite push: no [suites.push] table\n"
+    );
+
+    // No refusal ran cargo.
+    assert!(log_lines(folder).is_empty());
+}
+
+#[test]
+fn table_refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    // The standard error of `stapel suite push` in `dir` that exits 2, with `home` as HOME.
+    let refused_in = |dir: &Path, home: &Path| -> String {
+        let out = stapel(dir)
+            .args(["suite", "push"])
+            .env("HOME", home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+    // The refusal of `stapel suite push` when the file holds `base` and then `extra`.
+    let refused = |extra: &str| -> String {
+        std::fs::write(&toml, format!("{base}\n{extra}\n")).unwrap();
+        refused_in(dir, &home)
+    };
+
+    let cases: [(&str, &str); 14] = [
+        ("[suites.push]\nlevels = []\n", "suite push: levels must be a non-empty list of names"),
+        (
+            "[suites.push]\ntechniques = []\n",
+            "suite push: techniques must be a non-empty list of names",
+        ),
+        (
+            "[suites.push]\nlevels = \"unit\"\n",
+            "suite push: levels must be a non-empty list of names",
+        ),
+        ("[suites.push]\nlevels = [\"huge\"]\n", "suite push: unknown level huge"),
+        (
+            "[suites.push]\ntechniques = [\"fuzz\"]\n",
+            "suite push: unknown technique fuzz",
+        ),
+        (
+            "[suites.push]\nunkinded = \"yes\"\n",
+            "suite push: unkinded must be a boolean",
+        ),
+        (
+            "[suites.push]\ncron = \"0 3 * * 1\"\n",
+            "suite push: cron is only for [suites.schedule]",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = 5\n",
+            "suite schedule: cron must be a string",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = \"0 3 * * 1'\"\n",
+            "suite schedule: cron must be five fields of 0-9 * , - / separated by one space",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\ntests = [\"u\"]\n",
+            "suite push: unknown key tests",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.nightly]\nlevels = [\"unit\"]\n",
+            "suite nightly: not one of ticket, push, release, schedule",
+        ),
+        // A list with a name that is not a string, a cron of four fields, a cron with a double space.
+        (
+            "[suites.push]\nlevels = [\"unit\", 3]\n",
+            "suite push: levels must be a non-empty list of names",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = \"0 3 * *\"\n",
+            "suite schedule: cron must be five fields of 0-9 * , - / separated by one space",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = \"0  3 * * 1\"\n",
+            "suite schedule: cron must be five fields of 0-9 * , - / separated by one space",
+        ),
+    ];
+    for (extra, cause) in cases {
+        let stderr = refused(extra);
+        assert_eq!(stderr, format!("stapel: {cause}\n"), "table: {extra}");
+    }
+
+    // The junit runner, even with a valid table.
+    std::fs::write(
+        &toml,
+        format!("{}\n[suites.push]\nlevels = [\"unit\"]\n", base.replace("runner = \"cargo\"", "runner = \"junit\"")),
+    )
+    .unwrap();
+    assert_eq!(
+        refused_in(dir, &home),
+        "stapel: suite push: the junit runner is not supported\n"
+    );
+
+    // A missing grammar library: the folder of the libraries in the git dir is removed.
+    std::fs::write(&toml, format!("{base}\n[suites.push]\nlevels = [\"unit\"]\n")).unwrap();
+    std::fs::remove_dir_all(dir.join(".git/stapel/grammars")).unwrap();
+    assert!(refused_in(dir, &home).contains("no grammar library for rust"));
+
+    // A folder outside git.
+    let outside = scratch.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    assert!(refused_in(&outside, &home).contains("not a git working tree"));
+
+    // No refusal ran cargo.
+    assert!(log_lines(folder).is_empty());
+}
+
+#[test]
+fn push_runs_guard() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, _cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let suite = "\n[suites.push]\nlevels = [\"unit\"]\n";
+    let target = "\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 40]\n";
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // The names and bytes of the files of the guards folder.
+    let folder = |dir: &Path| -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir.join("guards"))
+            .map(|rd| {
+                rd.map(|e| {
+                    let e = e.unwrap();
+                    (
+                        e.file_name().to_string_lossy().to_string(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
+    };
+    let result = "result: 2 passed, 0 failed, 0 ignored, 0 not run";
+
+    // A baseline that the tree makes worse: the guard lines, exit 1, the folder as before.
+    std::fs::write(&toml, format!("{base}{suite}{target}")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        [
+            result,
+            "pyramid: fail",
+            "pyramid: unit distance 26.7 baseline 10.0 tolerance 5"
+        ]
+    );
+    assert_eq!(folder(dir), before);
+
+    // A pyramid no worse: `pyramid: pass`, exit 0, the folder as before.
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 2\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(tail(&stdout), [result, "pyramid: pass"]);
+    assert_eq!(folder(dir), before);
+
+    // A pyramid better than the baseline: the baseline is not tightened.
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 9\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(tail(&stdout), [result, "pyramid: pass"]);
+    assert_eq!(folder(dir), before);
+
+    // No baseline file: its path is named, exit 0, no file is written.
+    std::fs::remove_dir_all(dir.join("guards")).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(
+        tail(&stdout),
+        [result, "pyramid: no baseline at guards/pyramid.toml"]
+    );
+    assert!(!dir.join("guards").exists());
+
+    // No target: no guard line.
+    std::fs::write(&toml, format!("{base}{suite}\n[guards]\ndir = \"guards\"\n")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(tail(&stdout), [result]);
+    assert_eq!(folder(dir), before);
+}
+
+#[test]
+fn release_reports() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let suites ="\n[suites.release]\nlevels = [\"unit\"]\n\n[suites.schedule]\nlevels = [\"unit\"]\n";
+    let target = "\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 40]\n";
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // The names and bytes of the files of the guards folder.
+    let folder = |dir: &Path| -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir.join("guards"))
+            .map(|rd| {
+                rd.map(|e| {
+                    let e = e.unwrap();
+                    (
+                        e.file_name().to_string_lossy().to_string(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
+    };
+    // The lines of the report of `stapel pyramid` in `dir`.
+    let report = |dir: &Path| -> Vec<String> {
+        let out = stapel(dir).arg("pyramid").env("HOME", &home).assert().success();
+        String::from_utf8(out.get_output().stdout.clone())
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+    let result = "result: 2 passed, 0 failed, 0 ignored, 0 not run";
+    let expect = |report: &[String], guard: &[&str]| -> Vec<String> {
+        let mut all = vec![result.to_string()];
+        all.extend(report.iter().cloned());
+        all.extend(guard.iter().map(|l| l.to_string()));
+        all
+    };
+
+    // Outside the target and worse than the baseline: the report, the guard lines as warnings, exit 0.
+    std::fs::write(&toml, format!("{base}{suites}{target}")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let lines = report(dir);
+    assert!(!lines.is_empty());
+    for name in ["release", "schedule"] {
+        let before = folder(dir);
+        let stdout = suite_stdout(dir, &home, name, 0);
+        assert_eq!(
+            tail(&stdout),
+            expect(
+                &lines,
+                &[
+                    "warning: pyramid: fail",
+                    "warning: pyramid: unit distance 26.7 baseline 10.0 tolerance 5"
+                ]
+            )
+        );
+        assert_eq!(folder(dir), before);
+    }
+
+    // A pyramid no worse: `pyramid: pass` has no prefix.
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 2\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "release", 0);
+    assert_eq!(tail(&stdout), expect(&lines, &["pyramid: pass"]));
+    assert_eq!(folder(dir), before);
+
+    // No baseline file: a warning that names the path, no file is written.
+    std::fs::remove_dir_all(dir.join("guards")).unwrap();
+    let stdout = suite_stdout(dir, &home, "schedule", 0);
+    assert_eq!(
+        tail(&stdout),
+        expect(&lines, &["warning: pyramid: no baseline at guards/pyramid.toml"])
+    );
+    assert!(!dir.join("guards").exists());
+
+    // No target: only the report follows.
+    std::fs::write(&toml, format!("{base}{suites}\n[guards]\ndir = \"guards\"\n")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let lines = report(dir);
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "release", 0);
+    assert_eq!(tail(&stdout), expect(&lines, &[]));
+    assert_eq!(folder(dir), before);
+
+    // A failing member: exit 1.
+    use std::os::unix::fs::PermissionsExt;
+    let script = "#!/bin/sh\necho 'test u ... ok'\necho 'test v ... FAILED'\nexit 0\n";
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo,std::fs::Permissions::from_mode(0o755)).unwrap();
+    suite_stdout(dir, &home, "release", 1);
+}
+
+#[test]
+fn run_faults() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("timeout_secs = 3600", "timeout_secs = 10");
+    std::fs::write(&toml, &base).unwrap();
+    let set_script = |body: &str| {
+        std::fs::write(&cargo, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    // The build fails.
+    set_script("echo 'error: could not compile `pkg`' >&2\nexit 101\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: cargo failed: the workspace does not compile"]
+    );
+
+    // A stale lock file under `--locked`.
+    set_script(
+        "echo 'error: the lock file needs to be updated but --locked was passed to prevent this' >&2\nexit 101\n",
+    );
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: cargo failed: Cargo.lock is out of date"]
+    );
+
+    // A failing test is no cargo fault.
+    set_script("echo 'test u ... ok'\necho 'test v ... FAILED'\nexit 101\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 1 failed, 0 ignored, 0 not run", "failing: v"]
+    );
+
+    // The time limit runs out.
+    set_script("sleep 60\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(tail(&stdout), ["result: time limit after 10 s"]);
+
+    // No member: no cargo run.
+    let folder = cargo.parent().unwrap();
+    std::fs::write(
+        &toml,
+        base.replace("levels = [\"unit\"]", "levels = [\"e2e\"]"),
+    )
+    .unwrap();
+    set_script(&format!("echo run >> '{}/log'\nexit 0\n", folder.display()));
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(tail(&stdout), ["result: no member"]);
+    assert!(log_lines(folder).is_empty());
+}
+
+#[test]
+fn check_runs_ticket_suite() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("test_threads = 2", "test_threads = 2\nsuite_exclude = [\"slow\"]");
+    std::fs::write(&toml, text).unwrap();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn v() {}\n#[test]\nfn slow_w() {}\n",
+    );
+    // The stand-in also prints the summary line of libtest for the names it gets. A run with no
+    // `--workspace` is a run of the step's test: it passes when the library has `fn two`.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         S=0\n\
+         N=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ \"$S\" = 1 ]; then echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"; fi\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn u() {}\n#[test]\nfn v() {}\n#[test]\nfn slow_w() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+
+    // The suite run has `--exact` and the two unit tests that are not slow; no `--skip`.
+    let runs: Vec<String> = log_lines(folder)
+        .into_iter()
+        .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+        .collect();
+    assert_eq!(
+        runs,
+        ["test --workspace --locked -j 3 -- --test-threads=2 --exact u v"],
+        "{text}"
+    );
+
+    // The check suite lines come before `suite build:`; the `suite:` line counts the members only.
+    let lines: Vec<&str> = text.lines().collect();
+    let at = |prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix} line in: {text}"))
+    };
+    assert_eq!(lines[at("ticket suite: ")], "ticket suite: 2 tests");
+    let list_line = lines[at("ticket suite list: ")];
+    assert_eq!(at("ticket suite list: "), at("ticket suite: ") + 1);
+    assert!(at("ticket suite list: ") < at("suite build:"), "{text}");
+    assert!(
+        lines[at("suite: ")].starts_with("suite: pass: 2 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    let list = PathBuf::from(list_line.strip_prefix("ticket suite list: ").unwrap());
+    assert_eq!(list.file_name().unwrap(), "ABC-1-ticket.txt");
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "unit example src/lib.rs:3 u\nunit example src/lib.rs:5 v\n"
+    );
+
+    // The record names the selection and the number of members.
+    let records = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    let last = records
+        .lines()
+        .rfind(|l| l.contains("\"kind\":\"check\""))
+        .unwrap();
+    let record: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert_eq!(record["suite"]["selection"], "ticket", "{record}");
+    assert_eq!(record["suite"]["members"], 2, "{record}");
+}
+
+#[test]
+fn check_ticket_suite_faults() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("timeout_secs = 3600", "timeout_secs = 10");
+    std::fs::write(&toml, &base).unwrap();
+    // A run with `--workspace` is a run of the suite and gets `body`; any other run is the step's test.
+    let set_script = |body: &str| {
+        let script = format!(
+            "#!/bin/sh\n\
+             echo \"$*\" >> '{d}/log'\n\
+             case \"$*\" in\n\
+             \x20 *--workspace*) ;;\n\
+             \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+             \x20    echo 'running 1 test'\n\
+             \x20    if [ -f src/extra.rs ]; then\n\
+             \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+             \x20    fi\n\
+             \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+             \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+             esac\n\
+             {body}",
+            d = folder.display()
+        );
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    set_script("exit 0\n");
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/extra.rs", "pub fn two() {}\n");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    // The check output and its exit code.
+    let check = || -> (Option<i32>, String) {
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", "head"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.code(), text)
+    };
+    let suite_line = |text: &str| -> String {
+        text.lines()
+            .find(|l| l.starts_with("suite: "))
+            .unwrap_or_else(|| panic!("no suite line in: {text}"))
+            .to_string()
+    };
+
+    // The suite does not compile.
+    set_script("echo 'error: could not compile `pkg`' >&2\nexit 101\n");
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: fail: 0 passed, 0 failed, 0 ignored; the workspace does not compile",
+        "{text}"
+    );
+
+    // The lock file is out of date.
+    set_script(
+        "echo 'error: the lock file needs to be updated but --locked was passed, because --locked was passed' >&2\nexit 101\n",
+    );
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: unverified: Cargo.lock is out of date",
+        "{text}"
+    );
+
+    // The time runs out.
+    set_script("sleep 60\n");
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: unverified: the time limit of 10 s for the check ran out",
+        "{text}"
+    );
+
+    // No member: the suite is unverified and no suite run starts.
+    std::fs::write(
+        &toml,
+        base.replace("levels = [\"unit\"]", "levels = [\"e2e\"]"),
+    )
+    .unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the suite selects e2e"]);
+    set_script("exit 0\n");
+    std::fs::write(folder.join("log"), "").unwrap();
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: unverified: the ticket suite selects no test",
+        "{text}"
+    );
+    assert!(
+        !log_lines(folder).iter().any(|l| l.contains("--workspace")),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_ticket_suite_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let good = std::fs::read_to_string(&toml).unwrap();
+    // A run with `--workspace` is a run of the suite; any other run is the step's test.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if [ -f src/extra.rs ]; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         echo 'test u ... ok'\n\
+         echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured'\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/extra.rs", "pub fn two() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    // The table is bad in the commit and valid in the working tree: the file is committed bad, then
+    // restored and hidden from `git status`, so that the check does not refuse a dirty tree.
+    std::fs::write(
+        &toml,
+        good.replace("levels = [\"unit\"]", "levels = [\"nonsuch\"]"),
+    )
+    .unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the table is bad"]);
+    std::fs::write(&toml, &good).unwrap();
+    git_in(dir, &["update-index", "--skip-worktree", ".stapel/stapel.toml"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("suite: "))
+        .unwrap_or_else(|| panic!("no suite line in: {text}"));
+    assert!(
+        line.starts_with("suite: unverified: the ticket suite cannot be read: "),
+        "{text}"
+    );
+    assert!(
+        !log_lines(folder).iter().any(|l| l.contains("--workspace")),
+        "{text}"
+    );
+    // The record is written.
+    let records = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    let last = records
+        .lines()
+        .rfind(|l| l.contains("\"kind\":\"check\""))
+        .unwrap_or_else(|| panic!("no check record in: {text}"));
+    let record: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert_eq!(record["suite"]["outcome"], "unverified", "{record}");
+}
+
+#[test]
+fn check_without_ticket_suite() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    // No `[suites.ticket]`: the table of another suite does not change the check.
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    // A run with `--workspace` is a run of the suite; any other run is the step's test.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         echo 'test u ... ok'; echo 'test v ... ok'\n\
+         echo 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured'\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn u() {}\n#[test]\nfn v() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let check = |level: &str| -> String {
+        std::fs::write(folder.join("log"), "").unwrap();
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", level])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.code(), Some(0), "{level}: {text}");
+        text
+    };
+    // The suite run is the run of every test: no `--exact`, no names, no check suite line.
+    let expect = ["test --workspace --locked -j 3 -- --test-threads=2"];
+    let assert_as_before = |level: &str, text: &str| {
+        let runs: Vec<String> = log_lines(folder)
+            .into_iter()
+            .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+            .collect();
+        assert_eq!(runs, expect, "{level}: {text}");
+        assert!(!text.contains("ticket suite"), "{level}: {text}");
+        assert!(
+            text.lines().any(|l| l.starts_with("suite: pass: 2 passed")),
+            "{level}: {text}"
+        );
+    };
+    let text = check("head");
+    assert_as_before("head without the table", &text);
+
+    // `[suites.ticket]` at the level `full`: the same.
+    std::fs::write(
+        &toml,
+        format!("{base}\n[suites.ticket]\nlevels = [\"unit\"]\n"),
+    )
+    .unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: a ticket suite"]);
+    let text = check("full");
+    assert_as_before("full with the table", &text);
+}
+
+#[test]
+fn bad_target() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let text = format!(
+        "{base}\n[suites.push]\nlevels = [\"unit\"]\n\n[suites.release]\nlevels = [\"unit\"]\n\n\
+         [guards]\ndir = \"guards\"\n\n[pyramid.target]\nhuge = [0, 40]\n"
+    );
+    std::fs::write(&toml, text).unwrap();
+    for name in ["push", "release"] {
+        std::fs::write(folder.join("log"), "").unwrap();
+        let out = stapel(dir)
+            .args(["suite", name])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr, "stapel: stapel.toml: pyramid.target.huge: unknown level\n",
+            "{name}"
+        );
+        assert!(log_lines(folder).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn check_bad_suites() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    // Every cargo run is logged and passes.
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{d}/log'\nexit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/extra.rs", "pub fn two() {}\n");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    // The check at `level` exits 2 with `cause` as its whole message and runs no cargo.
+    let refused = |text: &str, level: &str, cause: &str| {
+        std::fs::write(&toml, text).unwrap();
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "--allow-empty", "-m", "ABC-1: the suites"]);
+        std::fs::write(folder.join("log"), "").unwrap();
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", level])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(stderr, format!("stapel: {cause}\n"), "{level}: {text}");
+        assert!(log_lines(folder).is_empty(), "{level}: {text}");
+    };
+
+    let bad = format!("{base}\n[suites.push]\nlevels = [\"huge\"]\n");
+    for level in ["steps", "head", "full"] {
+        refused(&bad, level, "suite push: unknown level huge");
+    }
+    let junit = format!(
+        "{}\n[suites.ticket]\nlevels = [\"unit\"]\n",
+        base.replace("runner = \"cargo\"", "runner = \"junit\"")
+    );
+    refused(&junit, "full", "suite ticket: the junit runner is not supported");
+}
+
+#[test]
+fn check_ticket_suite_not_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    // The stand-in prints a result line for every name it gets except `v`. A run with no
+    // `--workspace` is a run of the step's test and passes when the library has `fn two`.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         S=0\n\
+         N=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ] && [ \"$a\" != v ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ \"$S\" = 1 ]; then echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"; fi\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn u() {}\n#[test]\nfn v() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("suite: "))
+        .unwrap_or_else(|| panic!("no suite line in: {text}"));
+    assert_eq!(
+        line, "suite: unverified: 1 members of the ticket suite did not run: v",
+        "{text}"
+    );
+}
+
+#[test]
+fn many_members() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.push]\nlevels = [\"unit\"]\n\n[suites.ticket]\nlevels = [\"unit\"]\n",
+    );
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // 501 unit tests, `m000` to `m500`.
+    let names: Vec<String> = (0..=500).map(|n| format!("m{n:03}")).collect();
+    let lib: String = names
+        .iter()
+        .map(|n| format!("#[test]\nfn {n}() {{}}\n"))
+        .collect();
+    write(dir, "src/lib.rs", &lib);
+    let first = names[..500].join(" ");
+    let expected = [
+        format!("test --workspace --locked -j 3 -- --test-threads=2 --exact {first}"),
+        "test --workspace --locked -j 3 -- --test-threads=2 --exact m500".to_string(),
+    ];
+
+    // `stapel suite push`: two runs of 500 and 1 names, 501 results.
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert!(stdout.starts_with("suite push: 501 tests\n"), "{stdout}");
+    assert!(
+        stdout.contains("result: 501 passed, 0 failed, 0 ignored, 0 not run\n"),
+        "{stdout}"
+    );
+    assert_eq!(log_lines(folder), expected);
+    assert_eq!(
+        std::fs::read_to_string(list_path(&stdout)).unwrap().lines().count(),
+        501
+    );
+
+    // The check at `head`: the same two runs of the suite, then the step's test.
+    std::fs::remove_file(folder.join("log")).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         S=0\n\
+         N=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ \"$S\" = 1 ]; then echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"; fi\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/lib.rs", &format!("pub fn two() {{}}\n{lib}"));
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let runs: Vec<String> = log_lines(folder)
+        .into_iter()
+        .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+        .collect();
+    assert_eq!(runs, expected, "{text}");
+    assert!(text.contains("ticket suite: 501 tests"), "{text}");
+    assert!(
+        text.contains("suite: pass: 501 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+}
