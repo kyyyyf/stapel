@@ -1,0 +1,21 @@
+name: stapel release
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install stapel
+        run: cargo install --git https://github.com/kyyyyf/stapel --rev {COMMIT} --locked stapel-cli
+      - name: Suite
+        run: stapel suite release
