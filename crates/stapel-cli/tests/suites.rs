@@ -636,3 +636,72 @@ fn release_reports() {
     std::fs::set_permissions(&cargo,std::fs::Permissions::from_mode(0o755)).unwrap();
     suite_stdout(dir, &home, "release", 1);
 }
+
+#[test]
+fn run_faults() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("timeout_secs = 3600", "timeout_secs = 10");
+    std::fs::write(&toml, &base).unwrap();
+    let set_script = |body: &str| {
+        std::fs::write(&cargo, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    // The build fails.
+    set_script("echo 'error: could not compile `pkg`' >&2\nexit 101\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: cargo failed: the workspace does not compile"]
+    );
+
+    // A stale lock file under `--locked`.
+    set_script(
+        "echo 'error: the lock file needs to be updated but --locked was passed to prevent this' >&2\nexit 101\n",
+    );
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: cargo failed: Cargo.lock is out of date"]
+    );
+
+    // A failing test is no cargo fault.
+    set_script("echo 'test u ... ok'\necho 'test v ... FAILED'\nexit 101\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 1 failed, 0 ignored, 0 not run", "failing: v"]
+    );
+
+    // The time limit runs out.
+    set_script("sleep 60\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(tail(&stdout), ["result: time limit after 10 s"]);
+
+    // No member: no cargo run.
+    let folder = cargo.parent().unwrap();
+    std::fs::write(
+        &toml,
+        base.replace("levels = [\"unit\"]", "levels = [\"e2e\"]"),
+    )
+    .unwrap();
+    set_script(&format!("echo run >> '{}/log'\nexit 0\n", folder.display()));
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(tail(&stdout), ["result: no member"]);
+    assert!(log_lines(folder).is_empty());
+}
