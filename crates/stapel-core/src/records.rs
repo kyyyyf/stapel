@@ -754,15 +754,15 @@ pub fn plan_set(
     let table: toml::Table = old
         .parse()
         .map_err(|e: toml::de::Error| format!(".stapel/stapel.toml: {}", e.message()))?;
+    if !table.contains_key("check") {
+        return Err("stapel.toml has no [check]; a target needs it".into());
+    }
     let has_dir = table
         .get("guards")
         .and_then(|g| g.get("dir"))
         .is_some_and(|d| d.as_str().is_some_and(|s| !s.is_empty()));
     if !has_dir {
         return Err("stapel.toml has no [guards] dir; a target needs it".into());
-    }
-    if !table.contains_key("check") {
-        return Err("stapel.toml has no [check]; a target needs it".into());
     }
     let target_lines: Vec<String> = ranges
         .iter()
