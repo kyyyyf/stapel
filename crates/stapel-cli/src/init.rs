@@ -226,6 +226,7 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         }
     }
 
+    crate::pyramid::note_no_target(&root);
     if !on_path("stapel") {
         warn!(
             "warning: stapel is not on PATH; until it is, the hook denies every tool call it \

@@ -955,6 +955,17 @@ pub fn has_target(top: &std::path::Path) -> bool {
         .is_some_and(|target| target.is_some())
 }
 
+/// The note of a project with no `[pyramid.target]` table (STP-64 AC-5), on stderr.
+pub fn note_no_target(top: &std::path::Path) {
+    let named = std::fs::read_to_string(top.join(".stapel/stapel.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|t| t.get("pyramid").and_then(|p| p.get("target")).is_some());
+    if !named {
+        warn!("note: no pyramid target; see stapel pyramid propose");
+    }
+}
+
 /// Like `has_target`, but a bad target is a refusal (STP-57 AC-2), not "no target".
 pub fn target_or_refusal(top: &std::path::Path) -> Result<bool, Fail> {
     // "No target" is decided first: a bad tolerance or a bad rule alone changes nothing.
@@ -1285,6 +1296,9 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     // After the refusals of the `[pyramid]` tables, before the index is read.
     let target = read_target(&top, &kinds)?;
     validate_config(&top)?;
+    if target.is_none() {
+        note_no_target(&top);
+    }
     let (found, comments) = if junit {
         crate::index::junit_tests(&top, true)?
     } else {
