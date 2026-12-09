@@ -198,6 +198,57 @@ fn rewrites_target() {
 }
 
 #[test]
+fn adds_target_table() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let target = "\n[pyramid.target]\nunit = [50, 90]\ncomponent = [0, 30]\nlibrary-api = [10, 50]\n\
+                  system = [0, 20]\ne2e = [0, 10]\n";
+    // (the [pyramid] text added to the fixture, the old line, the new line of the tolerance)
+    let cases = [
+        (
+            "\n[pyramid]\ncomponents = [\"src\"]\n",
+            "[pyramid]\n",
+            "[pyramid]\ntolerance = 5\n",
+        ),
+        (
+            "\n[pyramid]\ntolerance = 9\n\n[[pyramid.level]]\nname = \"component\"\n\
+             path = \"tests/guards/**\"\n",
+            "tolerance = 9\n",
+            "tolerance = 5\n",
+        ),
+    ];
+    for (tail, from, to) in cases {
+        let repo = fixture();
+        let dir = repo.path();
+        let toml = dir.join(".stapel/stapel.toml");
+        let base = std::fs::read_to_string(&toml).unwrap();
+        std::fs::write(&toml, format!("{base}{tail}")).unwrap();
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "pyramid by hand"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let old = common::read(dir, ".stapel/stapel.toml");
+
+        stapel(dir)
+            .args(["pyramid", "set", "--kind", "library", "--reason", "fits a library"])
+            .env("HOME", &home)
+            .assert()
+            .success();
+
+        let expected = format!("{}{target}", old.replacen(from, to, 1));
+        assert_ne!(old, expected);
+        assert_eq!(common::read(dir, ".stapel/stapel.toml"), expected);
+    }
+}
+
+#[test]
 fn refusals() {
     // (name, arguments after `pyramid set`, change of the file text, whether the ticket is gone, cause words)
     type Change = fn(&str) -> String;
