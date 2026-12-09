@@ -194,6 +194,23 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let ignored = count(&|r| r.is_some_and(|r| r.starts_with("ignored")));
     let not_run = count(&|r| r.is_none());
     say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
+    let named = |pick: &dyn Fn(Option<&String>) -> bool| {
+        names
+            .iter()
+            .filter(|n| pick(results.get(**n)))
+            .copied()
+            .collect::<Vec<&str>>()
+            .join(", ")
+    };
+    if failed > 0 {
+        say!(
+            "failing: {}",
+            named(&|r| r.is_some_and(|r| r.starts_with("FAILED")))
+        );
+    }
+    if not_run > 0 {
+        say!("not run: {}", named(&|r| r.is_none()));
+    }
     if failed == 0 && not_run == 0 {
         Ok(())
     } else {
