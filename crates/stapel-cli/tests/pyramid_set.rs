@@ -344,3 +344,76 @@ fn set_dialog() {
         }
     }
 }
+
+// AC-19: the layouts of the pyramid tables that `pyramid set` completes: a `[pyramid]` table with no
+// `tolerance` line, a target table with no `[pyramid]` header, CRLF line ends and no final line end.
+#[test]
+fn layouts() {
+    const NEW: &str = "unit = [50, 90]\ncomponent = [0, 30]\nlibrary-api = [10, 50]\nsystem = [0, 20]\n\
+                       e2e = [0, 10]\n";
+    // (name, text added to the fixture file, the text the file reads as after the set)
+    let cases: Vec<(&str, String, String)> = vec![
+        (
+            "[pyramid] with review_every and no tolerance",
+            "\n[pyramid]\nreview_every = 4\n\n[pyramid.target]\nunit = [1, 2]\n".to_string(),
+            format!("\n[pyramid]\ntolerance = 5\nreview_every = 4\n\n[pyramid.target]\n{NEW}"),
+        ),
+        (
+            "[pyramid.target] with no [pyramid]",
+            "\n[pyramid.target]\nunit = [1, 2]\n\n[extra]\nkey = \"v\"\n".to_string(),
+            format!("\n[pyramid]\ntolerance = 5\n\n[pyramid.target]\n{NEW}\n[extra]\nkey = \"v\"\n"),
+        ),
+        (
+            "CRLF line ends",
+            "\r\n[pyramid]\r\nreview_every = 4\r\n\r\n[pyramid.target]\r\nunit = [1, 2]\r\n".to_string(),
+            format!(
+                "\r\n[pyramid]\r\ntolerance = 5\r\nreview_every = 4\r\n\r\n[pyramid.target]\r\n{}",
+                NEW.replace('\n', "\r\n")
+            ),
+        ),
+        (
+            "no final line end",
+            "\n[pyramid]\ntolerance = 9\n\n[pyramid.target]\nunit = [1, 2]\n\n[extra]\nkey = \"v\"".to_string(),
+            format!("\n[pyramid]\ntolerance = 5\n\n[pyramid.target]\n{NEW}\n[extra]\nkey = \"v\"\n"),
+        ),
+    ];
+    let mut failed = Vec::new();
+    for (name, tail, expected_tail) in cases {
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let path = fake_cargo_path(&scratch.path().join("bin"));
+        let repo = fixture();
+        let dir = repo.path();
+        let toml = dir.join(".stapel/stapel.toml");
+        let mut base = std::fs::read_to_string(&toml).unwrap();
+        if name == "CRLF line ends" {
+            base = base.replace('\n', "\r\n");
+        }
+        std::fs::write(&toml, format!("{base}{tail}")).unwrap();
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "pyramid by hand"]);
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        let out = stapel(dir)
+            .args(["pyramid", "set", "--kind", "library", "--reason", "fits a library"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        let new = std::fs::read_to_string(&toml).unwrap();
+        let expected = format!("{base}{expected_tail}");
+        if !out.status.success() || new != expected {
+            failed.push(format!(
+                "{name}: exit {:?}, stderr `{}`\nnew: {new:?}\nexpected: {expected:?}",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
