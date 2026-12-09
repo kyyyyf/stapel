@@ -179,6 +179,12 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         include_str!("../assets/config/test-kinds/junit.toml").into(),
         &mut plan,
     );
+    plan_create(
+        &root,
+        ".stapel/config/test-kinds/targets.toml",
+        include_str!("../assets/config/test-kinds/targets.toml").into(),
+        &mut plan,
+    );
     let is_local = config
         .repository
         .as_ref()

@@ -32,6 +32,7 @@ mod pyramid;
 mod test_kinds;
 mod tokens;
 mod unnamed;
+mod upkeep;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
@@ -369,6 +370,12 @@ enum ReviewAction {
 
 #[derive(Subcommand)]
 enum PyramidAction {
+    /// Print the pyramid target that fits the kind of project; writes no file.
+    Propose {
+        /// `program`, `library`, `service` or `ui`; without it the kind is detected.
+        #[arg(long)]
+        kind: Option<String>,
+    },
     /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
     Accept {
         /// The ticket key; without it, the branch ticket.
@@ -558,6 +565,10 @@ fn main() -> ExitCode {
         } => {
             return fail::finish(pyramid::accept(key.as_deref(), &reason, grant.as_deref()));
         }
+        Command::Pyramid {
+            action: Some(PyramidAction::Propose { kind }),
+            ..
+        } => return fail::finish(upkeep::propose(kind.as_deref())),
         Command::Pyramid { list, time, .. } => return fail::finish(pyramid::run(list, time)),
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))
