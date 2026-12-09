@@ -57,6 +57,10 @@ pub fn run(key: &str, step: &str) -> Result<(), Fail> {
         state.base.as_deref(),
         &plan_title,
         &findings,
+        &stapel_index::adapters()
+            .iter()
+            .flat_map(|a| a.extensions.iter().copied())
+            .collect::<Vec<&str>>(),
     )
     .map_err(Fail::failed)?;
     say_raw!("{brief}");
