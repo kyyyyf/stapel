@@ -42,3 +42,59 @@ fn names_places() {
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN)).unwrap();
     assert_eq!(text, golden);
 }
+
+// AC-2
+#[test]
+fn shared_file_name() {
+    fn places_part(frame_places: &str, plan: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let frame = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n\
+             <!-- stapel:places:begin -->\n{frame_places}<!-- stapel:places:end -->\n\n\
+             **Promise.** One item."
+        );
+        set_section(dir, "ABC-1", "Description", &frame);
+        set_section(dir, "ABC-1", "Plan", plan);
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::shared_file_name` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        let start = text.find("## Places\n").expect("part Places");
+        let rest = &text[start..];
+        let end = rest.find("\n\n").unwrap_or(rest.len());
+        rest[..end].to_string()
+    }
+
+    // two places with one file name; a name twice and a path once
+    let part = places_part(
+        "- places: 2 indexed, 0 unknown, 0 new, 0 not indexed\n\
+         - place: core/brief.rs\n- place: cli/brief.rs\n",
+        "1. One. Names AC-1 and changes `brief.rs` and `brief.rs` and `cli/brief.rs`.",
+    );
+    assert_eq!(
+        part,
+        "## Places\n- place: core/brief.rs\n- place: cli/brief.rs\n\
+         - impact: stapel q impact core/brief.rs cli/brief.rs"
+    );
+
+    // a place at the top and a place under src, both named by the file name
+    let part = places_part(
+        "- place: b.rs\n- place: src/b.rs\n",
+        "1. One. Names AC-1 and changes `b.rs`.",
+    );
+    assert_eq!(
+        part,
+        "## Places\n- place: b.rs\n- place: src/b.rs\n- impact: stapel q impact b.rs src/b.rs"
+    );
+}
