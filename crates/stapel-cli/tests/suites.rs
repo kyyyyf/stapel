@@ -208,3 +208,49 @@ fn runs_members() {
     );
     assert_eq!(log_lines(folder).len(), 2);
 }
+
+#[test]
+fn members() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, _cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    // Rules with no catch-all technique and one level: `u` has a level only, `v` a level and the
+    // technique golden, `sys` neither.
+    write(
+        dir,
+        RULE_FILE,
+        "levels = [\"unit\"]\ntechniques = [\"golden\"]\n\n[[level]]\nname = \"unit\"\nplace = \"src\"\n\n\
+         [[technique]]\nname = \"golden\"\ncall_prefix = \"golden\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn v() { golden(\"x\"); }\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let u = "unit - src/lib.rs:2 u\n";
+    let v = "unit golden src/lib.rs:4 v\n";
+    let sys = "- - tests/sys.rs:3 sys\n";
+    let cases: [(&str, String); 7] = [
+        ("", format!("{u}{v}{sys}")),
+        ("unkinded = true\n", format!("{u}{v}{sys}")),
+        ("techniques = [\"golden\"]\n", v.to_string()),
+        ("levels = [\"unit\"]\n", format!("{u}{v}")),
+        ("levels = [\"unit\"]\nunkinded = true\n", format!("{u}{v}{sys}")),
+        ("levels = [\"unit\"]\ntechniques = [\"golden\"]\n", v.to_string()),
+        (
+            "techniques = [\"golden\"]\nunkinded = true\n",
+            format!("{u}{v}{sys}"),
+        ),
+    ];
+    for (table, expected) in &cases {
+        std::fs::write(&toml, format!("{base}\n[suites.push]\n{table}")).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 0);
+        assert_eq!(
+            std::fs::read_to_string(list_path(&stdout)).unwrap(),
+            *expected,
+            "table: {table}"
+        );
+    }
+}
