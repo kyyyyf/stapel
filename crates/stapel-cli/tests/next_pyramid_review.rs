@@ -208,3 +208,96 @@ fn held_flag() {
     ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
     assert_eq!(action(dir), new_ticket, "departure flag held, one close");
 }
+
+// AC-26: a flag is new by its kind and its level; a departure flag is the same flag when its numbers
+// change.
+#[test]
+fn flag_kinds() {
+    let new_ticket = "next: new-ticket — stapel new \"<title>\"";
+    let ledger = |dir: &Path, text: &str| write(dir, ".stapel/process-ledger.jsonl", text);
+    let reviewed = decision("pyramid reviewed: fits");
+    let is_review = |dir: &Path, what: &str| {
+        let line = action(dir);
+        assert!(line.starts_with("next: review-pyramid"), "{what}: {line}");
+    };
+    // A check record with `unit` tests of the level `unit` and `no_level` tests with no level.
+    let record = |dir: &Path, key: &str, unit: u32, no_level: u32| {
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/runs.jsonl"),
+            &format!(
+                "{{\"v\":1,\"kind\":\"check\",\"pyramid\":{{\"outcome\":\"pass\",\"counts\":{{\"unit\":{unit},\"component\":0,\"library-api\":0,\"system\":0,\"e2e\":0}},\"no_level\":{no_level},\"worse\":[]}}}}\n"
+            ),
+        )
+    };
+    // A ticket whose Decisions hold one departure Decision for each of `levels`.
+    let departures = |dir: &Path, key: &str, levels: &[&str]| {
+        let mut text = format!("# {key}\n\n## Decisions\n\n");
+        for level in levels {
+            text.push_str(&format!("- 2026-12-09: Decision (pyramid, {level}): reason {key}\n"));
+        }
+        write(dir, &format!(".stapel/tickets/{key}/ticket.md"), &text);
+    };
+
+    // A flag with no review decision is new: two closes, fewer than ten, the level `unit` got no new test.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    ledger(dir, &keys(1, 2));
+    counts(dir, "ABC-1", 1);
+    counts(dir, "ABC-2", 1);
+    is_review(dir, "flag, no review decision");
+
+    // A held level flag of `system` and a new one of `unit`.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    let mut config = read(dir, ".stapel/stapel.toml");
+    config = config.replace("unit = [1, 100]", "unit = [1, 100]\nsystem = [1, 100]");
+    write(dir, ".stapel/stapel.toml", &config);
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    counts(dir, "ABC-1", 1);
+    counts(dir, "ABC-2", 2);
+    counts(dir, "ABC-3", 3);
+    assert_eq!(action(dir), new_ticket, "system flag held, unit grows");
+    counts(dir, "ABC-3", 1);
+    is_review(dir, "held system flag, new unit flag");
+
+    // A held departure flag of `unit` and a new one of `component`.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    for n in 1..=3 {
+        counts(dir, &format!("ABC-{n}"), n);
+    }
+    departures(dir, "ABC-1", &["unit"]);
+    departures(dir, "ABC-2", &["unit", "component"]);
+    departures(dir, "ABC-3", &[]);
+    assert_eq!(action(dir), new_ticket, "unit departure held");
+    departures(dir, "ABC-3", &["component"]);
+    is_review(dir, "held unit departure, new component departure");
+
+    // A new no-level flag beside a held level flag.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    record(dir, "ABC-1", 1, 0);
+    record(dir, "ABC-2", 1, 0);
+    record(dir, "ABC-3", 1, 0);
+    assert_eq!(action(dir), new_ticket, "level flag held, no no-level flag");
+    record(dir, "ABC-3", 1, 1);
+    is_review(dir, "held level flag, new no-level flag");
+
+    // A held departure flag whose line gains a third ticket is the same flag.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    for n in 1..=3 {
+        counts(dir, &format!("ABC-{n}"), n);
+        departures(dir, &format!("ABC-{n}"), &["unit"]);
+    }
+    assert_eq!(action(dir), new_ticket, "departure flag gains a third ticket");
+}
