@@ -246,3 +246,105 @@ fn radius_unknown() {
         );
     }
 }
+
+// AC-6
+#[test]
+fn no_block_no_part() {
+    fn brief_text(frame: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        set_section(dir, "ABC-1", "Description", frame);
+        set_section(
+            dir,
+            "ABC-1",
+            "Plan",
+            "1. One. Names AC-1 and changes `src/a.rs`.",
+        );
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::no_block_no_part` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    }
+    let begin = "<!-- stapel:places:begin -->";
+    let end = "<!-- stapel:places:end -->";
+    let body = "- places: 1 indexed, 0 unknown, 0 new, 0 not indexed\n- place: src/a.rs\n";
+    let wrap = |inner: &str| {
+        format!("### Frame\n\n**Problem.** The thing.\n\n{inner}\n**Promise.** One item.")
+    };
+    let frames = [
+        wrap(""),
+        wrap(&format!("{begin}\n{body}")),
+        wrap(&format!("{end}\n{body}{begin}\n")),
+        wrap(&format!(" {begin}\n{body} {end}\n")),
+        wrap(&format!("```\n{begin}\n{body}{end}\n```\n")),
+        wrap(&format!("{begin}\n{body}{end}\n\n{begin}\n{body}{end}\n")),
+        wrap(&format!("{begin}\n- radius unknown: x\n{end}\n")),
+    ];
+    for frame in &frames {
+        let text = brief_text(frame);
+        assert!(
+            !text.lines().any(|l| l == "## Places"),
+            "part Places for frame: {frame}"
+        );
+    }
+}
+
+// AC-7
+#[test]
+fn other_words() {
+    fn places_part(plan: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let frame = "### Frame\n\n**Problem.** The thing.\n\n\
+            <!-- stapel:places:begin -->\n\
+            - places: 2 indexed, 0 unknown, 0 new, 0 not indexed\n\
+            - place: src/a.rs\n\
+            - place: b.rs\n\
+            <!-- stapel:places:end -->\n\n\
+            **Promise.** One item.";
+        set_section(dir, "ABC-1", "Description", frame);
+        set_section(dir, "ABC-1", "Plan", plan);
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::other_words` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        let start = text.find("## Places\n").expect("part Places");
+        let rest = &text[start..];
+        let end = rest.find("\n\n").unwrap_or(rest.len());
+        rest[..end].to_string()
+    }
+
+    // none of these words names a place: the step names no place
+    assert_eq!(
+        places_part(
+            "1. One. Names AC-1 and changes `src/d.rs`, `src`, `rc/a.rs`, `a`, `./src/a.rs`, `a::run`."
+        ),
+        "## Places\n- the step names no place; the first places of the block:\n\
+         - place: src/a.rs\n- place: b.rs\n- impact: stapel q impact src/a.rs b.rs"
+    );
+    // spaces inside the backticks are trimmed
+    assert_eq!(
+        places_part("1. One. Names AC-1 and changes `a`, `./src/a.rs` and ` b.rs `."),
+        "## Places\n- place: b.rs\n- impact: stapel q impact b.rs"
+    );
+}
