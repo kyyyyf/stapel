@@ -498,3 +498,52 @@ fn skill_and_builder_lines() {
         "builder line missing"
     );
 }
+
+// AC-12
+#[test]
+fn command_indexed_only() {
+    fn part(paths: &[&str]) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let mut places = String::new();
+        let mut plan = String::from("1. One. Names AC-1 and changes");
+        for p in paths {
+            places.push_str(&format!("- place: {p}\n"));
+            plan.push_str(&format!(" `{p}`"));
+        }
+        let frame = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n\
+             <!-- stapel:places:begin -->\n- places: 1 indexed, 0 unknown, 0 new, 0 not indexed\n\
+             {places}<!-- stapel:places:end -->\n\n**Promise.** One item."
+        );
+        set_section(dir, "ABC-1", "Description", &frame);
+        set_section(dir, "ABC-1", "Plan", &plan);
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::command_indexed_only` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        let start = text.find("## Places\n").expect("part Places");
+        let rest = &text[start..];
+        let end = rest.find("\n\n").unwrap_or(rest.len());
+        rest[..end].to_string()
+    }
+
+    assert_eq!(
+        part(&["notes/a.md", "src/b.rs", "web/c.tsx"]),
+        "## Places\n- place: notes/a.md\n- place: src/b.rs\n- place: web/c.tsx\n\
+         - impact: stapel q impact src/b.rs web/c.tsx"
+    );
+    assert_eq!(part(&["notes/a.md"]), "## Places\n- place: notes/a.md");
+    assert_eq!(part(&["Makefile"]), "## Places\n- place: Makefile");
+    assert_eq!(part(&["src/D.RS"]), "## Places\n- place: src/D.RS");
+}
