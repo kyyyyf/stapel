@@ -443,6 +443,12 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         if let Err(e) = crate::pyramid::refuse_bad_target(&top) {
             return refuse(e.message);
         }
+        // A bad suite table is refused at every level, before any cargo run (STP-63 AC-12).
+        if !list && !history {
+            if let Err(e) = crate::suites::refuse_bad(&top) {
+                return refuse(e.message);
+            }
+        }
     }
     let (root, config) = match repo::open() {
         Ok(v) => v,

@@ -147,6 +147,30 @@ fn read_table(
     Ok(found.expect("the table of the suite is there"))
 }
 
+/// Refuses a bad `[suites]` of the project at `top`, with the cause of `stapel suite`; no `[suites]`
+/// is no fault. It runs before any cargo run of `stapel check`.
+pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
+    let Some(suites) = crate::test_kinds::project_table(top)?.and_then(|mut t| t.remove("suites"))
+    else {
+        return Ok(());
+    };
+    let toml::Value::Table(table) = &suites else {
+        return Err(Fail::refused("suites: must be a table of suites"));
+    };
+    let Some(first) = table.keys().next() else {
+        return Ok(());
+    };
+    if crate::pyramid::runner_of(top)? == "junit" {
+        let named = table.keys().find(|k| NAMES.contains(&k.as_str())).unwrap_or(first);
+        return Err(Fail::refused(format!(
+            "suite {named}: the junit runner is not supported"
+        )));
+    }
+    let kinds = crate::test_kinds::load(top, "cargo")?;
+    // `read_table` checks every table and refuses an unknown name; `first` is a key, so it is found.
+    read_table(table, first, &kinds).map(|_| ())
+}
+
 /// The list file of the suite `name`: in the common git dir of the working tree at `top`.
 fn list_path(top: &Path, name: &str) -> Result<PathBuf, Fail> {
     let out = std::process::Command::new("git")
