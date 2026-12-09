@@ -196,7 +196,7 @@ fn write_list(path: &Path, text: &str) -> Result<(), Fail> {
 }
 
 /// The libtest name and the result word of a line `test <name> ... <result>`.
-fn result_line(line: &str) -> Option<(&str, &str)> {
+pub(crate) fn result_line(line: &str) -> Option<(&str, &str)> {
     let rest = line.strip_prefix("test ")?;
     let (name, result) = rest.rsplit_once(" ... ")?;
     Some((name.strip_suffix(" - should panic").unwrap_or(name), result))

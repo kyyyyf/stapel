@@ -2800,6 +2800,35 @@ impl Runner<'_> {
         } else {
             ("fail", detail)
         };
+        // A member on no result line did not run; a passing suite is then unverified (STP-63 AC-22).
+        let (outcome, detail) = match chosen {
+            Some(names) if outcome == "pass" => {
+                let seen: std::collections::HashSet<&str> = run
+                    .output
+                    .lines()
+                    .filter_map(crate::suites::result_line)
+                    .map(|(n, _)| n)
+                    .collect();
+                let missing: Vec<&str> = names
+                    .iter()
+                    .map(|n| n.as_str())
+                    .filter(|n| !seen.contains(n))
+                    .collect();
+                if missing.is_empty() {
+                    (outcome, detail)
+                } else {
+                    (
+                        "unverified",
+                        format!(
+                            "{} members of the ticket suite did not run: {}",
+                            missing.len(),
+                            missing.join(", ")
+                        ),
+                    )
+                }
+            }
+            _ => (outcome, detail),
+        };
         *self.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
         let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
         let failing_more = failing.len().saturating_sub(MAX_FAILING);
