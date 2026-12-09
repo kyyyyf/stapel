@@ -14,8 +14,33 @@ fn finish(result: std::io::Result<()>, name: &str) {
     }
 }
 
+thread_local! {
+    static CAPTURE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the standard output of this thread kept in a string instead of written; returns the
+/// result of `f` and the text.
+pub fn capture<T>(f: impl FnOnce() -> T) -> (T, String) {
+    CAPTURE.with(|c| *c.borrow_mut() = Some(String::new()));
+    let value = f();
+    let text = CAPTURE.with(|c| c.borrow_mut().take()).unwrap_or_default();
+    (value, text)
+}
+
 #[doc(hidden)]
 pub fn stdout(args: std::fmt::Arguments<'_>, newline: bool) {
+    let kept = CAPTURE.with(|c| {
+        c.borrow_mut().as_mut().map(|text| {
+            use std::fmt::Write as _;
+            let _ = text.write_fmt(args);
+            if newline {
+                text.push('\n');
+            }
+        })
+    });
+    if kept.is_some() {
+        return;
+    }
     let mut out = std::io::stdout().lock();
     let result = out.write_fmt(args);
     let result = match (result, newline) {

@@ -1263,6 +1263,19 @@ pub fn guard_run(top: &std::path::Path) -> bool {
     guard(top, &path, baseline, odd.as_deref(), None, None, "").0
 }
 
+/// The guard run in the warning form (STP-63): each guard line but `pyramid: pass` gets `warning: `
+/// before it. The result of the guard is dropped.
+pub fn guard_run_warned(top: &std::path::Path) {
+    let (_, text) = crate::out::capture(|| guard_run(top));
+    for line in text.lines() {
+        if line == "pyramid: pass" {
+            say!("{line}");
+        } else {
+            say!("warning: {line}");
+        }
+    }
+}
+
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {

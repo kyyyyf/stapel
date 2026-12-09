@@ -306,6 +306,10 @@ pub fn run(name: &str) -> Result<(), Fail> {
     if not_run > 0 {
         say!("not run: {}", named(&|r| r.is_none()));
     }
+    if name == "release" || name == "schedule" {
+        crate::pyramid::run(false, false)?;
+        crate::pyramid::guard_run_warned(&top);
+    }
     let guard_passes = name != "push" || crate::pyramid::guard_run(&top);
     if failed == 0 && not_run == 0 && guard_passes {
         Ok(())
