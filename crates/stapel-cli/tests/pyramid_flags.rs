@@ -755,3 +755,120 @@ fn review_every() {
     }
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-21: `schedule` prints the flag lines of `release`; `push` and `ticket` print no flag and no review
+// line; `release` with no target prints none.
+#[test]
+fn suite_modes() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    write(
+        dir,
+        ".stapel/config/test-kinds/cargo.toml",
+        &std::fs::read_to_string(shipped).unwrap(),
+    );
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.path().join("standin"));
+    let base = read(dir, ".stapel/stapel.toml");
+    let configure = |target: bool| {
+        let mut config = base.clone();
+        config.push_str(&format!(
+            "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
+             [suites.release]\nlevels = [\"unit\"]\n\n[suites.schedule]\nlevels = [\"unit\"]\n\n\
+             [suites.push]\nlevels = [\"unit\"]\n\n[suites.ticket]\nlevels = [\"unit\"]\n\n\
+             [guards]\ndir = \"guards\"\n",
+            cargo.display()
+        ));
+        if target {
+            config.push_str("\n[pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n");
+        }
+        write(dir, ".stapel/stapel.toml", &config);
+    };
+
+    // The fixture of AC-11: three closed tickets, all three flags.
+    let mut ledger = String::new();
+    let counts = [(2, 1, 1), (2, 1, 2), (3, 1, 3)];
+    for (i, (unit, system, no_level)) in counts.iter().enumerate() {
+        let key = format!("ABC-{}", i + 1);
+        ledger.push_str(&format!(
+            "{{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"catches\",\"ticket\":\"{key}\",\"note\":\"At the close: counted findings: none\"}}\n"
+        ));
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/runs.jsonl"),
+            &format!("{{\"v\":1,\"kind\":\"check\",\"pyramid\":{{\"outcome\":\"pass\",\"counts\":{{\"unit\":{unit},\"component\":0,\"library-api\":0,\"system\":{system},\"e2e\":0}},\"no_level\":{no_level},\"worse\":[]}}}}\n"),
+        );
+        let decision = match i {
+            0 => "- 2026-12-09: Decision (pyramid, unit): reason one\n",
+            1 => "- 2026-12-09: Decision (pyramid, unit): reason two\n",
+            _ => "",
+        };
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/ticket.md"),
+            &format!("# {key}\n\n## Decisions\n\n{decision}"),
+        );
+    }
+    write(dir, ".stapel/process-ledger.jsonl", &ledger);
+
+    let run = |args: &[&str]| {
+        let out = stapel(dir)
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+        )
+    };
+    let mut failed: Vec<String> = Vec::new();
+
+    configure(true);
+    let (code, stdout) = run(&["suite", "schedule"]);
+    if code != Some(0) || !stdout.ends_with(&golden("suite_release_flags.txt")) {
+        failed.push(format!(
+            "schedule: code {code:?}, want the flag lines of release:\n{stdout}"
+        ));
+    }
+    for mode in ["push", "ticket"] {
+        let (code, stdout) = run(&["suite", mode]);
+        if code != Some(0) || stdout.contains("pyramid: flag") || stdout.contains("pyramid: review") {
+            failed.push(format!(
+                "{mode}: code {code:?}, want no flag and no review line:\n{stdout}"
+            ));
+        }
+    }
+    configure(false);
+    let (code, stdout) = run(&["suite", "release"]);
+    if code != Some(0) || stdout.contains("pyramid: flag") || stdout.contains("pyramid: review") {
+        failed.push(format!(
+            "release, no target: code {code:?}, want no flag and no review line:\n{stdout}"
+        ));
+    }
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
