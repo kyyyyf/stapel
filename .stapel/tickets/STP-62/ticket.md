@@ -40,7 +40,7 @@ the markers.
 **Prior art.** STP-60 (`stapel places`, `places_block.rs`, `brief::frame_of` leaves the block out);
 STP-21 (the brief and its parts, the size limit); STP-55 (the radius text).
 
-**Size.** About 120 source and 400 test lines; 10 Plan steps. Route: full, auto (risk tag).
+**Size.** About 130 source and 660 test lines; 13 Plan steps. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 5 indexed, 0 unknown, 0 new, 5 not indexed
@@ -132,6 +132,10 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
   Markdown place stays in the part but not in the command. Rejected: defer; no change.
 - 2026-12-09: Decision (agent): the extensions are compared byte for byte after the last `.` of the file
   name; `stapel brief` gives the list of `stapel_index::adapters()` to the core, which reads no index.
+- 2026-12-09: Decision (agent, XR1-2, XR2-1): every brief of a ticket whose Frame holds one block with a
+  place line now has the part `## Places`, also by the fallback when the step names no place; this
+  narrows the STP-60 promise "the brief as before" to the Frame part, which is what its criteria say,
+  and fix step 11 narrows its two tests to the Frame part.
 
 ## Spec
 
@@ -215,7 +219,7 @@ test -j 4 -p stapel-cli --test brief_places --test brief -- --test-threads=4`; b
 |---|---|---|---|---|---|---|
 | block | Markdown lines in the Frame | 1 place line / any, up to the size limit | no block or no place line: no part | broken markers: no part; a second begin line: ignored | lines byte for byte | `brief_places::no_block_no_part`, `brief_places::odd_block_lines`, `brief_places::size_counts_places` |
 | place line | `- place: <path>` or `- new: <path>` | 1 byte path / any | — | another line form: not a place | path byte for byte, case and trailing space kept | `brief_places::names_places`, `brief_places::odd_block_lines` |
-| backticked word of the step | text | 1 byte / any | empty: names nothing | a module path, a part of a path, a `./` path: names nothing | trimmed, then byte for byte | `brief_places::other_words` |
+| backticked word of the step | text | 1 byte / any | empty: names nothing | a module path, a part of a path, a `./` path: names nothing | trimmed, then byte for byte | `brief_places::other_words`, `brief_places::empty_word` |
 | `stapel brief STEP` | as STP-21 | — | — | as STP-21 | — | `brief_places::names_places` |
 
 ### External states
@@ -252,7 +256,7 @@ criterion (1: AC-1, AC-2, AC-7, AC-11; 2: AC-1, AC-4, AC-8, AC-12; 3: AC-5; 4: A
 ### Shape
 
 - `crates/stapel-core/src/brief.rs`: `frame_of` is split so that one function finds the block lines and
-  returns them with the Frame; a new `places_part(block, item)` gives the text of the part; `assemble`
+  returns them with the Frame; a new `places_part(description, item, extensions)` gives the text of the part; `assemble`
   prints it after the part `## Step` through `part`, so the size error counts it; `assemble` takes the
   adapter extensions as a new argument.
 - `crates/stapel-cli/src/brief.rs`: gives the extensions of `stapel_index::adapters()` to `assemble`.
@@ -314,13 +318,13 @@ code and each of these steps is one coverage commit.
 2. Shared file name (AC-2; test `brief_places::shared_file_name`): the step 1 GREEN names every place
    of a file name, so one coverage commit in `crates/stapel-cli/tests/brief_places.rs` when the test
    passes before any code, else a RED and a GREEN in `crates/stapel-core/src/brief.rs`.
-3. No place named (AC-3; test `brief_places::no_place_named`): the RED adds the test to
+3. No place named (AC-3; built as a coverage commit; test `brief_places::no_place_named`): the RED adds the test to
    `crates/stapel-cli/tests/brief_places.rs`; the GREEN prints the first 10 places and the left-out line
    in `crates/stapel-core/src/brief.rs`.
 4. Only new places (AC-4; test `brief_places::only_new_places`): the step 1 GREEN gives the command line
    only existing places, so one coverage commit in `crates/stapel-cli/tests/brief_places.rs` when the
    test passes before any code, else a RED and a GREEN in `crates/stapel-core/src/brief.rs`.
-5. Unknown radius (AC-5; test `brief_places::radius_unknown`): the RED adds the test to
+5. Unknown radius (AC-5; built as a coverage commit; test `brief_places::radius_unknown`): the RED adds the test to
    `crates/stapel-cli/tests/brief_places.rs`; the GREEN carries the unknown line of the block in
    `crates/stapel-core/src/brief.rs`.
 6. No part and other words (AC-6, AC-7; tests `brief_places::no_block_no_part`,
@@ -339,7 +343,7 @@ code and each of these steps is one coverage commit.
    to `crates/stapel-cli/tests/brief_places.rs`; the GREEN adds the lines to
    `crates/stapel-cli/assets/skill.md` and `crates/stapel-cli/assets/agents/builder.md` and refreshes
    `.claude/skills/stapel/SKILL.md` and `.claude/agents/stapel-builder.md` with the built `stapel init`.
-10. Indexed places only (AC-12; test `brief_places::command_indexed_only`): the RED adds the test to
+10. Indexed places only (AC-12; built as a coverage commit; test `brief_places::command_indexed_only`): the RED adds the test to
     `crates/stapel-cli/tests/brief_places.rs`; the GREEN passes the extensions of
     `stapel_index::adapters()` from `crates/stapel-cli/src/brief.rs` to `assemble` in
     `crates/stapel-core/src/brief.rs`, which keeps only the indexed places in the command line.
@@ -358,7 +362,12 @@ code and each of these steps is one coverage commit.
 
 ## Review
 
-TODO
+Reviewers: stapel-spec-reviewer once (round 1, no HIGH); stapel-drift once before code review (no
+finding); code review rounds 1 and 2 with stapel-reviewer and stapel-external-reviewer (opus). Round 1
+found one HIGH (XR1-1: two STP-60 tests in `places.rs` that no step ran now failed; the head check
+confirmed it), fixed by step 11; fix steps 12 and 13 closed CR1-1 and CR1-3. Round 2 found no HIGH; its
+MEDIUM XR2-1 and the LOWs XR2-2 to XR2-4 were text fixes of the ticket. Checks ran with a case-sensitive
+TMPDIR image; the head check at 97d5114 passed 1539 tests.
 
 <!-- stapel:review:begin -->
 Generated by stapel; edits between the markers are overwritten.
@@ -369,6 +378,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 4 | 6 | 0 | patch 10 |
 | code-review | 1 | external, reviewer | 1 | 1 | 11 | 0 | defer 1, no-change 4, patch 8 |
+| code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | no-change 3, patch 4 |
 
 Check runs:
 
@@ -380,4 +390,38 @@ Check runs:
 
 ## Summary
 
-TODO
+`stapel brief KEY STEP` prints a part `## Places` after the part `## Step`: the place lines of the
+Frame's places block that the step names in backticks by path or file name, the block's radius unknown
+line, and a `- impact: stapel q impact ...` command line with the named places whose extension a
+language adapter owns. A step that names no place gets the first 10 places and a left-out count. The
+skill asks each Plan step to name its files; the builder text names the part. 13 Plan steps: the step 1
+GREEN built the whole part, so steps 2 to 8, 10 and 13 are coverage commits; step 11 narrowed two
+STP-60 tests to the Frame part.
+
+Measure of R8, from `stapel tokens` (output tokens) against STP-61, the last ticket whose brief had no
+places; not a controlled run:
+
+| Ticket | Steps | Builder | Reviewer | External | Orchestrator | Wall time |
+|---|---|---|---|---|---|---|
+| STP-61 | 24 | 190 629 | 31 295 | 51 650 | 136 093 | 10 h 43 min |
+| STP-62 | 13 | 63 624 | 17 989 | 27 828 | 76 179 | 10 h 7 min |
+
+Builder turns to the first GREEN that passed `stapel check`: one (the step 1 GREEN passed the first
+steps check). The briefs of this ticket did not yet carry the part when step 1 was built, so the
+measure says little about the part itself; the next tickets measure it.
+
+HIGH and MEDIUM inside-promise code review findings: 1 HIGH (XR1-1), 2 MEDIUM (XR1-2, XR2-1, one class:
+the narrowed STP-60 promise had no Decision). Better: fewer builder tokens per step and one fix round.
+Not better: the Test plan did not run the tests of the radius (`places.rs`), which the lint listed.
+
+For the person to decide at the close:
+
+- Decisions by the agent: the fallback lists at most 10 places (SR1-1, narrows "every place"); the
+  command line starts with `- impact:` and has `--` for a leading `-` (SR1-4, SR1-5); the part stands
+  after `## Step`; every brief of a ticket with one sound block has the part, and the STP-60 promise is
+  its Frame part (XR1-2).
+- Deferred by the person, outside the promise: XR1-4 (a `.rs` or `.ts` place that the index does not
+  hold makes `stapel q impact` fail).
+- No change: CR1-2, XR1-5 (the Skill line stands between numbered items, as the STP-60 lines do);
+  CR1-4, CR2-1 (hand-edited blocks); CR2-2 (a file named `.rs`); CR2-3 (double-backtick spans); the
+  wrong criterion comments of two tests (XR2-4).
