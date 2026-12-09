@@ -247,3 +247,130 @@ fn undecided_fails() {
         }
     }
 }
+
+// AC-17: a decided or unchanged target passes the point with no `pyramid target:` line.
+#[test]
+fn decided_passes() {
+    /// Appends one decision record for `ticket` with `note` to the ledger and commits it.
+    fn decide(dir: &Path, ticket: &str, note: &str) {
+        let path = dir.join(".stapel/process-ledger.jsonl");
+        let mut text = std::fs::read_to_string(&path).unwrap_or_default();
+        let record = serde_json::json!({
+            "v": 1, "at": "2026-12-09", "kind": "decision", "ticket": ticket, "note": note
+        });
+        text.push_str(&format!("{record}\n"));
+        std::fs::write(&path, text).unwrap();
+        commit(dir, "the decision");
+    }
+    let full = |unit: &str| {
+        format!(
+            "tolerance 5; unit {unit}, component 0-100, library-api 0-100, system 0-100, e2e 0-100"
+        )
+    };
+    // (name, target at the base, target at HEAD, ledger (ticket, note), base kept, outcome, exit code)
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        &'a str,
+        Option<(&'a str, String)>,
+        bool,
+        &'a str,
+        i32,
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "a target decision of the ticket",
+            "",
+            "[pyramid.target]\nunit = [50, 100]\n",
+            Some((
+                "ABC-1",
+                format!("pyramid target: {}: the unit level carries", full("50-100")),
+            )),
+            true,
+            "decided",
+            0,
+        ),
+        (
+            "a removed target with a decision for none",
+            "[pyramid.target]\nunit = [50, 100]\n",
+            "",
+            Some(("ABC-1", "pyramid target: none: no target".to_string())),
+            true,
+            "decided",
+            0,
+        ),
+        (
+            "only spacing, key order and comments changed",
+            "[pyramid.target]\nunit = [50, 100]\nsystem = [0, 60]\n",
+            "# the target\n[pyramid.target]\nsystem   = [0,60]  # system\nunit = [ 50, 100 ]\n",
+            None,
+            true,
+            "same",
+            0,
+        ),
+        (
+            "a target naming only some levels",
+            "",
+            "[pyramid.target]\nunit = [50, 100]\n",
+            Some((
+                "ABC-1",
+                format!("pyramid target: {}: some levels", full("50-100")),
+            )),
+            true,
+            "decided",
+            0,
+        ),
+        (
+            "an added [0, 100] range",
+            "[pyramid.target]\nunit = [50, 100]\n",
+            "[pyramid.target]\nunit = [50, 100]\ncomponent = [0, 100]\n",
+            None,
+            true,
+            "same",
+            0,
+        ),
+        (
+            "no base commit",
+            "",
+            "[pyramid.target]\nunit = [50, 100]\n",
+            None,
+            false,
+            "no-base",
+            0,
+        ),
+        (
+            "a decision of another ticket",
+            "",
+            "[pyramid.target]\nunit = [50, 100]\n",
+            Some((
+                "ABC-2",
+                format!("pyramid target: {}: other", full("50-100")),
+            )),
+            true,
+            "undecided",
+            1,
+        ),
+    ];
+    for (name, before, after, decision, keep_base, outcome, code) in cases {
+        let f = fixture(before, after);
+        let dir = f.repo.path();
+        if let Some((ticket, note)) = &decision {
+            decide(dir, ticket, note);
+        }
+        if !keep_base {
+            let path = dir.join(".stapel/tickets/ABC-1/state.json");
+            let mut state = common::state_json(dir, "ABC-1");
+            state.as_object_mut().unwrap().remove("base");
+            std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+            commit(dir, "no base");
+        }
+        let (got, text) = check(&f, "steps");
+        assert_eq!(got, code, "{name}: {text}");
+        let lines = text
+            .lines()
+            .filter(|l| l.starts_with("pyramid target:"))
+            .count();
+        assert_eq!(lines, usize::from(code == 1), "{name}: {text}");
+        assert_eq!(last_record(dir)["target"]["outcome"], outcome, "{name}");
+    }
+}
