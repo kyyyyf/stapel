@@ -213,3 +213,33 @@ fn no_workflows() {
     assert!(dir.join(push).is_dir());
     assert!(String::from_utf8_lossy(&out.stderr).contains("stapel-push.yml"));
 }
+
+// STP-63 AC-16: the schedule workflow holds the cron of `[suites.schedule]` in place of `0 3 * * 1`.
+#[test]
+fn schedule_cron() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    run_init(dir);
+    let toml_path = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml_path).unwrap();
+    text.push_str("\n[suites.schedule]\nlevels = [\"unit\"]\ncron = \"15 2 * * *\"\n");
+    std::fs::write(&toml_path, text).unwrap();
+    run_init(dir);
+    let written = common::read(dir, ".github/workflows/stapel-schedule.yml");
+    let body = written.split_once('\n').expect("marker line").1;
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/stapel_schedule.yml"),
+    )
+    .unwrap()
+    .replace("{PREFIX}", "ABC")
+    .replace("{COMMIT}", SHA)
+    .replace("{CRON}", "15 2 * * *");
+    assert_eq!(body, golden);
+    assert!(body.contains("- cron: \"15 2 * * *\""));
+    assert!(!body.contains("0 3 * * 1"));
+}
