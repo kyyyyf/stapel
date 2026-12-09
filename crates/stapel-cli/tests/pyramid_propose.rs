@@ -281,3 +281,104 @@ fn kind_option() {
     assert_eq!(stdout, expected);
     assert_eq!(git_in(dir, &["status", "--porcelain"]), before);
 }
+
+#[test]
+fn refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let data = |unit: &str, extra: &str| {
+        format!(
+            "tolerance = 5\n[kind.library]\nunit = {unit}\ncomponent = [0, 30]\nlibrary-api = [10, 50]\n\
+             system = [0, 20]\ne2e = [0, 10]\n{extra}"
+        )
+    };
+    let repo = stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn a() {}\n");
+    write(dir, ".stapel/config/test-kinds/targets.toml", &data("[50, 90]", ""));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    git_in(dir, &["add", "-A"]);
+    git_in(
+        dir,
+        &["-c", "user.email=test@example.invalid", "commit", "-q", "-m", "fixture"],
+    );
+    let target = dir.join(".stapel/config/test-kinds/targets.toml");
+    let all_small = data("[0, 10]", "")
+        .replace("[0, 30]", "[0, 10]")
+        .replace("[10, 50]", "[0, 10]")
+        .replace("[0, 20]", "[0, 10]");
+    // (case, data text or none, arguments, a word of the cause)
+    let cases: Vec<(&str, Option<String>, Vec<&str>, &str)> = vec![
+        ("--kind web", Some(data("[50, 90]", "")), vec!["--kind", "web"], "web"),
+        ("no signal holds", Some(data("[50, 90]", "")), vec![], "--kind"),
+        ("no target data", None, vec!["--kind", "library"], "targets.toml"),
+        (
+            "level huge",
+            Some(data("[50, 90]", "huge = [0, 10]\n")),
+            vec!["--kind", "library"],
+            "huge",
+        ),
+        ("[90, 10]", Some(data("[90, 10]", "")), vec!["--kind", "library"], "low above high"),
+        ("[0, 101]", Some(data("[0, 101]", "")), vec!["--kind", "library"], "0 to 100"),
+        ("lows 120", Some(data("[100, 100]", "")), vec!["--kind", "library"], "lows"),
+        ("highs 80", Some(all_small), vec!["--kind", "library"], "highs"),
+    ];
+    for (case, text, args, word) in &cases {
+        match text {
+            Some(text) => std::fs::write(&target, text).unwrap(),
+            None => std::fs::remove_file(&target).unwrap(),
+        }
+        let before_case = git_in(dir, &["status", "--porcelain"]);
+        let out = stapel(dir)
+            .args(["pyramid", "propose"])
+            .args(args)
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "case {case}: exit code");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(word), "case {case}: cause lacks {word}: {stderr}");
+        assert!(out.stdout.is_empty(), "case {case}: stdout not empty");
+        assert_eq!(
+            git_in(dir, &["status", "--porcelain"]),
+            before_case,
+            "case {case}: wrote a file"
+        );
+    }
+
+    // Junit without a package.json: no signal holds.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    write(dir, ".stapel/config/test-kinds/targets.toml", &data("[50, 90]", ""));
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"junit\"\ncommand = \"true\"\ntimeout_secs = 60\n");
+    std::fs::write(toml, text).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(
+        dir,
+        &["-c", "user.email=test@example.invalid", "commit", "-q", "-m", "fixture"],
+    );
+    let out = stapel(dir)
+        .args(["pyramid", "propose"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "case junit without package.json: exit code");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--kind"), "case junit without package.json: {stderr}");
+    assert!(out.stdout.is_empty(), "case junit without package.json: stdout not empty");
+}
