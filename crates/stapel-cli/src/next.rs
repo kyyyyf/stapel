@@ -382,10 +382,20 @@ fn lines_inner(
             .iter()
             .any(|t| matches!(t.status, Status::Open(_)))
     {
-        let action = Action {
-            name: "new-ticket",
-            subject: None,
-            target: Some(Target::Command("stapel new \"<title>\"".to_string())),
+        let action = match crate::upkeep::review_point(&root) {
+            Some(newest) => Action {
+                name: "review-pyramid",
+                subject: None,
+                target: Some(Target::Command(format!(
+                    "stapel pyramid propose; stapel ledger add --kind decision --note \
+                     \"pyramid reviewed: <text>\" {newest}"
+                ))),
+            },
+            None => Action {
+                name: "new-ticket",
+                subject: None,
+                target: Some(Target::Command("stapel new \"<title>\"".to_string())),
+            },
         };
         if !json {
             out.extend(open_lines(&root));

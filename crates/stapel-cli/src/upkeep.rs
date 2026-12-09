@@ -290,6 +290,54 @@ pub fn closed_tickets(top: &Path) -> Vec<String> {
     keys
 }
 
+/// The newest closed ticket when the project is at a review point (STP-64): it has a target, and
+/// either `review_every` tickets closed after the newest review decision, or a flag holds and at least
+/// one ticket closed after it. A project that cannot be read is at no review point.
+pub fn review_point(top: &Path) -> Option<String> {
+    let project = test_kinds::project_table(top).ok()??;
+    project.get("pyramid").and_then(|p| p.get("target"))?;
+    let every = review_every(&project).ok()?;
+    let text = std::fs::read_to_string(top.join(stapel_core::records::LEDGER)).unwrap_or_default();
+    let mut seen: Vec<String> = Vec::new();
+    let mut since = 0usize;
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        match value["kind"].as_str() {
+            Some("catches") => {
+                if let Some(key) = value["ticket"].as_str() {
+                    if !seen.iter().any(|k| k == key) {
+                        seen.push(key.to_string());
+                        since += 1;
+                    }
+                }
+            }
+            Some("decision") => {
+                let note = value["note"].as_str().unwrap_or_default();
+                if note.starts_with("pyramid reviewed: ") || note.starts_with("pyramid target: ") {
+                    since = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+    let newest = seen.last()?.clone();
+    if since == 0 {
+        return None;
+    }
+    if since >= every {
+        return Some(newest);
+    }
+    let runner = pyramid::runner_of(top).ok()?;
+    let kinds = test_kinds::load(top, &runner).ok()?;
+    let flags = flag_lines(top, &kinds).ok()?;
+    flags
+        .iter()
+        .any(|l| l.starts_with("pyramid: flag: "))
+        .then_some(newest)
+}
+
 /// The counts of a closed ticket: the per-level counts in the order of `levels` and the count of tests
 /// with no level, from the newest check record that has both; none when there is none.
 fn counts_of_ticket(top: &Path, key: &str, levels: &[String]) -> Option<(Vec<i128>, i128)> {
