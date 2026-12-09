@@ -1,0 +1,23 @@
+# Brief: ABC-1 step 1
+ticket: .stapel/tickets/ABC-1/ticket.md
+base: none
+tests: brief_places::names_places
+
+## Frame
+**Problem.** The thing.
+
+
+**Promise.** One item.
+
+## Step
+1. One. Names AC-1 and changes `b.rs` and `src/c.rs`.
+
+## Places
+- place: src/b.rs
+- new: src/c.rs
+- impact: stapel q impact src/b.rs
+
+## Criteria
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | One. | `brief_places::names_places` |
