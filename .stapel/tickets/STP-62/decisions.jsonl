@@ -15,3 +15,4 @@
 {"v":1,"id":"d-53514011446d","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:723209b19894c3a39e0484e76eed66fed457e97ca4fae51548a807fdede3c00f","via":"grant"}
 {"v":1,"id":"d-6c799a57ad90","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:cf35581684e770e07cc71dee99743fe950fc61e1a151b10b23a9a3c26d06401f","via":"grant"}
 {"v":1,"id":"d-db5eca3f5d12","at":"2026-12-09T08:08:45Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:bce1926aeecb7ea3cab841873f1b256064ea2edee80414b097ff4f67ed0766ec","via":"grant"}
+{"v":1,"id":"d-057ddde128fe","at":"2026-12-09T08:28:58Z","by":"kyyyyf","action":"close","reason":"The brief of a step now lists the places of the Frame block that the step names, with a stapel q impact command line, and every criterion passes stapel check with two code review rounds done."}
