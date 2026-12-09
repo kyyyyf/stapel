@@ -705,12 +705,16 @@ fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result
     let lines: Vec<&str> = old.split_inclusive('\n').collect();
     // Whether the file has a `[pyramid]` header and a `tolerance` line in it, before any edit.
     let (mut has_header, mut has_tolerance, mut at) = (false, false, String::new());
+    let mut has_target_key = false;
     for line in &lines {
         if let Some(name) = header_of(line) {
             at = name.to_string();
             has_header |= at == "pyramid";
         } else if at == "pyramid" && line.trim_start().starts_with("tolerance") {
             has_tolerance = true;
+        } else if at == "pyramid.target" {
+            let t = line.trim();
+            has_target_key |= !t.is_empty() && !t.starts_with('#');
         }
     }
     let mut out = String::new();
@@ -737,6 +741,12 @@ fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result
                 tolerance_done = true;
                 out.push_str(&format!("tolerance = {tolerance}{eol}"));
             }
+            if section == "pyramid.target" && !has_target_key && !target_done {
+                target_done = true;
+                for l in target_lines {
+                    out.push_str(&l.replace('\n', eol));
+                }
+            }
             continue;
         }
         let t = line.trim_start();
@@ -757,6 +767,19 @@ fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result
         } else {
             out.push_str(&kept);
         }
+    }
+    if !target_seen {
+        // No target table: the tolerance (and a `[pyramid]` header if missing) and the table go last.
+        if !has_header {
+            out.push_str(&format!("{eol}[pyramid]{eol}tolerance = {tolerance}{eol}"));
+            tolerance_done = true;
+        }
+        out.push_str(&format!("{eol}[pyramid.target]{eol}"));
+        for l in target_lines {
+            out.push_str(&l.replace('\n', eol));
+        }
+        target_seen = true;
+        target_done = true;
     }
     if !tolerance_done || !target_seen || !target_done {
         return Err(refuse());
