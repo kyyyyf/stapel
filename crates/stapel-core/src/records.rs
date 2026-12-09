@@ -688,23 +688,55 @@ fn header_of(line: &str) -> Option<&str> {
     t.strip_prefix('[')?.split(']').next().map(str::trim)
 }
 
+/// The line end of the first line of `text`: `\r\n` or `\n`.
+fn line_end_of(text: &str) -> &'static str {
+    match text.split_inclusive('\n').next() {
+        Some(first) if first.ends_with("\r\n") => "\r\n",
+        _ => "\n",
+    }
+}
+
 /// The text of `old` with only the `tolerance` line of `[pyramid]` and the key lines of
 /// `[pyramid.target]` replaced (STP-64 AC-7). Every other line stays byte for byte. A form it does not
 /// rewrite is an error, and so is a result that does not read back as the target.
 fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result<String, String> {
     let refuse = || "stapel.toml has a [pyramid] form that set does not rewrite".to_string();
+    let eol = line_end_of(old);
     let lines: Vec<&str> = old.split_inclusive('\n').collect();
+    // Whether the file has a `[pyramid]` header and a `tolerance` line in it, before any edit.
+    let (mut has_header, mut has_tolerance, mut at) = (false, false, String::new());
+    for line in &lines {
+        if let Some(name) = header_of(line) {
+            at = name.to_string();
+            has_header |= at == "pyramid";
+        } else if at == "pyramid" && line.trim_start().starts_with("tolerance") {
+            has_tolerance = true;
+        }
+    }
     let mut out = String::new();
     let mut section = String::new();
     let (mut tolerance_done, mut target_done, mut target_seen) = (false, false, false);
     for line in lines {
-        if !line.ends_with('\n') || line.ends_with("\r\n") {
-            return Err(refuse());
-        }
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let body = body.strip_suffix('\r').unwrap_or(body);
+        // A last line with no line end gets one.
+        let kept = if line.ends_with('\n') {
+            line.to_string()
+        } else {
+            format!("{body}{eol}")
+        };
         if let Some(name) = header_of(line) {
             section = name.to_string();
             target_seen |= section == "pyramid.target";
-            out.push_str(line);
+            if section == "pyramid.target" && !has_header && !tolerance_done {
+                tolerance_done = true;
+                out.push_str(&format!("[pyramid]{eol}tolerance = {tolerance}{eol}{eol}"));
+            }
+            out.push_str(&kept);
+            if section == "pyramid" && !has_tolerance && !tolerance_done {
+                tolerance_done = true;
+                out.push_str(&format!("tolerance = {tolerance}{eol}"));
+            }
             continue;
         }
         let t = line.trim_start();
@@ -714,14 +746,16 @@ fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result
                 return Err(refuse());
             }
             tolerance_done = true;
-            out.push_str(&format!("tolerance = {tolerance}\n"));
+            out.push_str(&format!("tolerance = {tolerance}{eol}"));
         } else if section == "pyramid.target" && is_key {
             if !target_done {
                 target_done = true;
-                out.extend(target_lines.iter().map(String::as_str));
+                for l in target_lines {
+                    out.push_str(&l.replace('\n', eol));
+                }
             }
         } else {
-            out.push_str(line);
+            out.push_str(&kept);
         }
     }
     if !tolerance_done || !target_seen || !target_done {
@@ -771,12 +805,17 @@ pub fn plan_set(
     let file = if table.contains_key("pyramid") {
         rewrite_pyramid(&old, tolerance, &target_lines)?
     } else {
+        let eol = line_end_of(&old);
         let mut file = old;
         if !file.is_empty() && !file.ends_with('\n') {
-            file.push('\n');
+            file.push_str(eol);
         }
-        file.push_str(&format!("\n[pyramid]\ntolerance = {tolerance}\n\n[pyramid.target]\n"));
-        file.extend(target_lines.iter().map(String::as_str));
+        file.push_str(&format!(
+            "{eol}[pyramid]{eol}tolerance = {tolerance}{eol}{eol}[pyramid.target]{eol}"
+        ));
+        for l in &target_lines {
+            file.push_str(&l.replace('\n', eol));
+        }
         file
     };
     let form = target_form(tolerance, ranges);
