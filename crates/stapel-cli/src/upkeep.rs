@@ -195,6 +195,18 @@ pub fn proposal(
     })
 }
 
+/// The proposal for the permission dialog of `pyramid set`: kind, tolerance and ranges.
+pub fn dialog_proposal(
+    root: &Path,
+    kind_option: Option<&str>,
+) -> Result<stapel_core::dialog::SetProposal, String> {
+    let junit = pyramid::runner_of(root).map_err(|f| f.message)? == "junit";
+    let runner = if junit { "junit" } else { "cargo" };
+    let kinds = test_kinds::load(root, runner).map_err(|f| f.message)?;
+    let found = proposal(root, kind_option, &kinds.levels, runner).map_err(|f| f.message)?;
+    Ok((found.kind, found.tolerance, found.ranges))
+}
+
 /// `stapel pyramid set [--kind K] --reason R`: writes the tolerance and the ranges of the proposal into
 /// `.stapel/stapel.toml`, then appends the decision that names the target. Every check runs first.
 pub fn set(kind_option: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), Fail> {

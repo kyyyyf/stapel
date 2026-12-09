@@ -1621,11 +1621,13 @@ pub fn plain_invocation(command: &str) -> Option<Invocation> {
             ("tokens import-records".to_string(), at + 2)
         }
         "pyramid" => {
-            // Only `pyramid accept`; `pyramid`, `pyramid --list` and `--time` run freely.
-            if !rest.get(at + 1)?.eq_ignore_ascii_case("accept") {
+            // Only `pyramid accept` and `pyramid set`; `pyramid`, `pyramid propose`, `--list` and
+            // `--time` run freely.
+            let sub = rest.get(at + 1)?.to_ascii_lowercase();
+            if sub != "accept" && sub != "set" {
                 return None;
             }
-            ("pyramid accept".to_string(), at + 2)
+            (format!("pyramid {sub}"), at + 2)
         }
         _ => return None,
     };

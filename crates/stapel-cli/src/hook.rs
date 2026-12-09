@@ -22,6 +22,7 @@ pub fn pre_tool_use() -> ExitCode {
 
     let cwd = std::env::current_dir().unwrap_or_default();
     let project_dir = std::env::var_os("CLAUDE_PROJECT_DIR").map(std::path::PathBuf::from);
+    let _ = stapel_core::dialog::SET_PROPOSER.set(crate::upkeep::dialog_proposal);
     // Claude Code lets the call through on any exit code but 2, so a panic must not escape.
     std::panic::set_hook(Box::new(|_| {}));
     let decision = std::panic::catch_unwind(|| decide(&input, &cwd, project_dir.as_deref()));

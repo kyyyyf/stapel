@@ -12,7 +12,8 @@ use crate::guard::{Decision, Invocation, stapel_root};
 use crate::hash::normal_form;
 use crate::identity::user_name;
 use crate::records::{
-    AcceptPlan, LedgerPlan, TokenRecord, TokensPlan, plan_accept, plan_ledger, plan_tokens,
+    AcceptPlan, LedgerPlan, TokenRecord, TokensPlan, plan_accept, plan_ledger, plan_set,
+    plan_tokens,
 };
 use crate::ticket::{find, parse};
 use crate::tickets::{Status, resolve};
@@ -110,11 +111,14 @@ fn prepare_ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Result<Decis
         ));
     }
     let root = stapel_root(cwd).ok_or("not inside a stapel repository")?;
-    if inv.action == "pyramid accept" {
+    if inv.action == "pyramid accept" || inv.action == "pyramid set" {
         let path = root.join(".stapel/stapel.toml");
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Config::parse_at(&text, &root).map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+        if inv.action == "pyramid set" {
+            return prepare_set(inv, &root);
+        }
         return prepare_accept(inv, &root);
     }
     if inv.action == "ledger add" || inv.action == "tokens import-records" {
@@ -293,6 +297,58 @@ pub fn set_facts(plan: &crate::records::SetPlan) -> Facts {
         hash: plan.record.hash.clone(),
         dependencies: Vec::new(),
     }
+}
+
+/// The proposal of `pyramid set`: the kind, the tolerance and the ranges per level.
+pub type SetProposal = (String, i64, Vec<(String, i64, i64)>);
+
+/// The function that makes the proposal of a project for `--kind` or the detected kind; the binary
+/// registers it, because the signals and the rule file are read there.
+pub static SET_PROPOSER: std::sync::OnceLock<fn(&Path, Option<&str>) -> Result<SetProposal, String>> =
+    std::sync::OnceLock::new();
+
+/// The dialog of `pyramid set`: the same checks as the command, then the grant.
+fn prepare_set(inv: &Invocation, root: &Path) -> Result<Decision, String> {
+    const USAGE: &str = "usage: stapel pyramid set [--kind K] --reason TEXT";
+    let (mut reason, mut kind) = (None, None);
+    let mut it = inv.args.iter();
+    while let Some(a) = it.next() {
+        if a == "--reason" {
+            reason = it.next().cloned();
+        } else if let Some(v) = a.strip_prefix("--reason=") {
+            reason = Some(v.to_string());
+        } else if a == "--kind" {
+            kind = it.next().cloned();
+        } else if let Some(v) = a.strip_prefix("--kind=") {
+            kind = Some(v.to_string());
+        } else if a.starts_with('-') {
+            return Err(format!("unexpected option {a} for stapel pyramid set"));
+        } else {
+            return Err(USAGE.into());
+        }
+    }
+    let Some(reason) = reason else {
+        return Err(USAGE.into());
+    };
+    let proposer = SET_PROPOSER
+        .get()
+        .ok_or("no proposal of the pyramid target is available here")?;
+    let (kind, tolerance, ranges) = proposer(root, kind.as_deref())?;
+    let plan = plan_set(root, &reason, tolerance, &ranges)?;
+    let program = program(inv).join(" ");
+    let text = format!(
+        "stapel: set the pyramid target of {}: kind {kind}, {}; reason: {}; runs: {program}. \
+         Answer Yes or No; do not choose \"don't ask again\".",
+        plan.key,
+        plan.form,
+        shown(&plan.reason, 200),
+    );
+    let tail = format!(
+        "pyramid set --kind {} --reason {}",
+        quote(&kind),
+        quote(&plan.reason)
+    );
+    finish(inv, root, set_facts(&plan), text, tail)
 }
 
 /// The dialog of `pyramid accept`: the same checks as the command, then the grant.
