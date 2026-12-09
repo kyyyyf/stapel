@@ -239,6 +239,136 @@ pub fn set(kind_option: Option<&str>, reason: &str, grant: Option<&str>) -> Resu
     Ok(())
 }
 
+/// `[pyramid] review_every`: a whole number from 1 to 1000, 10 when absent.
+pub fn review_every(project: &toml::Table) -> Result<usize, Fail> {
+    match project.get("pyramid").and_then(|p| p.get("review_every")) {
+        None => Ok(10),
+        Some(v) => v
+            .as_integer()
+            .filter(|n| (1..=1000).contains(n))
+            .map(|n| n as usize)
+            .ok_or_else(|| {
+                Fail::refused("stapel.toml: pyramid.review_every: not a whole number from 1 to 1000")
+            }),
+    }
+}
+
+/// The closed tickets: the tickets of the `catches` records of the ledger, each once, in the order of
+/// their first record.
+pub fn closed_tickets(top: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(top.join(stapel_core::records::LEDGER)).unwrap_or_default();
+    let mut keys: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if value["kind"] != "catches" {
+            continue;
+        }
+        if let Some(key) = value["ticket"].as_str() {
+            if !keys.iter().any(|k| k == key) {
+                keys.push(key.to_string());
+            }
+        }
+    }
+    keys
+}
+
+/// The counts of a closed ticket: the per-level counts in the order of `levels` and the count of tests
+/// with no level, from the newest check record that has both; none when there is none.
+fn counts_of_ticket(top: &Path, key: &str, levels: &[String]) -> Option<(Vec<i128>, i128)> {
+    let path = stapel_core::tickets::tickets_dir(top).join(key).join("runs.jsonl");
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines().rev().find_map(|line| {
+        let value: serde_json::Value = serde_json::from_str(line).ok()?;
+        if value["kind"] != "check" {
+            return None;
+        }
+        let counts = value["pyramid"]["counts"].as_object()?;
+        let no_level = value["pyramid"]["no_level"].as_i64()?;
+        let per = levels
+            .iter()
+            .map(|l| counts.get(l).and_then(|c| c.as_i64()).unwrap_or(0) as i128)
+            .collect();
+        Some((per, no_level as i128))
+    })
+}
+
+/// The flag lines of the release and schedule suites (STP-64): only when the project has a target.
+pub fn flag_lines(top: &Path, kinds: &test_kinds::Kinds) -> Result<Vec<String>, Fail> {
+    if pyramid::read_target(top, kinds)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let project = test_kinds::project_table(top)?.unwrap_or_default();
+    let every = review_every(&project)?;
+    let named: Vec<String> = project
+        .get("pyramid")
+        .and_then(|p| p.get("target"))
+        .and_then(|t| t.as_table())
+        .map(|t| t.keys().cloned().collect())
+        .unwrap_or_default();
+    let closed = closed_tickets(top);
+    let window = &closed[closed.len().saturating_sub(every)..];
+    let counted: Vec<(&String, (Vec<i128>, i128))> = window
+        .iter()
+        .filter_map(|k| counts_of_ticket(top, k, &kinds.levels).map(|c| (k, c)))
+        .collect();
+    let mut lines = Vec::new();
+    if counted.len() < 2 {
+        lines.push(format!(
+            "pyramid: flags: {} of 2 closed tickets with counts",
+            counted.len()
+        ));
+    } else {
+        let k = counted.len();
+        // The share of tests with no level as an exact fraction and as a percentage.
+        let share = |c: &(Vec<i128>, i128)| -> (i128, i128) {
+            let den = c.1 + c.0.iter().sum::<i128>();
+            if den == 0 { (0, 1) } else { (c.1, den) }
+        };
+        let (oldest, newest) = (&counted[0].1, &counted[k - 1].1);
+        let (a, b) = (share(oldest), share(newest));
+        if b.0 * a.1 > a.0 * b.1 {
+            lines.push(format!(
+                "pyramid: flag: no-level share {:.1} to {:.1} over {k} tickets",
+                100.0 * a.0 as f64 / a.1 as f64,
+                100.0 * b.0 as f64 / b.1 as f64
+            ));
+        }
+        for (at, level) in kinds.levels.iter().enumerate() {
+            if named.contains(level) && newest.0[at] <= oldest.0[at] {
+                lines.push(format!(
+                    "pyramid: flag: level {level} got no new test in {k} tickets"
+                ));
+            }
+        }
+    }
+    let texts: Vec<(&String, String)> = window
+        .iter()
+        .map(|k| {
+            let path = stapel_core::tickets::tickets_dir(top).join(k).join("ticket.md");
+            (k, std::fs::read_to_string(path).unwrap_or_default())
+        })
+        .collect();
+    for level in &kinds.levels {
+        let found: Vec<String> = texts
+            .iter()
+            .filter_map(|(k, text)| {
+                crate::plan_kinds::decision_reason(text, level).map(|r| format!("{k}: {r}"))
+            })
+            .collect();
+        if found.len() >= 2 {
+            lines.push(format!(
+                "pyramid: flag: departures from {level} in {} tickets: {}",
+                found.len(),
+                found.join("; ")
+            ));
+        }
+    }
+    lines.push("pyramid: review the target with the person: stapel pyramid propose".to_string());
+    Ok(lines)
+}
+
 /// `stapel pyramid propose [--kind K]`: prints the proposal and the command that writes it.
 pub fn propose(kind_option: Option<&str>) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
