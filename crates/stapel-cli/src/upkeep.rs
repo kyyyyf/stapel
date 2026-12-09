@@ -370,6 +370,18 @@ fn counts_of_ticket(top: &Path, key: &str, levels: &[String]) -> Option<(Vec<i12
     })
 }
 
+/// Whether the range of `level` in `[pyramid.target]` starts at 0.
+fn starts_at_zero(project: &toml::Table, level: &str) -> bool {
+    project
+        .get("pyramid")
+        .and_then(|p| p.get("target"))
+        .and_then(|t| t.get(level))
+        .and_then(|r| r.as_array())
+        .and_then(|a| a.first())
+        .and_then(|v| v.as_integer())
+        == Some(0)
+}
+
 /// The flag lines of the release and schedule suites (STP-64): only when the project has a target.
 pub fn flag_lines(top: &Path, kinds: &test_kinds::Kinds) -> Result<Vec<String>, Fail> {
     if pyramid::read_target(top, kinds)?.is_none() {
@@ -412,7 +424,8 @@ pub fn flag_lines(top: &Path, kinds: &test_kinds::Kinds) -> Result<Vec<String>, 
             ));
         }
         for (at, level) in kinds.levels.iter().enumerate() {
-            if named.contains(level) && newest.0[at] <= oldest.0[at] {
+            // A level whose range starts at 0 is optional: it has no level flag (AC-24).
+            if named.contains(level) && !starts_at_zero(&project, level) && newest.0[at] <= oldest.0[at] {
                 lines.push(format!(
                     "pyramid: flag: level {level} got no new test in {k} tickets"
                 ));

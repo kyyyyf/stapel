@@ -278,7 +278,7 @@ fn release_flags() {
         "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
          [suites.release]\nlevels = [\"unit\"]\n\n\
          [guards]\ndir = \"guards\"\n\n\
-         [pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n",
+         [pyramid.target]\nunit = [1, 100]\nsystem = [1, 100]\n",
         cargo.display()
     ));
     write(dir, ".stapel/stapel.toml", &config);
@@ -370,7 +370,7 @@ fn each_flag() {
         "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
          [suites.release]\nlevels = [\"unit\"]\n\n\
          [guards]\ndir = \"guards\"\n\n\
-         [pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n",
+         [pyramid.target]\nunit = [1, 100]\nsystem = [1, 100]\n",
         cargo.display()
     ));
     write(dir, ".stapel/stapel.toml", &config);
@@ -524,7 +524,7 @@ fn short_history() {
         "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
          [suites.release]\nlevels = [\"unit\"]\n\n\
          [guards]\ndir = \"guards\"\n\n\
-         [pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n",
+         [pyramid.target]\nunit = [1, 100]\nsystem = [1, 100]\n",
         cargo.display()
     ));
     write(dir, ".stapel/stapel.toml", &config);
@@ -678,7 +678,7 @@ fn review_every() {
             cargo.display()
         ));
         if target {
-            config.push_str("\n[pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n");
+            config.push_str("\n[pyramid.target]\nunit = [1, 100]\nsystem = [1, 100]\n");
         }
         if let Some(v) = value {
             config.push_str(&format!("\n[pyramid]\nreview_every = {v}\n"));
@@ -803,7 +803,7 @@ fn suite_modes() {
             cargo.display()
         ));
         if target {
-            config.push_str("\n[pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n");
+            config.push_str("\n[pyramid.target]\nunit = [1, 100]\nsystem = [1, 100]\n");
         }
         write(dir, ".stapel/stapel.toml", &config);
     };
