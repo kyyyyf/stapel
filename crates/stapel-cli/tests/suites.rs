@@ -1291,3 +1291,84 @@ fn check_bad_suites() {
     );
     refused(&junit, "full", "suite ticket: the junit runner is not supported");
 }
+
+#[test]
+fn check_ticket_suite_not_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    // The stand-in prints a result line for every name it gets except `v`. A run with no
+    // `--workspace` is a run of the step's test and passes when the library has `fn two`.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         S=0\n\
+         N=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ] && [ \"$a\" != v ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ \"$S\" = 1 ]; then echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"; fi\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn u() {}\n#[test]\nfn v() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.starts_with("suite: "))
+        .unwrap_or_else(|| panic!("no suite line in: {text}"));
+    assert_eq!(
+        line, "suite: unverified: 1 members of the ticket suite did not run: v",
+        "{text}"
+    );
+}
