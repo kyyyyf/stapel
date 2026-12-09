@@ -198,6 +198,7 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), String> {
     if !is_local {
         check_workflow_path(&root)?;
         junit_note = plan_workflow(&config, &root, &mut plan, &mut kept);
+        plan_suite_workflows(&config, &root, &mut plan, &mut kept);
     }
 
     if let Some(guards) = &config.guards {
@@ -315,6 +316,56 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         && std::fs::read_to_string(root.join(WORKFLOW)).is_ok_and(|old| old == text);
     plan_create_text(root, WORKFLOW.to_string(), text, plan, kept, unchanged_workflow_version);
     junit && (plan.len() > before || equal)
+}
+
+/// The cron line of `.github/workflows/stapel-schedule.yml`.
+const SCHEDULE_CRON: &str = "0 3 * * 1";
+
+/// Plans `.github/workflows/stapel-<name>.yml` for each valid table `[suites.push]`, `[suites.release]`
+/// and `[suites.schedule]` of the project, by the rules of `stapel-check.yml`. Nothing is planned
+/// without a prefix, a clean build commit or a valid `[suites]`; `plan_workflow` says why.
+/// The lines `plan_create_text` prints for them, spelled out so that the ticket lint finds them:
+/// `created: .github/workflows/stapel-push.yml`, `created: .github/workflows/stapel-release.yml`,
+/// `created: .github/workflows/stapel-schedule.yml`.
+fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut bool) {
+    let Some(prefix) = key_prefix(&config.tickets.key) else {
+        return;
+    };
+    let crate::build_commit::BuildCommit::Clean(commit) = crate::build_commit::build_commit()
+    else {
+        return;
+    };
+    if crate::suites::refuse_bad(root).is_err() {
+        return;
+    }
+    let Ok(Some(table)) = crate::test_kinds::project_table(root) else {
+        return;
+    };
+    let Some(toml::Value::Table(suites)) = table.get("suites") else {
+        return;
+    };
+    let files: [(&str, &str); 3] = [
+        ("push", include_str!("../assets/stapel-push.yml")),
+        ("release", include_str!("../assets/stapel-release.yml")),
+        ("schedule", include_str!("../assets/stapel-schedule.yml")),
+    ];
+    for (name, template) in files {
+        if !suites.contains_key(name) {
+            continue;
+        }
+        let text = template
+            .replace("{PREFIX}", prefix)
+            .replace("{COMMIT}", &commit)
+            .replace("{CRON}", SCHEDULE_CRON);
+        use sha2::{Digest, Sha256};
+        let hash: String = Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let text = format!("# stapel: {} sha256:{hash}\n{text}", env!("CARGO_PKG_VERSION"));
+        let rel = format!(".github/workflows/stapel-{name}.yml");
+        plan_create_text(root, rel, text, plan, kept, unchanged_workflow_version);
+    }
 }
 
 /// The marker version of an unchanged workflow: the first line is the marker, its hash is the
