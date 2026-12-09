@@ -40,9 +40,10 @@ of a workspace; a comparison of the reasons of departures by their meaning.
    closed tickets; one level has departure Decisions in two or more of the last N closed tickets (with
    their reasons). With a target they print one review line at every run. Flags block nothing; with less history than
    two closed tickets with counts, one line says so.
-5. `stapel next` names the action `review-pyramid` before `new-ticket` when a flag of item 4 holds or N
-   tickets closed since the last decision record about the target; a decision record that starts
-   `pyramid reviewed:` or `pyramid target:` ends it. N is `[pyramid] review_every`, 10 when absent.
+5. `stapel next` names the action `review-pyramid` before `new-ticket` when a flag of item 4 holds that
+   did not hold at the last decision record about the target, or N tickets closed since that record; a
+   decision record that starts `pyramid reviewed:` or `pyramid target:` ends it. N is
+   `[pyramid] review_every`, 10 when absent.
 6. `stapel check` fails when the target at HEAD differs from the target at the base of the ticket and no
    decision record names the target of HEAD; its line prints the note to record.
 
@@ -151,6 +152,9 @@ Typed lines (`docs/decisions/0003-ticket-documents-from-bmad.md`): Decision, Ass
 - 2026-12-09: Decision (agent): a target changed by hand is recorded with
   `stapel ledger add --kind decision` and the note that the failing check prints, so no other command
   is needed for a target the proposal does not give.
+- 2026-12-09: Decision (XR2-1, the human): widen promise item 5 now: a flag that already held at the
+  newest review decision makes no review point; only a new flag or N closes do (AC-26). Rejected: defer
+  to the pilot ticket; a plan item of its own.
 
 ## Spec
 
@@ -206,8 +210,11 @@ baseline, pyramid guard, departure Decision, release and schedule suites):
   window tickets with a departure Decision of that level. The golden file
   `suite_release_flags.txt` holds the lines of AC-11.
 - **Review point**: the project has a target, no ticket is open on the current branch, and either N
-  tickets closed after the newest review decision (all of them when there is none), or a flag holds and
-  at least one ticket closed after it.
+  tickets closed after the newest review decision (all of them when there is none), or a **new flag**
+  holds and at least one ticket closed after it. A flag is new when no flag of the same kind and level
+  (the no-level flag; the level flag of a level; the departure flag of a level) held over the window that
+  ends with the last ticket closed before the newest review decision; with no review decision every flag
+  is new.
 
 | № | Criterion | Test |
 |---|---|---|
@@ -236,6 +243,7 @@ baseline, pyramid guard, departure Decision, release and schedule suites):
 | AC-23 | WHEN `stapel pyramid set` writes the target THE last line of stdout ends with `commit .stapel/stapel.toml and .stapel/process-ledger.jsonl`, and after a commit of those two files `stapel check` passes the target point with the outcome `decided`. | `pyramid_set::set_then_check` |
 | AC-24 | IF the range of a level in `[pyramid.target]` starts at 0 THEN that level has no level flag, though its count did not grow; a level whose range starts above 0 keeps the flag of AC-12. | `pyramid_flags::optional_level` |
 | AC-25 | IF the agent runs `stapel pyramid set` with its own `--grant` in a pipe or a script THEN the PreToolUse hook denies it with the grant reason, as for `stapel pyramid accept`, and issues no grant. | `pyramid_set::denies_own_grant` |
+| AC-26 | IF the only flags that hold also held at the newest review decision THEN `stapel next` after one more close names no `review-pyramid`; WHEN a new flag holds, or N tickets closed after the decision THE action is `review-pyramid`. | `next_pyramid_review::held_flag` |
 
 ## Test plan
 
@@ -280,6 +288,7 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 | Set then check | the last line of `set`; a commit of both files; `stapel check` at `steps` | `pyramid_set::set_then_check` |
 | Optional level | `e2e = [0, 10]` with no e2e test over three tickets; `system = [5, 20]` with no new test | `pyramid_flags::optional_level` |
 | Own grant | `echo x \| stapel pyramid set ... --grant T`; `sh -c '... --grant T'`; `--grant=T`; no grant issued | `pyramid_set::denies_own_grant` |
+| Held flag | a level flag held at the review decision, one more close; a new level flag after it; N closes after it with the old flag; a departure flag held at it | `next_pyramid_review::held_flag` |
 
 ### Inputs
 
@@ -335,7 +344,8 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 
 **Author self-check.** Done on 2026-12-09, again after spec review round 1: each promise item maps to a
 criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20, AC-22, AC-23, AC-25; 3: AC-5; 4: AC-10 to
-AC-14, AC-21, AC-24; 5: AC-15; 6: AC-16 to AC-18). Again after code review round 1, for AC-22 to AC-25.
+AC-14, AC-21, AC-24; 5: AC-15, AC-26; 6: AC-16 to AC-18). Again after code review round 1, for AC-22 to
+AC-25, and after round 2, for AC-26.
 
 ## Design
 
@@ -463,6 +473,7 @@ AC-14, AC-21, AC-24; 5: AC-15; 6: AC-16 to AC-18). Again after code review round
 | AC-23 | `pyramid_set::set_then_check` |
 | AC-24 | `pyramid_flags::optional_level` |
 | AC-25 | `pyramid_set::denies_own_grant` |
+| AC-26 | `next_pyramid_review::held_flag` |
 
 ## Plan
 
@@ -555,6 +566,13 @@ Fix steps after code review round 1:
     `crates/stapel-cli/tests/pyramid_set.rs`; the GREEN adds `set` to the grant scan in
     `crates/stapel-core/src/guard.rs`.
 
+Fix step after code review round 2:
+
+26. Held flag (AC-26; XR2-1; test `next_pyramid_review::held_flag`): the RED adds the test to
+    `crates/stapel-cli/tests/next_pyramid_review.rs` and changes a case of `names_review` whose flag held
+    at the review decision; the GREEN compares the flags with those at the newest review decision in
+    `crates/stapel-cli/src/upkeep.rs`.
+
 ## Review
 
 TODO
@@ -569,6 +587,7 @@ Findings:
 | spec-review | 1 | external | 1 | 6 | 5 | 0 | defer 1, no-change 1, patch 10 |
 | spec-review | 2 | external | 2 | 5 | 4 | 0 | no-change 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 6 | 16 | 0 | bad_plan 2, defer 14, patch 6 |
+| code-review | 2 | external, reviewer | 0 | 1 | 8 | 0 | defer 8, patch 1 |
 
 Check runs:
 
