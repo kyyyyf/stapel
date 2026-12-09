@@ -113,3 +113,116 @@ fn library_proposal() {
     assert_eq!(stdout, golden("pyramid_propose_library.txt"));
     assert_eq!(git_in(dir, &["status", "--porcelain"]), before);
 }
+
+#[test]
+fn detects_kinds() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let manifest = |extra: &str| {
+        format!("[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{extra}")
+    };
+    let package = |extra: &str| format!("{{\"name\": \"pkg\", \"version\": \"1.0.0\"{extra}}}\n");
+    let main = || ("src/main.rs", "fn main() {}\n".to_string());
+    let lib = || ("src/lib.rs", String::new());
+    // (runner, files, the kind that must be detected)
+    let cases: Vec<(&str, Vec<(&str, String)>, &str)> = vec![
+        ("cargo", vec![("Cargo.toml", manifest("")), main()], "program"),
+        (
+            "cargo",
+            vec![
+                ("Cargo.toml", manifest("\n[dependencies]\naxum = \"0.7\"\n")),
+                lib(),
+            ],
+            "service",
+        ),
+        (
+            "cargo",
+            vec![
+                ("Cargo.toml", manifest("\n[dependencies]\naxum-test = \"1\"\n")),
+                lib(),
+            ],
+            "library",
+        ),
+        (
+            "cargo",
+            vec![
+                ("Cargo.toml", manifest("\n[dev-dependencies]\naxum = \"0.7\"\n")),
+                lib(),
+            ],
+            "library",
+        ),
+        (
+            "cargo",
+            vec![
+                ("Cargo.toml", manifest("\n[dependencies]\naxum = \"0.7\"\n")),
+                main(),
+            ],
+            "service",
+        ),
+        (
+            "junit",
+            vec![("package.json", package(", \"dependencies\": {\"react\": \"18\"}"))],
+            "ui",
+        ),
+        (
+            "junit",
+            vec![("package.json", package(", \"dependencies\": {\"express\": \"4\"}"))],
+            "service",
+        ),
+        (
+            "junit",
+            vec![("package.json", package(", \"bin\": \"cli.js\""))],
+            "program",
+        ),
+        ("junit", vec![("package.json", package(""))], "library"),
+        (
+            "junit",
+            vec![("package.json", package(", \"devDependencies\": {\"react\": \"18\"}"))],
+            "library",
+        ),
+    ];
+    for (n, (runner, files, kind)) in cases.iter().enumerate() {
+        let repo = stapel_repo();
+        let dir = repo.path();
+        for (rel, text) in files {
+            write(dir, rel, text);
+        }
+        write(
+            dir,
+            ".stapel/config/test-kinds/targets.toml",
+            &shipped("config/test-kinds/targets.toml"),
+        );
+        if *runner == "junit" {
+            let toml = dir.join(".stapel/stapel.toml");
+            let mut text = std::fs::read_to_string(&toml).unwrap();
+            text.push_str("\n[check]\nrunner = \"junit\"\ncommand = \"true\"\ntimeout_secs = 60\n");
+            std::fs::write(toml, text).unwrap();
+        } else {
+            stapel(dir)
+                .args(["grammar", "build"])
+                .env("PATH", &path)
+                .env("HOME", &home)
+                .env_remove("STAPEL_CARGO_LOCK_HELD")
+                .assert()
+                .success();
+        }
+        git_in(dir, &["add", "-A"]);
+        git_in(
+            dir,
+            &["-c", "user.email=test@example.invalid", "commit", "-q", "-m", "fixture"],
+        );
+        let out = stapel(dir)
+            .args(["pyramid", "propose"])
+            .env("HOME", &home)
+            .assert()
+            .success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        assert_eq!(
+            stdout.lines().next().unwrap(),
+            format!("kind: {kind} (detected)"),
+            "case {n} ({runner})"
+        );
+    }
+}
