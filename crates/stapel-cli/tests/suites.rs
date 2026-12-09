@@ -831,3 +831,134 @@ fn check_runs_ticket_suite() {
     assert_eq!(record["suite"]["selection"], "ticket", "{record}");
     assert_eq!(record["suite"]["members"], 2, "{record}");
 }
+
+#[test]
+fn check_ticket_suite_faults() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("timeout_secs = 3600", "timeout_secs = 10");
+    std::fs::write(&toml, &base).unwrap();
+    // A run with `--workspace` is a run of the suite and gets `body`; any other run is the step's test.
+    let set_script = |body: &str| {
+        let script = format!(
+            "#!/bin/sh\n\
+             echo \"$*\" >> '{d}/log'\n\
+             case \"$*\" in\n\
+             \x20 *--workspace*) ;;\n\
+             \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+             \x20    echo 'running 1 test'\n\
+             \x20    if [ -f src/extra.rs ]; then\n\
+             \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+             \x20    fi\n\
+             \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+             \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+             esac\n\
+             {body}",
+            d = folder.display()
+        );
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    set_script("exit 0\n");
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/extra.rs", "pub fn two() {}\n");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    // The check output and its exit code.
+    let check = || -> (Option<i32>, String) {
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", "head"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.code(), text)
+    };
+    let suite_line = |text: &str| -> String {
+        text.lines()
+            .find(|l| l.starts_with("suite: "))
+            .unwrap_or_else(|| panic!("no suite line in: {text}"))
+            .to_string()
+    };
+
+    // The suite does not compile.
+    set_script("echo 'error: could not compile `pkg`' >&2\nexit 101\n");
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: fail: 0 passed, 0 failed, 0 ignored; the workspace does not compile",
+        "{text}"
+    );
+
+    // The lock file is out of date.
+    set_script(
+        "echo 'error: the lock file needs to be updated but --locked was passed, because --locked was passed' >&2\nexit 101\n",
+    );
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: unverified: Cargo.lock is out of date",
+        "{text}"
+    );
+
+    // The time runs out.
+    set_script("sleep 60\n");
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: unverified: the time limit of 10 s for the check ran out",
+        "{text}"
+    );
+
+    // No member: the suite is unverified and no suite run starts.
+    std::fs::write(
+        &toml,
+        base.replace("levels = [\"unit\"]", "levels = [\"e2e\"]"),
+    )
+    .unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the suite selects e2e"]);
+    set_script("exit 0\n");
+    std::fs::write(folder.join("log"), "").unwrap();
+    let (code, text) = check();
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        suite_line(&text),
+        "suite: unverified: the ticket suite selects no test",
+        "{text}"
+    );
+    assert!(
+        !log_lines(folder).iter().any(|l| l.contains("--workspace")),
+        "{text}"
+    );
+}
