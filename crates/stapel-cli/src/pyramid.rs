@@ -1147,6 +1147,7 @@ pub fn guard(
                 }
                 Err(e) => say!("pyramid: pass; baseline not written: {e}"),
             },
+            None if head.is_empty() => say!("pyramid: pass"),
             None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
         }
         warn_outside(&ranges, &counts);
@@ -1216,6 +1217,7 @@ pub fn guard(
                     }
                     Err(e) => say!("pyramid: pass; baseline not tightened: {e}"),
                 },
+                None if head.is_empty() => say!("pyramid: pass"),
                 None => say!("pyramid: pass; baseline not written: checked {head} is not HEAD"),
             }
         }
@@ -1230,6 +1232,35 @@ pub fn guard(
         worse.is_empty(),
         serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse, "wrote": wrote}),
     )
+}
+
+/// The guard run of `stapel suite` (STP-63): the pyramid guard on the working tree at `top` with the
+/// baseline file `<guards dir>/pyramid.toml` of the working tree and no write. Prints the guard lines,
+/// nothing when the project names no target; returns whether the guard passes.
+pub fn guard_run(top: &std::path::Path) -> bool {
+    if !has_target(top) {
+        return true;
+    }
+    let dir = test_kinds::project_table(top)
+        .ok()
+        .flatten()
+        .and_then(|t| Some(t.get("guards")?.get("dir")?.as_str()?.to_string()))
+        .unwrap_or_default();
+    let path = format!("{}/pyramid.toml", dir.strip_suffix('/').unwrap_or(&dir));
+    let (baseline, odd) = match std::fs::symlink_metadata(top.join(&path)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            say!("pyramid: no baseline at {path}");
+            return true;
+        }
+        Err(e) => (None, Some(e.to_string())),
+        Ok(m) if m.is_dir() => (None, Some("a folder".to_string())),
+        Ok(m) if m.file_type().is_symlink() => (None, Some("a symbolic link".to_string())),
+        Ok(_) => match std::fs::read_to_string(top.join(&path)) {
+            Ok(text) => (Some(text), None),
+            Err(e) => (None, Some(e.to_string())),
+        },
+    };
+    guard(top, &path, baseline, odd.as_deref(), None, None, "").0
 }
 
 /// Reads the rule file, which comes before the index, and prints the counts; with `time` the tests

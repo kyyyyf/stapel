@@ -306,7 +306,8 @@ pub fn run(name: &str) -> Result<(), Fail> {
     if not_run > 0 {
         say!("not run: {}", named(&|r| r.is_none()));
     }
-    if failed == 0 && not_run == 0 {
+    let guard_passes = name != "push" || crate::pyramid::guard_run(&top);
+    if failed == 0 && not_run == 0 && guard_passes {
         Ok(())
     } else {
         Err(Fail::failed(format!("suite {name}: not every member passed")))
