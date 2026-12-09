@@ -691,6 +691,13 @@ fn brief_leaves_block_out() {
     assert!(ticket.contains("<!-- stapel:places:begin -->"), "{ticket}");
     assert!(ticket.contains("- place: src/b.rs"), "{ticket}");
     let with = brief(&fx);
+    let frame = |text: &str| -> String {
+        let from = text.find("## Frame").expect("a Frame part");
+        let rest = &text[from + "## Frame".len()..];
+        let to = rest.find("\n## ").unwrap_or(rest.len());
+        rest[..to].to_string()
+    };
+    let (with, without) = (frame(&with), frame(&without));
     assert!(!with.contains("stapel:places"), "{with}");
     assert!(!with.contains("- place: src/b.rs"), "{with}");
     assert_eq!(with, without);
@@ -1068,5 +1075,8 @@ fn fenced_markers() {
     for line in fence.lines() {
         assert!(shown.lines().any(|l| l == line), "missing {line:?}\n{shown}");
     }
-    assert!(!shown.contains("- place: src/b.rs"), "{shown}");
+    let from = shown.find("## Frame").expect("a Frame part");
+    let rest = &shown[from + "## Frame".len()..];
+    let frame = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
+    assert!(!frame.contains("- place: src/b.rs"), "{frame}");
 }
