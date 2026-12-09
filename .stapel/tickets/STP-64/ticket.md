@@ -243,7 +243,7 @@ baseline, pyramid guard, departure Decision, release and schedule suites):
 | AC-23 | WHEN `stapel pyramid set` writes the target THE last line of stdout ends with `commit .stapel/stapel.toml and .stapel/process-ledger.jsonl`, and after a commit of those two files `stapel check` passes the target point with the outcome `decided`. | `pyramid_set::set_then_check` |
 | AC-24 | IF the range of a level in `[pyramid.target]` starts at 0 THEN that level has no level flag, though its count did not grow; a level whose range starts above 0 keeps the flag of AC-12. | `pyramid_flags::optional_level` |
 | AC-25 | IF the agent runs `stapel pyramid set` with its own `--grant` in a pipe or a script THEN the PreToolUse hook denies it with the grant reason, as for `stapel pyramid accept`, and issues no grant. | `pyramid_set::denies_own_grant` |
-| AC-26 | IF the only flags that hold also held at the newest review decision THEN `stapel next` after one more close names no `review-pyramid`; WHEN a new flag holds, or N tickets closed after the decision THE action is `review-pyramid`. | `next_pyramid_review::held_flag` |
+| AC-26 | IF the only flags that hold also held at the newest review decision THEN `stapel next` after one more close names no `review-pyramid`; WHEN a new flag holds, or N tickets closed after the decision THE action is `review-pyramid`; a flag is new by its kind and its level. | `next_pyramid_review::held_flag`, `next_pyramid_review::flag_kinds` |
 
 ## Test plan
 
@@ -280,7 +280,7 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 | Suite modes | `schedule`; `push`; `ticket`; `release` with no target | `pyramid_flags::suite_modes` |
 | Short history | one closed ticket with counts and two departures; no closed ticket; a closed ticket with no `ticket.md` | `pyramid_flags::short_history` |
 | Review every | `review_every = 2` over four tickets; `0`; `1001`; `"ten"`; `0` with no target; `0` in `push`, `ticket`, `stapel pyramid`, `stapel check` | `pyramid_flags::review_every` |
-| Next review | ten closes with no review decision; a flag with one close; a review decision after the last close; an open ticket; no target | `next_pyramid_review::names_review` |
+| Next review | ten closes with no review decision; a flag held at a review decision with one close; a review decision after the last close; an open ticket; no target | `next_pyramid_review::names_review` |
 | Undecided change | a range widened; the tolerance changed; a target added; at `steps`, `head`, `full` | `check_target_change::undecided_fails` |
 | Decided change | a target decision of the ticket; a removed target with `none`; only spacing, key order, comments; a target naming only some levels; an added `[0, 100]` range; the record outcomes; no base commit; a decision of another ticket | `check_target_change::decided_passes` |
 | Merged base | `main` changes the target, merged into the ticket; the ticket rebased onto it | `check_target_change::merged_base` |
@@ -289,6 +289,7 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 | Optional level | `e2e = [0, 10]` with no e2e test over three tickets; `system = [5, 20]` with no new test | `pyramid_flags::optional_level` |
 | Own grant | `echo x \| stapel pyramid set ... --grant T`; `sh -c '... --grant T'`; `--grant=T`; no grant issued | `pyramid_set::denies_own_grant` |
 | Held flag | a level flag held at the review decision, one more close; a new level flag after it; N closes after it with the old flag; a departure flag held at it | `next_pyramid_review::held_flag` |
+| Flag kinds | a flag with one close and no review decision; a held level flag of `system` and a new one of `unit`; a held departure flag of `unit` and a new one of `component`; a new no-level flag beside a held level flag; a held departure flag whose line gains a third ticket | `next_pyramid_review::flag_kinds` |
 
 ### Inputs
 
@@ -384,7 +385,10 @@ AC-25, and after round 2, for AC-26.
 
 - `upkeep.rs`: `propose` and `set`; `review_every`, `closed_tickets`, `counts_of_ticket`, `flag_lines`;
   `next_review_every` (reads the key only with a target); `review_point` (the newest closed ticket at a
-  review point); `dialog_proposal` for the hook.
+  review point); `dialog_proposal` for the hook. `flag_lines` calls `flag_lines_at` with the closed
+  tickets; `review_point` keeps the closed tickets at the newest review decision, works out the flags
+  over them with `flag_lines_at`, and reduces each flag line with `flag_identity` to `no-level share`,
+  `level <L>` or `departures from <L>`; a flag whose identity held then is not new.
 - `records.rs`: `SetPlan`, `target_form`, `plan_set` (checks `[check]` before `[guards] dir`, since a
   config with `[guards]` and no `[check]` does not load), `rewrite_pyramid` with `line_end_of` for the
   layouts of AC-19.
@@ -473,7 +477,7 @@ AC-25, and after round 2, for AC-26.
 | AC-23 | `pyramid_set::set_then_check` |
 | AC-24 | `pyramid_flags::optional_level` |
 | AC-25 | `pyramid_set::denies_own_grant` |
-| AC-26 | `next_pyramid_review::held_flag` |
+| AC-26 | `next_pyramid_review::held_flag`, `next_pyramid_review::flag_kinds` |
 
 ## Plan
 
@@ -573,6 +577,13 @@ Fix step after code review round 2:
     at the review decision; the GREEN compares the flags with those at the newest review decision in
     `crates/stapel-cli/src/upkeep.rs`.
 
+Fix step after code review round 3:
+
+27. Flag kinds (AC-26; XR3-1, XR3-2, CR3-1, DR3-1, DR3-2; test `next_pyramid_review::flag_kinds`): one
+    coverage commit that adds the test to `crates/stapel-cli/tests/next_pyramid_review.rs`; then a
+    commit with no behaviour change that makes the doc comment of `review_point` in
+    `crates/stapel-cli/src/upkeep.rs` say new flag (XR3-3).
+
 ## Review
 
 TODO
@@ -588,6 +599,7 @@ Findings:
 | spec-review | 2 | external | 2 | 5 | 4 | 0 | no-change 1, patch 10 |
 | code-review | 1 | drift, external, reviewer | 0 | 6 | 16 | 0 | bad_plan 2, defer 14, patch 6 |
 | code-review | 2 | external, reviewer | 0 | 1 | 8 | 0 | defer 8, patch 1 |
+| code-review | 3 | drift, external, reviewer | 0 | 2 | 11 | 0 | defer 6, patch 7 |
 
 Check runs:
 
