@@ -156,3 +156,43 @@ fn no_place_named() {
     assert_eq!(places_part(3), format!("{head}{}{}", first(3), impact(3)));
     assert_eq!(places_part(10), format!("{head}{}{}", first(10), impact(10)));
 }
+
+// AC-4
+#[test]
+fn only_new_places() {
+    let repo = repo_with_ticket();
+    let dir: &Path = repo.path();
+    let frame = "### Frame\n\n**Problem.** The thing.\n\n\
+        <!-- stapel:places:begin -->\n\
+        - places: 1 indexed, 0 unknown, 1 new, 0 not indexed\n\
+        - place: src/a.rs\n\
+        - new: src/c.rs\n\
+        <!-- stapel:places:end -->\n\n\
+        **Promise.** One item.";
+    set_section(dir, "ABC-1", "Description", frame);
+    set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "1. One. Names AC-1 and creates `src/c.rs`.",
+    );
+    set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::only_new_places` |",
+    );
+    let out = stapel(dir)
+        .args(["brief", "ABC-1", "1"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let text = String::from_utf8(out).unwrap();
+    let start = text.find("## Places\n").expect("part Places");
+    let rest = &text[start..];
+    let end = rest.find("\n\n").unwrap_or(rest.len());
+    assert_eq!(&rest[..end], "## Places\n- new: src/c.rs");
+    assert!(!text.contains("- impact:"));
+}
