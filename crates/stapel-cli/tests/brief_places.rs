@@ -482,3 +482,19 @@ fn odd_block_lines() {
     );
     assert!(!text.contains("- impact:"));
 }
+
+// AC-10
+#[test]
+fn skill_and_builder_lines() {
+    let repo = repo_with_ticket();
+    let dir: &Path = repo.path();
+    let skill = std::fs::read_to_string(dir.join(".claude/skills/stapel/SKILL.md")).unwrap();
+    let builder = std::fs::read_to_string(dir.join(".claude/agents/stapel-builder.md")).unwrap();
+    let skill_line = "- Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`.";
+    let builder_line = "The part `## Places` of the brief lists the places of your step from the places block of the Frame, and its line `- impact:` gives the command `stapel q impact` for their radius; run it from the top of the tree when you need the files and tests that depend on them.";
+    assert!(skill.lines().any(|l| l == skill_line), "skill line missing");
+    assert!(
+        builder.lines().any(|l| l == builder_line),
+        "builder line missing"
+    );
+}
