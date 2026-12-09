@@ -171,10 +171,10 @@ pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
     read_table(table, first, &kinds).map(|_| ())
 }
 
-/// The list file of the suite `name`: in the common git dir of the working tree at `top`.
+/// The list file of the suite `name`: in the git dir of the working tree at `top`.
 fn list_path(top: &Path, name: &str) -> Result<PathBuf, Fail> {
     let out = std::process::Command::new("git")
-        .args(["rev-parse", "--git-common-dir"])
+        .args(["rev-parse", "--git-dir"])
         .current_dir(top)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
