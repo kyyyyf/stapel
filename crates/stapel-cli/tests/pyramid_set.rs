@@ -1,0 +1,153 @@
+//! STP-64: `stapel pyramid set`. The grammar library comes from a fake cargo; no test runs a nested
+//! cargo build (STP-4).
+
+mod common;
+
+use common::{git_in, stapel};
+use std::path::{Path, PathBuf};
+
+/// A shipped data file, read at run time so that the asset is no build input of this test.
+fn shipped(rel: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(rel);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A fake cargo in `bin` that copies the grammar library built next to the test executable into the
+/// target folder of the build; returns the `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A repository with ticket ABC-1, `[check]` and `[guards] dir` in `stapel.toml` and no `[pyramid]`,
+/// a library crate of three tests, the shipped target data, and everything committed.
+fn fixture() -> tempfile::TempDir {
+    let repo = common::repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n",
+    );
+    std::fs::write(&path, text).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn a() {}\n#[test]\nfn b() {}\n#[test]\nfn c() {}\n",
+    );
+    write(
+        dir,
+        ".stapel/config/test-kinds/targets.toml",
+        &shipped("config/test-kinds/targets.toml"),
+    );
+    common::git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    repo
+}
+
+#[test]
+fn writes_target() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = fixture();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let old = common::read(dir, ".stapel/stapel.toml");
+    let ledger_before = std::fs::read_to_string(dir.join(".stapel/process-ledger.jsonl")).unwrap_or_default();
+
+    stapel(dir)
+        .args(["pyramid", "set", "--kind", "library", "--reason", "fits a library"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+
+    // The old bytes stay; the two tables follow them.
+    let new = common::read(dir, ".stapel/stapel.toml");
+    let added = new
+        .strip_prefix(old.as_str())
+        .unwrap_or_else(|| panic!("the old bytes are not the start of:\n{new}"));
+    assert_eq!(
+        added,
+        "\n[pyramid]\ntolerance = 5\n\n[pyramid.target]\nunit = [50, 90]\ncomponent = [0, 30]\n\
+         library-api = [10, 50]\nsystem = [0, 20]\ne2e = [0, 10]\n"
+    );
+
+    // One decision of the ticket names the target form and the reason.
+    let ledger = common::read(dir, ".stapel/process-ledger.jsonl");
+    let appended = ledger
+        .strip_prefix(ledger_before.as_str())
+        .unwrap_or_else(|| panic!("the ledger lost its old lines:\n{ledger}"));
+    assert_eq!(appended.lines().count(), 1, "{appended}");
+    let record: serde_json::Value = serde_json::from_str(appended.trim()).unwrap();
+    assert_eq!(record["kind"], "decision");
+    assert_eq!(record["ticket"], "ABC-1");
+    assert_eq!(
+        record["note"],
+        "pyramid target: tolerance 5; unit 50-90, component 0-30, library-api 10-50, system 0-20, \
+         e2e 0-10: fits a library"
+    );
+
+    // `stapel pyramid` reads the target that was written.
+    let out = stapel(dir)
+        .args(["pyramid"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    for line in [
+        "target unit 50-90 share 100.0 distance 10.0",
+        "target component 0-30 share 0.0 distance 0.0",
+        "target library-api 10-50 share 0.0 distance 10.0",
+        "target system 0-20 share 0.0 distance 0.0",
+        "target e2e 0-10 share 0.0 distance 0.0",
+    ] {
+        assert!(stdout.lines().any(|l| l == line), "no `{line}` in:\n{stdout}");
+    }
+}
