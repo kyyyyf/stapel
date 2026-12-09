@@ -254,3 +254,51 @@ fn members() {
         );
     }
 }
+
+#[test]
+fn member_fails() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+
+    // The stand-in prints the given result lines for `u` and `v` and exits 0.
+    let set_results = |lines: &str| {
+        let script = format!("#!/bin/sh\n{lines}exit 0\n");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    // One of two members fails.
+    set_results("echo 'test u ... ok'\necho 'test v ... FAILED'\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 1 failed, 0 ignored, 0 not run", "failing: v"]
+    );
+
+    // One member is on no result line.
+    set_results("echo 'test u ... ok'\n");
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 0 failed, 0 ignored, 1 not run", "not run: v"]
+    );
+
+    // One member is ignored: counted, exit 0, no extra line.
+    set_results("echo 'test u ... ok'\necho 'test v ... ignored'\n");
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 0 failed, 1 ignored, 0 not run"]
+    );
+}
