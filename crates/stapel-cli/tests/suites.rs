@@ -304,6 +304,42 @@ fn member_fails() {
 }
 
 #[test]
+fn duplicate_names() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\n");
+    let dir = repo.path();
+    write(dir, "tests/a.rs", "#[test]\nfn smoke() {}\n");
+    write(dir, "tests/b.rs", "#[test]\nfn smoke() {}\n");
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    // Two members share the name `smoke`; one result line fails and one passes, in either order.
+    for lines in [
+        "echo 'test smoke ... FAILED'\necho 'test smoke ... ok'\n",
+        "echo 'test smoke ... ok'\necho 'test smoke ... FAILED'\n",
+    ] {
+        let script = format!(
+            "#!/bin/sh\necho 'test u ... ok'\necho 'test v ... ok'\necho 'test sys ... ok'\n{lines}exit 0\n"
+        );
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        assert_eq!(
+            tail(&stdout),
+            ["result: 4 passed, 1 failed, 0 ignored, 0 not run", "failing: smoke"],
+            "lines: {lines}"
+        );
+    }
+}
+
+#[test]
 fn name_refusals() {
     let scratch = tempfile::tempdir().unwrap();
     let (repo, home, cargo) = fixture(scratch.path(), "[suites.nightly]\nlevels = [\"unit\"]\n");
