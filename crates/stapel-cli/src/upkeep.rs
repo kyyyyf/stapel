@@ -303,8 +303,8 @@ pub fn closed_tickets(top: &Path) -> Vec<String> {
 }
 
 /// The newest closed ticket when the project is at a review point (STP-64): it has a target, and
-/// either `review_every` tickets closed after the newest review decision, or a flag holds and at least
-/// one ticket closed after it. A project that cannot be read is at no review point.
+/// either `review_every` tickets closed after the newest review decision, or a new flag holds (a flag
+/// that did not hold at that decision) and at least one ticket closed after it. A project that cannot be read is at no review point.
 pub fn review_point(top: &Path) -> Option<String> {
     let project = test_kinds::project_table(top).ok()??;
     project.get("pyramid").and_then(|p| p.get("target"))?;
