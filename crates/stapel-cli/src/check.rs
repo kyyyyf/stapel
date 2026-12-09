@@ -842,6 +842,7 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
     } else {
         check.suite_exclude.clone().unwrap_or_default()
     };
+    let mut ticket_suite_members: Option<usize> = None;
     let suite = if level_now == "steps" {
         Suite {
             outcome: "skipped".into(),
@@ -851,7 +852,20 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             failing_more: 0,
         }
     } else {
-        runner.suite(&excluded)
+        // With `[suites.ticket]`, a check at `head` runs only its members (STP-63 AC-9).
+        let mut chosen = None;
+        if level_now == "head" {
+            match runner.ticket_members(&ticket.key, &excluded) {
+                Ok(c) => chosen = c,
+                Err(e) => return refuse(e),
+            }
+        }
+        if let Some(c) = &chosen {
+            say!("ticket suite: {} tests", c.count);
+            say!("ticket suite list: {}", c.list.display());
+        }
+        ticket_suite_members = chosen.as_ref().map(|c| c.count);
+        runner.suite(&excluded, chosen.as_ref().map(|c| c.names.as_slice()))
     };
     ok &= suite.outcome == "pass" || suite.outcome == "skipped";
     let (suite_build, suite_run) = *runner.suite_times.borrow();
@@ -990,6 +1004,10 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         "failed": suite.counts.1,
         "ignored": suite.counts.2,
     });
+    if let Some(members) = ticket_suite_members {
+        record["suite"]["selection"] = serde_json::json!("ticket");
+        record["suite"]["members"] = serde_json::json!(members);
+    }
     if !suite.failing.is_empty() {
         record["suite"]["failing"] = serde_json::json!(suite.failing);
         record["suite"]["failing_more"] = serde_json::json!(suite.failing_more);
@@ -2565,7 +2583,30 @@ impl Runner<'_> {
 
     /// The whole suite at HEAD.
     /// The whole suite at HEAD: outcome, detail and the summed counts.
-    fn suite(&self, skip: &[String]) -> Suite {
+    /// The members of `[suites.ticket]` in the check copy at HEAD, none when the project has no such
+    /// table or the suite run reports its own fault (outside input, copy that does not reset).
+    fn ticket_members(
+        &self,
+        key: &str,
+        excluded: &[String],
+    ) -> Result<Option<crate::suites::Chosen>, String> {
+        if self.junit.is_some() || self.outside.borrow().is_some() {
+            return Ok(None);
+        }
+        // The table is read from the project first, so that a project with none checks out nothing.
+        if !crate::suites::has_ticket_table(self.root).map_err(|e| e.message)? {
+            return Ok(None);
+        }
+        if self.wt.checkout(self.head).is_err() {
+            return Ok(None);
+        }
+        crate::suites::ticket_members(&self.wt.path, self.root, key, excluded)
+            .map_err(|e| e.message)
+    }
+
+    /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
+    /// `--skip`; `skip` then only says what was left out.
+    fn suite(&self, skip: &[String], chosen: Option<&[String]>) -> Suite {
         if let Some(junit) = &self.junit {
             return self.suite_junit(junit);
         }
@@ -2590,7 +2631,30 @@ impl Runner<'_> {
             args.push("-j".into());
             args.push(j.to_string());
         }
-        if self.test_threads.is_some() || !skip.is_empty() {
+        // The runs of a ticket suite hold at most 500 names each (STP-63); the first is `args`.
+        let mut later_runs: Vec<Vec<String>> = Vec::new();
+        if let Some(names) = chosen {
+            let base = args.clone();
+            let mut runs: Vec<Vec<String>> = Vec::new();
+            for chunk in names.chunks(500) {
+                let mut run = base.clone();
+                run.push("--".into());
+                if let Some(t) = self.test_threads {
+                    run.push(format!("--test-threads={t}"));
+                }
+                run.push("--exact".into());
+                run.extend(chunk.iter().cloned());
+                runs.push(run);
+            }
+            if runs.is_empty() {
+                let mut run = base;
+                run.push("--".into());
+                run.push("--exact".into());
+                runs.push(run);
+            }
+            args = runs.remove(0);
+            later_runs = runs;
+        } else if self.test_threads.is_some() || !skip.is_empty() {
             args.push("--".into());
             if let Some(t) = self.test_threads {
                 args.push(format!("--test-threads={t}"));
@@ -2646,21 +2710,45 @@ impl Runner<'_> {
                 Err(e) => return unverified(e),
             };
             let started = std::time::Instant::now();
-            let ran = self.cargo_run("suite run", None, &args, left);
-            self.suite_times.borrow_mut().1 = Some(started.elapsed());
-            let run = match ran {
-                Ok(r) => r,
-                Err(e) => return unverified(e),
-            };
-            self.log.write_run("suite run", self.cargo, &args, &run);
-            if let Some(why) = self.found_outside() {
-                return unverified(why);
+            let mut all: Option<stapel_core::runner::RunResult> = None;
+            let mut left = left;
+            for (n, args) in std::iter::once(&args).chain(later_runs.iter()).enumerate() {
+                if n > 0 {
+                    left = match self.left() {
+                        Ok(l) => l,
+                        Err(e) => return unverified(e),
+                    };
+                }
+                let ran = self.cargo_run("suite run", None, args, left);
+                self.suite_times.borrow_mut().1 = Some(started.elapsed());
+                let run = match ran {
+                    Ok(r) => r,
+                    Err(e) => return unverified(e),
+                };
+                self.log.write_run("suite run", self.cargo, args, &run);
+                if let Some(why) = self.found_outside() {
+                    return unverified(why);
+                }
+                if run.timed_out {
+                    self.report_limit("suite run", None, &run);
+                    return unverified(self.limit_reason());
+                }
+                all = Some(match all {
+                    None => run,
+                    Some(mut sum) => {
+                        sum.exit = match (sum.exit, run.exit) {
+                            (Some(0), e) => e,
+                            (e, _) => e,
+                        };
+                        sum.stdout.push_str(&run.stdout);
+                        sum.stderr.push_str(&run.stderr);
+                        sum.output = format!("{}{}", sum.stdout, sum.stderr);
+                        sum.stdout_cut |= run.stdout_cut;
+                        sum
+                    }
+                });
             }
-            if run.timed_out {
-                self.report_limit("suite run", None, &run);
-                return unverified(self.limit_reason());
-            }
-            run
+            all.expect("one run at least")
         };
         if run.output.contains("because --locked was passed") {
             return unverified("Cargo.lock is out of date".into());

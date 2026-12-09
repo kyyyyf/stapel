@@ -178,13 +178,15 @@ fn result_line(line: &str) -> Option<(&str, &str)> {
     Some((name.strip_suffix(" - should panic").unwrap_or(name), result))
 }
 
-/// Runs the suite `name`.
-pub fn run(name: &str) -> Result<(), Fail> {
-    let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
-    let suites = read_tables(&top, name)?;
-    let kinds = crate::test_kinds::load(&top, "cargo")?;
-    let table = read_table(&suites, name, &kinds)?;
-    let (found, _) = crate::index::compiled_tests(&top, true)?;
+/// A member: the test, its level and its technique.
+type Member<'a> = (&'a FoundTest, Option<&'a str>, Option<&'a str>);
+
+/// The members of `table` among `found`, in path and line order.
+fn select<'a>(
+    found: &'a [FoundTest],
+    kinds: &'a crate::test_kinds::Kinds,
+    table: &Table,
+) -> Vec<Member<'a>> {
     let mut sorted: Vec<&FoundTest> = found.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -192,20 +194,95 @@ pub fn run(name: &str) -> Result<(), Fail> {
             .cmp(b.path.as_bytes())
             .then(a.line.cmp(&b.line))
     });
-    let members: Vec<(&FoundTest, Option<&str>, Option<&str>)> = sorted
+    sorted
         .into_iter()
         .map(|t| {
             (
                 t,
-                crate::pyramid::level_for(&kinds, t),
-                crate::pyramid::technique_for(&kinds, t),
+                crate::pyramid::level_for(kinds, t),
+                crate::pyramid::technique_for(kinds, t),
             )
         })
         .filter(|(_, level, technique)| {
             passes(&table.levels, *level, table.unkinded)
                 && passes(&table.techniques, *technique, table.unkinded)
         })
+        .collect()
+}
+
+/// The text of the list file: one line per member.
+fn list_text(members: &[Member]) -> String {
+    members
+        .iter()
+        .map(|(t, level, technique)| {
+            format!(
+                "{} {} {} {}\n",
+                level.unwrap_or("-"),
+                technique.unwrap_or("-"),
+                crate::pyramid::shown(t),
+                t.libtest
+            )
+        })
+        .collect()
+}
+
+/// The ticket suite of a check: the libtest names of the members, each once, and the list file.
+pub(crate) struct Chosen {
+    pub names: Vec<String>,
+    pub count: usize,
+    pub list: PathBuf,
+}
+
+/// Whether the project at `top` has the table `[suites.ticket]`.
+pub(crate) fn has_ticket_table(top: &Path) -> Result<bool, Fail> {
+    Ok(crate::test_kinds::project_table(top)?
+        .and_then(|mut t| t.remove("suites"))
+        .is_some_and(|s| s.as_table().is_some_and(|t| t.contains_key("ticket"))))
+}
+
+/// The members of `[suites.ticket]` in the check copy `copy`, less those whose libtest name holds an
+/// entry of `excluded`; none when the project has no such table. The list file of the check is written
+/// in the git dir of `root`.
+pub(crate) fn ticket_members(
+    copy: &Path,
+    root: &Path,
+    key: &str,
+    excluded: &[String],
+) -> Result<Option<Chosen>, Fail> {
+    if !has_ticket_table(copy)? {
+        return Ok(None);
+    }
+    let suites = read_tables(copy, "ticket")?;
+    let kinds = crate::test_kinds::load(copy, "cargo")?;
+    let table = read_table(&suites, "ticket", &kinds)?;
+    let (found, _) = crate::index::compiled_tests(copy, true)?;
+    let members: Vec<Member> = select(&found, &kinds, &table)
+        .into_iter()
+        .filter(|(t, _, _)| !excluded.iter().any(|e| t.libtest.contains(e.as_str())))
         .collect();
+    let list = list_path(root, &format!("{key}-ticket"))?;
+    write_list(&list, &list_text(&members))?;
+    let mut names: Vec<String> = Vec::new();
+    for (t, _, _) in &members {
+        if !names.contains(&t.libtest) {
+            names.push(t.libtest.clone());
+        }
+    }
+    Ok(Some(Chosen {
+        names,
+        count: members.len(),
+        list,
+    }))
+}
+
+/// Runs the suite `name`.
+pub fn run(name: &str) -> Result<(), Fail> {
+    let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
+    let suites = read_tables(&top, name)?;
+    let kinds = crate::test_kinds::load(&top, "cargo")?;
+    let table = read_table(&suites, name, &kinds)?;
+    let (found, _) = crate::index::compiled_tests(&top, true)?;
+    let members = select(&found, &kinds, &table);
 
     say!("suite {name}: {} tests", members.len());
     for level in &kinds.levels {
@@ -224,20 +301,8 @@ pub fn run(name: &str) -> Result<(), Fail> {
     if unkinded > 0 {
         say!("no-kind {unkinded}");
     }
-    let lines: String = members
-        .iter()
-        .map(|(t, level, technique)| {
-            format!(
-                "{} {} {} {}\n",
-                level.unwrap_or("-"),
-                technique.unwrap_or("-"),
-                crate::pyramid::shown(t),
-                t.libtest
-            )
-        })
-        .collect();
     let list = list_path(&top, name)?;
-    write_list(&list, &lines)?;
+    write_list(&list, &list_text(&members))?;
     say!("list: {}", list.display());
     if members.is_empty() {
         say!("result: no member");
