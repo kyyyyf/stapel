@@ -226,3 +226,58 @@ fn detects_kinds() {
         );
     }
 }
+
+#[test]
+fn kind_option() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn a() {}\n#[test]\nfn b() {}\n#[test]\nfn c() {}\n",
+    );
+    write(
+        dir,
+        ".stapel/config/test-kinds/targets.toml",
+        &shipped("config/test-kinds/targets.toml"),
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    git_in(dir, &["add", "-A"]);
+    git_in(
+        dir,
+        &["-c", "user.email=test@example.invalid", "commit", "-q", "-m", "fixture"],
+    );
+    let before = git_in(dir, &["status", "--porcelain"]);
+
+    let out = stapel(dir)
+        .args(["pyramid", "propose", "--kind", "service"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let expected = "kind: service (--kind)\n\
+         tolerance 5\n\
+         propose unit 40-80 share 100.0\n\
+         propose component 10-40 share 0.0\n\
+         propose library-api 0-30 share 0.0\n\
+         propose system 5-30 share 0.0\n\
+         propose e2e 0-10 share 0.0\n\
+         write it: stapel pyramid set --kind service --reason \"<why this target fits>\"\n";
+    assert_eq!(stdout, expected);
+    assert_eq!(git_in(dir, &["status", "--porcelain"]), before);
+}
