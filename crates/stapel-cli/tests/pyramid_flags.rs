@@ -872,3 +872,91 @@ fn suite_modes() {
     }
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-24: a level whose range starts at 0 has no level flag; a level whose range starts above 0 keeps it.
+#[test]
+fn optional_level() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    write(
+        dir,
+        ".stapel/config/test-kinds/cargo.toml",
+        &std::fs::read_to_string(shipped).unwrap(),
+    );
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.path().join("standin"));
+    let mut config = read(dir, ".stapel/stapel.toml");
+    config.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
+         [suites.release]\nlevels = [\"unit\"]\n\n\
+         [guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [1, 100]\nsystem = [5, 20]\ne2e = [0, 10]\n",
+        cargo.display()
+    ));
+    write(dir, ".stapel/stapel.toml", &config);
+
+    // Three closed tickets: `unit` grows, `system` and `e2e` get no new test.
+    let mut ledger = String::new();
+    for (i, unit) in [2, 3, 4].iter().enumerate() {
+        let key = format!("ABC-{}", i + 1);
+        ledger.push_str(&format!(
+            "{{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"catches\",\"ticket\":\"{key}\",\"note\":\"At the close: counted findings: none\"}}\n"
+        ));
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/runs.jsonl"),
+            &format!(
+                "{{\"v\":1,\"kind\":\"check\",\"pyramid\":{{\"outcome\":\"pass\",\"counts\":{{\"unit\":{unit},\"component\":0,\"library-api\":0,\"system\":1,\"e2e\":0}},\"no_level\":1,\"worse\":[]}}}}\n"
+            ),
+        );
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/ticket.md"),
+            &format!("# {key}\n\n## Decisions\n\n"),
+        );
+    }
+    write(dir, ".stapel/process-ledger.jsonl", &ledger);
+
+    let out = stapel(dir)
+        .args(["suite", "release"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(0);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let lines: Vec<&str> = stdout
+        .lines()
+        .filter(|l| l.starts_with("pyramid: flag") || l.starts_with("pyramid: review"))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "pyramid: flag: level system got no new test in 3 tickets",
+            "pyramid: review the target with the person: stapel pyramid propose"
+        ],
+        "{stdout}"
+    );
+}

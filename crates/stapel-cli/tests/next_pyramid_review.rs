@@ -52,7 +52,7 @@ fn configure(dir: &Path, target: bool) {
     );
     if target {
         let mut config = read(dir, ".stapel/stapel.toml");
-        config.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 100]\n");
+        config.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [1, 100]\n");
         write(dir, ".stapel/stapel.toml", &config);
     }
 }
