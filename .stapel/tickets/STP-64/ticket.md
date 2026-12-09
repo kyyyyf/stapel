@@ -164,7 +164,8 @@ baseline, pyramid guard, departure Decision, release and schedule suites):
   the kind of the first signal in file order whose condition holds is the **detected kind**. The
   conditions: a cargo `dependency` signal holds when a key of `[dependencies]` of a tracked `Cargo.toml`
   equals one of its names; a cargo `binary` signal when a tracked `Cargo.toml` has `[[bin]]` or a
-  `src/main.rs` beside it; a junit `dependency` signal when a key of `dependencies` of the tracked
+  `src/main.rs` beside it; a cargo `lib` signal when a tracked `Cargo.toml` has a `src/lib.rs` beside
+  it; a junit `dependency` signal when a key of `dependencies` of the tracked
   `package.json` at the top equals one of its names; a junit `bin` signal when it has the key `bin`; a
   junit `package` signal when it exists. Dev-dependencies are never read. The shipped order is `ui`,
   `service`, `program`, `library`.
@@ -278,6 +279,7 @@ also `--test init --test init_process --test next --test next_points`; steps 6 t
 | `--kind` | one of four kinds | — | absent: the detected kind | another word: exit 2 | byte for byte | `pyramid_propose::kind_option`, `pyramid_propose::refusals` |
 | `--reason` | text | one character / no bound | empty or white space: exit 2 | — | written byte for byte | `pyramid_set::refusals` |
 | `KEY` of `stapel pyramid set` | ticket key | — | absent: the ticket of the branch | no ticket: exit 2 | byte for byte | `pyramid_set::refusals` |
+| `--grant` of `stapel pyramid set` | grant token of the dialog | — | absent in an agent's shell: exit 1 | a token that does not match: exit 1 | byte for byte | `pyramid_set::set_dialog`, `pyramid_set::hook_dialog` |
 | `[pyramid] review_every` | whole number | 1 / 1000 | absent: 10 | 0, 1001, not a whole number: exit 2 | — | `pyramid_flags::review_every` |
 | target data ranges | `[low, high]` per level | 0 / 100 | a level not named: not proposed | unknown level, bad range, lows above 100, highs below 100: exit 2 | whole numbers | `pyramid_propose::refusals` |
 
@@ -344,19 +346,45 @@ criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20; 3: AC-5; 4: AC-10 to 
 
 ### Shape
 
-- `crates/stapel-cli/src/upkeep.rs` (new): the target data, the detected kind, the proposal, the target
-  form, the text rewrite of `.stapel/stapel.toml`, the closed tickets and their counts, the flags, and the
-  review point.
+- `crates/stapel-cli/src/upkeep.rs` (new): the target data, the detected kind, the proposal, the closed
+  tickets and their counts, the flags, the review point, and the command `set`.
 - `crates/stapel-cli/assets/config/test-kinds/targets.toml` (new): the target data; `init.rs` installs it.
 - `crates/stapel-cli/src/main.rs`: `stapel pyramid propose` and `stapel pyramid set`.
-- `crates/stapel-core/src/records.rs`, `dialog.rs`, `guard.rs`: the plan, the dialog and the grant of
-  `pyramid set`.
+- `crates/stapel-core/src/records.rs`, `dialog.rs`, `guard.rs`: the plan of `pyramid set`, the target
+  form, the text rewrite of `.stapel/stapel.toml`, the dialog and the grant.
 - `crates/stapel-cli/src/pyramid.rs`: `no_level` in the record; the no-target note.
-- `crates/stapel-cli/src/test_kinds.rs`: the key `review_every` of `[pyramid]`.
+- `crates/stapel-cli/src/test_kinds.rs` and `crates/stapel-core/src/config.rs`: the key `review_every` of
+  `[pyramid]`.
 - `crates/stapel-cli/src/suites.rs`: the flag lines after the release form.
 - `crates/stapel-cli/src/check.rs`: the target point at every level, before the steps.
-- `crates/stapel-cli/src/next.rs` and `crates/stapel-core/src/next.rs`: the action `review-pyramid`;
-  `crates/stapel-cli/assets/skill.md` names it.
+- `crates/stapel-cli/src/next.rs`: the action `review-pyramid`; `crates/stapel-cli/assets/skill.md` names
+  it.
+
+### As built
+
+- `upkeep.rs`: `propose` and `set`; `review_every`, `closed_tickets`, `counts_of_ticket`, `flag_lines`;
+  `next_review_every` (reads the key only with a target); `review_point` (the newest closed ticket at a
+  review point); `dialog_proposal` for the hook.
+- `records.rs`: `SetPlan`, `target_form`, `plan_set` (checks `[check]` before `[guards] dir`, since a
+  config with `[guards]` and no `[check]` does not load), `rewrite_pyramid` with `line_end_of` for the
+  layouts of AC-19.
+- `dialog.rs`: `set_facts` (action `pyramid-set`, the target form, the hash of the decision record) and
+  `prepare_set`, which replaces the command with `pyramid set --kind K --reason R --grant T`; the proposal
+  lives in the CLI crate, so `hook.rs` registers `upkeep::dialog_proposal` in
+  `stapel_core::dialog::SET_PROPOSER`, a `OnceLock` function pointer. `guard.rs` `plain_invocation` names
+  `pyramid set` as a dialog action; `pyramid`, `propose`, `--list` and `--time` stay free.
+- `fail.rs`: `AGENT_SHELL_SET`, the refusal of an agent's shell with no grant.
+- `plan_kinds.rs`: `decision_reason` gives the reason of a departure Decision; `has_decision` uses it.
+- `suites.rs`: `flag_lines` after the guard lines of `release` and `schedule`; a bad `review_every` exits 2
+  after the member and report lines are printed.
+- `check.rs`: `target_point` and `target_form_at`; the reference commit is `review::pack_base` taken in the
+  repository, not in the check copy; `record["target"]` at every level; `pyramid.rs` `read_target_in` and
+  `form_in` give the form of a table read from git.
+- `next.rs`: the no-open-ticket branch names `review-pyramid` before `new-ticket`;
+  `crates/stapel-core/src/next.rs` is unchanged.
+- The target data ships these ranges: library unit 50-90, component 0-30, library-api 10-50, system
+  0-20, e2e 0-10, tolerance 5 (and one range set per kind); the last line of `propose` is
+  `write it: stapel pyramid set --kind <kind> --reason "<why this target fits>"`.
 
 ### Decisions
 
@@ -375,6 +403,15 @@ criterion (1: AC-1 to AC-4; 2: AC-6 to AC-9, AC-19, AC-20; 3: AC-5; 4: AC-10 to 
   every case and name each failing case, as for AC-4 and AC-8.
 - 2026-12-09: Decision (agent, SR2-7): the target form lists every level of the rule file, so an
   explicit `[0, 100]` range is no change of the target.
+- 2026-12-09: Decision (agent, build): the cargo `lib` signal detects a library, since the fixture of
+  AC-1 has only `src/lib.rs` and no other cargo signal holds for it.
+- 2026-12-09: Decision (agent, build): the ranges of the target data and the text of the last line of
+  `stapel pyramid propose` are the builder's choice (As built).
+- 2026-12-09: Decision (agent, step 16): `pyramid_guard::removed_baseline` and
+  `pyramid_guard::emptied_baseline` added a target in a ticket commit, which the target point now fails;
+  their fixtures put the target in the base commit and assert `target.outcome` `same`.
+- 2026-12-09: Decision (agent, step 15): this repository tracks `.stapel/config/test-kinds/targets.toml`
+  that `stapel init` installs, as it tracks `cargo.toml`.
 
 ## Proof
 
@@ -490,7 +527,11 @@ Findings:
 | spec-review | 1 | external | 1 | 6 | 5 | 0 | defer 1, no-change 1, patch 10 |
 | spec-review | 2 | external | 2 | 5 | 4 | 0 | no-change 1, patch 10 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | pass | 0097d51 | 2026-12-09T16:37:24Z | pass 15 |
 <!-- stapel:review:end -->
 
 ## Summary
