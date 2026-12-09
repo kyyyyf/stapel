@@ -530,3 +530,109 @@ fn push_runs_guard() {
     assert_eq!(tail(&stdout), [result]);
     assert_eq!(folder(dir), before);
 }
+
+#[test]
+fn release_reports() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let suites ="\n[suites.release]\nlevels = [\"unit\"]\n\n[suites.schedule]\nlevels = [\"unit\"]\n";
+    let target = "\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 40]\n";
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // The names and bytes of the files of the guards folder.
+    let folder = |dir: &Path| -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir.join("guards"))
+            .map(|rd| {
+                rd.map(|e| {
+                    let e = e.unwrap();
+                    (
+                        e.file_name().to_string_lossy().to_string(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
+    };
+    // The lines of the report of `stapel pyramid` in `dir`.
+    let report = |dir: &Path| -> Vec<String> {
+        let out = stapel(dir).arg("pyramid").env("HOME", &home).assert().success();
+        String::from_utf8(out.get_output().stdout.clone())
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+    let result = "result: 2 passed, 0 failed, 0 ignored, 0 not run";
+    let expect = |report: &[String], guard: &[&str]| -> Vec<String> {
+        let mut all = vec![result.to_string()];
+        all.extend(report.iter().cloned());
+        all.extend(guard.iter().map(|l| l.to_string()));
+        all
+    };
+
+    // Outside the target and worse than the baseline: the report, the guard lines as warnings, exit 0.
+    std::fs::write(&toml, format!("{base}{suites}{target}")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let lines = report(dir);
+    assert!(!lines.is_empty());
+    for name in ["release", "schedule"] {
+        let before = folder(dir);
+        let stdout = suite_stdout(dir, &home, name, 0);
+        assert_eq!(
+            tail(&stdout),
+            expect(
+                &lines,
+                &[
+                    "warning: pyramid: fail",
+                    "warning: pyramid: unit distance 26.7 baseline 10.0 tolerance 5"
+                ]
+            )
+        );
+        assert_eq!(folder(dir), before);
+    }
+
+    // A pyramid no worse: `pyramid: pass` has no prefix.
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 2\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "release", 0);
+    assert_eq!(tail(&stdout), expect(&lines, &["pyramid: pass"]));
+    assert_eq!(folder(dir), before);
+
+    // No baseline file: a warning that names the path, no file is written.
+    std::fs::remove_dir_all(dir.join("guards")).unwrap();
+    let stdout = suite_stdout(dir, &home, "schedule", 0);
+    assert_eq!(
+        tail(&stdout),
+        expect(&lines, &["warning: pyramid: no baseline at guards/pyramid.toml"])
+    );
+    assert!(!dir.join("guards").exists());
+
+    // No target: only the report follows.
+    std::fs::write(&toml, format!("{base}{suites}\n[guards]\ndir = \"guards\"\n")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let lines = report(dir);
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "release", 0);
+    assert_eq!(tail(&stdout), expect(&lines, &[]));
+    assert_eq!(folder(dir), before);
+
+    // A failing member: exit 1.
+    use std::os::unix::fs::PermissionsExt;
+    let script = "#!/bin/sh\necho 'test u ... ok'\necho 'test v ... FAILED'\nexit 0\n";
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo,std::fs::Permissions::from_mode(0o755)).unwrap();
+    suite_stdout(dir, &home, "release", 1);
+}
