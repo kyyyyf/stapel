@@ -865,7 +865,18 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             say!("ticket suite list: {}", c.list.display());
         }
         ticket_suite_members = chosen.as_ref().map(|c| c.count);
-        runner.suite(&excluded, chosen.as_ref().map(|c| c.names.as_slice()))
+        if chosen.as_ref().is_some_and(|c| c.count == 0) {
+            // A ticket suite with no member starts no cargo run (STP-63 AC-10).
+            Suite {
+                outcome: "unverified".into(),
+                detail: "the ticket suite selects no test".into(),
+                counts: (0, 0, 0),
+                failing: Vec::new(),
+                failing_more: 0,
+            }
+        } else {
+            runner.suite(&excluded, chosen.as_ref().map(|c| c.names.as_slice()))
+        }
     };
     ok &= suite.outcome == "pass" || suite.outcome == "skipped";
     let (suite_build, suite_run) = *runner.suite_times.borrow();
