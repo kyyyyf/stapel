@@ -962,3 +962,103 @@ fn check_ticket_suite_faults() {
         "{text}"
     );
 }
+
+#[test]
+fn check_without_ticket_suite() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    // No `[suites.ticket]`: the table of another suite does not change the check.
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    // A run with `--workspace` is a run of the suite; any other run is the step's test.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         echo 'test u ... ok'; echo 'test v ... ok'\n\
+         echo 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured'\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn u() {}\n#[test]\nfn v() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let check = |level: &str| -> String {
+        std::fs::write(folder.join("log"), "").unwrap();
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", level])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.code(), Some(0), "{level}: {text}");
+        text
+    };
+    // The suite run is the run of every test: no `--exact`, no names, no check suite line.
+    let expect = ["test --workspace --locked -j 3 -- --test-threads=2"];
+    let assert_as_before = |level: &str, text: &str| {
+        let runs: Vec<String> = log_lines(folder)
+            .into_iter()
+            .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+            .collect();
+        assert_eq!(runs, expect, "{level}: {text}");
+        assert!(!text.contains("ticket suite"), "{level}: {text}");
+        assert!(
+            text.lines().any(|l| l.starts_with("suite: pass: 2 passed")),
+            "{level}: {text}"
+        );
+    };
+    let text = check("head");
+    assert_as_before("head without the table", &text);
+
+    // `[suites.ticket]` at the level `full`: the same.
+    std::fs::write(
+        &toml,
+        format!("{base}\n[suites.ticket]\nlevels = [\"unit\"]\n"),
+    )
+    .unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: a ticket suite"]);
+    let text = check("full");
+    assert_as_before("full with the table", &text);
+}
