@@ -705,3 +705,129 @@ fn run_faults() {
     assert_eq!(tail(&stdout), ["result: no member"]);
     assert!(log_lines(folder).is_empty());
 }
+
+#[test]
+fn check_runs_ticket_suite() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.ticket]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("test_threads = 2", "test_threads = 2\nsuite_exclude = [\"slow\"]");
+    std::fs::write(&toml, text).unwrap();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn v() {}\n#[test]\nfn slow_w() {}\n",
+    );
+    // The stand-in also prints the summary line of libtest for the names it gets. A run with no
+    // `--workspace` is a run of the step's test: it passes when the library has `fn two`.
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         S=0\n\
+         N=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ \"$S\" = 1 ]; then echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"; fi\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn u() {}\n#[test]\nfn v() {}\n#[test]\nfn slow_w() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+
+    // The suite run has `--exact` and the two unit tests that are not slow; no `--skip`.
+    let runs: Vec<String> = log_lines(folder)
+        .into_iter()
+        .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+        .collect();
+    assert_eq!(
+        runs,
+        ["test --workspace --locked -j 3 -- --test-threads=2 --exact u v"],
+        "{text}"
+    );
+
+    // The check suite lines come before `suite build:`; the `suite:` line counts the members only.
+    let lines: Vec<&str> = text.lines().collect();
+    let at = |prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix} line in: {text}"))
+    };
+    assert_eq!(lines[at("ticket suite: ")], "ticket suite: 2 tests");
+    let list_line = lines[at("ticket suite list: ")];
+    assert_eq!(at("ticket suite list: "), at("ticket suite: ") + 1);
+    assert!(at("ticket suite list: ") < at("suite build:"), "{text}");
+    assert!(
+        lines[at("suite: ")].starts_with("suite: pass: 2 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    let list = PathBuf::from(list_line.strip_prefix("ticket suite list: ").unwrap());
+    assert_eq!(list.file_name().unwrap(), "ABC-1-ticket.txt");
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "unit example src/lib.rs:3 u\nunit example src/lib.rs:5 v\n"
+    );
+
+    // The record names the selection and the number of members.
+    let records = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    let last = records
+        .lines()
+        .rfind(|l| l.contains("\"kind\":\"check\""))
+        .unwrap();
+    let record: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert_eq!(record["suite"]["selection"], "ticket", "{record}");
+    assert_eq!(record["suite"]["members"], 2, "{record}");
+}
