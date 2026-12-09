@@ -1023,12 +1023,14 @@ fn check_stapel(name: &str, args: &[String], found: &mut Found) {
             }
         }
         "tokens" | "pyramid" => {
-            let sub = if rest[at].eq_ignore_ascii_case("tokens") {
-                "import-records"
+            let subs: &[&str] = if rest[at].eq_ignore_ascii_case("tokens") {
+                &["import-records"]
             } else {
-                "accept"
+                &["accept", "set"]
             };
-            if rest.get(at + 1).is_some_and(|w| w.eq_ignore_ascii_case(sub))
+            if rest
+                .get(at + 1)
+                .is_some_and(|w| subs.iter().any(|s| w.eq_ignore_ascii_case(s)))
                 && rest[at + 2..]
                     .iter()
                     .any(|w| w.starts_with("--grant") || w.contains('$'))
