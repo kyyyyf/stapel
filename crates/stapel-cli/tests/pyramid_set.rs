@@ -612,3 +612,100 @@ fn hook_dialog() {
     }
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-23: the last line of `set` names both files; after a commit of them the target point of
+// `stapel check` is `decided`.
+#[test]
+fn set_then_check() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = fixture();
+    let dir = repo.path();
+    // The check runs the fake cargo of the shared helpers, which compiles nothing.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(scratch.path().join("real")).unwrap();
+        let real = common::fake_cargo(&scratch.path().join("real"));
+        let cargo = scratch.path().join("cargo");
+        std::fs::write(&cargo, format!("#!/bin/sh\nexec {real} \"$@\"\n")).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let toml = dir.join(".stapel/stapel.toml");
+        let text = std::fs::read_to_string(&toml).unwrap().replace(
+            "timeout_secs = 3600\n",
+            &format!("timeout_secs = 3600\ncargo = \"{}\"\n", cargo.display()),
+        );
+        std::fs::write(&toml, text).unwrap();
+        write(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
+        write(dir, ".gitignore", "/target\n");
+    }
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "the base of the ticket"]);
+    // The state of the ticket names that commit as its base.
+    let base = git_in(dir, &["rev-parse", "HEAD"]);
+    let state_path = dir.join(".stapel/tickets/ABC-1/state.json");
+    let mut state = common::state_json(dir, "ABC-1");
+    state["base"] = serde_json::Value::String(base.trim().to_string());
+    std::fs::write(&state_path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the base of the ticket"]);
+    write(
+        dir,
+        "tests/basic.rs",
+        "#[test]\nfn needs_two() {\n    // fake: needs pub fn two\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(
+        dir,
+        "src/lib.rs",
+        "pub fn two() {}\n#[test]\nfn a() {}\n#[test]\nfn b() {}\n#[test]\nfn c() {}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+
+    let out = stapel(dir)
+        .args(["pyramid", "set", "--kind", "library", "--reason", "fits a library"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let last = stdout.lines().last().unwrap();
+    assert!(
+        last.ends_with("commit .stapel/stapel.toml and .stapel/process-ledger.jsonl"),
+        "{stdout}"
+    );
+
+    git_in(
+        dir,
+        &["add", ".stapel/stapel.toml", ".stapel/process-ledger.jsonl"],
+    );
+    git_in(dir, &["commit", "-q", "-m", "ABC-1: the target"]);
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "steps"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!text.contains("changed with no decision"), "{text}");
+    let runs = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl"))
+        .unwrap_or_else(|e| panic!("no runs: {e}: {text}"));
+    let line = runs
+        .lines()
+        .rfind(|l| l.contains("\"kind\":\"check\""))
+        .unwrap_or_else(|| panic!("no check record: {text}"));
+    let record: serde_json::Value = serde_json::from_str(line).unwrap();
+    assert_eq!(record["target"]["outcome"], "decided", "{text}");
+}
