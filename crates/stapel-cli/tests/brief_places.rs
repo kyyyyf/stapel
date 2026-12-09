@@ -590,3 +590,77 @@ fn empty_word() {
         "## Places\n- place: src/t.rs\n- impact: stapel q impact src/t.rs"
     );
 }
+
+// AC-6 (CR1-3)
+#[test]
+fn next_counts_places() {
+    fn next_line(ext: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let mut places = String::new();
+        let mut plan = String::from("1. One. Names AC-1 and changes");
+        for k in 0..170 {
+            places.push_str(&format!("- place: d{k:03}/m.{ext}\n"));
+            plan.push_str(&format!(" `d{k:03}/m.{ext}`"));
+        }
+        let frame = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n\
+             <!-- stapel:places:begin -->\n- places: 170 indexed, 0 unknown, 0 new, 0 not indexed\n\
+             {places}<!-- stapel:places:end -->\n\n**Promise.** One item."
+        );
+        set_section(dir, "ABC-1", "Description", &frame);
+        set_section(dir, "ABC-1", "Plan", &plan);
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::next_counts_places` |",
+        );
+        for s in ["spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        for args in [
+            vec!["add", "-A"],
+            vec![
+                "-c",
+                "user.name=test-user",
+                "-c",
+                "user.email=test-user@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "initial",
+            ],
+        ] {
+            common::git_in(dir, &args);
+        }
+        let out = stapel(dir)
+            .arg("next")
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with("next: ") || l.starts_with("blocked: "))
+            .collect::<Vec<&str>>()
+            .join("\n")
+    }
+
+    // No adapter owns `.zz`: the brief has no command line and is under the limit.
+    assert_eq!(
+        next_line("zz"),
+        "next: build-step step 1 — stapel brief ABC-1 1"
+    );
+    // `.rs` is owned: the command line makes the brief too long, and `next` refuses the step.
+    let text = next_line("rs");
+    assert!(
+        text.contains("blocked: brief of step 1: the brief of step 1 has ")
+            && text.contains("more than 1600")
+            && text.contains("places "),
+        "{text}"
+    );
+    assert!(text.contains("next: write-section Plan"), "{text}");
+}
