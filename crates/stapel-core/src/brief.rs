@@ -767,7 +767,7 @@ fn places_part(description: &str, item: &str, extensions: &[&str]) -> Option<Str
     if places.is_empty() {
         return None;
     }
-    let words: Vec<&str> = backticked(item).collect();
+    let words: Vec<&str> = backticked(item).filter(|w| !w.is_empty()).collect();
     let file_name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
     let named: Vec<(&str, &str)> = places
         .iter()
