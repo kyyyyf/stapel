@@ -195,6 +195,37 @@ pub fn proposal(
     })
 }
 
+/// `stapel pyramid set [--kind K] --reason R`: writes the tolerance and the ranges of the proposal into
+/// `.stapel/stapel.toml`, then appends the decision that names the target. Every check runs first.
+pub fn set(kind_option: Option<&str>, reason: &str) -> Result<(), Fail> {
+    let (root, _config) = crate::repo::open().map_err(Fail::failed)?;
+    let junit = pyramid::runner_of(&root)? == "junit";
+    let runner = if junit { "junit" } else { "cargo" };
+    let kinds = test_kinds::load(&root, runner)?;
+    let found = proposal(&root, kind_option, &kinds.levels, runner)?;
+    let plan = stapel_core::records::plan_set(&root, reason, found.tolerance, &found.ranges)
+        .map_err(Fail::refused)?;
+    std::fs::write(root.join(".stapel/stapel.toml"), &plan.file)
+        .map_err(|e| Fail::refused(format!(".stapel/stapel.toml: {e}")))?;
+    stapel_core::journal::append_all(
+        &root.join(stapel_core::records::LEDGER),
+        std::slice::from_ref(&plan.record.line),
+    )
+    .map_err(|e| {
+        Fail::refused(format!(
+            "{e}; .stapel/stapel.toml is written, record it: stapel ledger add --kind decision \
+             --note \"pyramid target: {}: <reason>\" {}",
+            plan.form, plan.key
+        ))
+    })?;
+    say!(
+        "recorded: pyramid target of {} ({}); commit .stapel/stapel.toml",
+        plan.key,
+        plan.form
+    );
+    Ok(())
+}
+
 /// `stapel pyramid propose [--kind K]`: prints the proposal and the command that writes it.
 pub fn propose(kind_option: Option<&str>) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;

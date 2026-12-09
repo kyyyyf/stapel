@@ -656,6 +656,79 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
     })
 }
 
+/// What `stapel pyramid set --reason R` writes (STP-64 AC-6): the new text of `.stapel/stapel.toml` and
+/// the decision that names the target.
+#[derive(Debug)]
+pub struct SetPlan {
+    pub key: String,
+    pub reason: String,
+    /// The target form: `tolerance <t>; <level> <low>-<high>, ...`.
+    pub form: String,
+    /// The new text of `.stapel/stapel.toml`.
+    pub file: String,
+    /// The target decision to append.
+    pub record: LedgerRecord,
+}
+
+/// The target form of a tolerance and ranges in the order of the rule file.
+pub fn target_form(tolerance: i64, ranges: &[(String, i64, i64)]) -> String {
+    let levels: Vec<String> = ranges
+        .iter()
+        .map(|(level, low, high)| format!("{level} {low}-{high}"))
+        .collect();
+    format!("tolerance {tolerance}; {}", levels.join(", "))
+}
+
+/// Every check of `pyramid set`, shared by the dialog and the command: the branch ticket, the reason,
+/// `[guards] dir`, `[check]`, the form of the file, the new text and the decision line.
+pub fn plan_set(
+    root: &Path,
+    reason: &str,
+    tolerance: i64,
+    ranges: &[(String, i64, i64)],
+) -> Result<SetPlan, String> {
+    let ticket = journal_ticket(root, None)?;
+    if reason.trim().is_empty() {
+        return Err("--reason must not be empty".into());
+    }
+    let old = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let table: toml::Table = old
+        .parse()
+        .map_err(|e: toml::de::Error| format!(".stapel/stapel.toml: {}", e.message()))?;
+    let has_dir = table
+        .get("guards")
+        .and_then(|g| g.get("dir"))
+        .is_some_and(|d| d.as_str().is_some_and(|s| !s.is_empty()));
+    if !has_dir {
+        return Err("stapel.toml has no [guards] dir; a target needs it".into());
+    }
+    if !table.contains_key("check") {
+        return Err("stapel.toml has no [check]; a target needs it".into());
+    }
+    if table.contains_key("pyramid") {
+        return Err("stapel.toml has a [pyramid] table already; set does not rewrite it yet".into());
+    }
+    let mut file = old;
+    if !file.is_empty() && !file.ends_with('\n') {
+        file.push('\n');
+    }
+    file.push_str(&format!("\n[pyramid]\ntolerance = {tolerance}\n\n[pyramid.target]\n"));
+    for (level, low, high) in ranges {
+        file.push_str(&format!("{level} = [{low}, {high}]\n"));
+    }
+    let form = target_form(tolerance, ranges);
+    let note = format!("pyramid target: {form}: {reason}");
+    let record = check_ledger(root, "decision", &ticket.key, &note, None)?;
+    Ok(SetPlan {
+        key: ticket.key,
+        reason: reason.to_string(),
+        form,
+        file,
+        record,
+    })
+}
+
 /// The process ledger, relative to the repository root.
 pub const LEDGER: &str = ".stapel/process-ledger.jsonl";
 

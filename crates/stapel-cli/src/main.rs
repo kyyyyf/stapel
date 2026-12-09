@@ -376,6 +376,15 @@ enum PyramidAction {
         #[arg(long)]
         kind: Option<String>,
     },
+    /// Write the proposed pyramid target into `.stapel/stapel.toml` and record the decision.
+    Set {
+        /// `program`, `library`, `service` or `ui`; without it the kind is detected.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Why this target fits; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+    },
     /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
     Accept {
         /// The ticket key; without it, the branch ticket.
@@ -569,6 +578,10 @@ fn main() -> ExitCode {
             action: Some(PyramidAction::Propose { kind }),
             ..
         } => return fail::finish(upkeep::propose(kind.as_deref())),
+        Command::Pyramid {
+            action: Some(PyramidAction::Set { kind, reason }),
+            ..
+        } => return fail::finish(upkeep::set(kind.as_deref(), &reason)),
         Command::Pyramid { list, time, .. } => return fail::finish(pyramid::run(list, time)),
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))
