@@ -11,6 +11,28 @@ const NAMES_PER_RUN: usize = 500;
 /// The table `[suites.<name>]` of the project: the names of the levels it selects, none for no list.
 struct Table {
     levels: Option<Vec<String>>,
+    techniques: Option<Vec<String>>,
+    unkinded: bool,
+}
+
+/// Reads the list of names under `key`, none when the key is absent.
+fn names_of(table: &toml::Value, key: &str) -> Option<Vec<String>> {
+    table.get(key).and_then(|l| l.as_array()).map(|list| {
+        list.iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect()
+    })
+}
+
+/// Whether a test with the name `got` on an axis passes the list `list` of that axis.
+fn passes(list: &Option<Vec<String>>, got: Option<&str>, unkinded: bool) -> bool {
+    match list {
+        None => true,
+        Some(list) => match got {
+            Some(g) => list.iter().any(|n| n == g),
+            None => unkinded,
+        },
+    }
 }
 
 /// Reads `[suites.<name>]` of the project's `stapel.toml`.
@@ -21,12 +43,14 @@ fn read_table(top: &Path, name: &str) -> Result<Table, Fail> {
     let Some(table) = table else {
         return Err(Fail::refused(format!("suite {name}: no [suites.{name}] table")));
     };
-    let levels = table.get("levels").and_then(|l| l.as_array()).map(|list| {
-        list.iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect()
-    });
-    Ok(Table { levels })
+    Ok(Table {
+        levels: names_of(&table, "levels"),
+        techniques: names_of(&table, "techniques"),
+        unkinded: table
+            .get("unkinded")
+            .and_then(|b| b.as_bool())
+            .unwrap_or(false),
+    })
 }
 
 /// The list file of the suite `name`: in the common git dir of the working tree at `top`.
@@ -82,11 +106,9 @@ pub fn run(name: &str) -> Result<(), Fail> {
                 crate::pyramid::technique_for(&kinds, t),
             )
         })
-        .filter(|(_, level, _)| {
-            table
-                .levels
-                .as_ref()
-                .is_none_or(|list| level.is_some_and(|l| list.iter().any(|n| n == l)))
+        .filter(|(_, level, technique)| {
+            passes(&table.levels, *level, table.unkinded)
+                && passes(&table.techniques, *technique, table.unkinded)
         })
         .collect();
 
