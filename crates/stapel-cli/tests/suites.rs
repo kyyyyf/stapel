@@ -1100,6 +1100,36 @@ fn check_without_ticket_suite() {
 }
 
 #[test]
+fn bad_target() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let text = format!(
+        "{base}\n[suites.push]\nlevels = [\"unit\"]\n\n[suites.release]\nlevels = [\"unit\"]\n\n\
+         [guards]\ndir = \"guards\"\n\n[pyramid.target]\nhuge = [0, 40]\n"
+    );
+    std::fs::write(&toml, text).unwrap();
+    for name in ["push", "release"] {
+        std::fs::write(folder.join("log"), "").unwrap();
+        let out = stapel(dir)
+            .args(["suite", name])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(
+            stderr, "stapel: stapel.toml: pyramid.target.huge: unknown level\n",
+            "{name}"
+        );
+        assert!(log_lines(folder).is_empty(), "{name}");
+    }
+}
+
+#[test]
 fn check_bad_suites() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = tempfile::tempdir().unwrap();
