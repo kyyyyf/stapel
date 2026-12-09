@@ -302,6 +302,8 @@ pub(crate) fn ticket_members(
 /// Runs the suite `name`.
 pub fn run(name: &str) -> Result<(), Fail> {
     let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
+    // A bad target is refused as `stapel check` does, before any cargo run.
+    crate::pyramid::refuse_bad_target(&top)?;
     let suites = read_tables(&top, name)?;
     let kinds = crate::test_kinds::load(&top, "cargo")?;
     let table = read_table(&suites, name, &kinds)?;
