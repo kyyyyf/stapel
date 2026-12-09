@@ -196,3 +196,53 @@ fn only_new_places() {
     assert_eq!(&rest[..end], "## Places\n- new: src/c.rs");
     assert!(!text.contains("- impact:"));
 }
+
+// AC-5
+#[test]
+fn radius_unknown() {
+    fn places_part(unknown: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let frame = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n\
+             <!-- stapel:places:begin -->\n- places: 1 indexed, 0 unknown, 0 new, 0 not indexed\n\
+             - place: src/a.rs\n{unknown}\n<!-- stapel:places:end -->\n\n\
+             **Promise.** One item."
+        );
+        set_section(dir, "ABC-1", "Description", &frame);
+        set_section(
+            dir,
+            "ABC-1",
+            "Plan",
+            "1. One. Names AC-1 and changes `src/a.rs`.",
+        );
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::radius_unknown` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        let start = text.find("## Places\n").expect("part Places");
+        let rest = &text[start..];
+        let end = rest.find("\n\n").unwrap_or(rest.len());
+        rest[..end].to_string()
+    }
+
+    for line in [
+        "- radius unknown: no index",
+        "- radius unknown for 1 paths: missing grammar library",
+    ] {
+        assert_eq!(
+            places_part(line),
+            format!("## Places\n- place: src/a.rs\n{line}\n- impact: stapel q impact src/a.rs")
+        );
+    }
+}
