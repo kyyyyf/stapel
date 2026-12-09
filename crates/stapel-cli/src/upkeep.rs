@@ -244,7 +244,7 @@ pub fn set(kind_option: Option<&str>, reason: &str, grant: Option<&str>) -> Resu
         ))
     })?;
     say!(
-        "recorded: pyramid target of {} ({}); commit .stapel/stapel.toml",
+        "recorded: pyramid target of {} ({}); commit .stapel/stapel.toml and .stapel/process-ledger.jsonl",
         plan.key,
         plan.form
     );
