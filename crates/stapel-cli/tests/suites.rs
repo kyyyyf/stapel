@@ -446,3 +446,87 @@ fn table_refusals() {
     // No refusal ran cargo.
     assert!(log_lines(folder).is_empty());
 }
+
+#[test]
+fn push_runs_guard() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, _cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let suite = "\n[suites.push]\nlevels = [\"unit\"]\n";
+    let target = "\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 40]\n";
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // The names and bytes of the files of the guards folder.
+    let folder = |dir: &Path| -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir.join("guards"))
+            .map(|rd| {
+                rd.map(|e| {
+                    let e = e.unwrap();
+                    (
+                        e.file_name().to_string_lossy().to_string(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
+    };
+    let result = "result: 2 passed, 0 failed, 0 ignored, 0 not run";
+
+    // A baseline that the tree makes worse: the guard lines, exit 1, the folder as before.
+    std::fs::write(&toml, format!("{base}{suite}{target}")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        [
+            result,
+            "pyramid: fail",
+            "pyramid: unit distance 26.7 baseline 10.0 tolerance 5"
+        ]
+    );
+    assert_eq!(folder(dir), before);
+
+    // A pyramid no worse: `pyramid: pass`, exit 0, the folder as before.
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 2\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(tail(&stdout), [result, "pyramid: pass"]);
+    assert_eq!(folder(dir), before);
+
+    // A pyramid better than the baseline: the baseline is not tightened.
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 9\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(tail(&stdout), [result, "pyramid: pass"]);
+    assert_eq!(folder(dir), before);
+
+    // No baseline file: its path is named, exit 0, no file is written.
+    std::fs::remove_dir_all(dir.join("guards")).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(
+        tail(&stdout),
+        [result, "pyramid: no baseline at guards/pyramid.toml"]
+    );
+    assert!(!dir.join("guards").exists());
+
+    // No target: no guard line.
+    std::fs::write(&toml, format!("{base}{suite}\n[guards]\ndir = \"guards\"\n")).unwrap();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    let before = folder(dir);
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert_eq!(tail(&stdout), [result]);
+    assert_eq!(folder(dir), before);
+}
