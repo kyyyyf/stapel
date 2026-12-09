@@ -144,6 +144,10 @@ fn writes_workflows() {
         .replace("{COMMIT}", SHA)
         .replace("{CRON}", "0 3 * * 1");
         assert_eq!(body, golden, "{rel}");
+        // AC-18: the grammar library is built before the suite runs.
+        let build = body.find("run: stapel grammar build").expect("a grammar build step");
+        let suite = body.find(&format!("stapel suite {name}")).expect("a suite step");
+        assert!(build < suite, "{rel}: grammar build after the suite");
     }
 }
 
