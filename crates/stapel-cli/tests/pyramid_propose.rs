@@ -382,3 +382,62 @@ fn refusals() {
     assert!(stderr.contains("--kind"), "case junit without package.json: {stderr}");
     assert!(out.stdout.is_empty(), "case junit without package.json: stdout not empty");
 }
+
+#[test]
+fn no_target_note() {
+    const NOTE: &str = "note: no pyramid target; see stapel pyramid propose";
+    const TARGET: &str = "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+                          [pyramid.target]\nunit = [0, 100]\n";
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let init_stderr = |dir: &Path| {
+        let out = stapel(dir)
+            .args(["init", "--prefix", "ABC"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let pyramid_stderr = |dir: &Path| {
+        let out = stapel(dir)
+            .arg("pyramid")
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+
+    // Init in a project with no target, then again with one.
+    let repo = common::git_repo();
+    let dir = repo.path();
+    assert!(init_stderr(dir).contains(NOTE), "init without a target");
+    let toml = dir.join(".stapel/stapel.toml");
+    let original = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, format!("{original}{TARGET}")).unwrap();
+    assert!(!init_stderr(dir).contains(NOTE), "init with a target");
+    std::fs::write(&toml, &original).unwrap();
+
+    // The report of `stapel pyramid`.
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn a() {}\n");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    assert!(pyramid_stderr(dir).contains(NOTE), "pyramid without a target");
+    std::fs::write(&toml, format!("{original}{TARGET}")).unwrap();
+    assert!(!pyramid_stderr(dir).contains(NOTE), "pyramid with a target");
+}

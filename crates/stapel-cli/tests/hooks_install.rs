@@ -172,8 +172,9 @@ fn no_warning_when_stapel_on_path() {
         .env("PATH", path)
         .assert()
         .success()
-        // STP-33 AC-7: the missing build commit is the only line on stderr.
-        .stderr("warning: this stapel has no build commit, so .github/workflows/stapel-check.yml was not written; reinstall stapel from a clean checkout as docs/install.md says\n");
+        // STP-33 AC-7: the missing build commit is the only warning on stderr; STP-64 AC-5 adds the
+        // note of a project with no pyramid target.
+        .stderr("warning: this stapel has no build commit, so .github/workflows/stapel-check.yml was not written; reinstall stapel from a clean checkout as docs/install.md says\nnote: no pyramid target; see stapel pyramid propose\n");
 }
 
 fn installed_command(dir: &Path) -> String {

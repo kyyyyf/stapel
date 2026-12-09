@@ -770,7 +770,12 @@ fn unreadable_report() {
             line.ends_with("; the report adds no tests"),
             "{label}: {line}"
         );
-        assert_eq!(stderr.lines().count(), 1, "{label}: {stderr}");
+        // STP-64 AC-5: the fixture has no target, so the note of the proposal comes with the warning.
+        assert!(
+            stderr.contains("note: no pyramid target; see stapel pyramid propose\n"),
+            "{label}: {stderr}"
+        );
+        assert_eq!(stderr.lines().count(), 2, "{label}: {stderr}");
     }
 
     let (stdout, stderr) = run(None);
