@@ -345,7 +345,8 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let lock = crate::cargo::take(&format!("stapel suite {name}")).map_err(Fail::refused)?;
     // The time limit counts from here, so the wait for the slot is outside it.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
-    let mut results: std::collections::BTreeMap<String, String> = Default::default();
+    // Each result line of a member name, in the order of the lines.
+    let mut results: Vec<(String, String)> = Vec::new();
     for chunk in names.chunks(NAMES_PER_RUN) {
         let mut cmd = std::process::Command::new(&cargo);
         cmd.args(["test", "--workspace", "--locked"]).current_dir(&top);
@@ -387,7 +388,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
         for line in stdout.lines() {
             if let Some((test, result)) = result_line(line) {
                 ran = true;
-                results.insert(test.to_string(), result.to_string());
+                results.push((test.to_string(), result.to_string()));
             }
         }
         if !status.success() {
@@ -410,30 +411,39 @@ pub fn run(name: &str) -> Result<(), Fail> {
             }
         }
     }
-    let count = |pick: &dyn Fn(Option<&String>) -> bool| {
-        names.iter().filter(|n| pick(results.get(**n))).count()
+    // Each result line of a member name counts once; a name with a failed line is failing.
+    let lines_of = |pick: &dyn Fn(&str) -> bool| {
+        results
+            .iter()
+            .filter(|(n, r)| names.contains(&n.as_str()) && pick(r))
+            .count()
     };
-    let passed = count(&|r| r.is_some_and(|r| r == "ok"));
-    let failed = count(&|r| r.is_some_and(|r| r.starts_with("FAILED")));
-    let ignored = count(&|r| r.is_some_and(|r| r.starts_with("ignored")));
-    let not_run = count(&|r| r.is_none());
-    say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
-    let named = |pick: &dyn Fn(Option<&String>) -> bool| {
+    let passed = lines_of(&|r| r == "ok");
+    let failed = lines_of(&|r| r.starts_with("FAILED"));
+    let ignored = lines_of(&|r| r.starts_with("ignored"));
+    let named = |pick: &dyn Fn(&[&str]) -> bool| {
         names
             .iter()
-            .filter(|n| pick(results.get(**n)))
+            .filter(|n| {
+                let own: Vec<&str> = results
+                    .iter()
+                    .filter(|(t, _)| t == **n)
+                    .map(|(_, r)| r.as_str())
+                    .collect();
+                pick(&own)
+            })
             .copied()
             .collect::<Vec<&str>>()
-            .join(", ")
     };
+    let failing = named(&|own| own.iter().any(|r| r.starts_with("FAILED")));
+    let missing = named(&|own| own.is_empty());
+    let not_run = missing.len();
+    say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
     if failed > 0 {
-        say!(
-            "failing: {}",
-            named(&|r| r.is_some_and(|r| r.starts_with("FAILED")))
-        );
+        say!("failing: {}", failing.join(", "));
     }
     if not_run > 0 {
-        say!("not run: {}", named(&|r| r.is_none()));
+        say!("not run: {}", missing.join(", "));
     }
     if name == "release" || name == "schedule" {
         crate::pyramid::run(false, false)?;
