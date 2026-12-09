@@ -312,6 +312,7 @@ pub fn review_point(top: &Path) -> Option<String> {
     let text = std::fs::read_to_string(top.join(stapel_core::records::LEDGER)).unwrap_or_default();
     let mut seen: Vec<String> = Vec::new();
     let mut since = 0usize;
+    let mut at_decision: Option<Vec<String>> = None;
     for line in text.lines() {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
@@ -329,6 +330,7 @@ pub fn review_point(top: &Path) -> Option<String> {
                 let note = value["note"].as_str().unwrap_or_default();
                 if note.starts_with("pyramid reviewed: ") || note.starts_with("pyramid target: ") {
                     since = 0;
+                    at_decision = Some(seen.clone());
                 }
             }
             _ => {}
@@ -344,10 +346,27 @@ pub fn review_point(top: &Path) -> Option<String> {
     let runner = pyramid::runner_of(top).ok()?;
     let kinds = test_kinds::load(top, &runner).ok()?;
     let flags = flag_lines(top, &kinds).ok()?;
+    // A flag that held at the newest review decision makes no review point (AC-26).
+    let held: Vec<String> = match &at_decision {
+        Some(closed) => flag_lines_at(top, &kinds, closed)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|l| flag_identity(l))
+            .collect(),
+        None => Vec::new(),
+    };
     flags
         .iter()
-        .any(|l| l.starts_with("pyramid: flag: "))
+        .filter_map(|l| flag_identity(l))
+        .any(|id| !held.contains(&id))
         .then_some(newest)
+}
+
+/// What a flag line is about, without its numbers: `no-level share`, `level L` or `departures from L`.
+fn flag_identity(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("pyramid: flag: ")?;
+    let words = if rest.starts_with("departures from") { 3 } else { 2 };
+    Some(rest.split_whitespace().take(words).collect::<Vec<_>>().join(" "))
 }
 
 /// The counts of a closed ticket: the per-level counts in the order of `levels` and the count of tests
@@ -384,6 +403,11 @@ fn starts_at_zero(project: &toml::Table, level: &str) -> bool {
 
 /// The flag lines of the release and schedule suites (STP-64): only when the project has a target.
 pub fn flag_lines(top: &Path, kinds: &test_kinds::Kinds) -> Result<Vec<String>, Fail> {
+    flag_lines_at(top, kinds, &closed_tickets(top))
+}
+
+/// The flag lines as they stood when exactly the tickets `closed` were closed.
+fn flag_lines_at(top: &Path, kinds: &test_kinds::Kinds, closed: &[String]) -> Result<Vec<String>, Fail> {
     if pyramid::read_target(top, kinds)?.is_none() {
         return Ok(Vec::new());
     }
@@ -395,7 +419,6 @@ pub fn flag_lines(top: &Path, kinds: &test_kinds::Kinds) -> Result<Vec<String>, 
         .and_then(|t| t.as_table())
         .map(|t| t.keys().cloned().collect())
         .unwrap_or_default();
-    let closed = closed_tickets(top);
     let window = &closed[closed.len().saturating_sub(every)..];
     let counted: Vec<(&String, (Vec<i128>, i128))> = window
         .iter()
