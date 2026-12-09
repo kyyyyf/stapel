@@ -98,3 +98,61 @@ fn shared_file_name() {
         "## Places\n- place: b.rs\n- place: src/b.rs\n- impact: stapel q impact b.rs src/b.rs"
     );
 }
+
+// AC-3
+#[test]
+fn no_place_named() {
+    fn places_part(n: usize) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let lines: String = (1..=n).map(|i| format!("- place: src/f{i}.rs\n")).collect();
+        let frame = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n\
+             <!-- stapel:places:begin -->\n- places: {n} indexed, 0 unknown, 0 new, 0 not indexed\n{lines}<!-- stapel:places:end -->\n\n\
+             **Promise.** One item."
+        );
+        set_section(dir, "ABC-1", "Description", &frame);
+        set_section(
+            dir,
+            "ABC-1",
+            "Plan",
+            "1. One. Names AC-1 and the test `brief_places::no_place_named`.",
+        );
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::no_place_named` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        let start = text.find("## Places\n").expect("part Places");
+        let rest = &text[start..];
+        let end = rest.find("\n\n").unwrap_or(rest.len());
+        rest[..end].to_string()
+    }
+
+    let head = "## Places\n- the step names no place; the first places of the block:\n";
+    let first = |k: usize| -> String {
+        (1..=k)
+            .map(|i| format!("- place: src/f{i}.rs\n"))
+            .collect()
+    };
+    let impact = |k: usize| -> String {
+        let paths: Vec<String> = (1..=k).map(|i| format!("src/f{i}.rs")).collect();
+        format!("- impact: stapel q impact {}", paths.join(" "))
+    };
+
+    assert_eq!(
+        places_part(12),
+        format!("{head}{}- left out: 2 of 12 places\n{}", first(10), impact(10))
+    );
+    assert_eq!(places_part(3), format!("{head}{}{}", first(3), impact(3)));
+    assert_eq!(places_part(10), format!("{head}{}{}", first(10), impact(10)));
+}
