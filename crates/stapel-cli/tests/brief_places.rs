@@ -547,3 +547,46 @@ fn command_indexed_only() {
     assert_eq!(part(&["Makefile"]), "## Places\n- place: Makefile");
     assert_eq!(part(&["src/D.RS"]), "## Places\n- place: src/D.RS");
 }
+
+// AC-1, AC-5 (CR1-1)
+#[test]
+fn empty_word() {
+    let repo = repo_with_ticket();
+    let dir: &Path = repo.path();
+    let frame = "### Frame\n\n**Problem.** The thing.\n\n\
+        <!-- stapel:places:begin -->\n\
+        - places: 3 indexed, 0 unknown, 0 new, 0 not indexed\n\
+        - place: src/\n\
+        - place: \n\
+        - place: src/t.rs\n\
+        <!-- stapel:places:end -->\n\n\
+        **Promise.** One item.";
+    set_section(dir, "ABC-1", "Description", frame);
+    set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "1. One. Names AC-1 and changes `` and `src/t.rs`.",
+    );
+    set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::empty_word` |",
+    );
+    let out = stapel(dir)
+        .args(["brief", "ABC-1", "1"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let text = String::from_utf8(out).unwrap();
+    let start = text.find("## Places\n").expect("part Places");
+    let rest = &text[start..];
+    let end = rest.find("\n\n").unwrap_or(rest.len());
+    assert_eq!(
+        &rest[..end],
+        "## Places\n- place: src/t.rs\n- impact: stapel q impact src/t.rs"
+    );
+}
