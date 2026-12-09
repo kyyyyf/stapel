@@ -1372,3 +1372,110 @@ fn check_ticket_suite_not_run() {
         "{text}"
     );
 }
+
+#[test]
+fn many_members() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.push]\nlevels = [\"unit\"]\n\n[suites.ticket]\nlevels = [\"unit\"]\n",
+    );
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // 501 unit tests, `m000` to `m500`.
+    let names: Vec<String> = (0..=500).map(|n| format!("m{n:03}")).collect();
+    let lib: String = names
+        .iter()
+        .map(|n| format!("#[test]\nfn {n}() {{}}\n"))
+        .collect();
+    write(dir, "src/lib.rs", &lib);
+    let first = names[..500].join(" ");
+    let expected = [
+        format!("test --workspace --locked -j 3 -- --test-threads=2 --exact {first}"),
+        "test --workspace --locked -j 3 -- --test-threads=2 --exact m500".to_string(),
+    ];
+
+    // `stapel suite push`: two runs of 500 and 1 names, 501 results.
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    assert!(stdout.starts_with("suite push: 501 tests\n"), "{stdout}");
+    assert!(
+        stdout.contains("result: 501 passed, 0 failed, 0 ignored, 0 not run\n"),
+        "{stdout}"
+    );
+    assert_eq!(log_lines(folder), expected);
+    assert_eq!(
+        std::fs::read_to_string(list_path(&stdout)).unwrap().lines().count(),
+        501
+    );
+
+    // The check at `head`: the same two runs of the suite, then the step's test.
+    std::fs::remove_file(folder.join("log")).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         case \"$*\" in\n\
+         \x20 *--workspace*) ;;\n\
+         \x20 *) echo '     Running tests/step.rs (target/debug/deps/step-0000000000000000)' >&2\n\
+         \x20    echo 'running 1 test'\n\
+         \x20    if grep -q 'fn two' src/lib.rs; then\n\
+         \x20      echo 'test needs_two ... ok'; echo; echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 0\n\
+         \x20    fi\n\
+         \x20    echo 'test needs_two ... FAILED'; echo; echo 'failures:'; echo '    needs_two'; echo\n\
+         \x20    echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s'; exit 101 ;;\n\
+         esac\n\
+         S=0\n\
+         N=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         if [ \"$S\" = 1 ]; then echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"; fi\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/lib.rs", &format!("pub fn two() {{}}\n{lib}"));
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let runs: Vec<String> = log_lines(folder)
+        .into_iter()
+        .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+        .collect();
+    assert_eq!(runs, expected, "{text}");
+    assert!(text.contains("ticket suite: 501 tests"), "{text}");
+    assert!(
+        text.contains("suite: pass: 501 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+}
