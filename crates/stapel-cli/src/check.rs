@@ -860,10 +860,11 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
     } else {
         // With `[suites.ticket]`, a check at `head` runs only its members (STP-63 AC-9).
         let mut chosen = None;
+        let mut unreadable: Option<String> = None;
         if level_now == "head" {
             match runner.ticket_members(&ticket.key, &excluded) {
                 Ok(c) => chosen = c,
-                Err(e) => return refuse(e),
+                Err(e) => unreadable = Some(e),
             }
         }
         if let Some(c) = &chosen {
@@ -871,7 +872,16 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             say!("ticket suite list: {}", c.list.display());
         }
         ticket_suite_members = chosen.as_ref().map(|c| c.count);
-        if chosen.as_ref().is_some_and(|c| c.count == 0) {
+        if let Some(cause) = unreadable {
+            // No suite run starts when the ticket suite cannot be read (STP-63 AC-21).
+            Suite {
+                outcome: "unverified".into(),
+                detail: format!("the ticket suite cannot be read: {cause}"),
+                counts: (0, 0, 0),
+                failing: Vec::new(),
+                failing_more: 0,
+            }
+        } else if chosen.as_ref().is_some_and(|c| c.count == 0) {
             // A ticket suite with no member starts no cargo run (STP-63 AC-10).
             Suite {
                 outcome: "unverified".into(),
@@ -2601,7 +2611,8 @@ impl Runner<'_> {
     /// The whole suite at HEAD.
     /// The whole suite at HEAD: outcome, detail and the summed counts.
     /// The members of `[suites.ticket]` in the check copy at HEAD, none when the project has no such
-    /// table or the suite run reports its own fault (outside input, copy that does not reset).
+    /// table or the suite run reports its own fault (outside input); an error is the cause that the
+    /// ticket suite cannot be read (a table bad at the commit, a copy that does not check out).
     fn ticket_members(
         &self,
         key: &str,
@@ -2614,9 +2625,7 @@ impl Runner<'_> {
         if !crate::suites::has_ticket_table(self.root).map_err(|e| e.message)? {
             return Ok(None);
         }
-        if self.wt.checkout(self.head).is_err() {
-            return Ok(None);
-        }
+        self.wt.checkout(self.head)?;
         crate::suites::ticket_members(&self.wt.path, self.root, key, excluded)
             .map_err(|e| e.message)
     }
