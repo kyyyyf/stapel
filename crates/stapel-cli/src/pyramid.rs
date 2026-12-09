@@ -314,7 +314,7 @@ fn template_matches(name: &str, text: &str) -> bool {
 }
 
 /// The `<path>:<line>` of `test` as the term Report-only test says: `-` for no file and for no line.
-fn shown(test: &FoundTest) -> String {
+pub(crate) fn shown(test: &FoundTest) -> String {
     let path = if test.path.is_empty() { "-" } else { &test.path };
     if test.line == 0 {
         format!("{path}:-")
@@ -396,7 +396,7 @@ pub(crate) fn level_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -
 
 /// The technique of `test`: the one its mark names when `kinds` knows every name of the mark, else the
 /// first technique rule that holds.
-fn technique_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
+pub(crate) fn technique_for<'a>(kinds: &'a test_kinds::Kinds, test: &'a FoundTest) -> Option<&'a str> {
     known_mark(kinds, test)
         .and_then(|(_, technique)| technique)
         .or_else(|| level_of(&kinds.technique_rules, test))
@@ -429,7 +429,7 @@ fn validate_config(top: &std::path::Path) -> Result<(), Fail> {
 }
 
 /// The `[check]` section of the project's `stapel.toml`; the default one when the project has none.
-fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
+pub(crate) fn check_settings(top: &std::path::Path) -> Result<stapel_core::config::Check, Fail> {
     let Some(root) = stapel_core::guard::stapel_root(top) else {
         return Ok(default_check());
     };
