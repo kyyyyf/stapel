@@ -146,3 +146,70 @@ fn writes_workflows() {
         assert_eq!(body, golden, "{rel}");
     }
 }
+
+// STP-63 AC-15: no suite workflow for a project with only `[suites.ticket]`, the junit runner, a key
+// without a prefix or a bad table (which also warns); a folder at a suite workflow path exits 2 and
+// writes nothing.
+#[test]
+fn no_workflows() {
+    let push = ".github/workflows/stapel-push.yml";
+    let check = ".github/workflows/stapel-check.yml";
+    // A set-up project whose `stapel.toml` got `extra`, then `edit` of the text.
+    let project = |extra: &str, edit: &dyn Fn(String) -> String| {
+        let repo = common::git_repo();
+        let dir = repo.path();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        run_init(dir);
+        let toml_path = dir.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&toml_path).unwrap();
+        text.push_str(extra);
+        std::fs::write(&toml_path, edit(text)).unwrap();
+        repo
+    };
+    let same = |t: String| t;
+    let suites_warning = |output: &str| output.lines().any(|l| l.starts_with("warning:") && l.contains("suite"));
+
+    let repo = project("\n[suites.ticket]\nlevels = [\"unit\"]\n", &same);
+    let output = run_init(repo.path());
+    assert!(!repo.path().join(push).exists(), "{output}");
+    assert!(!suites_warning(&output), "{output}");
+
+    let both = "\n[suites.ticket]\nlevels = [\"unit\"]\n\n[suites.push]\nlevels = [\"unit\"]\n";
+    let repo = project(both, &|t| {
+        t.replace(
+            "runner = \"cargo\"",
+            "runner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"",
+        )
+    });
+    let output = run_init(repo.path());
+    assert!(!repo.path().join(push).exists(), "{output}");
+    assert!(!suites_warning(&output), "{output}");
+
+    let repo = project(both, &|t| t.replace("ABC-{n}", "T{n}"));
+    let output = run_init(repo.path());
+    assert!(!repo.path().join(push).exists(), "{output}");
+    assert!(!suites_warning(&output), "{output}");
+
+    let repo = project("\n[suites.push]\nlevels = [\"huge\"]\n", &same);
+    let output = run_init(repo.path());
+    assert!(!repo.path().join(push).exists(), "{output}");
+    assert!(
+        output.lines().any(|l| l.starts_with("warning:") && l.contains("huge")),
+        "{output}"
+    );
+
+    let repo = project("\n[suites.push]\nlevels = [\"unit\"]\n", &same);
+    let dir = repo.path();
+    std::fs::remove_file(dir.join(check)).unwrap();
+    std::fs::create_dir_all(dir.join(push)).unwrap();
+    let mut cmd = common::stapel(dir);
+    cmd.env("STAPEL_TEST_BUILD_COMMIT", SHA);
+    let out = cmd.args(["init"]).assert().code(2).get_output().clone();
+    assert!(!dir.join(check).exists());
+    assert!(dir.join(push).is_dir());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("stapel-push.yml"));
+}
