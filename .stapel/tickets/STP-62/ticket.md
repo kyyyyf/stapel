@@ -43,21 +43,24 @@ STP-21 (the brief and its parts, the size limit); STP-55 (the radius text).
 **Size.** About 120 source and 400 test lines; 10 Plan steps. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
-- places: 2 indexed, 0 unknown, 2 new, 4 not indexed
+- places: 5 indexed, 0 unknown, 0 new, 5 not indexed
 - place: crates/stapel-core/src/brief.rs
 - place: crates/stapel-cli/src/brief.rs
-- new: crates/stapel-cli/tests/brief_places.rs
-- new: crates/stapel-cli/tests/golden/brief_places.txt
+- place: crates/stapel-cli/src/next.rs
+- place: crates/stapel-cli/tests/brief_places.rs
+- place: crates/stapel-cli/tests/places.rs
+- place: crates/stapel-cli/tests/golden/brief_places.txt
 - place: crates/stapel-cli/assets/skill.md
 - place: crates/stapel-cli/assets/agents/builder.md
 - place: .claude/skills/stapel/SKILL.md
 - place: .claude/agents/stapel-builder.md
-- radius: 47 dependent, 0 unit, 2 test, 78 system
+- radius: 46 dependent, 0 unit, 2 test, 79 system
 
 ```
 system crates/stapel-cli/tests/answer.rs
 system crates/stapel-cli/tests/attention.rs
 system crates/stapel-cli/tests/brief.rs
+system crates/stapel-cli/tests/brief_places.rs
 system crates/stapel-cli/tests/cargo_lock.rs
 system crates/stapel-cli/tests/check.rs
 system crates/stapel-cli/tests/check_cache.rs
@@ -94,7 +97,6 @@ system crates/stapel-cli/tests/init.rs
 system crates/stapel-cli/tests/init_elaborate.rs
 system crates/stapel-cli/tests/init_local.rs
 system crates/stapel-cli/tests/init_process.rs
-system crates/stapel-cli/tests/init_workflow.rs
 ```
 - left out: 87 of 127 lines
 <!-- stapel:places:end -->
@@ -203,6 +205,9 @@ test -j 4 -p stapel-cli --test brief_places --test brief -- --test-threads=4`; b
 | Indexed only | `notes/a.md`, `src/b.rs`, `web/c.tsx`; only `notes/a.md`; `Makefile`; `src/D.RS` | `brief_places::command_indexed_only` |
 | Size | a block of 400 places that share one file name, named by the step | `brief_places::size_counts_places` |
 | Skill and builder | the installed files | `brief_places::skill_and_builder_lines` |
+| STP-60 brief tests (fix XR1-1) | the Frame part of a brief with a block, a fenced pair and a block | `places::brief_leaves_block_out`, `places::fenced_markers` |
+| Empty word (fix CR1-1) | a step with an empty backtick pair; a place `src/` and a place `- place: ` with an empty path | `brief_places::empty_word` |
+| Next size (fix CR1-3) | a build step whose brief is under the limit without its Places part and over it with the part | `brief_places::next_counts_places` |
 
 ### Inputs
 
@@ -338,6 +343,18 @@ code and each of these steps is one coverage commit.
     `crates/stapel-cli/tests/brief_places.rs`; the GREEN passes the extensions of
     `stapel_index::adapters()` from `crates/stapel-cli/src/brief.rs` to `assemble` in
     `crates/stapel-core/src/brief.rs`, which keeps only the indexed places in the command line.
+11. Fix XR1-1 (tests `places::brief_leaves_block_out`, `places::fenced_markers`): one commit of tests
+    only in `crates/stapel-cli/tests/places.rs` that compares the Frame part of the brief, not the whole
+    brief, since STP-60 AC-10 and AC-18 promise only the Frame; with a `history:` line, because the
+    tests of a closed ticket change.
+12. Fix CR1-1 (test `brief_places::empty_word`): the RED adds the test to
+    `crates/stapel-cli/tests/brief_places.rs`; the GREEN in `crates/stapel-core/src/brief.rs` lets no
+    empty backticked word name a place.
+13. Fix CR1-3 (test `brief_places::next_counts_places`): the test in
+    `crates/stapel-cli/tests/brief_places.rs` checks that `stapel next` refuses the build step whose
+    Places part makes the brief too long, as `crates/stapel-cli/src/next.rs` passes the extensions; one
+    coverage commit when it passes before any code, else a RED and a GREEN in
+    `crates/stapel-cli/src/next.rs`.
 
 ## Review
 
@@ -351,8 +368,14 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 4 | 6 | 0 | patch 10 |
+| code-review | 1 | external, reviewer | 1 | 1 | 11 | 0 | defer 1, no-change 4, patch 8 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | pass | d40f583 | 2026-12-09T06:20:30Z | pass 2 |
+| head | fail | d40f583 | 2026-12-09T06:31:43Z | cached 2 |
 <!-- stapel:review:end -->
 
 ## Summary
