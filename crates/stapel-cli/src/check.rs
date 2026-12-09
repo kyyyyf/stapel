@@ -982,7 +982,11 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         }
     }
     // The target point (STP-64): a changed target needs a decision, at every level.
-    let target_outcome = target_point(&root, &ticket.key, &at, bounds.base);
+    // The reference commit is the merge base with the base branch, else the ticket base (AC-18).
+    let reference = bounds
+        .base
+        .map(|base| crate::review::pack_base(&root, base, bounds.base_branch, &at));
+    let target_outcome = target_point(&root, &ticket.key, &at, reference.as_deref());
     ok &= target_outcome != "undecided";
     say!("result: {}", if ok { "pass" } else { "fail" });
     let mut record = serde_json::json!({
@@ -1118,7 +1122,7 @@ fn target_form_at(root: &Path, rev: &str, kinds: &crate::test_kinds::Kinds) -> S
 }
 
 /// The target point of the check (STP-64 AC-16): compares the target form at `at` with the one at the
-/// reference commit (the ticket base for now) and prints the line to record when it changed. Returns the
+/// reference commit (the merge base with the base branch, else the ticket base) and prints the line to record when it changed. Returns the
 /// outcome of the record: `no-base`, `same` or `undecided`.
 fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'static str {
     let Some(reference) = reference else {
