@@ -1,0 +1,210 @@
+//! STP-63: `stapel suite NAME`. The `[check] cargo` program of each fixture is a stand-in script that
+//! logs its arguments; no test runs a nested cargo build (STP-4).
+
+mod common;
+
+use common::{git_config, git_in, stapel, stapel_repo};
+use std::path::{Path, PathBuf};
+
+const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+
+/// The shipped rule file, read at run time so that the asset is no build input of this test.
+fn shipped_rules() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
+/// of the manifest it runs in into the target folder of the build (the grammar library); returns the
+/// `PATH` that has it first.
+fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    let deps: PathBuf = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    std::fs::create_dir_all(bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
+         exit 0\n",
+        deps = deps.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The `[check] cargo` stand-in in `folder`: it appends its arguments to `folder/log`; in a run, each
+/// name after `--exact` gets a line `test <name> ... ok`. Returns its path.
+fn standin(folder: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(folder).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         echo \"$*\" >> '{d}/log'\n\
+         S=0\n\
+         for a in \"$@\"; do\n\
+         \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; fi\n\
+         \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+         done\n\
+         exit 0\n",
+        d = folder.display()
+    );
+    let path = folder.join("cargo");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// The lines the stand-in logged, none when it never ran.
+fn log_lines(folder: &Path) -> Vec<String> {
+    std::fs::read_to_string(folder.join("log"))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// A repository with `stapel init`, the shipped rule file, the grammar library built, two unit tests
+/// `u` and `v`, one system test `sys`, and a `[check]` table that names the stand-in; `extra` is added
+/// to the file `.stapel/stapel.toml` after it. Returns the repository, `HOME` and the stand-in.
+fn fixture(scratch: &Path, extra: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    let home = scratch.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.join("bin"));
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    write(dir, RULE_FILE, &shipped_rules());
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.join("standin"));
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n{extra}\n",
+        cargo.display()
+    ));
+    std::fs::write(&toml, text).unwrap();
+    (repo, home, cargo)
+}
+
+fn golden(name: &str) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+/// The standard output of `stapel suite NAME` run in `dir` that exits `code`.
+fn suite_stdout(dir: &Path, home: &Path, name: &str, code: i32) -> String {
+    let out = stapel(dir)
+        .args(["suite", name])
+        .env("HOME", home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(code);
+    String::from_utf8(out.get_output().stdout.clone()).unwrap()
+}
+
+/// The path of the line `list: <path>` of `stdout`.
+fn list_path(stdout: &str) -> PathBuf {
+    let path = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("list: "))
+        .unwrap_or_else(|| panic!("no list line in: {stdout}"));
+    PathBuf::from(path)
+}
+
+#[test]
+fn runs_members() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+
+    // The output equals the golden file; the list file is in the git dir of the repository.
+    let stdout = suite_stdout(dir, &home, "push", 0);
+    let list = list_path(&stdout);
+    assert_eq!(
+        stdout,
+        golden("suite_push.txt").replace("{LIST}", &list.display().to_string())
+    );
+    let expected = dir.join(".git/stapel/suite-lists/push.txt");
+    assert_eq!(
+        list.canonicalize().unwrap(),
+        expected.canonicalize().unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "unit example src/lib.rs:2 u\nunit example src/lib.rs:4 v\n"
+    );
+
+    // One run of the stand-in, with `--exact` and the two unit tests, none of the system test.
+    assert_eq!(
+        log_lines(folder),
+        ["test --workspace --locked -j 3 -- --test-threads=2 --exact u v"]
+    );
+
+    // A linked worktree: the list file is in the common git dir.
+    git_config(dir, "user.email", "test@example.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "fixture"]);
+    let linked = scratch.path().join("linked");
+    git_in(
+        dir,
+        &["worktree", "add", "-q", linked.to_str().unwrap(), "-b", "other"],
+    );
+    std::fs::remove_file(&list).unwrap();
+    let stdout = suite_stdout(&linked, &home, "push", 0);
+    let list = list_path(&stdout);
+    assert_eq!(
+        list.canonicalize().unwrap(),
+        expected.canonicalize().unwrap()
+    );
+    assert!(!linked.join(".git").is_dir());
+    assert_eq!(
+        stdout,
+        golden("suite_push.txt").replace("{LIST}", &list.display().to_string())
+    );
+    assert_eq!(
+        std::fs::read_to_string(&list).unwrap(),
+        "unit example src/lib.rs:2 u\nunit example src/lib.rs:4 v\n"
+    );
+    assert_eq!(log_lines(folder).len(), 2);
+}
