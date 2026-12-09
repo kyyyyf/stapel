@@ -417,3 +417,147 @@ fn layouts() {
     }
     assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
 }
+
+// AC-20: the PreToolUse hook asks the person about one plain `pyramid set` command, with the kind, the
+// target form and the reason, and issues the grant that the command then uses; a pipe, a script and a
+// command the checks refuse get no dialog and no grant.
+#[test]
+fn hook_dialog() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = fixture();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let toml = dir.join(".stapel/stapel.toml");
+    let before = std::fs::read(&toml).unwrap();
+    let grants = || std::fs::read_dir(common::grants_dir(dir)).map_or(0, |d| d.count());
+    // The hook's answer: (exit code, stdout, stderr).
+    let hook = |command: &str| {
+        let payload = serde_json::json!({
+            "tool_name": "Bash",
+            "cwd": dir,
+            "permission_mode": "auto",
+            "tool_input": { "command": command, "description": "test" },
+        });
+        let out = stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .env("HOME", &home)
+            .write_stdin(payload.to_string())
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+    let mut failed: Vec<String> = Vec::new();
+    let mut asked = Vec::new();
+
+    // A plain command, with and without `--kind`: the dialog, and one more grant each.
+    for (name, command, kind_in_replaced) in [
+        (
+            "plain command with --kind",
+            "stapel pyramid set --kind library --reason fits",
+            true,
+        ),
+        (
+            "plain command with a detected kind",
+            "stapel pyramid set --reason fits",
+            false,
+        ),
+    ] {
+        let (code, stdout, stderr) = hook(command);
+        let answer: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+        let h = &answer["hookSpecificOutput"];
+        let reason = h["permissionDecisionReason"].as_str().unwrap_or("");
+        let replaced = h["updatedInput"]["command"].as_str().unwrap_or("");
+        let ok = code == Some(0)
+            && h["permissionDecision"] == "ask"
+            && reason.contains("library")
+            && reason.contains(
+                "tolerance 5; unit 50-90, component 0-30, library-api 10-50, system 0-20, e2e 0-10",
+            )
+            && reason.contains("reason: fits")
+            && replaced.starts_with("stapel pyramid set ")
+            && replaced.contains("--reason fits --grant ")
+            && (!kind_in_replaced || replaced.contains("--kind library"))
+            && grants() == asked.len() + 1;
+        if ok {
+            asked.push(replaced.to_string());
+        } else {
+            failed.push(format!(
+                "{name}: exit {code:?}, stdout `{}`, stderr `{}`, {} grants",
+                stdout.trim(),
+                stderr.trim(),
+                grants()
+            ));
+            asked.push(String::new());
+        }
+    }
+    let grants_now = grants();
+
+    // A pipe and a script: no dialog and no grant.
+    for (name, command) in [
+        ("pipe", "echo x | stapel pyramid set --kind library --reason fits"),
+        ("script", "sh -c 'stapel pyramid set --kind library --reason fits'"),
+    ] {
+        let (code, stdout, stderr) = hook(command);
+        if !(code == Some(0) && stdout.is_empty() && grants() == grants_now) {
+            failed.push(format!(
+                "{name}: exit {code:?}, stdout `{}`, stderr `{}`",
+                stdout.trim(),
+                stderr.trim()
+            ));
+        }
+    }
+
+    // A command the checks of the command refuse: the hook denies it and issues no grant.
+    for (name, command, cause) in [
+        ("empty reason", "stapel pyramid set --kind library --reason ''", "--reason"),
+        ("unknown kind", "stapel pyramid set --kind galaxy --reason fits", "galaxy"),
+        ("no reason", "stapel pyramid set --kind library", "reason"),
+    ] {
+        let (code, stdout, stderr) = hook(command);
+        if !(code == Some(2) && stderr.contains(cause) && grants() == grants_now) {
+            failed.push(format!(
+                "{name}: exit {code:?}, stdout `{}`, stderr `{}`",
+                stdout.trim(),
+                stderr.trim()
+            ));
+        }
+    }
+    if std::fs::read(&toml).unwrap() != before {
+        failed.push("the hook changed stapel.toml".to_string());
+    }
+
+    // The replaced command writes the target in an agent's shell, and uses the grant.
+    if let Some(replaced) = asked.first().filter(|c| !c.is_empty()) {
+        let words: Vec<&str> = replaced.split_whitespace().skip(1).collect();
+        let out = stapel(dir)
+            .args(&words)
+            .env("HOME", &home)
+            .env("CLAUDECODE", "1")
+            .output()
+            .unwrap();
+        let new = std::fs::read_to_string(&toml).unwrap();
+        if !(out.status.success() && new.contains("[pyramid.target]") && grants() == grants_now - 1)
+        {
+            failed.push(format!(
+                "the replaced command: exit {:?}, stderr `{}`, {} grants",
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).trim(),
+                grants()
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
