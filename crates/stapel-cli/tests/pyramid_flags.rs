@@ -328,3 +328,157 @@ fn release_flags() {
         "stdout does not end with the flag lines:\n{stdout}"
     );
 }
+
+// AC-12: each condition of AC-11 alone prints only its flag line and the review line; with none, the
+// review line is the only line after the report.
+#[test]
+fn each_flag() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    write(
+        dir,
+        ".stapel/config/test-kinds/cargo.toml",
+        &std::fs::read_to_string(shipped).unwrap(),
+    );
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.path().join("standin"));
+    let mut config = read(dir, ".stapel/stapel.toml");
+    config.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
+         [suites.release]\nlevels = [\"unit\"]\n\n\
+         [guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n",
+        cargo.display()
+    ));
+    write(dir, ".stapel/stapel.toml", &config);
+
+    // One release run over the tickets `(key, unit, system, no_level, departure reason)`, each closed
+    // once per entry of `closes`; returns the failure text of the case when the lines differ.
+    let run = |name: &str,
+               tickets: &[(&str, i64, i64, i64, &str)],
+               closes: &[&str],
+               expected: &[&str]|
+     -> Option<String> {
+        let mut ledger = String::new();
+        for key in closes {
+            ledger.push_str(&format!(
+                "{{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"catches\",\"ticket\":\"{key}\",\"note\":\"At the close: counted findings: none\"}}\n"
+            ));
+        }
+        write(dir, ".stapel/process-ledger.jsonl", &ledger);
+        for (key, unit, system, no_level, reason) in tickets {
+            write(
+                dir,
+                &format!(".stapel/tickets/{key}/runs.jsonl"),
+                &format!(
+                    "{{\"v\":1,\"kind\":\"check\",\"pyramid\":{{\"outcome\":\"pass\",\"counts\":{{\"unit\":{unit},\"component\":0,\"library-api\":0,\"system\":{system},\"e2e\":0}},\"no_level\":{no_level},\"worse\":[]}}}}\n"
+                ),
+            );
+            let decision = if reason.is_empty() {
+                String::new()
+            } else {
+                format!("- 2026-12-09: Decision (pyramid, unit): {reason}\n")
+            };
+            write(
+                dir,
+                &format!(".stapel/tickets/{key}/ticket.md"),
+                &format!("# {key}\n\n## Decisions\n\n{decision}"),
+            );
+        }
+        let out = stapel(dir)
+            .args(["suite", "release"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(0);
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let lines: Vec<&str> = stdout
+            .lines()
+            .filter(|l| l.starts_with("pyramid: flag") || l.starts_with("pyramid: review"))
+            .collect();
+        let tail = format!("{}\n", expected.join("\n"));
+        if lines == expected && stdout.ends_with(&tail) {
+            None
+        } else {
+            Some(format!("{name}: expected {expected:?}, got:\n{stdout}"))
+        }
+    };
+
+    let review = "pyramid: review the target with the person: stapel pyramid propose";
+    let share = "pyramid: flag: no-level share 25.0 to 37.5 over 2 tickets";
+    let none_new = "pyramid: flag: level system got no new test in 2 tickets";
+    let departures =
+        "pyramid: flag: departures from unit in 2 tickets: ABC-1: reason one; ABC-2: reason two";
+    let mut failed: Vec<String> = Vec::new();
+    let mut check = |result: Option<String>| failed.extend(result);
+
+    // Only the share of tests with no level grows: 1 of 4 to 3 of 8; both levels get new tests.
+    check(run(
+        "share alone",
+        &[("ABC-1", 2, 1, 1, ""), ("ABC-2", 3, 2, 3, "")],
+        &["ABC-1", "ABC-2"],
+        &[share, review],
+    ));
+    // Only `system` gets no new test: the share falls from 1 of 4 to 1 of 5.
+    check(run(
+        "no new test alone",
+        &[("ABC-1", 2, 1, 1, ""), ("ABC-2", 3, 1, 1, "")],
+        &["ABC-1", "ABC-2"],
+        &[none_new, review],
+    ));
+    // Only the departures: both levels grow, the share falls from 1 of 4 to 1 of 6.
+    check(run(
+        "departures alone",
+        &[
+            ("ABC-1", 2, 1, 1, "reason one"),
+            ("ABC-2", 3, 2, 1, "reason two"),
+        ],
+        &["ABC-1", "ABC-2"],
+        &[departures, review],
+    ));
+    // None of the three: the review line only.
+    check(run(
+        "none",
+        &[("ABC-1", 2, 1, 1, ""), ("ABC-2", 3, 2, 1, "")],
+        &["ABC-1", "ABC-2"],
+        &[review],
+    ));
+    // A ticket closed twice counts once: the window holds two tickets, not three.
+    check(run(
+        "a ticket closed twice",
+        &[("ABC-1", 2, 1, 1, ""), ("ABC-2", 3, 1, 1, "")],
+        &["ABC-1", "ABC-1", "ABC-2"],
+        &[none_new, review],
+    ));
+    // No tests of no level at both ends: no share flag.
+    check(run(
+        "0 of no level at both ends",
+        &[("ABC-1", 2, 1, 0, ""), ("ABC-2", 3, 2, 0, "")],
+        &["ABC-1", "ABC-2"],
+        &[review],
+    ));
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
