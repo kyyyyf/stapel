@@ -348,3 +348,94 @@ fn other_words() {
         "## Places\n- place: b.rs\n- impact: stapel q impact b.rs"
     );
 }
+
+// AC-8
+#[test]
+fn command_quotes() {
+    fn command_line(paths: &[&str]) -> String {
+        let repo = repo_with_ticket();
+        let dir: &Path = repo.path();
+        let mut places = String::new();
+        let mut plan = String::from("1. One. Names AC-1 and changes");
+        for p in paths {
+            places.push_str(&format!("- place: {p}\n"));
+            plan.push_str(&format!(" `{p}`"));
+        }
+        let frame = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n\
+             <!-- stapel:places:begin -->\n- places: 1 indexed, 0 unknown, 0 new, 0 not indexed\n\
+             {places}<!-- stapel:places:end -->\n\n**Promise.** One item."
+        );
+        set_section(dir, "ABC-1", "Description", &frame);
+        set_section(dir, "ABC-1", "Plan", &plan);
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::command_quotes` |",
+        );
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        let text = String::from_utf8(out).unwrap();
+        text.lines()
+            .find(|l| l.starts_with("- impact:"))
+            .expect("impact line")
+            .to_string()
+    }
+
+    assert_eq!(
+        command_line(&["src/my file.rs"]),
+        "- impact: stapel q impact 'src/my file.rs'"
+    );
+    assert_eq!(
+        command_line(&["src/it's.rs"]),
+        "- impact: stapel q impact 'src/it'\\''s.rs'"
+    );
+    assert_eq!(
+        command_line(&["-x.rs"]),
+        "- impact: stapel q impact -- -x.rs"
+    );
+    assert_eq!(
+        command_line(&["src/a.rs", "-x.rs"]),
+        "- impact: stapel q impact -- src/a.rs -x.rs"
+    );
+}
+
+// AC-9
+#[test]
+fn size_counts_places() {
+    let repo = repo_with_ticket();
+    let dir: &Path = repo.path();
+    let mut places = String::new();
+    for k in 0..400 {
+        places.push_str(&format!("- place: d{k:03}/m.rs\n"));
+    }
+    let frame = format!(
+        "### Frame\n\n**Problem.** The thing.\n\n\
+         <!-- stapel:places:begin -->\n- places: 400 indexed, 0 unknown, 0 new, 0 not indexed\n\
+         {places}<!-- stapel:places:end -->\n\n**Promise.** One item."
+    );
+    set_section(dir, "ABC-1", "Description", &frame);
+    set_section(dir, "ABC-1", "Plan", "1. One. Names AC-1 and changes `m.rs`.");
+    set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::size_counts_places` |",
+    );
+    let out = stapel(dir)
+        .args(["brief", "ABC-1", "1"])
+        .assert()
+        .get_output()
+        .clone();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "");
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert!(err.starts_with("stapel: the brief of step 1 has "), "{err}");
+    assert!(err.contains(", places "), "{err}");
+}
