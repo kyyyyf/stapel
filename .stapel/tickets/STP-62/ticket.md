@@ -345,7 +345,7 @@ code and each of these steps is one coverage commit.
     `crates/stapel-core/src/brief.rs`, which keeps only the indexed places in the command line.
 11. Fix XR1-1 (tests `places::brief_leaves_block_out`, `places::fenced_markers`): one commit of tests
     only in `crates/stapel-cli/tests/places.rs` that compares the Frame part of the brief, not the whole
-    brief, since STP-60 AC-10 and AC-18 promise only the Frame; with a `history:` line, because the
+    brief, since the STP-60 criteria of these tests promise only the Frame; with a `history:` line, because the
     tests of a closed ticket change.
 12. Fix CR1-1 (test `brief_places::empty_word`): the RED adds the test to
     `crates/stapel-cli/tests/brief_places.rs`; the GREEN in `crates/stapel-core/src/brief.rs` lets no
