@@ -166,6 +166,12 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   confirmations) listed in one view with a button per answer, written back as the same records the chat
   would write; measured by the returns and the interaction minutes of a ticket run from the editor against
   the chat.
+- 3c.3 the review in the editor (ledger 2026-12-09): `stapel page` opens the page in the person's editor
+  with the command of `[editor] open` in `.stapel/stapel.toml` (such as `zed {path}`), run by stapel and
+  not by the agent; the page marks the lines added or changed in each section since its last
+  confirmation; and the highlights of 3c.1 are visible in Zed with its default settings, not only as
+  information diagnostics that Zed hides. Measured by whether the person finds the lines to confirm
+  without the diff of the chat dialog.
 
 ### Phase 5 — the sum of changes, and the index
 
