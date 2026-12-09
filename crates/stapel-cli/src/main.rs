@@ -384,6 +384,9 @@ enum PyramidAction {
         /// Why this target fits; not empty.
         #[arg(long, allow_hyphen_values = true)]
         reason: String,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long)]
+        grant: Option<String>,
     },
     /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
     Accept {
@@ -579,9 +582,9 @@ fn main() -> ExitCode {
             ..
         } => return fail::finish(upkeep::propose(kind.as_deref())),
         Command::Pyramid {
-            action: Some(PyramidAction::Set { kind, reason }),
+            action: Some(PyramidAction::Set { kind, reason, grant }),
             ..
-        } => return fail::finish(upkeep::set(kind.as_deref(), &reason)),
+        } => return fail::finish(upkeep::set(kind.as_deref(), &reason, grant.as_deref())),
         Command::Pyramid { list, time, .. } => return fail::finish(pyramid::run(list, time)),
         Command::Q(QueryCommand::Symbol { name, json }) => {
             return fail::finish(index::symbol(&name, json))

@@ -283,6 +283,18 @@ pub fn accept_facts(plan: &AcceptPlan) -> Facts {
     }
 }
 
+/// The grant facts of `pyramid set`: the target form, and the hash of the decision record (kind, key
+/// and note, which holds the target and the reason).
+pub fn set_facts(plan: &crate::records::SetPlan) -> Facts {
+    Facts {
+        key: plan.key.clone(),
+        action: "pyramid-set".into(),
+        detail: plan.form.clone(),
+        hash: plan.record.hash.clone(),
+        dependencies: Vec::new(),
+    }
+}
+
 /// The dialog of `pyramid accept`: the same checks as the command, then the grant.
 fn prepare_accept(inv: &Invocation, root: &Path) -> Result<Decision, String> {
     const USAGE: &str = "usage: stapel pyramid accept [KEY] --reason TEXT";

@@ -197,7 +197,10 @@ pub fn proposal(
 
 /// `stapel pyramid set [--kind K] --reason R`: writes the tolerance and the ranges of the proposal into
 /// `.stapel/stapel.toml`, then appends the decision that names the target. Every check runs first.
-pub fn set(kind_option: Option<&str>, reason: &str) -> Result<(), Fail> {
+pub fn set(kind_option: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), Fail> {
+    if stapel_core::identity::in_agent_shell() && grant.is_none() {
+        return Err(Fail::failed(crate::fail::AGENT_SHELL_SET));
+    }
     let (root, _config) = crate::repo::open().map_err(Fail::failed)?;
     let junit = pyramid::runner_of(&root)? == "junit";
     let runner = if junit { "junit" } else { "cargo" };
@@ -205,6 +208,16 @@ pub fn set(kind_option: Option<&str>, reason: &str) -> Result<(), Fail> {
     let found = proposal(&root, kind_option, &kinds.levels, runner)?;
     let plan = stapel_core::records::plan_set(&root, reason, found.tolerance, &found.ranges)
         .map_err(Fail::refused)?;
+    // Every check runs before the grant is used, so a refusal leaves the grant to expire.
+    if let Some(token) = grant {
+        stapel_core::grant::consume_with(
+            &root,
+            token,
+            &stapel_core::dialog::set_facts(&plan),
+            crate::fail::MISMATCH,
+        )
+        .map_err(Fail::failed)?;
+    }
     std::fs::write(root.join(".stapel/stapel.toml"), &plan.file)
         .map_err(|e| Fail::refused(format!(".stapel/stapel.toml: {e}")))?;
     stapel_core::journal::append_all(
