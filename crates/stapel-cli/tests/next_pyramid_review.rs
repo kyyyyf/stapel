@@ -116,7 +116,8 @@ fn names_review() {
     counts(dir, "ABC-1", 1);
     counts(dir, "ABC-2", 1);
     counts(dir, "ABC-3", 1);
-    review(&action(dir), "ABC-3");
+    // The flag held at the review decision (AC-26): one more close makes no review point.
+    assert_eq!(action(dir), new_ticket, "flag held at the review decision");
     // The same flag with the review decision after the last close.
     write(
         dir,
@@ -146,4 +147,64 @@ fn names_review() {
     configure(dir, true);
     write(dir, ".stapel/process-ledger.jsonl", &keys(1, 10));
     assert!(!action(dir).starts_with("next: review-pyramid"), "open ticket");
+}
+
+// AC-26: a flag that held at the newest review decision makes no review point; a new flag or N closes
+// after the decision do.
+#[test]
+fn held_flag() {
+    let new_ticket = "next: new-ticket — stapel new \"<title>\"";
+    let ledger = |dir: &Path, text: &str| write(dir, ".stapel/process-ledger.jsonl", text);
+    let reviewed = decision("pyramid reviewed: fits");
+
+    // A level flag held at the decision, one more close: no review point.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    counts(dir, "ABC-1", 1);
+    counts(dir, "ABC-2", 1);
+    counts(dir, "ABC-3", 1);
+    assert_eq!(action(dir), new_ticket, "level flag held, one close");
+
+    // A new level flag after the decision: the level grew over the first two, then fell back.
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    counts(dir, "ABC-1", 3);
+    counts(dir, "ABC-2", 4);
+    counts(dir, "ABC-3", 3);
+    let line = action(dir);
+    assert!(line.starts_with("next: review-pyramid"), "new level flag: {line}");
+
+    // N closes after the decision with the old flag: review_every is 2.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    let mut config = read(dir, ".stapel/stapel.toml");
+    config = config.replace("[pyramid.target]", "[pyramid]\nreview_every = 2\n\n[pyramid.target]");
+    write(dir, ".stapel/stapel.toml", &config);
+    for n in 1..=4 {
+        counts(dir, &format!("ABC-{n}"), 1);
+    }
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    assert_eq!(action(dir), new_ticket, "old flag, one close of two");
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), keys(3, 4)));
+    let line = action(dir);
+    assert!(line.starts_with("next: review-pyramid"), "old flag, two closes: {line}");
+
+    // A departure flag held at the decision: the level grows, two tickets hold a departure Decision.
+    let repo = stapel_repo();
+    let dir = repo.path();
+    configure(dir, true);
+    for n in 1..=3 {
+        let key = format!("ABC-{n}");
+        counts(dir, &key, n);
+        let text = if n < 3 {
+            format!("# {key}\n\n## Decisions\n\n- 2026-12-09: Decision (pyramid, unit): reason {n}\n")
+        } else {
+            format!("# {key}\n\n## Decisions\n\n")
+        };
+        write(dir, &format!(".stapel/tickets/{key}/ticket.md"), &text);
+    }
+    ledger(dir, &format!("{}{reviewed}{}", keys(1, 2), catches("ABC-3")));
+    assert_eq!(action(dir), new_ticket, "departure flag held, one close");
 }
