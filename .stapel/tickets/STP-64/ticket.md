@@ -532,6 +532,7 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | 0097d51 | 2026-12-09T16:37:24Z | pass 15 |
+| head | fail | a27d440 | 2026-12-09T16:52:21Z | cached 15 |
 <!-- stapel:review:end -->
 
 ## Summary
