@@ -439,3 +439,46 @@ fn size_counts_places() {
     assert!(err.starts_with("stapel: the brief of step 1 has "), "{err}");
     assert!(err.contains(", places "), "{err}");
 }
+
+// AC-11
+#[test]
+fn odd_block_lines() {
+    let repo = repo_with_ticket();
+    let dir: &Path = repo.path();
+    let frame = "### Frame\n\n**Problem.** The thing.\n\n\
+        <!-- stapel:places:begin -->\n\
+        - places: 1 indexed, 0 unknown, 0 new, 0 not indexed\n\
+        <!-- stapel:places:begin -->\n\
+        - place: src/t.rs \n\
+        <!-- stapel:places:end -->\n\n\
+        **Promise.** One item.";
+    set_section(dir, "ABC-1", "Description", frame);
+    set_section(
+        dir,
+        "ABC-1",
+        "Plan",
+        "1. One. Names AC-1 and changes `src/t.rs` and `t.rs`.",
+    );
+    set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief_places::odd_block_lines` |",
+    );
+    let out = stapel(dir)
+        .args(["brief", "ABC-1", "1"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let text = String::from_utf8(out).unwrap();
+    let start = text.find("## Places\n").expect("part Places");
+    let rest = &text[start..];
+    let end = rest.find("\n\n").unwrap_or(rest.len());
+    assert_eq!(
+        &rest[..end],
+        "## Places\n- the step names no place; the first places of the block:\n- place: src/t.rs "
+    );
+    assert!(!text.contains("- impact:"));
+}
