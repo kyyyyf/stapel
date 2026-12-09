@@ -18,12 +18,73 @@ struct Table {
     unkinded: bool,
 }
 
-/// Reads the list of names under `key`, none when the key is absent.
-fn names_of(table: &toml::Value, key: &str) -> Option<Vec<String>> {
-    table.get(key).and_then(|l| l.as_array()).map(|list| {
-        list.iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect()
+/// Reads the list of names under `key` that `known` holds, none when the key is absent. An empty list,
+/// a value that is no list of strings, or a name that is not known is refused.
+fn names_of(
+    name: &str,
+    table: &toml::Table,
+    key: &str,
+    known: &[String],
+) -> Result<Option<Vec<String>>, Fail> {
+    let Some(value) = table.get(key) else {
+        return Ok(None);
+    };
+    let bad = || Fail::refused(format!("suite {name}: {key} must be a non-empty list of names"));
+    let list = value.as_array().filter(|l| !l.is_empty()).ok_or_else(bad)?;
+    let mut names = Vec::new();
+    for item in list {
+        let item = item.as_str().ok_or_else(bad)?;
+        if !known.iter().any(|k| k == item) {
+            let axis = if key == "levels" { "level" } else { "technique" };
+            return Err(Fail::refused(format!("suite {name}: unknown {axis} {item}")));
+        }
+        names.push(item.to_string());
+    }
+    Ok(Some(names))
+}
+
+/// Whether `cron` is five fields of `0-9 * , - /` separated by one space.
+fn cron_ok(cron: &str) -> bool {
+    let fields: Vec<&str> = cron.split(' ').collect();
+    fields.len() == 5
+        && fields
+            .iter()
+            .all(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_digit() || "*,-/".contains(c)))
+}
+
+/// Checks the table `[suites.<name>]` and reads it.
+fn parse_table(name: &str, value: &toml::Value, kinds: &crate::test_kinds::Kinds) -> Result<Table, Fail> {
+    let Some(table) = value.as_table() else {
+        return Err(Fail::refused(format!("suite {name}: not a table")));
+    };
+    for (key, value) in table {
+        match key.as_str() {
+            "levels" | "techniques" => {}
+            "unkinded" if value.is_bool() => {}
+            "unkinded" => {
+                return Err(Fail::refused(format!("suite {name}: unkinded must be a boolean")));
+            }
+            "cron" if name != "schedule" => {
+                return Err(Fail::refused(format!(
+                    "suite {name}: cron is only for [suites.schedule]"
+                )));
+            }
+            "cron" => match value.as_str() {
+                None => return Err(Fail::refused(format!("suite {name}: cron must be a string"))),
+                Some(cron) if !cron_ok(cron) => {
+                    return Err(Fail::refused(format!(
+                        "suite {name}: cron must be five fields of 0-9 * , - / separated by one space"
+                    )));
+                }
+                Some(_) => {}
+            },
+            other => return Err(Fail::refused(format!("suite {name}: unknown key {other}"))),
+        }
+    }
+    Ok(Table {
+        levels: names_of(name, table, "levels", &kinds.levels)?,
+        techniques: names_of(name, table, "techniques", &kinds.techniques)?,
+        unkinded: table.get("unkinded").and_then(|b| b.as_bool()).unwrap_or(false),
     })
 }
 
@@ -38,28 +99,52 @@ fn passes(list: &Option<Vec<String>>, got: Option<&str>, unkinded: bool) -> bool
     }
 }
 
-/// Reads `[suites.<name>]` of the project's `stapel.toml`.
-fn read_table(top: &Path, name: &str) -> Result<Table, Fail> {
+/// The tables `[suites]` of the project's `stapel.toml` when `[suites.<name>]` is there, and the runner
+/// is not junit.
+fn read_tables(top: &Path, name: &str) -> Result<toml::Table, Fail> {
     if !NAMES.contains(&name) {
         return Err(Fail::refused(format!(
             "suite {name}: not one of {}",
             NAMES.join(", ")
         )));
     }
-    let table = crate::test_kinds::project_table(top)?
+    let suites = crate::test_kinds::project_table(top)?
         .and_then(|mut t| t.remove("suites"))
-        .and_then(|s| s.as_table().and_then(|s| s.get(name).cloned()));
-    let Some(table) = table else {
+        .and_then(|s| match s {
+            toml::Value::Table(t) => Some(t),
+            _ => None,
+        });
+    let Some(suites) = suites.filter(|s| s.contains_key(name)) else {
         return Err(Fail::refused(format!("suite {name}: no [suites.{name}] table")));
     };
-    Ok(Table {
-        levels: names_of(&table, "levels"),
-        techniques: names_of(&table, "techniques"),
-        unkinded: table
-            .get("unkinded")
-            .and_then(|b| b.as_bool())
-            .unwrap_or(false),
-    })
+    if crate::pyramid::runner_of(top)? == "junit" {
+        return Err(Fail::refused(format!(
+            "suite {name}: the junit runner is not supported"
+        )));
+    }
+    Ok(suites)
+}
+
+/// Checks every table of `suites`: another name is a bad table too. Returns the table `name`.
+fn read_table(
+    suites: &toml::Table,
+    name: &str,
+    kinds: &crate::test_kinds::Kinds,
+) -> Result<Table, Fail> {
+    let mut found = None;
+    for (key, value) in suites {
+        if !NAMES.contains(&key.as_str()) {
+            return Err(Fail::refused(format!(
+                "suite {key}: not one of {}",
+                NAMES.join(", ")
+            )));
+        }
+        let table = parse_table(key, value, kinds)?;
+        if key == name {
+            found = Some(table);
+        }
+    }
+    Ok(found.expect("the table of the suite is there"))
 }
 
 /// The list file of the suite `name`: in the common git dir of the working tree at `top`.
@@ -95,9 +180,10 @@ fn result_line(line: &str) -> Option<(&str, &str)> {
 
 /// Runs the suite `name`.
 pub fn run(name: &str) -> Result<(), Fail> {
-    let top = crate::index::toplevel()?;
-    let table = read_table(&top, name)?;
+    let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
+    let suites = read_tables(&top, name)?;
     let kinds = crate::test_kinds::load(&top, "cargo")?;
+    let table = read_table(&suites, name, &kinds)?;
     let (found, _) = crate::index::compiled_tests(&top, true)?;
     let mut sorted: Vec<&FoundTest> = found.iter().collect();
     sorted.sort_by(|a, b| {
