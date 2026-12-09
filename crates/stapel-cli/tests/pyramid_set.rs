@@ -196,3 +196,120 @@ fn rewrites_target() {
     assert_ne!(old, expected);
     assert_eq!(common::read(dir, ".stapel/stapel.toml"), expected);
 }
+
+#[test]
+fn refusals() {
+    // (name, arguments after `pyramid set`, change of the file text, whether the ticket is gone, cause words)
+    type Change = fn(&str) -> String;
+    let cases: Vec<(&str, Vec<&str>, Change, bool, &str)> = vec![
+        (
+            "empty reason",
+            vec!["--kind", "library", "--reason", "  "],
+            |t| t.to_string(),
+            false,
+            "reason",
+        ),
+        (
+            "on main with no ticket",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| t.to_string(),
+            true,
+            "ticket",
+        ),
+        (
+            "no [guards] dir",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| t.replace("\n[guards]\ndir = \"guards\"\n", ""),
+            false,
+            "[guards] dir",
+        ),
+        (
+            "no [check]",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| {
+                t.replace("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n", "")
+                    .replace("\n[guards]\ndir = \"guards\"\n", "")
+            },
+            false,
+            "[check]",
+        ),
+        (
+            "inline target table",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| format!("{t}\n[pyramid]\ntarget = {{ unit = [50, 80] }}\n"),
+            false,
+            "[pyramid]",
+        ),
+        (
+            "dotted target keys",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| format!("{t}\n[pyramid]\ntolerance = 9\ntarget.unit = [50, 80]\n"),
+            false,
+            "[pyramid]",
+        ),
+        (
+            "target with a subtable",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| {
+                format!(
+                    "{t}\n[pyramid]\ntolerance = 9\n\n[pyramid.target]\nunit = [1, 2]\n\n\
+                     [pyramid.target.extra]\nk = 1\n"
+                )
+            },
+            false,
+            "[pyramid]",
+        ),
+        (
+            "unknown kind",
+            vec!["--kind", "web", "--reason", "r"],
+            |t| t.to_string(),
+            false,
+            "web",
+        ),
+        (
+            "a file that reads as another target",
+            vec!["--kind", "library", "--reason", "r"],
+            |t| {
+                format!(
+                    "{t}\n[pyramid]\ntolerance = [\n  7,\n]\n\n\
+                     [pyramid.target]\nunit = [1, 2]\n"
+                )
+            },
+            false,
+            "[pyramid]",
+        ),
+    ];
+    let mut failed = Vec::new();
+    for (name, args, change, no_ticket, cause) in cases {
+        let repo = fixture();
+        let dir = repo.path();
+        if no_ticket {
+            std::fs::remove_dir_all(dir.join(".stapel/tickets/ABC-1")).unwrap();
+        }
+        let toml = dir.join(".stapel/stapel.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        std::fs::write(&toml, change(&text)).unwrap();
+        let before = std::fs::read(&toml).unwrap();
+        let ledger_path = dir.join(".stapel/process-ledger.jsonl");
+        let ledger_before = std::fs::read(&ledger_path).ok();
+        let out = stapel(dir)
+            .arg("pyramid")
+            .arg("set")
+            .args(&args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        let ok = out.status.code() == Some(2)
+            && stderr.contains(cause)
+            && std::fs::read(&toml).unwrap() == before
+            && std::fs::read(&ledger_path).ok() == ledger_before;
+        if !ok {
+            failed.push(format!(
+                "{name}: exit {:?}, stderr `{}`",
+                out.status.code(),
+                stderr.trim()
+            ));
+        }
+    }
+    assert!(failed.is_empty(), "failing cases:\n{}", failed.join("\n"));
+}
