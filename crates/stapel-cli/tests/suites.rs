@@ -302,3 +302,40 @@ fn member_fails() {
         ["result: 1 passed, 0 failed, 1 ignored, 0 not run"]
     );
 }
+
+#[test]
+fn name_refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.nightly]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    // The standard error of `stapel suite <args>` that exits 2.
+    let refused = |args: &[&str]| -> String {
+        let out = stapel(dir)
+            .arg("suite")
+            .args(args)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+
+    // No name: the argument parser refuses and names the argument.
+    assert!(refused(&[]).contains("<NAME>"));
+
+    // Another name, even with a table of that name: the message names the four allowed names.
+    assert_eq!(
+        refused(&["nightly"]),
+        "stapel: suite nightly: not one of ticket, push, release, schedule\n"
+    );
+
+    // An allowed name without a table: the message names the table.
+    assert_eq!(
+        refused(&["push"]),
+        "stapel: suite push: no [suites.push] table\n"
+    );
+
+    // No refusal ran cargo.
+    assert!(log_lines(folder).is_empty());
+}
