@@ -151,3 +151,48 @@ fn writes_target() {
         assert!(stdout.lines().any(|l| l == line), "no `{line}` in:\n{stdout}");
     }
 }
+
+#[test]
+fn rewrites_target() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = fixture();
+    let dir = repo.path();
+    // A [pyramid] table with a tolerance line between other keys and comments, and a target table
+    // between other tables.
+    let tail = "\n# about the pyramid\n[pyramid]\n# before the tolerance\n\
+                tolerance = 9\n# after the tolerance\n\n\
+                [pyramid.target]\nunit = [1, 2]\ncomponent = [3, 4]\n\n\
+                # the last table\n[extra]\nkey = \"v\"\n";
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, format!("{base}{tail}")).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "pyramid by hand"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let old = common::read(dir, ".stapel/stapel.toml");
+
+    stapel(dir)
+        .args(["pyramid", "set", "--kind", "library", "--reason", "fits a library"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+
+    let expected = old
+        .replace("tolerance = 9\n", "tolerance = 5\n")
+        .replace(
+            "unit = [1, 2]\ncomponent = [3, 4]\n",
+            "unit = [50, 90]\ncomponent = [0, 30]\nlibrary-api = [10, 50]\nsystem = [0, 20]\n\
+             e2e = [0, 10]\n",
+        );
+    assert_ne!(old, expected);
+    assert_eq!(common::read(dir, ".stapel/stapel.toml"), expected);
+}
