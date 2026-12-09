@@ -339,3 +339,110 @@ fn name_refusals() {
     // No refusal ran cargo.
     assert!(log_lines(folder).is_empty());
 }
+
+#[test]
+fn table_refusals() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    // The standard error of `stapel suite push` in `dir` that exits 2, with `home` as HOME.
+    let refused_in = |dir: &Path, home: &Path| -> String {
+        let out = stapel(dir)
+            .args(["suite", "push"])
+            .env("HOME", home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        String::from_utf8(out.get_output().stderr.clone()).unwrap()
+    };
+    // The refusal of `stapel suite push` when the file holds `base` and then `extra`.
+    let refused = |extra: &str| -> String {
+        std::fs::write(&toml, format!("{base}\n{extra}\n")).unwrap();
+        refused_in(dir, &home)
+    };
+
+    let cases: [(&str, &str); 14] = [
+        ("[suites.push]\nlevels = []\n", "suite push: levels must be a non-empty list of names"),
+        (
+            "[suites.push]\ntechniques = []\n",
+            "suite push: techniques must be a non-empty list of names",
+        ),
+        (
+            "[suites.push]\nlevels = \"unit\"\n",
+            "suite push: levels must be a non-empty list of names",
+        ),
+        ("[suites.push]\nlevels = [\"huge\"]\n", "suite push: unknown level huge"),
+        (
+            "[suites.push]\ntechniques = [\"fuzz\"]\n",
+            "suite push: unknown technique fuzz",
+        ),
+        (
+            "[suites.push]\nunkinded = \"yes\"\n",
+            "suite push: unkinded must be a boolean",
+        ),
+        (
+            "[suites.push]\ncron = \"0 3 * * 1\"\n",
+            "suite push: cron is only for [suites.schedule]",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = 5\n",
+            "suite schedule: cron must be a string",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = \"0 3 * * 1'\"\n",
+            "suite schedule: cron must be five fields of 0-9 * , - / separated by one space",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\ntests = [\"u\"]\n",
+            "suite push: unknown key tests",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.nightly]\nlevels = [\"unit\"]\n",
+            "suite nightly: not one of ticket, push, release, schedule",
+        ),
+        // A list with a name that is not a string, a cron of four fields, a cron with a double space.
+        (
+            "[suites.push]\nlevels = [\"unit\", 3]\n",
+            "suite push: levels must be a non-empty list of names",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = \"0 3 * *\"\n",
+            "suite schedule: cron must be five fields of 0-9 * , - / separated by one space",
+        ),
+        (
+            "[suites.push]\nlevels = [\"unit\"]\n[suites.schedule]\ncron = \"0  3 * * 1\"\n",
+            "suite schedule: cron must be five fields of 0-9 * , - / separated by one space",
+        ),
+    ];
+    for (extra, cause) in cases {
+        let stderr = refused(extra);
+        assert_eq!(stderr, format!("stapel: {cause}\n"), "table: {extra}");
+    }
+
+    // The junit runner, even with a valid table.
+    std::fs::write(
+        &toml,
+        format!("{}\n[suites.push]\nlevels = [\"unit\"]\n", base.replace("runner = \"cargo\"", "runner = \"junit\"")),
+    )
+    .unwrap();
+    assert_eq!(
+        refused_in(dir, &home),
+        "stapel: suite push: the junit runner is not supported\n"
+    );
+
+    // A missing grammar library: the folder of the libraries in the git dir is removed.
+    std::fs::write(&toml, format!("{base}\n[suites.push]\nlevels = [\"unit\"]\n")).unwrap();
+    std::fs::remove_dir_all(dir.join(".git/stapel/grammars")).unwrap();
+    assert!(refused_in(dir, &home).contains("no grammar library for rust"));
+
+    // A folder outside git.
+    let outside = scratch.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    assert!(refused_in(&outside, &home).contains("not a git working tree"));
+
+    // No refusal ran cargo.
+    assert!(log_lines(folder).is_empty());
+}
