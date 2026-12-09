@@ -594,7 +594,7 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | 896a408 | 2026-12-09T20:31:31Z | cached 19, pass 1 |
-| head | pass | efb8845 | 2026-12-09T19:22:51Z | cached 19 |
+| head | pass | 699c672 | 2026-12-09T20:52:35Z | cached 20 |
 <!-- stapel:review:end -->
 
 ## Summary
