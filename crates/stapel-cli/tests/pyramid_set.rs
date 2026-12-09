@@ -709,3 +709,24 @@ fn set_then_check() {
     let record: serde_json::Value = serde_json::from_str(line).unwrap();
     assert_eq!(record["target"]["outcome"], "decided", "{text}");
 }
+
+// AC-25: a `--grant` of the agent's own on `pyramid set` is denied with the grant reason, in a pipe, a
+// script and after `=`, and no grant is issued.
+#[test]
+fn denies_own_grant() {
+    let repo = fixture();
+    let dir = repo.path();
+    let grants = || std::fs::read_dir(common::grants_dir(dir)).map_or(0, |d| d.count());
+    for command in [
+        "echo x | stapel pyramid set --kind library --reason fits --grant T",
+        "sh -c 'stapel pyramid set --kind library --reason fits --grant T'",
+        "stapel pyramid set --kind library --reason fits --grant=T",
+    ] {
+        common::hook_bash(dir, command, "auto")
+            .code(2)
+            .stderr(predicates::str::contains(
+                "a --grant comes only from the permission dialog",
+            ));
+    }
+    assert_eq!(grants(), 0);
+}
