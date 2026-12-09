@@ -1062,3 +1062,67 @@ fn check_without_ticket_suite() {
     let text = check("full");
     assert_as_before("full with the table", &text);
 }
+
+#[test]
+fn check_bad_suites() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    // Every cargo run is logged and passes.
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{d}/log'\nexit 0\n",
+        d = folder.display()
+    );
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    git_config(dir, "user.email", "test@example.invalid");
+    stapel(dir).args(["new", "First"]).assert().success();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "initial"]);
+    write(
+        dir,
+        "crates/tiny/tests/step.rs",
+        "#[test]\nfn needs_two() {\n    assert_eq!(2, 2);\n}\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 RED: two is missing"]);
+    write(dir, "src/extra.rs", "pub fn two() {}\n");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ABC-1 step 1 GREEN: two"]);
+
+    // The check at `level` exits 2 with `cause` as its whole message and runs no cargo.
+    let refused = |text: &str, level: &str, cause: &str| {
+        std::fs::write(&toml, text).unwrap();
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "--allow-empty", "-m", "ABC-1: the suites"]);
+        std::fs::write(folder.join("log"), "").unwrap();
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", level])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .code(2);
+        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+        assert_eq!(stderr, format!("stapel: {cause}\n"), "{level}: {text}");
+        assert!(log_lines(folder).is_empty(), "{level}: {text}");
+    };
+
+    let bad = format!("{base}\n[suites.push]\nlevels = [\"huge\"]\n");
+    for level in ["steps", "head", "full"] {
+        refused(&bad, level, "suite push: unknown level huge");
+    }
+    let junit = format!(
+        "{}\n[suites.ticket]\nlevels = [\"unit\"]\n",
+        base.replace("runner = \"cargo\"", "runner = \"junit\"")
+    );
+    refused(&junit, "full", "suite ticket: the junit runner is not supported");
+}
