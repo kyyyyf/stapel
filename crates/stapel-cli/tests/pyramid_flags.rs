@@ -210,3 +210,121 @@ fn record_no_level() {
     );
     assert_eq!(record["pyramid"]["no_level"], 2, "{text}");
 }
+
+/// The `[check] cargo` stand-in in `folder`: in a run, each name after `--exact` gets a line
+/// `test <name> ... ok`. Returns its path.
+fn standin(folder: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(folder).unwrap();
+    let script = "#!/bin/sh\n\
+                  S=0\n\
+                  for a in \"$@\"; do\n\
+                  \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; fi\n\
+                  \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+                  done\n\
+                  exit 0\n";
+    let path = folder.join("cargo");
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// The golden file `name`.
+fn golden(name: &str) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+// AC-11: the release suite ends with the flag lines of the golden file.
+#[test]
+fn release_flags() {
+    let scratch = tempfile::tempdir().unwrap();
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/main.rs", "fn main() {}\n");
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n#[test]\nfn v() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n",
+    );
+    // The shipped rule file, read at run time so that the asset is no build input of this test.
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    write(
+        dir,
+        ".stapel/config/test-kinds/cargo.toml",
+        &std::fs::read_to_string(shipped).unwrap(),
+    );
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let cargo = standin(&scratch.path().join("standin"));
+    let mut config = read(dir, ".stapel/stapel.toml");
+    config.push_str(&format!(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\ncargo = \"{}\"\njobs = 3\ntest_threads = 2\n\n\
+         [suites.release]\nlevels = [\"unit\"]\n\n\
+         [guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [0, 100]\nsystem = [0, 100]\n",
+        cargo.display()
+    ));
+    write(dir, ".stapel/stapel.toml", &config);
+
+    // Three closed tickets: the no-level share rises from 1 of 4 to 3 of 7, the count of `system`
+    // stays at 1, and two tickets hold a departure Decision of the level `unit`.
+    let mut ledger =
+        std::fs::read_to_string(dir.join(".stapel/process-ledger.jsonl")).unwrap_or_default();
+    let counts = [(2, 1, 1), (2, 1, 2), (3, 1, 3)];
+    for (i, (unit, system, no_level)) in counts.iter().enumerate() {
+        let key = format!("ABC-{}", i + 1);
+        ledger.push_str(&format!(
+            "{{\"v\":1,\"at\":\"2026-12-09\",\"kind\":\"catches\",\"ticket\":\"{key}\",\"note\":\"At the close: counted findings: none\"}}\n"
+        ));
+        // An older record without `no_level`, then the newest one that counts.
+        let older = "{\"v\":1,\"kind\":\"check\",\"pyramid\":{\"outcome\":\"pass\",\"counts\":{\"unit\":9},\"worse\":[]}}\n";
+        let newest = format!(
+            "{{\"v\":1,\"kind\":\"check\",\"pyramid\":{{\"outcome\":\"pass\",\"counts\":{{\"unit\":{unit},\"component\":0,\"library-api\":0,\"system\":{system},\"e2e\":0}},\"no_level\":{no_level},\"worse\":[]}}}}\n"
+        );
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/runs.jsonl"),
+            &format!("{newest}{older}"),
+        );
+        let decision = match i {
+            0 => "- 2026-12-09: Decision (pyramid, unit): reason one\n",
+            1 => "- 2026-12-09: Decision (pyramid, unit): reason two\n",
+            _ => "",
+        };
+        write(
+            dir,
+            &format!(".stapel/tickets/{key}/ticket.md"),
+            &format!("# {key}\n\n## Decisions\n\n{decision}"),
+        );
+    }
+    write(dir, ".stapel/process-ledger.jsonl", &ledger);
+
+    let out = stapel(dir)
+        .args(["suite", "release"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(0);
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    assert!(
+        stdout.ends_with(&golden("suite_release_flags.txt")),
+        "stdout does not end with the flag lines:\n{stdout}"
+    );
+}
