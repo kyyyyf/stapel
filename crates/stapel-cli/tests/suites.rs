@@ -181,7 +181,7 @@ fn runs_members() {
         ["test --workspace --locked -j 3 -- --test-threads=2 --exact u v"]
     );
 
-    // A linked worktree: the list file is in the common git dir.
+    // A linked worktree: the list file is in the git dir of that worktree.
     git_config(dir, "user.email", "test@example.invalid");
     git_in(dir, &["add", "-A"]);
     git_in(dir, &["commit", "-q", "-m", "fixture"]);
@@ -193,10 +193,12 @@ fn runs_members() {
     std::fs::remove_file(&list).unwrap();
     let stdout = suite_stdout(&linked, &home, "push", 0);
     let list = list_path(&stdout);
+    let linked_list = dir.join(".git/worktrees/linked/stapel/suite-lists/push.txt");
     assert_eq!(
         list.canonicalize().unwrap(),
-        expected.canonicalize().unwrap()
+        linked_list.canonicalize().unwrap()
     );
+    assert!(!expected.exists());
     assert!(!linked.join(".git").is_dir());
     assert_eq!(
         stdout,
