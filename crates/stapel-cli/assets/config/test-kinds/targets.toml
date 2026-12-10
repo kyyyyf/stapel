@@ -1,0 +1,82 @@
+# Pyramid targets by kind of project, read by `stapel pyramid propose` and `stapel pyramid set`.
+# The ranges are percents of the counted tests: `level = [low, high]`. The proposal shows the current
+# share next to each range and does not bend the range to it.
+
+tolerance = 5
+
+# The kinds in the order the proposal lists them.
+order = ["ui", "service", "program", "library"]
+
+[kind.ui]
+unit = [20, 60]
+component = [20, 60]
+library-api = [0, 20]
+system = [0, 20]
+e2e = [0, 20]
+
+[kind.service]
+unit = [40, 80]
+component = [10, 40]
+library-api = [0, 30]
+system = [5, 30]
+e2e = [0, 10]
+
+[kind.program]
+unit = [40, 80]
+component = [0, 30]
+library-api = [0, 20]
+system = [10, 40]
+e2e = [0, 10]
+
+[kind.library]
+unit = [50, 90]
+component = [0, 30]
+library-api = [10, 50]
+system = [0, 20]
+e2e = [0, 10]
+
+# The signals of a runner. The kind of the first signal in file order whose condition holds is the
+# detected kind. `dependency`: a key of `[dependencies]` (cargo, in any tracked Cargo.toml) or of
+# `dependencies` (junit, in the tracked package.json at the top) equals one of the names. `binary`: a
+# tracked Cargo.toml has `[[bin]]` or a `src/main.rs` beside it. `lib`: a `src/lib.rs` beside it.
+# `bin`: package.json has the key `bin`. `package`: package.json exists.
+
+[[signal]]
+runner = "cargo"
+kind = "ui"
+dependency = ["dioxus", "leptos", "yew", "iced", "egui", "tauri"]
+
+[[signal]]
+runner = "cargo"
+kind = "service"
+dependency = ["axum", "actix-web", "rocket", "warp", "tonic", "poem"]
+
+[[signal]]
+runner = "cargo"
+kind = "program"
+binary = true
+
+[[signal]]
+runner = "cargo"
+kind = "library"
+lib = true
+
+[[signal]]
+runner = "junit"
+kind = "ui"
+dependency = ["react", "vue", "svelte", "@angular/core", "solid-js"]
+
+[[signal]]
+runner = "junit"
+kind = "service"
+dependency = ["express", "fastify", "koa", "@nestjs/core"]
+
+[[signal]]
+runner = "junit"
+kind = "program"
+bin = true
+
+[[signal]]
+runner = "junit"
+kind = "library"
+package = true

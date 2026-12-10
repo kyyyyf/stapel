@@ -853,6 +853,31 @@ pub fn read_target(
     let Some(project) = test_kinds::project_table(top)? else {
         return Ok(None);
     };
+    read_target_in(&project, kinds)
+}
+
+/// The target form (STP-64) of a project table: `tolerance <t>; <level> <low>-<high>, ...`, or `none`
+/// when it names no target.
+pub fn form_in(
+    project: &toml::Table,
+    kinds: &test_kinds::Kinds,
+) -> Result<String, Fail> {
+    let Some(ranges) = read_target_in(project, kinds)? else {
+        return Ok("none".into());
+    };
+    let tolerance = project
+        .get("pyramid")
+        .and_then(|p| p.get("tolerance"))
+        .and_then(|t| t.as_integer())
+        .unwrap_or(5);
+    Ok(stapel_core::records::target_form(tolerance, &ranges))
+}
+
+/// `read_target` for a project table that is already read.
+pub fn read_target_in(
+    project: &toml::Table,
+    kinds: &test_kinds::Kinds,
+) -> Result<Option<Vec<(String, i64, i64)>>, Fail> {
     let Some(pyramid) = project.get("pyramid") else {
         return Ok(None);
     };
@@ -953,6 +978,17 @@ pub fn has_target(top: &std::path::Path) -> bool {
         .ok()
         .and_then(|kinds| read_target(top, &kinds).ok())
         .is_some_and(|target| target.is_some())
+}
+
+/// The note of a project with no `[pyramid.target]` table (STP-64 AC-5), on stderr.
+pub fn note_no_target(top: &std::path::Path) {
+    let named = std::fs::read_to_string(top.join(".stapel/stapel.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|t| t.get("pyramid").and_then(|p| p.get("target")).is_some());
+    if !named {
+        warn!("note: no pyramid target; see stapel pyramid propose");
+    }
 }
 
 /// Like `has_target`, but a bad target is a refusal (STP-57 AC-2), not "no target".
@@ -1106,6 +1142,8 @@ pub fn guard(
     for (level, count) in kinds.levels.iter().zip(&counts) {
         counts_json.insert(level.clone(), serde_json::json!(*count as u64));
     }
+    // The tests with no level (STP-64): the flag of a growing share of them reads this field.
+    let no_level = tests.iter().filter(|t| level_for(&kinds, t).is_none()).count() as u64;
     let tolerance = test_kinds::project_table(copy)
         .ok()
         .flatten()
@@ -1128,7 +1166,7 @@ pub fn guard(
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
             false,
-            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "no_level": no_level, "worse": []}),
         );
     }
     // No baseline, or a baseline of no tests with a level (AC-18): the pass of AC-5, with the first
@@ -1153,7 +1191,7 @@ pub fn guard(
         warn_outside(&ranges, &counts);
         (
             true,
-            serde_json::json!({"outcome": "pass", "counts": counts_json, "worse": [], "wrote": wrote}),
+            serde_json::json!({"outcome": "pass", "counts": counts_json, "no_level": no_level, "worse": [], "wrote": wrote}),
         )
     };
     let Some(text) = baseline else {
@@ -1175,7 +1213,7 @@ pub fn guard(
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
             false,
-            serde_json::json!({"outcome": "removed", "counts": counts_json, "worse": []}),
+            serde_json::json!({"outcome": "removed", "counts": counts_json, "no_level": no_level, "worse": []}),
         );
     }
     if sum_then == 0 {
@@ -1230,7 +1268,7 @@ pub fn guard(
     let outcome = if worse.is_empty() { "pass" } else { "worse" };
     (
         worse.is_empty(),
-        serde_json::json!({"outcome": outcome, "counts": counts_json, "worse": worse, "wrote": wrote}),
+        serde_json::json!({"outcome": outcome, "counts": counts_json, "no_level": no_level, "worse": worse, "wrote": wrote}),
     )
 }
 
@@ -1285,6 +1323,9 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     // After the refusals of the `[pyramid]` tables, before the index is read.
     let target = read_target(&top, &kinds)?;
     validate_config(&top)?;
+    if target.is_none() {
+        note_no_target(&top);
+    }
     let (found, comments) = if junit {
         crate::index::junit_tests(&top, true)?
     } else {

@@ -981,6 +981,13 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
             pyramid_json = Some(json);
         }
     }
+    // The target point (STP-64): a changed target needs a decision, at every level.
+    // The reference commit is the merge base with the base branch, else the ticket base (AC-18).
+    let reference = bounds
+        .base
+        .map(|base| crate::review::pack_base(&root, base, bounds.base_branch, &at));
+    let target_outcome = target_point(&root, &ticket.key, &at, reference.as_deref());
+    ok &= target_outcome != "undecided";
     say!("result: {}", if ok { "pass" } else { "fail" });
     let mut record = serde_json::json!({
         "v": 1,
@@ -1057,6 +1064,7 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
     if let Some(json) = pyramid_json {
         record["pyramid"] = json;
     }
+    record["target"] = serde_json::json!({"outcome": target_outcome});
     if !history.is_empty() {
         let (entries, truncated) = history_json(&history);
         record["history"] = serde_json::json!(entries);
@@ -1101,6 +1109,58 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
     } else {
         ExitCode::from(1)
     }
+}
+
+/// The target form of the committed `.stapel/stapel.toml` at `rev`; `none` when the file is missing or
+/// names no readable target.
+fn target_form_at(root: &Path, rev: &str, kinds: &crate::test_kinds::Kinds) -> String {
+    git_text(root, &["show", &format!("{rev}:.stapel/stapel.toml")])
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|table| crate::pyramid::form_in(&table, kinds).ok())
+        .unwrap_or_else(|| "none".into())
+}
+
+/// The target point of the check (STP-64 AC-16): compares the target form at `at` with the one at the
+/// reference commit (the merge base with the base branch, else the ticket base) and prints the line to record when it changed. Returns the
+/// outcome of the record: `no-base`, `same` or `undecided`.
+fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'static str {
+    let Some(reference) = reference else {
+        return "no-base";
+    };
+    let Ok(junit) = crate::pyramid::runner_of(root).map(|r| r == "junit") else {
+        return "same";
+    };
+    let Ok(kinds) = crate::test_kinds::load(root, if junit { "junit" } else { "cargo" }) else {
+        return "same";
+    };
+    let (was, now) = (
+        target_form_at(root, reference, &kinds),
+        target_form_at(root, at, &kinds),
+    );
+    if was == now {
+        return "same";
+    }
+    let prefix = format!("pyramid target: {now}: ");
+    let decided = git_text(root, &["show", &format!("{at}:.stapel/process-ledger.jsonl")])
+        .map(|text| {
+            text.lines()
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .any(|r| {
+                    r["kind"] == "decision"
+                        && r["ticket"] == key
+                        && r["note"].as_str().is_some_and(|n| n.starts_with(&prefix))
+                })
+        })
+        .unwrap_or(false);
+    if decided {
+        return "decided";
+    }
+    say!(
+        "pyramid target: changed with no decision; record: stapel ledger add --kind decision \
+         --note \"pyramid target: {now}: <reason>\" {key}"
+    );
+    "undecided"
 }
 
 struct Suite {

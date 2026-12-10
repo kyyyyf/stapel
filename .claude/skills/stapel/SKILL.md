@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:276472949bb7292a87d8de009dfdecf65b3f5bafc795d35b5cf994189b35dc7b
+# stapel: 0.1.0 sha256:58e484b4466ddf83c739face97f237dcb6f38dce27a18e22ee5103ea316a65d8
 ---
 # The stapel process
 
@@ -18,6 +18,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 
 - For work larger than one ticket, run the skill `stapel-elaborate` before `stapel new`; it writes a draft of requirements and a breakdown into tickets.
 - `new-ticket`: `stapel new "<title>"`, then write the Frame (rule 1).
+- `review-pyramid`: run `stapel pyramid propose`, tell the person in the chat how the target fits the project and the flags, and ask whether it stays or changes (`stapel pyramid set`); then run the `stapel ledger add` command it printed with the outcome as the text. It comes before `new-ticket`.
 - `write-section`: write that section of `ticket.md`.
 - `write-page`: run `stapel page KEY` and name the path it prints in the chat; the person reads the page in the editor while the dialog of `stapel ok KEY` waits.
 - `build-step` and `green-step`: start the agent `stapel-builder` with the ticket path, the step and the

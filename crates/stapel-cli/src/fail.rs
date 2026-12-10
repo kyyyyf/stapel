@@ -44,6 +44,12 @@ pub const AGENT_SHELL_ACCEPT: &str = "only a person accepts the pyramid: this sh
      so that Claude Code shows the permission dialog, or, from a Zed task started from a Claude \
      Code shell, run it with env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT";
 
+/// The refusal of `pyramid set` in an agent's shell without a grant (STP-64 AC-9).
+pub const AGENT_SHELL_SET: &str = "only a person sets the pyramid target: this shell belongs to \
+     an agent (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT is set); run the command as one plain command \
+     so that Claude Code shows the permission dialog, or, from a Zed task started from a Claude \
+     Code shell, run it with env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT";
+
 /// The refusal of `tokens import-records` in an agent's shell without a grant (STP-19 AC-10).
 pub const AGENT_SHELL_TOKENS: &str = "only a person imports token records: this shell belongs \
      to an agent (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT is set); run the command as one plain \

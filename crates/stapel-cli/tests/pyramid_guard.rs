@@ -381,7 +381,10 @@ fn removed_baseline() {
     };
     let (red, green, tests) = (rev("HEAD~2"), rev("HEAD~1"), rev("HEAD"));
     // The history is made again: a base commit that holds the baseline, then the ticket commits.
+    // The base commit holds the target too, so the ticket does not change it (STP-64).
+    let config = read(dir, ".stapel/stapel.toml");
     git(dir, &["checkout", "-q", "-b", "ticket", &rev("HEAD~3")]);
+    write(dir, ".stapel/stapel.toml", &config);
     write(
         dir,
         "guards/pyramid.toml",
@@ -390,7 +393,7 @@ fn removed_baseline() {
     commit(dir, "the base");
     let base = rev("HEAD");
     for sha in [&red, &green, &tests] {
-        git(dir, &["cherry-pick", sha]);
+        git(dir, &["cherry-pick", "--keep-redundant-commits", sha]);
     }
     let path = dir.join(".stapel/tickets/ABC-1/state.json");
     let mut state = common::state_json(dir, "ABC-1");
@@ -416,6 +419,7 @@ fn removed_baseline() {
         let record = last_record(dir);
         assert_eq!(record["result"], "fail", "{level}");
         assert_eq!(record["pyramid"]["outcome"], "removed", "{level}");
+        assert_eq!(record["target"]["outcome"], "same", "{level}");
         assert_eq!(
             record["pyramid"]["counts"],
             serde_json::json!({
@@ -752,12 +756,15 @@ fn emptied_baseline() {
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
         let (red, green, tests) = (rev("HEAD~2"), rev("HEAD~1"), rev("HEAD"));
+        // The base commit holds the target too, so the ticket does not change it (STP-64).
+        let config = read(dir, ".stapel/stapel.toml");
         git(dir, &["checkout", "-q", "-b", "ticket", &rev("HEAD~3")]);
+        write(dir, ".stapel/stapel.toml", &config);
         write(dir, "guards/pyramid.toml", base);
         commit(dir, "the base");
         let base_sha = rev("HEAD");
         for sha in [&red, &green, &tests] {
-            git(dir, &["cherry-pick", "-X", "theirs", sha]);
+            git(dir, &["cherry-pick", "--keep-redundant-commits", "-X", "theirs", sha]);
         }
         let path = dir.join(".stapel/tickets/ABC-1/state.json");
         let mut state = common::state_json(dir, "ABC-1");
@@ -787,6 +794,7 @@ fn emptied_baseline() {
         assert_eq!(read(dir, "guards/pyramid.toml"), emptied, "{emptied}");
         let record = last_record(dir);
         assert_eq!(record["pyramid"]["outcome"], "removed", "{emptied}");
+        assert_eq!(record["target"]["outcome"], "same", "{emptied}");
     }
 
     // The base commit has a baseline of all zeros: the empty baseline is none, the pyramid is written.

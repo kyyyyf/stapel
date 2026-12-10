@@ -1,0 +1,23 @@
+{"v":1,"id":"d-67270434a2ef","at":"2026-12-09T14:26:06Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:286d4cdcf08b349cee314211148d44de9f7d5425102b4facbfb445f7122b01b2","via":"grant"}
+{"v":1,"id":"d-6aba7864c84b","at":"2026-12-09T14:26:06Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:e527a7f2de1111f58ce9d1645325d9e8d05fa90ad85058653a7a8265735bafd7","via":"grant"}
+{"v":1,"id":"d-e68b30f6ac85","at":"2026-12-09T14:26:06Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:8b054ec900503073920b22853a00a300ff8db65b9b42441421fa5ef84f54dda9","via":"grant"}
+{"v":1,"id":"d-5b3342acd39e","at":"2026-12-09T14:26:06Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:ae26a7d383dc6a3d56010c78caddfa3e8183879d7e13431228ab1df272d0c766","via":"grant"}
+{"v":1,"id":"d-b4e90871ddda","at":"2026-12-09T14:26:06Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:6a4f54f1bc6a4f1646aee0704459829e03753eb6d740f0b30c35d214b52090a5","via":"grant"}
+{"v":1,"id":"d-0b4b7808b4f3","at":"2026-12-09T17:02:22Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:391484465c81d89ea191d5ad198314718aced2f814ae6f50a517203e72a77b34","via":"grant"}
+{"v":1,"id":"d-ba7381d4fde6","at":"2026-12-09T17:02:22Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:aec071821e3d2272fc409d798bf82e4740f9dd093e8c567061f550eac5658493","via":"grant"}
+{"v":1,"id":"d-bc6b741dae8c","at":"2026-12-09T17:02:22Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:ae26a7d383dc6a3d56010c78caddfa3e8183879d7e13431228ab1df272d0c766","via":"grant"}
+{"v":1,"id":"d-b852789b524e","at":"2026-12-09T17:02:22Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:6a4f54f1bc6a4f1646aee0704459829e03753eb6d740f0b30c35d214b52090a5","via":"grant"}
+{"v":1,"id":"d-5af0be48fc63","at":"2026-12-09T18:33:38Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:7078daaaa91d40948793376e138acb342c0dc4ff7850b165e36481fcf9f28836","via":"grant"}
+{"v":1,"id":"d-bdaa73570737","at":"2026-12-09T18:33:38Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:57008c42525f28c6cc009c37e08ccd012f885ad2721d3bc1afca1c5e53648d9b","via":"grant"}
+{"v":1,"id":"d-3a9625ce22a4","at":"2026-12-09T18:33:38Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:4c6967bf943fdebb970ee4e07dd0ace1f0af7dc402fc1bd941109df154034d73","via":"grant"}
+{"v":1,"id":"d-1c807fe6a07c","at":"2026-12-09T18:33:38Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:c7fb77d47f91cfd38afecf470be42e93d030b7455f20d6e753025d74f57c56e6","via":"grant"}
+{"v":1,"id":"d-8cc0c6417917","at":"2026-12-09T20:24:41Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:8aeff118b6103a23a0a6c62990151786ba336f017f02a45f22469a5e87cfc78b","via":"grant"}
+{"v":1,"id":"d-89730e375d35","at":"2026-12-09T20:24:41Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:a212560669e85ab89cada5014f592120012e8f5684d714a72772865ebc5116be","via":"grant"}
+{"v":1,"id":"d-900590a26ea7","at":"2026-12-09T20:24:41Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:57008c42525f28c6cc009c37e08ccd012f885ad2721d3bc1afca1c5e53648d9b","via":"grant"}
+{"v":1,"id":"d-901570315c58","at":"2026-12-09T20:24:41Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:7306de442f4c500168cb9bfce4b6493be3c2cdbb41f2442387e5b12823f324f0","via":"grant"}
+{"v":1,"id":"d-e6f821e43cd1","at":"2026-12-09T20:24:41Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:b824dedbb7730220fafc6d5bf050edb24b1114c9ea1b8a4bb36ccdfbdca8ea20","via":"grant"}
+{"v":1,"id":"d-34d935424315","at":"2026-12-09T20:59:31Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:62ddea53b9e6014bb1bdd50f84077ac9b3bdcd6eb473954d2d65d24967edccfb","via":"grant"}
+{"v":1,"id":"d-e4a8b9ca8a44","at":"2026-12-09T20:59:31Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:0e410b3ac8b7481155cc393b9ef03852e561e3822774765cbbabd2a3d0805b96","via":"grant"}
+{"v":1,"id":"d-d00111898347","at":"2026-12-09T20:59:31Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:cb4e04a6e628328d49c6f44c16d042968241e326b4ce12fc9b56498af5eec93c","via":"grant"}
+{"v":1,"id":"d-5c06b0aed110","at":"2026-12-09T20:59:31Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:928534183724ce6c698b9c14f6ceae3addd0681c21c3d0cb02181f1c8a0f32cc","via":"grant"}
+{"v":1,"id":"d-352bab4db9dd","at":"2026-12-10T05:23:49Z","by":"kyyyyf","action":"close","reason":"Every criterion AC-1 to AC-26 has a test that failed at RED and passes at HEAD, the full suite of 1587 tests passes, and code review round 4 left no HIGH or MEDIUM finding."}

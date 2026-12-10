@@ -656,6 +656,203 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
     })
 }
 
+/// What `stapel pyramid set --reason R` writes (STP-64 AC-6): the new text of `.stapel/stapel.toml` and
+/// the decision that names the target.
+#[derive(Debug)]
+pub struct SetPlan {
+    pub key: String,
+    pub reason: String,
+    /// The target form: `tolerance <t>; <level> <low>-<high>, ...`.
+    pub form: String,
+    /// The new text of `.stapel/stapel.toml`.
+    pub file: String,
+    /// The target decision to append.
+    pub record: LedgerRecord,
+}
+
+/// The target form of a tolerance and ranges in the order of the rule file.
+pub fn target_form(tolerance: i64, ranges: &[(String, i64, i64)]) -> String {
+    let levels: Vec<String> = ranges
+        .iter()
+        .map(|(level, low, high)| format!("{level} {low}-{high}"))
+        .collect();
+    format!("tolerance {tolerance}; {}", levels.join(", "))
+}
+
+/// The table header a line opens, if it is one: `[name]` with no array-of-tables form.
+fn header_of(line: &str) -> Option<&str> {
+    let t = line.trim();
+    if t.starts_with("[[") {
+        return Some("[[");
+    }
+    t.strip_prefix('[')?.split(']').next().map(str::trim)
+}
+
+/// The line end of the first line of `text`: `\r\n` or `\n`.
+fn line_end_of(text: &str) -> &'static str {
+    match text.split_inclusive('\n').next() {
+        Some(first) if first.ends_with("\r\n") => "\r\n",
+        _ => "\n",
+    }
+}
+
+/// The text of `old` with only the `tolerance` line of `[pyramid]` and the key lines of
+/// `[pyramid.target]` replaced (STP-64 AC-7). Every other line stays byte for byte. A form it does not
+/// rewrite is an error, and so is a result that does not read back as the target.
+fn rewrite_pyramid(old: &str, tolerance: i64, target_lines: &[String]) -> Result<String, String> {
+    let refuse = || "stapel.toml has a [pyramid] form that set does not rewrite".to_string();
+    let eol = line_end_of(old);
+    let lines: Vec<&str> = old.split_inclusive('\n').collect();
+    // Whether the file has a `[pyramid]` header and a `tolerance` line in it, before any edit.
+    let (mut has_header, mut has_tolerance, mut at) = (false, false, String::new());
+    let mut has_target_key = false;
+    for line in &lines {
+        if let Some(name) = header_of(line) {
+            at = name.to_string();
+            has_header |= at == "pyramid";
+        } else if at == "pyramid" && line.trim_start().starts_with("tolerance") {
+            has_tolerance = true;
+        } else if at == "pyramid.target" {
+            let t = line.trim();
+            has_target_key |= !t.is_empty() && !t.starts_with('#');
+        }
+    }
+    let mut out = String::new();
+    let mut section = String::new();
+    let (mut tolerance_done, mut target_done, mut target_seen) = (false, false, false);
+    for line in lines {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let body = body.strip_suffix('\r').unwrap_or(body);
+        // A last line with no line end gets one.
+        let kept = if line.ends_with('\n') {
+            line.to_string()
+        } else {
+            format!("{body}{eol}")
+        };
+        if let Some(name) = header_of(line) {
+            section = name.to_string();
+            target_seen |= section == "pyramid.target";
+            if section == "pyramid.target" && !has_header && !tolerance_done {
+                tolerance_done = true;
+                out.push_str(&format!("[pyramid]{eol}tolerance = {tolerance}{eol}{eol}"));
+            }
+            out.push_str(&kept);
+            if section == "pyramid" && !has_tolerance && !tolerance_done {
+                tolerance_done = true;
+                out.push_str(&format!("tolerance = {tolerance}{eol}"));
+            }
+            if section == "pyramid.target" && !has_target_key && !target_done {
+                target_done = true;
+                for l in target_lines {
+                    out.push_str(&l.replace('\n', eol));
+                }
+            }
+            continue;
+        }
+        let t = line.trim_start();
+        let is_key = !t.trim().is_empty() && !t.starts_with('#');
+        if section == "pyramid" && is_key && t.starts_with("tolerance") {
+            if tolerance_done {
+                return Err(refuse());
+            }
+            tolerance_done = true;
+            out.push_str(&format!("tolerance = {tolerance}{eol}"));
+        } else if section == "pyramid.target" && is_key {
+            if !target_done {
+                target_done = true;
+                for l in target_lines {
+                    out.push_str(&l.replace('\n', eol));
+                }
+            }
+        } else {
+            out.push_str(&kept);
+        }
+    }
+    if !target_seen {
+        // No target table: the tolerance (and a `[pyramid]` header if missing) and the table go last.
+        if !has_header {
+            out.push_str(&format!("{eol}[pyramid]{eol}tolerance = {tolerance}{eol}"));
+            tolerance_done = true;
+        }
+        out.push_str(&format!("{eol}[pyramid.target]{eol}"));
+        for l in target_lines {
+            out.push_str(&l.replace('\n', eol));
+        }
+        target_seen = true;
+        target_done = true;
+    }
+    if !tolerance_done || !target_seen || !target_done {
+        return Err(refuse());
+    }
+    let read: toml::Table = out.parse().map_err(|_| refuse())?;
+    let pyramid = read.get("pyramid").ok_or_else(refuse)?;
+    let same = pyramid.get("tolerance").and_then(|v| v.as_integer()) == Some(tolerance)
+        && pyramid
+            .get("target")
+            .and_then(|t| t.as_table())
+            .is_some_and(|t| t.len() == target_lines.len());
+    if same { Ok(out) } else { Err(refuse()) }
+}
+
+/// Every check of `pyramid set`, shared by the dialog and the command: the branch ticket, the reason,
+/// `[guards] dir`, `[check]`, the form of the file, the new text and the decision line.
+pub fn plan_set(
+    root: &Path,
+    reason: &str,
+    tolerance: i64,
+    ranges: &[(String, i64, i64)],
+) -> Result<SetPlan, String> {
+    let ticket = journal_ticket(root, None)?;
+    if reason.trim().is_empty() {
+        return Err("--reason must not be empty".into());
+    }
+    let old = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let table: toml::Table = old
+        .parse()
+        .map_err(|e: toml::de::Error| format!(".stapel/stapel.toml: {}", e.message()))?;
+    if !table.contains_key("check") {
+        return Err("stapel.toml has no [check]; a target needs it".into());
+    }
+    let has_dir = table
+        .get("guards")
+        .and_then(|g| g.get("dir"))
+        .is_some_and(|d| d.as_str().is_some_and(|s| !s.is_empty()));
+    if !has_dir {
+        return Err("stapel.toml has no [guards] dir; a target needs it".into());
+    }
+    let target_lines: Vec<String> = ranges
+        .iter()
+        .map(|(level, low, high)| format!("{level} = [{low}, {high}]\n"))
+        .collect();
+    let file = if table.contains_key("pyramid") {
+        rewrite_pyramid(&old, tolerance, &target_lines)?
+    } else {
+        let eol = line_end_of(&old);
+        let mut file = old;
+        if !file.is_empty() && !file.ends_with('\n') {
+            file.push_str(eol);
+        }
+        file.push_str(&format!(
+            "{eol}[pyramid]{eol}tolerance = {tolerance}{eol}{eol}[pyramid.target]{eol}"
+        ));
+        for l in &target_lines {
+            file.push_str(&l.replace('\n', eol));
+        }
+        file
+    };
+    let form = target_form(tolerance, ranges);
+    let note = format!("pyramid target: {form}: {reason}");
+    let record = check_ledger(root, "decision", &ticket.key, &note, None)?;
+    Ok(SetPlan {
+        key: ticket.key,
+        reason: reason.to_string(),
+        form,
+        file,
+        record,
+    })
+}
+
 /// The process ledger, relative to the repository root.
 pub const LEDGER: &str = ".stapel/process-ledger.jsonl";
 

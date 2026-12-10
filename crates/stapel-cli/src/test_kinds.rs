@@ -150,7 +150,7 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
         };
         if let Some(key) = pyramid
             .keys()
-            .find(|k| !matches!(k.as_str(), "level" | "technique" | "components" | "target" | "tolerance"))
+            .find(|k| !matches!(k.as_str(), "level" | "technique" | "components" | "target" | "tolerance" | "review_every"))
         {
             return Err(project_fault(key, "unknown key of [pyramid]"));
         }

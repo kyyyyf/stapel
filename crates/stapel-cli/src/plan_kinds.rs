@@ -238,6 +238,12 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
 /// True when the ticket has a line `- YYYY-MM-DD: Decision (pyramid, <level>): <reason>` outside fenced
 /// code blocks, with the level byte for byte and a reason that is not only white space.
 pub fn has_decision(text: &str, level: &str) -> bool {
+    decision_reason(text, level).is_some()
+}
+
+/// The trimmed reason of the first departure Decision of `level` in the ticket text that
+/// `has_decision` accepts.
+pub fn decision_reason(text: &str, level: &str) -> Option<String> {
     let head = format!("Decision (pyramid, {level}):");
     let mut fenced = false;
     for line in text.lines() {
@@ -267,11 +273,11 @@ pub fn has_decision(text: &str, level: &str) -> bool {
         };
         if let Some(reason) = rest.strip_prefix(head.as_str()) {
             if !reason.trim().is_empty() {
-                return true;
+                return Some(reason.trim().to_string());
             }
         }
     }
-    false
+    None
 }
 
 /// The levels whose distance after the ticket is larger than in the reference pyramid, in the order of

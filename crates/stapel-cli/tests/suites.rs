@@ -618,6 +618,13 @@ fn release_reports() {
         let mut all = vec![result.to_string()];
         all.extend(report.iter().cloned());
         all.extend(guard.iter().map(|l| l.to_string()));
+        // STP-64: with a target, the flag lines follow; this fixture has no closed ticket.
+        if report.iter().any(|l| l.starts_with("target ")) {
+            all.push("pyramid: flags: 0 of 2 closed tickets with counts".to_string());
+            all.push(
+                "pyramid: review the target with the person: stapel pyramid propose".to_string(),
+            );
+        }
         all
     };
 

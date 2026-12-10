@@ -1,0 +1,8 @@
+kind: library (detected)
+tolerance 5
+propose unit 50-90 share 100.0
+propose component 0-30 share 0.0
+propose library-api 10-50 share 0.0
+propose system 0-20 share 0.0
+propose e2e 0-10 share 0.0
+write it: stapel pyramid set --kind library --reason "<why this target fits>"

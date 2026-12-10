@@ -335,6 +335,7 @@ fn lines_inner(
     json: bool,
 ) -> Result<Vec<String>, Fail> {
     let (root, config) = (root.to_path_buf(), config.clone());
+    crate::upkeep::next_review_every(&root)?;
     let mut out = Vec::new();
     // A checkout without a branch ticket names the tickets that can go on (STP-27 AC-24).
     if key.is_none() && !json {
@@ -381,10 +382,20 @@ fn lines_inner(
             .iter()
             .any(|t| matches!(t.status, Status::Open(_)))
     {
-        let action = Action {
-            name: "new-ticket",
-            subject: None,
-            target: Some(Target::Command("stapel new \"<title>\"".to_string())),
+        let action = match crate::upkeep::review_point(&root) {
+            Some(newest) => Action {
+                name: "review-pyramid",
+                subject: None,
+                target: Some(Target::Command(format!(
+                    "stapel pyramid propose; stapel ledger add --kind decision --note \
+                     \"pyramid reviewed: <text>\" {newest}"
+                ))),
+            },
+            None => Action {
+                name: "new-ticket",
+                subject: None,
+                target: Some(Target::Command("stapel new \"<title>\"".to_string())),
+            },
         };
         if !json {
             out.extend(open_lines(&root));

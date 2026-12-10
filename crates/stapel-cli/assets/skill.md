@@ -13,6 +13,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 
 - For work larger than one ticket, run the skill `stapel-elaborate` before `stapel new`; it writes a draft of requirements and a breakdown into tickets.
 - `new-ticket`: `stapel new "<title>"`, then write the Frame (rule 1).
+- `review-pyramid`: run `stapel pyramid propose`, tell the person in the chat how the target fits the project and the flags, and ask whether it stays or changes (`stapel pyramid set`); then run the `stapel ledger add` command it printed with the outcome as the text. It comes before `new-ticket`.
 - `write-section`: write that section of `ticket.md`.
 - `write-page`: run `stapel page KEY` and name the path it prints in the chat; the person reads the page in the editor while the dialog of `stapel ok KEY` waits.
 - `build-step` and `green-step`: start the agent `stapel-builder` with the ticket path, the step and the
