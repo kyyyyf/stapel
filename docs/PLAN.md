@@ -171,7 +171,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   not by the agent; the page marks the lines added or changed in each section since its last
   confirmation; and the highlights of 3c.1 are visible in Zed with its default settings, not only as
   information diagnostics that Zed hides. Measured by whether the person finds the lines to confirm
-  without the diff of the chat dialog.
+  without the diff of the chat dialog. Taken after ticket 8 of 5.2d and before 5.5 (ledger 2026-12-10).
 
 ### Phase 5 — the sum of changes, and the index
 
@@ -267,7 +267,9 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   the guards folder; a change of it is a ratchet failure until the person confirms it.
 - 5.5 precise references through a SCIP indexer where one exists, run at commit boundaries, with a line
   that says which commit it is current for; the structural index answers for the files changed since,
-  marked imprecise.
+  marked imprecise. Taken after 3c.3 and before 5.4 (ledger 2026-12-10), so that the API snapshot of 5.4
+  uses precise references; its first step measures on two or three closed tickets how much of the radius
+  the precise references remove, and when that share is small the item gives only the references for 5.4.
 
 ### Phase 4 — the feature level
 
