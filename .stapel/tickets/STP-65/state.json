@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-65",
+  "title": "The test pyramid pilot in this repository",
+  "base": "d30e1798414e7c3e07910fe274274fb39163b8b1",
+  "base_branch": "main",
+  "confirmations": []
+}
