@@ -27,44 +27,47 @@ the target; a fix of the 34 deferred LOW findings of STP-64.
 
 1. `.stapel/stapel.toml` of this repository holds `[guards] dir`, the target of `stapel pyramid propose`
    for the kind `program` (written by `stapel pyramid set` in the person's dialog, with its `decision`
-   record), `[suites.ticket]` that selects every level but e2e, and `[suites.release]` that selects every
-   test.
-2. The guards folder holds the pyramid baseline that `stapel check` of this ticket writes.
-3. `stapel pyramid` on this repository prints no `no-level` or `no-technique` test, no note of a missing
+   record), `[suites.ticket]` that selects every level but e2e and the tests with no kind, and
+   `[suites.release]` that selects every test.
+2. `stapel pyramid` on this repository prints no `no-level` or `no-technique` test, no note of a missing
    target, an e2e count above zero and a property-based count above the five of today.
-4. Three e2e tests run the built `stapel` with the real cargo on a small cargo project in a temporary
+3. Three e2e tests run the built `stapel` with the real cargo on a small cargo project in a temporary
    folder, one at a time: `stapel check` passes on a RED/GREEN pair, `stapel check` fails on a step
    whose test passes at RED, and `stapel suite release` prints the report. A mark gives them the level
    e2e; the ticket suite does not run them, the release suite does.
-5. Property-based tests of the readers of files that agents write: the jsonl journal reader of
-   `findings.jsonl` and `.stapel/process-ledger.jsonl`, the Test plan and Plan readers of `plan_kinds`, and
-   the junit report reader. Each holds that any input gives a result or a refusal, never a panic.
-6. `stapel init` writes the release workflow of this repository.
-7. The Summary judges each group of the 34 deferred LOW findings of STP-64 by what the pilot met; the
+4. Property-based tests of the readers of files that agents write: the jsonl journal reader of
+   `findings.jsonl` and `.stapel/process-ledger.jsonl`, the Test plan readers of `plan_kinds`, and the
+   junit report reader. Each holds that any input gives a result and never a panic, and that a generated
+   valid input reads back.
+5. The committed `.github/workflows/stapel-release.yml` of this repository, written by `stapel init`,
+   runs `stapel suite release`.
+6. The Summary judges each group of the 34 deferred LOW findings of STP-64 by what the pilot met; the
    person decides their fate at the close.
 
 Not promised: that the shares reach the target (the distance is a warning); e2e tests on another runner
 than cargo; that the e2e tests run in the CI push run; a time limit of the release suite beyond the
-workflow's.
+workflow's. Not a criterion: the pyramid baseline `guards/pyramid.toml` that `stapel check` of this
+ticket writes; the orchestrator commits it with a `history:` line, as the process says.
 
 **Prior art.** STP-54 and STP-51 (the kinds and their rule data), STP-57 (the target and the guard),
 STP-60 (Test plan kinds and departures), STP-62 (marks), STP-63 (suites and workflows), STP-64 (the
 proposal and `stapel pyramid set`).
 
-**Size.** About 0 source and 700 test lines, a few config lines; about 6 Plan steps. Route: full, auto
+**Size.** About 0 source and 700 test lines, a few config lines; 6 Plan steps. Route: full, auto
 (risk tags).
 
 <!-- stapel:places:begin -->
-- places: 2 indexed, 0 unknown, 5 new, 1 not indexed
+- places: 2 indexed, 0 unknown, 6 new, 1 not indexed
 - place: .stapel/stapel.toml
 - new: guards/pyramid.toml
-- new: crates/stapel-cli/tests/e2e_cargo.rs
 - new: crates/stapel-cli/tests/pilot.rs
-- new: crates/stapel-core/tests/journal.rs
+- new: crates/stapel-cli/tests/e2e_cargo.rs
+- new: crates/stapel-core/tests/journal_props.rs
 - place: crates/stapel-core/tests/junit_report.rs
-- place: crates/stapel-cli/src/plan_kinds.rs
+- new: crates/stapel-cli/src/table_props.rs
+- place: crates/stapel-cli/src/main.rs
 - new: .github/workflows/stapel-release.yml
-- radius: 10 dependent, 0 unit, 0 test, 88 system
+- radius: 0 dependent, 0 unit, 0 test, 88 system
 
 ```
 system crates/stapel-cli/tests/answer.rs
@@ -108,7 +111,7 @@ system crates/stapel-cli/tests/init.rs
 system crates/stapel-cli/tests/init_elaborate.rs
 system crates/stapel-cli/tests/init_local.rs
 ```
-- left out: 58 of 98 lines
+- left out: 48 of 88 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -130,52 +133,55 @@ baseline, pyramid guard, suite, member, release form):
 
 - **This repository**: the working tree that holds the test file, found from `CARGO_MANIFEST_DIR`.
 - **Real cargo**: the `cargo` of `PATH` as the test process got it, with no fake cargo put before it.
-- **Toy project**: a git repository in a temporary folder with one cargo package (no dependencies, one
-  library function, one test file), `.stapel/` as `stapel init` writes it with `[check] runner =
-  "cargo"`, the grammar library of this build, and one ticket with confirmed sections and one Plan step.
+- **Toy project**: a git repository that an e2e test builds in a temporary folder: one cargo package with
+  no dependency, `src/lib.rs` and `tests/toy.rs`; `.stapel/` written by `stapel init` of the built
+  `stapel`, with `[check] runner = "cargo"`; the grammar library built in it by `stapel grammar build`, as
+  the fixtures of `pyramid_guard.rs` do; and, for AC-6, `[pyramid] tolerance` and `[pyramid.target]`
+  written by hand in the base commit, before the ticket, so that the target point of the check is `same`.
+  The ticket is made by `stapel new` and its sections confirmed as `common::confirm_sections` does.
 - **e2e test**: one of the three tests of `crates/stapel-cli/tests/e2e_cargo.rs`; each has the mark
   `// stapel: level=e2e` above it.
-- **Reader property test**: a proptest of one reader that holds two properties: any input gives a value
-  or a refusal and never a panic, and a generated valid input reads back to what was generated.
+- **Counted tests**: the lines of `stapel pyramid --list` in this repository.
+- **Program target form**: `tolerance 5; unit 40-80, component 0-30, library-api 0-20, system 10-40,
+  e2e 0-10`, the target form of `stapel pyramid propose --kind program` with the shipped target data.
 
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN `stapel pyramid` runs in this repository THE stdout holds `no-level 0`, `no-technique 0`, `level e2e <n>` with n of 3 or more and `technique property-based <n>` with n above 5, the stderr has no line `note: no pyramid target; see stapel pyramid propose`, and `stapel pyramid --list` lists the three e2e tests with the level `e2e`. | `pilot::every_test_has_a_kind` |
-| AC-2 | WHEN `stapel pyramid propose --kind program` runs in this repository THE tolerance and the ranges it prints equal `[pyramid] tolerance` and `[pyramid.target]` of `.stapel/stapel.toml`, `[guards] dir` is set, and `.stapel/process-ledger.jsonl` holds a `decision` record whose note starts with `pyramid target: <target form>: `. | `pilot::target_is_the_program_proposal` |
-| AC-3 | WHEN `stapel suite ticket` and `stapel suite release` run in this repository with a fake cargo THE list file of `ticket` holds every counted test but the three e2e tests, and the list file of `release` holds every counted test; `[suites.ticket]` has `unkinded = true`. | `pilot::suites_leave_e2e_to_release` |
+| AC-2 | WHEN `stapel pyramid propose --kind program` runs in this repository THE tolerance and the ranges it prints equal `[pyramid] tolerance` and `[pyramid.target]` of `.stapel/stapel.toml`, `[guards] dir` is `guards`, and `.stapel/process-ledger.jsonl` holds a `decision` record of STP-65 whose note starts with `pyramid target: ` and the program target form and `: `. | `pilot::target_is_the_program_proposal` |
+| AC-3 | WHEN `stapel suite ticket` and `stapel suite release` run in this repository with a fake cargo THE list file of `ticket` holds every counted test whose level is not `e2e`, the list file of `release` holds every counted test, and `[suites.ticket]` is exactly `levels = ["unit", "component", "library-api", "system"]` with `unkinded = true`. | `pilot::suites_leave_e2e_to_release` |
 | AC-4 | WHEN `stapel check KEY` runs with the real cargo on the toy project whose step has a RED commit with a failing test and a GREEN commit that makes it pass THE exit code is 0 and the newest check record of the ticket has the outcome `pass`. | `e2e_cargo::check_passes_on_real_cargo` |
 | AC-5 | IF the test of the step already passes at its RED commit THEN `stapel check KEY` with the real cargo exits 1 and names the step with `no-red`. | `e2e_cargo::check_fails_on_real_cargo` |
 | AC-6 | WHEN `stapel suite release` runs with the real cargo on the toy project with a target THE stdout holds the counts of its members and the report lines of each level and technique, and the exit code is 0. | `e2e_cargo::release_suite_reports` |
-| AC-7 | WHEN two e2e tests run in one test process THE second starts only after the first ended; WHEN an e2e test runs under a `stapel` that holds a cargo slot THE nested runs take no other slot. | `e2e_cargo::check_passes_on_real_cargo`, `e2e_cargo::release_suite_reports` |
-| AC-8 | WHEN `stapel_core::journal::read` reads a file of any bytes THE result is a list of entries or a refusal and never a panic; WHEN the file holds generated JSON object lines THE list has one entry per line, with the line numbers in order. | `journal::reader_never_panics`, `journal::reads_generated_lines` |
-| AC-9 | WHEN `stapel_core::junit::read_report` gets any bytes THE result is a list of suites or a refusal and never a panic; WHEN it gets a generated report THE suites and test cases read back with their names and outcomes. | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
-| AC-10 | WHEN the `plan_kinds` readers of the Test plan (`planned_tests`, `kinds_table`) get any text THE result is a value and never a panic; WHEN they get a generated `### Kinds` table THE rows read back with their level, technique and tests. | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
-| AC-11 | WHEN `stapel init` runs in this repository THE `.github/workflows/stapel-release.yml` exists, installs `stapel` at the build commit of the binary and runs `stapel suite release`. | `pilot::release_workflow_runs_the_release_suite` |
+| AC-7 | WHEN `stapel_core::journal::read` reads a file of any bytes THE result is `Ok` and never a panic; WHEN the file holds generated JSON object lines with no key `v`, with blank lines between them THE result has one `Entry::Legacy` per object line, each with its 1-based line number in the file, and none for a blank line. | `journal_props::reader_never_panics`, `journal_props::reads_generated_lines` |
+| AC-8 | WHEN `stapel_core::junit::read_report` gets any bytes THE result is `Ok` or `Err` and never a panic; WHEN it gets a generated report THE suites and test cases read back with their names and outcomes. | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
+| AC-9 | WHEN the `plan_kinds` readers of the Test plan (`planned_tests`, `kinds_table`) get any text THE result is a value and never a panic; WHEN they get a generated `### Kinds` table THE rows read back with their level, technique and tests. | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
+| AC-10 | WHEN the committed `.github/workflows/stapel-release.yml` of this repository is read THE file exists, its install step runs `cargo install --git https://github.com/kyyyyf/stapel --rev <commit> --locked stapel-cli` with a commit of 40 or 64 hex digits, and a later step runs `stapel suite release`. | `pilot::release_workflow_runs_the_release_suite` |
 
 ## Test plan
 
 Test files: the new `crates/stapel-cli/tests/pilot.rs`, `crates/stapel-cli/tests/e2e_cargo.rs` and
-`crates/stapel-core/tests/journal.rs`, the new unit module `crates/stapel-cli/src/table_props.rs`
+`crates/stapel-core/tests/journal_props.rs`, the new unit module `crates/stapel-cli/src/table_props.rs`
 (`#[cfg(test)]`), and `crates/stapel-core/tests/junit_report.rs`. The pilot tests read this repository;
-`suites_leave_e2e_to_release` puts the fake cargo of `common::fake_cargo` first in `PATH`. The e2e tests
-build the toy project in a temporary folder with its own `CARGO_TARGET_DIR` and hold one static lock of
-the file for their whole run. Light tests: `stapel cargo test -j 4 -p stapel-cli --test pilot --test
-e2e_cargo -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-core --test journal --test
+`suites_leave_e2e_to_release` puts the fake cargo of `common::fake_cargo` first in `PATH` and computes the
+expected lists from `stapel pyramid --list`. Light tests: `stapel cargo test -j 4 -p stapel-cli --test
+pilot -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-core --test journal_props --test
 junit_report -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-cli --bin stapel table_props --
---test-threads=4`; before each GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures`
-(the private-data test); step 4 also `--test init_process --test suites --test pyramid`.
+--test-threads=4`; the e2e tests, which build the toy project with the real cargo, run in step 2 only:
+`stapel cargo test -j 4 -p stapel-cli --test e2e_cargo -- --test-threads=4`; before each GREEN also
+`--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test); step 1 also
+`--test init_process --test suites --test pyramid`.
 
 | Category | Cases | Tests |
 |---|---|---|
 | Kinds of this repository | no test with no level or technique; e2e count; property-based count; the marks of the e2e tests; no note | `pilot::every_test_has_a_kind` |
 | Target of this repository | tolerance and each range against the proposal; `[guards] dir`; the decision note | `pilot::target_is_the_program_proposal` |
-| Suites of this repository | ticket list without the e2e tests; release list with them; `unkinded = true` | `pilot::suites_leave_e2e_to_release` |
-| Release workflow | the file exists; the pinned revision is the build commit; the step runs `stapel suite release` | `pilot::release_workflow_runs_the_release_suite` |
+| Suites of this repository | ticket list without the e2e tests; release list with them; the exact `[suites.ticket]` | `pilot::suites_leave_e2e_to_release` |
+| Release workflow | the file exists; the pinned commit; the step `stapel suite release` after the install step | `pilot::release_workflow_runs_the_release_suite` |
 | Check passes | a RED/GREEN pair with the real cargo; the record outcome | `e2e_cargo::check_passes_on_real_cargo` |
 | Check fails | a test that passes at RED; `no-red`; exit 1 | `e2e_cargo::check_fails_on_real_cargo` |
 | Release run | members counted; the level and technique lines; exit 0 | `e2e_cargo::release_suite_reports` |
-| One at a time | the static lock; the held cargo mark passed to nested runs | `e2e_cargo::check_passes_on_real_cargo`, `e2e_cargo::release_suite_reports` |
-| Journal reader | any bytes up to 4 KiB, with newlines, invalid UTF-8, a BOM; generated object lines with blank lines between | `journal::reader_never_panics`, `journal::reads_generated_lines` |
+| Journal reader | any bytes up to 4 KiB, with newlines, CR, invalid UTF-8, a BOM, a `v` key; generated object lines with blank lines between | `journal_props::reader_never_panics`, `journal_props::reads_generated_lines` |
 | junit reader | any bytes up to 4 KiB; XML-like fragments; generated reports of 0 to 8 suites with 0 to 8 cases, names with `&<>"'` and non-ASCII, outcomes pass, failure, error, skipped | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
 | Test plan readers | any text up to 4 KiB with `|`, backticks, `#` lines; generated `### Kinds` tables of 0 to 8 rows with one to three tests in a cell | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
 
@@ -185,15 +191,15 @@ junit_report -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-cli --bin s
 |---|---|---|
 | system | example | `pilot::every_test_has_a_kind`, `pilot::target_is_the_program_proposal`, `pilot::suites_leave_e2e_to_release`, `pilot::release_workflow_runs_the_release_suite` |
 | e2e | example | `e2e_cargo::check_passes_on_real_cargo`, `e2e_cargo::check_fails_on_real_cargo`, `e2e_cargo::release_suite_reports` |
-| library-api | property-based | `journal::reader_never_panics`, `journal::reads_generated_lines`, `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
+| library-api | property-based | `journal_props::reader_never_panics`, `journal_props::reads_generated_lines`, `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
 | unit | property-based | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
 
 ### Inputs
 
 | Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
 |---|---|---|---|---|---|---|
-| journal file | bytes | 0 / 4 KiB generated | empty file: no entries | invalid UTF-8, a line that is no JSON object: a refusal | line numbers from 1 | `journal::reader_never_panics`, `journal::reads_generated_lines` |
-| junit report | bytes | 0 / 4 KiB generated | empty: a refusal | malformed XML: a refusal | names byte for byte | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
+| journal file | bytes | 0 / 4 KiB generated | empty file: no entries | invalid UTF-8, a BOM, a line that is no JSON object, an unknown `v`: an `Entry::Problem` of that line | line numbers from 1 | `journal_props::reader_never_panics`, `journal_props::reads_generated_lines` |
+| junit report | bytes | 0 / 4 KiB generated | empty: `Err` | malformed XML: `Err` | names byte for byte | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
 | Test plan text | text | 0 / 4 KiB generated | empty: no tests, no table | a broken table: no rows or fewer rows, no panic | test names byte for byte | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
 | `[suites.ticket] levels` | list of level names | one / five | — | an unknown level: `stapel suite` exits 2 (STP-63) | byte for byte | `pilot::suites_leave_e2e_to_release` |
 
@@ -202,16 +208,18 @@ junit_report -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-cli --bin s
 | System | Dimension | Handling | Test |
 |---|---|---|---|
 | cargo | `PATH` choosing another cargo | the e2e tests use the cargo of `PATH`; the pilot suite test puts the fake cargo first | `e2e_cargo::check_passes_on_real_cargo`, `pilot::suites_leave_e2e_to_release` |
-| cargo | environment `CARGO_*` of the outer run | the toy project gets its own `CARGO_TARGET_DIR`; other variables are inherited | `e2e_cargo::check_passes_on_real_cargo` |
+| cargo | environment `CARGO_*` of the outer run | the toy project gets its own `CARGO_TARGET_DIR` in its temporary folder; other variables are inherited | `e2e_cargo::check_passes_on_real_cargo` |
 | cargo | offline; network errors | the toy project has no dependency, so nothing is fetched | `e2e_cargo::check_passes_on_real_cargo` |
 | cargo | `.cargo/config.toml` above the temporary folder; rustc wrappers | not promised | not promised |
 | cargo | output format of libtest | read by the check as in STP-35 | `e2e_cargo::check_fails_on_real_cargo` |
-| cargo slots | the outer run holds a slot | nested runs take none (held mark) | `e2e_cargo::release_suite_reports` |
+| cargo slots | the outer run holds a slot | nested runs take none (held mark, F-5) | not promised (no test observes the slot) |
 | cargo slots | no outer slot, all slots taken by other worktrees | the e2e test waits, with no limit | not promised |
 | git | the toy project: plain history, SHA-1 | handled | `e2e_cargo::check_passes_on_real_cargo` |
 | git | this repository in a linked worktree; the check copy | the pilot tests read the tree of the test file | `pilot::every_test_has_a_kind` |
 | grammar library | missing in this repository | the pilot tests fail with the cause of `stapel pyramid` | not promised |
+| grammar library | of the toy project | built in it by `stapel grammar build`; a failed build fails the e2e test with its output | `e2e_cargo::check_passes_on_real_cargo` |
 | os | case-insensitive temporary folder | not promised (the local check uses the case-sensitive image) | not promised |
+| os | a child cargo after a panic of an e2e test | each child is waited for before the test asserts, so none is left | not promised |
 
 ### Abuse
 
@@ -219,19 +227,18 @@ junit_report -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-cli --bin s
 |---|---|---|
 | edits `guards/pyramid.toml` to lower the baseline | the PreToolUse guard asks the person (STP-41) | not promised here (`hook_guards`) |
 | widens `[pyramid.target]` with Edit | `stapel check` fails with `pyramid target: changed with no decision` (STP-64) | not promised here (`check_target_change`) |
-| drops a level from `[suites.ticket]` so that the check runs fewer tests | not caught by a machine | not promised (the suite tables are outside the guards folder) |
+| drops a level from `[suites.ticket]` so that the check runs fewer tests | `pilot::suites_leave_e2e_to_release` fails | `pilot::suites_leave_e2e_to_release` |
 | removes the mark of an e2e test so that it runs in the ticket suite | `pilot::every_test_has_a_kind` fails on the e2e count | `pilot::every_test_has_a_kind` |
 | shrinks a proptest to one case | not caught | not promised |
 
 **Review Focus:** a test whose mark gives a level the rule file lacks (`stapel pyramid` names it as an
-unknown mark; `pilot::every_test_has_a_kind` counts no-level 0); an e2e test that leaves its temporary
-folder or a child cargo after a panic (the `TempDir` and the wait for each child;
-`e2e_cargo::check_fails_on_real_cargo`); a unit test in the bin crate named in the ticket
-(`table_props::readers_never_panic`, read by the ticket lint and by `stapel check`).
+unknown mark; `pilot::every_test_has_a_kind` counts no-level 0); a unit test in the bin crate named in
+the ticket (`table_props::readers_never_panic`, read by the ticket lint and by `stapel check`); a panic in
+one e2e test that poisons the static lock (`lock().unwrap_or_else(PoisonError::into_inner)`, so the
+other e2e tests still run; `e2e_cargo::check_fails_on_real_cargo`).
 
-**Author self-check.** Done on 2026-12-12: each promise item maps to a criterion (1: AC-2, AC-3; 2: the
-check run of this ticket, recorded in Review; 3: AC-1; 4: AC-4 to AC-7; 5: AC-8 to AC-10; 6: AC-11; 7: the
-Summary).
+**Author self-check.** Done on 2026-12-12, again after spec review round 1: each promise item maps to a
+criterion (1: AC-2, AC-3; 2: AC-1; 3: AC-4 to AC-6; 4: AC-7 to AC-9; 5: AC-10; 6: the Summary).
 
 ## Design
 
@@ -239,7 +246,7 @@ Summary).
 
 - F-1: `stapel pyramid` (`crates/stapel-cli/src/pyramid.rs`) counts the tests by
   `.stapel/config/test-kinds/cargo.toml`; a mark `// stapel: level=<name>` above a test gives its level
-  ahead of the rules (STP-62).
+  ahead of the rules (STP-62). Each `#[test]` inside a `proptest!` block is one counted test.
 - F-2: `stapel pyramid set` needs `[guards] dir` and `[check]`; it writes the proposal and a `decision`
   record (STP-64). The pyramid guard of `stapel check` writes `<guards dir>/pyramid.toml` when it is
   missing or the pyramid got better (STP-57).
@@ -247,12 +254,16 @@ Summary).
   of `stapel check` runs only its members; `stapel suite` writes its list file to
   `<git dir>/stapel/suite-lists/<name>.txt` (STP-63).
 - F-4: `stapel init` writes `.github/workflows/stapel-release.yml` when `[suites.release]` exists, pinned to
-  the build commit of the binary (STP-63); a binary with no build commit writes no workflow.
+  the build commit of the binary (STP-63); a binary with no clean build commit, such as the test binary,
+  writes no workflow.
 - F-5: the cargo lock sets `STAPEL_CARGO_LOCK_HELD` for its children, and a `stapel` with it set takes no
   slot (STP-42).
 - F-6: `crates/stapel-cli` is a bin crate: `plan_kinds` is reachable only from a unit test inside the crate.
   A unit test named `plan_kinds::tests::<x>` would also name the test file `tests/plan_kinds.rs` in the
-  ticket lint (STP-59 XR3-4, deferred).
+  ticket lint (STP-59 XR3-4, deferred). `crates/stapel-cli/tests/journal.rs` exists, so the new journal
+  tests of `stapel-core` live in `journal_props.rs`.
+- F-7: `stapel_core::journal::read` returns `Err` only for an I/O fault or a line it cannot read within its
+  bound; a bad line is an `Entry::Problem`, a line with no `v` an `Entry::Legacy`, blank lines are skipped.
 
 ### Shape
 
@@ -261,11 +272,13 @@ Summary).
   "library-api", "system"]` and `unkinded = true`; `[suites.release]` with no keys.
 - `guards/pyramid.toml`: written by the check of this ticket and committed with a `history:` line.
 - `crates/stapel-cli/tests/e2e_cargo.rs`: the toy project helper and the three e2e tests behind one
-  `static LOCK: Mutex<()>`.
+  `static LOCK: Mutex<()>`, taken with `lock().unwrap_or_else(PoisonError::into_inner)`, so they run one at
+  a time in their test process; nested `stapel` runs inherit the held mark of an outer cargo slot (F-5).
 - `crates/stapel-cli/src/table_props.rs`: `#[cfg(test)] mod table_props;` in `main.rs`, so the unit tests are
   named `table_props::<x>` (F-6).
-- `.github/workflows/stapel-release.yml`: written by `stapel init` of a binary built with
-  `STAPEL_BUILD_COMMIT`.
+- `.github/workflows/stapel-release.yml`: written by the orchestrator with the installed `stapel` built
+  from main with `STAPEL_BUILD_COMMIT` (`docs/install.md`), so the pin is a commit of origin/main; every
+  other file that this `stapel init` rewrites is restored with `git restore` before the commit.
 
 ### Decisions
 
@@ -277,6 +290,14 @@ Summary).
   report of R13; push and schedule suites are not written (non-goal).
 - 2026-12-12: Decision (agent): the target and the decision record are written by the orchestrator with
   `stapel pyramid set`, whose dialog the person answers; the builder writes no line of `[pyramid]`.
+- 2026-12-12: Decision (agent, SR1-3): the pyramid baseline is no criterion: the check writes it and the
+  orchestrator commits it, as for every guard baseline.
+- 2026-12-12: Decision (agent, SR1-5): the config step comes first, so that every later check of this
+  ticket runs the ticket suite without the e2e tests.
+- 2026-12-12: Decision (agent, SR1-7): the one-at-a-time run and the held cargo mark are Design, not a
+  criterion: no test can observe them fail.
+- 2026-12-12: Decision (agent, SR1-9): AC-3 holds the exact `[suites.ticket]`, so a dropped level fails a
+  test.
 
 ## Proof
 
@@ -288,38 +309,53 @@ Summary).
 | AC-4 | `e2e_cargo::check_passes_on_real_cargo` |
 | AC-5 | `e2e_cargo::check_fails_on_real_cargo` |
 | AC-6 | `e2e_cargo::release_suite_reports` |
-| AC-7 | `e2e_cargo::check_passes_on_real_cargo`, `e2e_cargo::release_suite_reports` |
-| AC-8 | `journal::reader_never_panics`, `journal::reads_generated_lines` |
-| AC-9 | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
-| AC-10 | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
-| AC-11 | `pilot::release_workflow_runs_the_release_suite` |
+| AC-7 | `journal_props::reader_never_panics`, `journal_props::reads_generated_lines` |
+| AC-8 | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
+| AC-9 | `table_props::readers_never_panic`, `table_props::reads_generated_kinds_table` |
+| AC-10 | `pilot::release_workflow_runs_the_release_suite` |
 
 ## Plan
 
 Route: full (tags `guard`, `data`), auto. Each step names its files by path.
 
-1. e2e tests (AC-4 to AC-7; tests `e2e_cargo::check_passes_on_real_cargo`,
+1. The pilot config (AC-2, AC-3; tests `pilot::target_is_the_program_proposal`,
+   `pilot::suites_leave_e2e_to_release`): the RED adds `crates/stapel-cli/tests/pilot.rs`; the GREEN adds
+   `[guards]`, `[suites.ticket]` and `[suites.release]` to `.stapel/stapel.toml`, and the orchestrator
+   runs `stapel pyramid set --kind program` for `[pyramid]` and the record in
+   `.stapel/process-ledger.jsonl`.
+2. e2e tests (AC-4 to AC-6; tests `e2e_cargo::check_passes_on_real_cargo`,
    `e2e_cargo::check_fails_on_real_cargo`, `e2e_cargo::release_suite_reports`): one coverage commit that
    adds `crates/stapel-cli/tests/e2e_cargo.rs` with the toy project helper, the static lock and the marks.
-2. Library reader properties (AC-8, AC-9; tests `journal::reader_never_panics`,
-   `journal::reads_generated_lines`, `junit_report::reader_never_panics`,
+3. Library reader properties (AC-7, AC-8; tests `journal_props::reader_never_panics`,
+   `journal_props::reads_generated_lines`, `junit_report::reader_never_panics`,
    `junit_report::reads_generated_reports`): one coverage commit that adds
-   `crates/stapel-core/tests/journal.rs` and the two tests in `crates/stapel-core/tests/junit_report.rs`.
-3. Test plan reader properties (AC-10; tests `table_props::readers_never_panic`,
+   `crates/stapel-core/tests/journal_props.rs` and the two tests in
+   `crates/stapel-core/tests/junit_report.rs`.
+4. Test plan reader properties (AC-9; tests `table_props::readers_never_panic`,
    `table_props::reads_generated_kinds_table`): one coverage commit that adds
    `crates/stapel-cli/src/table_props.rs` and its `#[cfg(test)]` line in `crates/stapel-cli/src/main.rs`.
-4. The pilot config (AC-1 to AC-3; tests `pilot::every_test_has_a_kind`,
-   `pilot::target_is_the_program_proposal`, `pilot::suites_leave_e2e_to_release`): the RED adds
-   `crates/stapel-cli/tests/pilot.rs`; the GREEN adds `[guards]`, `[suites.ticket]` and
-   `[suites.release]` to `.stapel/stapel.toml`, and the orchestrator runs `stapel pyramid set --kind
-   program` for `[pyramid]` and the record in `.stapel/process-ledger.jsonl`.
-5. The release workflow (AC-11; test `pilot::release_workflow_runs_the_release_suite`): the RED adds the
-   test to `crates/stapel-cli/tests/pilot.rs`; the GREEN is `.github/workflows/stapel-release.yml` written
-   by `stapel init`.
+5. Every test has a kind (AC-1; test `pilot::every_test_has_a_kind`): one coverage commit in
+   `crates/stapel-cli/tests/pilot.rs`, since steps 1 to 4 brought the target, the e2e tests and the
+   property tests it counts.
+6. The release workflow (AC-10; test `pilot::release_workflow_runs_the_release_suite`): the RED adds the
+   test to `crates/stapel-cli/tests/pilot.rs`; the GREEN is `.github/workflows/stapel-release.yml`
+   written by the orchestrator with `stapel init`.
 
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | external | 2 | 3 | 4 | 0 | open 4, patch 5 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
