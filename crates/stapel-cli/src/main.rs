@@ -33,6 +33,8 @@ mod test_kinds;
 mod tokens;
 mod unnamed;
 mod upkeep;
+#[cfg(test)]
+mod table_props;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
