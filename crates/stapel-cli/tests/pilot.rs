@@ -219,3 +219,32 @@ fn every_test_has_a_kind() {
         assert_eq!(line.split(' ').next(), Some("e2e"), "{line}");
     }
 }
+
+#[test]
+fn release_workflow_runs_the_release_suite() {
+    let path = repo().join(".github/workflows/stapel-release.yml");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "the release workflow {} is missing (write it with stapel init): {e}",
+            path.display()
+        )
+    });
+    let prefix = "cargo install --git https://github.com/kyyyyf/stapel --rev ";
+    let suffix = " --locked stapel-cli";
+    let install = text
+        .lines()
+        .position(|l| {
+            l.find(prefix).is_some_and(|i| {
+                l[i + prefix.len()..].strip_suffix(suffix).is_some_and(|c| {
+                    (c.len() == 40 || c.len() == 64)
+                        && c.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                })
+            })
+        })
+        .unwrap_or_else(|| panic!("no step installs stapel at a pinned commit: {text}"));
+    let suite = text
+        .lines()
+        .position(|l| l.trim_end().ends_with("run: stapel suite release"))
+        .unwrap_or_else(|| panic!("no step runs stapel suite release: {text}"));
+    assert!(suite > install, "the suite runs before the install: {text}");
+}
