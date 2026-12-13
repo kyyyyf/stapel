@@ -89,3 +89,25 @@ points = ["review", "close"]
 # STP-45: the suite took about 60 min without these and about 11 min with them (STP-44).
 jobs = 4
 test_threads = 4
+
+# STP-65: the guards folder; a write into it asks the person. The pyramid baseline lives there.
+[guards]
+dir = "guards"
+
+# STP-65: the ticket suite of `stapel check` leaves the e2e tests to the release suite.
+[suites.ticket]
+levels = ["unit", "component", "library-api", "system"]
+unkinded = true
+
+# STP-65: the release suite runs every test and prints the full report.
+[suites.release]
+
+[pyramid]
+tolerance = 5
+
+[pyramid.target]
+unit = [40, 80]
+component = [0, 30]
+library-api = [0, 20]
+system = [10, 40]
+e2e = [0, 10]
