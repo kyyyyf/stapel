@@ -176,3 +176,46 @@ fn suites_leave_e2e_to_release() {
     assert_eq!(run("ticket"), no_e2e);
     assert_eq!(run("release"), all);
 }
+
+#[test]
+fn every_test_has_a_kind() {
+    let dir = repo();
+    let out = stapel(&dir).args(["pyramid"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let count = |prefix: &str| -> u64 {
+        stdout
+            .lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix:?} in: {stdout}"))
+            .trim()
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(count("no-level "), 0, "{stdout}");
+    assert_eq!(count("no-technique "), 0, "{stdout}");
+    assert!(count("level e2e ") >= 3, "{stdout}");
+    assert!(count("technique property-based ") > 5, "{stdout}");
+    assert!(
+        !stderr
+            .lines()
+            .any(|l| l == "note: no pyramid target; see stapel pyramid propose"),
+        "{stderr}"
+    );
+
+    let out = stapel(&dir).args(["pyramid", "--list"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let listed = String::from_utf8(out.stdout).unwrap();
+    for name in [
+        "check_passes_on_real_cargo",
+        "check_fails_on_real_cargo",
+        "release_suite_reports",
+    ] {
+        let line = listed
+            .lines()
+            .find(|l| l.split(' ').nth(3) == Some(name))
+            .unwrap_or_else(|| panic!("{name} is not listed: {listed}"));
+        assert_eq!(line.split(' ').next(), Some("e2e"), "{line}");
+    }
+}
