@@ -352,7 +352,7 @@ Findings:
 
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
-| spec-review | 1 | external | 2 | 3 | 4 | 0 | open 4, patch 5 |
+| spec-review | 1 | external | 2 | 3 | 4 | 0 | open 3, patch 6 |
 
 Check runs: none
 <!-- stapel:review:end -->
