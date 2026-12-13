@@ -1,5 +1,6 @@
 //! STP-28 step 5: the JUnit report reader behind the junit runner.
 
+use proptest::prelude::*;
 use stapel_core::junit::{read_report, Outcome, Suite};
 
 fn real(name: &str) -> Vec<u8> {
@@ -424,4 +425,92 @@ fn read_is_bounded() {
     std::fs::write(&path, "<testsuites/>").unwrap();
     let mut small = std::fs::File::open(&path).unwrap();
     assert_eq!(read_open_report(&mut small).unwrap(), b"<testsuites/>");
+}
+
+// STP-65 AC-8: any bytes give `Ok` or `Err`, never a panic; a generated report reads back.
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Gen {
+    Pass,
+    Failure,
+    Error,
+    Skipped,
+}
+
+proptest! {
+    #[test]
+    fn reader_never_panics(
+        bytes in prop_oneof![
+            proptest::collection::vec(any::<u8>(), 0..=4096),
+            proptest::collection::vec(
+                prop_oneof![
+                    Just("<testsuites>"), Just("</testsuites>"), Just("<testsuite name=\""),
+                    Just("</testsuite>"), Just("<testcase name=\""), Just("\"/>"), Just("\">"),
+                    Just("</testcase>"), Just("<failure/>"), Just("<error>"), Just("&amp;"),
+                    Just("&#x41;"), Just("&#;"), Just("<![CDATA["), Just("]]>"), Just("<!--"),
+                    Just("-->"), Just("<?"), Just("?>"), Just("<"), Just(">"), Just("&"), Just("x"),
+                ],
+                0..60,
+            ).prop_map(|parts| parts.concat().into_bytes()),
+        ]
+    ) {
+        let _ = read_report(&bytes);
+    }
+
+    #[test]
+    fn reads_generated_reports(
+        suites in proptest::collection::vec(
+            (
+                "[A-Za-z0-9_:. \\-&<>\"'\u{e9}\u{44f}\u{4e2d}]{0,12}",
+                proptest::collection::vec(
+                    (
+                        "[A-Za-z0-9_:. \\-&<>\"'\u{e9}\u{44f}\u{4e2d}]{0,12}",
+                        prop_oneof![
+                            Just(Gen::Pass), Just(Gen::Failure), Just(Gen::Error), Just(Gen::Skipped),
+                        ],
+                    ),
+                    0..=8,
+                ),
+            ),
+            0..=8,
+        )
+    ) {
+        let mut xml = String::from("<?xml version=\"1.0\"?>\n<testsuites>\n");
+        for (name, cases) in &suites {
+            xml.push_str(&format!("<testsuite name=\"{}\">\n", escape(name)));
+            for (case, kind) in cases {
+                let open = format!("<testcase classname=\"c\" name=\"{}\"", escape(case));
+                match kind {
+                    Gen::Pass => xml.push_str(&format!("{open}/>\n")),
+                    Gen::Failure => xml.push_str(&format!("{open}><failure message=\"m\"/></testcase>\n")),
+                    Gen::Error => xml.push_str(&format!("{open}><error/></testcase>\n")),
+                    Gen::Skipped => xml.push_str(&format!("{open}><skipped/></testcase>\n")),
+                }
+            }
+            xml.push_str("</testsuite>\n");
+        }
+        xml.push_str("</testsuites>\n");
+        let got = read_report(xml.as_bytes()).expect("a generated report reads");
+        prop_assert_eq!(got.len(), suites.len());
+        for (g, (name, cases)) in got.iter().zip(suites.iter()) {
+            prop_assert_eq!(&g.name, name);
+            prop_assert_eq!(g.cases.len(), cases.len());
+            for (gc, (cname, kind)) in g.cases.iter().zip(cases.iter()) {
+                prop_assert_eq!(&gc.name, cname);
+                let want = match kind {
+                    Gen::Pass => Outcome::Passed,
+                    Gen::Failure | Gen::Error => Outcome::Failed,
+                    Gen::Skipped => Outcome::Skipped,
+                };
+                prop_assert_eq!(gc.outcome, want);
+            }
+        }
+    }
 }
