@@ -133,8 +133,9 @@ baseline, pyramid guard, suite, member, release form):
 
 - **This repository**: the working tree that holds the test file, found from `CARGO_MANIFEST_DIR`.
 - **Real cargo**: the `cargo` of `PATH` as the test process got it, with no fake cargo put before it.
-- **Toy project**: a git repository that an e2e test builds in a temporary folder: one cargo package with
-  no dependency, `src/lib.rs` and `tests/toy.rs`; `.stapel/` written by `stapel init` of the built
+- **Toy project**: a git repository that an e2e test builds in a temporary folder: a cargo workspace with one
+  package `crates/toy` with no dependency, `crates/toy/src/lib.rs` and `crates/toy/tests/toy.rs` (the step
+  tests of `stapel check` are read from `crates/<dir>/tests/`); `.stapel/` written by `stapel init` of the built
   `stapel`, with `[check] runner = "cargo"` and `[suites.release]` with no keys; the grammar library
   built in it by `stapel grammar build` with the fake cargo path and a private `HOME`, as the fixtures of
   `pyramid_guard.rs` do, so the real cargo never builds a grammar; and, for AC-6, `[pyramid] tolerance`
@@ -154,8 +155,8 @@ baseline, pyramid guard, suite, member, release form):
 | AC-1 | WHEN `stapel pyramid` runs in this repository THE stdout holds `no-level 0`, `no-technique 0`, `level e2e <n>` with n of 3 or more and `technique property-based <n>` with n above 5, the stderr has no line `note: no pyramid target; see stapel pyramid propose`, and `stapel pyramid --list` lists the three e2e tests with the level `e2e`. | `pilot::every_test_has_a_kind` |
 | AC-2 | WHEN `stapel pyramid propose --kind program` runs in this repository THE tolerance and the ranges it prints equal `[pyramid] tolerance` and `[pyramid.target]` of `.stapel/stapel.toml`, `[guards] dir` is `guards`, and `.stapel/process-ledger.jsonl` holds a `decision` record of STP-65 whose note starts with `pyramid target: ` and the program target form and `: `. | `pilot::target_is_the_program_proposal` |
 | AC-3 | WHEN `stapel suite ticket` and `stapel suite release` run in this repository with a fake cargo THE list file of `ticket` holds exactly the counted tests whose level is not `e2e`, the list file of `release` holds exactly the counted tests, and `[suites.ticket]` is exactly `levels = ["unit", "component", "library-api", "system"]` with `unkinded = true`. | `pilot::suites_leave_e2e_to_release` |
-| AC-4 | WHEN `stapel check KEY` runs with the real cargo on the toy project whose step has a RED commit with a failing test and a GREEN commit that makes it pass THE exit code is 0 and the newest check record of the ticket has the outcome `pass`. | `e2e_cargo::check_passes_on_real_cargo` |
-| AC-5 | IF the test of the step already passes at its RED commit THEN `stapel check KEY` with the real cargo exits 1 and the newest check record of the ticket gives step 1 the outcome `no-red`. | `e2e_cargo::check_fails_on_real_cargo` |
+| AC-4 | WHEN `stapel check KEY` runs with the real cargo on the toy project whose step has a RED commit with a failing test and a GREEN commit that makes it pass THE exit code is 0 and the newest check record of the ticket has `result` `pass`. | `e2e_cargo::check_passes_on_real_cargo` |
+| AC-5 | IF the test of the step already passes at its RED commit THEN `stapel check KEY` with the real cargo exits 1 and the newest check record of the ticket holds `no-red` for step 1 in its `steps`. | `e2e_cargo::check_fails_on_real_cargo` |
 | AC-6 | WHEN `stapel suite release` runs with the real cargo on the toy project with a target and one test THE stdout holds the lines `suite release: 1 tests` and `result: 1 passed, 0 failed, 0 ignored, 0 not run`, one line `level <level> <count>` per level and one line `technique <technique> <count>` per technique, and the exit code is 0. | `e2e_cargo::release_suite_reports` |
 | AC-7 | WHEN `stapel_core::journal::read` reads a file of any bytes up to 4 KiB THE result is `Ok` and never a panic; WHEN the file holds generated JSON object lines with no key `v`, with blank lines (only ASCII white space) between them THE result has one `Entry::Legacy` per object line, each with its 1-based line number in the file, blank lines counted, and none for a blank line. | `journal_props::reader_never_panics`, `journal_props::reads_generated_lines` |
 | AC-8 | WHEN `stapel_core::junit::read_report` gets any bytes THE result is `Ok` or `Err` and never a panic; WHEN it gets a generated report THE suites and test cases read back with their names and outcomes, where `error` reads as failed. | `junit_report::reader_never_panics`, `junit_report::reads_generated_reports` |
@@ -284,6 +285,26 @@ criterion (1: AC-2, AC-3; 2: AC-1; 3: AC-4 to AC-6; 4: AC-7 to AC-9; 5: AC-10; 6
   from main with `STAPEL_BUILD_COMMIT` (`docs/install.md`), so the pin is a commit of origin/main; every
   other file that this `stapel init` rewrites is restored with `git restore` before the commit.
 
+### As built
+
+- `pilot.rs`: the nested `stapel suite` runs keep `STAPEL_CARGO_LOCK_HELD`; with it removed they wait
+  forever for the lock of this worktree that the outer `stapel cargo` holds (found in step 1). The lists
+  are compared by level, technique and `path:line`, since the list file names a unit test by its libtest
+  name (`time::tests::known_dates`) and `stapel pyramid --list` by its name in the file
+  (`tests::known_dates`); only the test lines of `--list` are read, not its count lines.
+- `e2e_cargo.rs`: the toy project is a workspace with `crates/toy`, since the step tests of the check are
+  read only from `crates/<dir>/tests/`; its test has the mark `// stapel: level=unit technique=golden`;
+  the config of AC-6 has `[guards] dir`, `[pyramid] tolerance = 5`, `[pyramid.target] unit = [0, 100]`
+  and `[suites.release]`; the check record names its outcome `result`, and a step outcome is in `steps`.
+  The three e2e tests took about 7 s.
+- `journal_props.rs`, `junit_report.rs` and `table_props.rs`: no property test found a panic or a wrong
+  read-back.
+- `.github/workflows/stapel-release.yml`: the installed `stapel` had no build commit (`stapel --version`
+  printed `0.1.0` only), so the orchestrator built `stapel` from an archive of main `d30e1798` with
+  `STAPEL_BUILD_COMMIT` and ran its `init`; the re-pin of `stapel-check.yml` that it wrote was restored.
+- `guards/pyramid.toml`: written by the check of `2c65409` (unit 3, library-api 95, system 1499, e2e 3)
+  and committed with a `history:` line. The check ran the ticket suite of 1597 tests in 969 s.
+
 ### Decisions
 
 - 2026-12-12: Decision (agent): the property tests of `plan_kinds` live in a module of their own,
@@ -367,7 +388,11 @@ Findings:
 | spec-review | 1 | external | 2 | 3 | 4 | 0 | open 3, patch 6 |
 | spec-review | 2 | external | 1 | 4 | 5 | 0 | defer 1, open 4, patch 5 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 2c65409 | 2026-12-13T13:50:04Z | pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
