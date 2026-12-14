@@ -120,7 +120,7 @@ system crates/stapel-cli/tests/init_local.rs
   system 10–40 %); the distance from it is a warning, and a ticket that adds only system tests records a
   departure Decision.
 - 2026-12-12: Decision (the person): three e2e tests: `stapel check` passes, `stapel check` fails,
-  `stapel suite release` prints the report.
+  `stapel suite release` prints the report. Fix step 7 added two more e2e tests of the same runs for review findings, five in all.
 - 2026-12-12: Decision (the person): property-based tests go to the readers of files that agents write:
   the jsonl journal (findings and ledger), the `plan_kinds` tables, the junit report.
 - 2026-12-12: Decision (the person): the deferred LOW findings of STP-64 are judged in the Summary; the
@@ -194,7 +194,7 @@ junit_report -- --test-threads=4`, `stapel cargo test -j 4 -p stapel-cli --bin s
 | Fix: every kind line | the release report of AC-6 holds `level <l> <n>` for each of the five levels and `technique <t> <n>` for each of the three techniques (DR1-2, XR1-4) | `e2e_cargo::release_report_has_every_kind_line` |
 | Fix: journal edges | a blank line that ends in CR LF between object lines; a line with an unknown `v` gives an `Entry::Problem` with its line number (XR1-6) | `journal_props::reads_lone_cr_and_unknown_v` |
 | Fix: planned tests | a generated Test plan with a category table and a `### Kinds` table: `planned_tests` gives the category tests in order and no test named only in Kinds (CR1-3) | `table_props::planned_tests_read_back` |
-| Fix: bare CR | a CR with no LF between two objects on one line gives one `Entry::Problem` with that line number; a CR with no LF before an object reads as `Entry::Legacy` of that line; a CR at the end of the file with no LF is stripped (CR2-1) | `journal_props::reads_bare_cr` |
+| Fix: bare CR | a CR with no LF between two objects on one line gives one `Entry::Problem` with that line number; a CR with no LF before an object reads as `Entry::Legacy` of that line; a file that ends in a CR with no LF reads as `Entry::Legacy` (CR2-1; the JSON reader takes a CR as white space, so these two cases do not show the strip of the reader, XR3-1) | `journal_props::reads_bare_cr` |
 | Fix: e2e marks | every line of `stapel pyramid --list` whose path is `crates/stapel-cli/tests/e2e_cargo.rs` has the level `e2e`, and there are as many as the file has `#[test]` lines (XR2-1) | `pilot::every_e2e_cargo_test_is_e2e` |
 
 ### Kinds
@@ -303,7 +303,7 @@ criterion (1: AC-2, AC-3; 2: AC-1; 3: AC-4 to AC-6; 4: AC-7 to AC-9; 5: AC-10; 6
   read only from `crates/<dir>/tests/`; its test has the mark `// stapel: level=unit technique=golden`;
   the config of AC-6 has `[guards] dir`, `[pyramid] tolerance = 5`, `[pyramid.target] unit = [0, 100]`
   and `[suites.release]`; the check record names its outcome `result`, and a step outcome is in `steps`.
-  The three e2e tests of step 2 took about 7 s.
+  The three e2e tests of step 2 took about 7 s; fix step 7 brought them to five.
 - `journal_props.rs`, `junit_report.rs` and `table_props.rs`: no property test found a panic or a wrong
   read-back.
 - `.github/workflows/stapel-release.yml`: the installed `stapel` had no build commit (`stapel --version`
@@ -412,7 +412,7 @@ Route: full (tags `guard`, `data`), auto. Each step names its files by path.
 9. Comments and order (CR1-4, CR1-5, XR1-9), no behaviour change, after step 8: one commit that corrects
    the header comment of `crates/stapel-cli/tests/pilot.rs` (the e2e tests run nested real cargo under the
    held mark) and puts `#[cfg(test)] mod table_props;` in the order of the module list of
-   `crates/stapel-cli/src/main.rs`; its message says `(no behaviour change, after step 8 coverage)` and
+   `crates/stapel-cli/src/main.rs`; its subject is `STP-65 step 9 coverage: ... (no behaviour change, after step 8 coverage)` and
    has a `history:` line.
 10. Fix step for code review round 2 (CR2-1, XR2-1; tests `journal_props::reads_bare_cr`,
    `pilot::every_e2e_cargo_test_is_e2e`): one coverage commit with a `history:` line that adds the two new
@@ -422,11 +422,13 @@ Route: full (tags `guard`, `data`), auto. Each step names its files by path.
 ## Review
 
 Release run (the done-when of ticket 8, Decision SR2-8): `stapel suite release` in this repository at
-`5a68822e` (the code of the review head `f81d267`), with the case-sensitive `TMPDIR`, on 2026-12-13: `suite release: 1600 tests`;
-`result: 1600 passed, 0 failed, 0 ignored, 0 not run`; level unit 3, component 0, library-api 95, system
-1499, e2e 3; technique example 1526, golden 63, property-based 11; `no-level 0`, `no-technique 0`; the
-target lines with the distance of unit (39.8) and system (53.7) as warnings; `pyramid: pass`;
-`pyramid: flags: 0 of 2 closed tickets with counts`. The three e2e tests ran in it and passed.
+`9a1a190a` (the code of fix step 10, the head of code review round 3), with the case-sensitive `TMPDIR`,
+on 2026-12-14: `suite release: 1606 tests`; `result: 1606 passed, 0 failed, 0 ignored, 0 not run`; level
+unit 4, component 0, library-api 97, system 1500, e2e 5; technique example 1529, golden 63,
+property-based 14; `no-level 0`, `no-technique 0`; the target lines with the distance of unit (39.8) and
+system (53.4) as warnings; `pyramid: pass`; `pyramid: flags: 0 of 2 closed tickets with counts`. The
+five e2e tests ran in it and passed. Earlier runs: `5a68822e` on 2026-12-13 (1600 tests, e2e 3) and
+`fcfa8f9` after steps 7 to 9 on 2026-12-14 (1604 tests, e2e 5), both passed.
 
 <!-- stapel:review:begin -->
 Generated by stapel; edits between the markers are overwritten.
@@ -437,8 +439,9 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 2 | 3 | 4 | 0 | patch 9 |
 | spec-review | 2 | external | 1 | 4 | 5 | 0 | defer 1, patch 9 |
-| code-review | 1 | drift, external, reviewer | 0 | 3 | 17 | 0 | defer 3, no-change 6, patch 11 |
+| code-review | 1 | drift, external, reviewer | 0 | 3 | 17 | 0 | defer 3, no-change 7, patch 10 |
 | code-review | 2 | drift, external, reviewer | 0 | 3 | 13 | 0 | defer 1, no-change 7, patch 8 |
+| code-review | 3 | drift, external, reviewer | 0 | 1 | 10 | 0 | defer 1, no-change 5, patch 5 |
 
 Check runs:
 
@@ -449,4 +452,48 @@ Check runs:
 
 ## Summary
 
-TODO
+The pyramid of this repository is on: `[guards] dir`, the program target set by the person, a ticket suite
+without e2e tests and a release suite with all of them, five e2e tests on the real cargo, 14 property-based
+tests of three readers, and `.github/workflows/stapel-release.yml`. The release run at the head passed with
+1606 tests, `no-level 0`, `no-technique 0`, e2e 5; unit (0.2 %) and system (93.4 %) are far from the
+target, as the Frame expected; that is a warning, not a failure.
+
+**What the pilot met** (each for the person to judge; none changed stapel code here):
+
+1. A nested `stapel` run that removes `STAPEL_CARGO_LOCK_HELD` in the same worktree waits forever on the
+   worktree lock of its outer `stapel cargo`.
+2. The list file of a suite names a unit test by its libtest name (`time::tests::known_dates`),
+   `stapel pyramid --list` by its name in the file (`tests::known_dates`); a tool that compares them must
+   use `path:line`.
+3. The installed `stapel` had no build commit, so `stapel init` wrote no release workflow; a binary
+   built with `STAPEL_BUILD_COMMIT` from main was needed. `docs/install.md` says so, but the person's
+   usual install leaves it out.
+4. The step tests of `stapel check` are read only from `crates/<dir>/tests/`; a toy project with
+   `tests/` at its root has no step tests.
+5. The fake cargo of the tests reads the `// fake: item` markers inside fixture strings of `check.rs`, so
+   `stapel suite` with it exits 1 in this repository (CR2-3, deferred).
+6. Every coverage commit after a step needs a `history:` line, and a fix step that only adds tests must
+   name new tests; a step brief over 1600 tokens had to be split.
+7. `stapel suite release` prints `pyramid: review the target with the person` on the day the target was
+   set (group C below).
+
+**The 34 deferred LOW findings of STP-64**, the person's answer of 2026-12-14:
+
+- A, the rewrite of `stapel.toml` by `stapel pyramid set` (CR1-1, CR1-3, CR2-1, DR1-3, XR1-5, XR1-7,
+  CR2-2, CR2-4, XR1-10, XR1-11, XR2-4, XR2-5): the pilot ran `set` once on a file with no `[pyramid]` and
+  it wrote a file that reads back; stay deferred.
+- B, the target point of the check (CR1-5, CR1-6, XR1-9, XR2-2, XR2-3): not met; stay deferred.
+- C, the review point (SR1-12, XR1-6, CR2-3, XR3-5, XR3-6, XR3-7, CR3-2, CR3-3, DR3-3, XR4-2, XR4-3,
+  CR4-2, CR4-3, DR4-1): met (item 7); a candidate ticket after 5.4, placed in the plan only by a decision
+  record with the person.
+- D, the target data and detection (XR1-8, XR1-12, XR1-13): not met; stay deferred.
+
+**Deferred in this ticket:** SR2-10 and CR1-7 (the pilot tests write the shared suite list files),
+CR1-6, XR1-8 (the pin `d30e1798` must be on origin before the release workflow runs: push main),
+CR2-3 (the fake cargo markers), XR3-1 (no test sees the CR strip of the journal reader).
+
+**Agent decisions to overrule at the close:** the `table_props` module of its own; coverage commits for
+tests that pass on the code; `[suites.release]` with every test; the target written by `stapel pyramid
+set`; the baseline as no criterion (SR1-3); the config step first (SR1-5); the lock and held mark as
+Design (SR1-7); the release run recorded in Review before the close (SR2-8); the pilot test tied to the
+program target (SR2-9).
