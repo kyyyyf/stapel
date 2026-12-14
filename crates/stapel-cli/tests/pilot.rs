@@ -1,5 +1,6 @@
 //! STP-65: the pilot of the test pyramid features in this repository. The tests read the working tree
-//! that holds this file; no test runs a nested cargo build (STP-4), the suites run with a fake cargo.
+//! that holds this file; no test of this file runs a nested cargo build (STP-4), the suites run with a
+//! fake cargo. The e2e tests of `e2e_cargo.rs` run the real cargo on a toy project, under the held cargo mark.
 
 mod common;
 

@@ -27,14 +27,14 @@ mod repo;
 mod review;
 mod status;
 mod suites;
+#[cfg(test)]
+mod table_props;
 mod token_records;
 mod pyramid;
 mod test_kinds;
 mod tokens;
 mod unnamed;
 mod upkeep;
-#[cfg(test)]
-mod table_props;
 
 use clap::{Parser, Subcommand};
 use std::process::ExitCode;
