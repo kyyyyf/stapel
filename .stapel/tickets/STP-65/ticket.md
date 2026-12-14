@@ -444,7 +444,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | fcfa8f9 | 2026-12-14T08:56:04Z | cached 2 |
+| head | pass | 5917559 | 2026-12-14T12:29:21Z | cached 2 |
 <!-- stapel:review:end -->
 
 ## Summary
