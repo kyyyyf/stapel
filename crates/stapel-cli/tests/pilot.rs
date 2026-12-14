@@ -1,0 +1,276 @@
+//! STP-65: the pilot of the test pyramid features in this repository. The tests read the working tree
+//! that holds this file; no test of this file runs a nested cargo build (STP-4), the suites run with a
+//! fake cargo. The e2e tests of `e2e_cargo.rs` run the real cargo on a toy project, under the held cargo mark.
+
+mod common;
+
+use common::{fake_cargo, stapel};
+use std::path::{Path, PathBuf};
+
+/// The program target form: the target form of `stapel pyramid propose --kind program`.
+const PROGRAM_FORM: &str =
+    "tolerance 5; unit 40-80, component 0-30, library-api 0-20, system 10-40, e2e 0-10";
+
+/// This repository: the working tree that holds the test file.
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
+}
+
+fn stapel_toml() -> toml::Table {
+    let path = repo().join(".stapel/stapel.toml");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .parse::<toml::Table>()
+        .unwrap()
+}
+
+#[test]
+fn target_is_the_program_proposal() {
+    let dir = repo();
+    let out = stapel(&dir)
+        .args(["pyramid", "propose", "--kind", "program"])
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+
+    let config = stapel_toml();
+    let pyramid = config
+        .get("pyramid")
+        .and_then(|v| v.as_table())
+        .expect("no [pyramid] table in .stapel/stapel.toml");
+    let target = pyramid
+        .get("target")
+        .and_then(|v| v.as_table())
+        .expect("no [pyramid.target] table in .stapel/stapel.toml");
+
+    // The tolerance and each range equal the proposal.
+    let tolerance = pyramid.get("tolerance").and_then(|v| v.as_integer());
+    let printed: i64 = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("tolerance "))
+        .unwrap_or_else(|| panic!("no tolerance line in: {stdout}"))
+        .trim()
+        .parse()
+        .unwrap();
+    assert_eq!(tolerance, Some(printed));
+    let mut ranges = 0;
+    for line in stdout.lines() {
+        let Some(rest) = line.strip_prefix("propose ") else {
+            continue;
+        };
+        let mut words = rest.split_whitespace();
+        let level = words.next().unwrap();
+        let (lo, hi) = words.next().unwrap().split_once('-').unwrap();
+        let range: Vec<i64> = target
+            .get(level)
+            .and_then(|v| v.as_array())
+            .unwrap_or_else(|| panic!("no range of {level} in [pyramid.target]"))
+            .iter()
+            .map(|v| v.as_integer().unwrap())
+            .collect();
+        assert_eq!(range, [lo.parse::<i64>().unwrap(), hi.parse().unwrap()], "{level}");
+        ranges += 1;
+    }
+    assert_eq!(ranges, 5, "{stdout}");
+    assert_eq!(target.len(), 5);
+
+    // The guards folder.
+    let guards = config.get("guards").and_then(|v| v.as_table());
+    assert_eq!(
+        guards.and_then(|g| g.get("dir")).and_then(|v| v.as_str()),
+        Some("guards")
+    );
+
+    // The decision record of STP-65.
+    let ledger = std::fs::read_to_string(dir.join(".stapel/process-ledger.jsonl")).unwrap();
+    let prefix = format!("pyramid target: {PROGRAM_FORM}: ");
+    let found = ledger.lines().any(|line| {
+        let v: serde_json::Value = serde_json::from_str(line).unwrap();
+        v["kind"] == "decision"
+            && v["ticket"] == "STP-65"
+            && v["note"].as_str().is_some_and(|n| n.starts_with(&prefix))
+    });
+    assert!(found, "no decision record of STP-65 with the note start {prefix:?}");
+}
+
+/// The level, the technique and the `path:line` of a test line: the name is left out, since the list file
+/// gives a unit test its libtest name (`time::tests::x`) and `stapel pyramid --list` its name in the
+/// file (`tests::x`).
+fn place(line: &str) -> String {
+    line.split(' ').take(3).collect::<Vec<_>>().join(" ")
+}
+
+/// The lines of the list file named in the line `list: <path>` of `stdout`.
+fn list_lines(stdout: &str) -> Vec<String> {
+    let path = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("list: "))
+        .unwrap_or_else(|| panic!("no list line in: {stdout}"));
+    let mut lines: Vec<String> = std::fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .lines()
+        .map(place)
+        .collect();
+    lines.sort();
+    lines
+}
+
+#[test]
+fn suites_leave_e2e_to_release() {
+    let dir = repo();
+
+    // `[suites.ticket]` is exactly the five-level-less selection with the unkinded tests.
+    let config = stapel_toml();
+    let suites = config
+        .get("suites")
+        .and_then(|v| v.as_table())
+        .expect("no [suites] table in .stapel/stapel.toml");
+    let ticket = suites
+        .get("ticket")
+        .and_then(|v| v.as_table())
+        .expect("no [suites.ticket] table");
+    let expected: toml::Table = "levels = [\"unit\", \"component\", \"library-api\", \"system\"]\n\
+                                 unkinded = true\n"
+        .parse()
+        .unwrap();
+    assert_eq!(ticket, &expected);
+    assert!(suites.get("release").is_some_and(|v| v.is_table()));
+
+    // The counted tests.
+    let out = stapel(&dir).args(["pyramid", "--list"]).assert().success();
+    let counted = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    // Only the lines of tests (`<level> <technique> <path>:<line> <name>`), not the count lines after them.
+    let mut all: Vec<String> = counted
+        .lines()
+        .filter(|l| l.split(' ').nth(2).is_some_and(|p| p.contains(".rs:")))
+        .map(place)
+        .collect();
+    all.sort();
+    let mut no_e2e: Vec<String> = all
+        .iter()
+        .filter(|l| l.split(' ').next() != Some("e2e"))
+        .cloned()
+        .collect();
+    no_e2e.sort();
+
+    // Each suite runs with a fake cargo first in `PATH`.
+    let scratch = tempfile::tempdir().unwrap();
+    fake_cargo(scratch.path());
+    let path = format!(
+        "{}:{}",
+        scratch.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let run = |name: &str| -> Vec<String> {
+        let out = stapel(&dir)
+            .args(["suite", name])
+            .env("PATH", &path)
+            // The held mark of an outer `stapel cargo` stays: without it the suite would wait for the
+            // lock of this worktree, which the outer run holds.
+            .output()
+            .unwrap();
+        list_lines(&String::from_utf8(out.stdout).unwrap())
+    };
+    assert_eq!(run("ticket"), no_e2e);
+    assert_eq!(run("release"), all);
+}
+
+#[test]
+fn every_test_has_a_kind() {
+    let dir = repo();
+    let out = stapel(&dir).args(["pyramid"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let count = |prefix: &str| -> u64 {
+        stdout
+            .lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix:?} in: {stdout}"))
+            .trim()
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(count("no-level "), 0, "{stdout}");
+    assert_eq!(count("no-technique "), 0, "{stdout}");
+    assert!(count("level e2e ") >= 3, "{stdout}");
+    assert!(count("technique property-based ") > 5, "{stdout}");
+    assert!(
+        !stderr
+            .lines()
+            .any(|l| l == "note: no pyramid target; see stapel pyramid propose"),
+        "{stderr}"
+    );
+
+    let out = stapel(&dir).args(["pyramid", "--list"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let listed = String::from_utf8(out.stdout).unwrap();
+    for name in [
+        "check_passes_on_real_cargo",
+        "check_fails_on_real_cargo",
+        "release_suite_reports",
+    ] {
+        let line = listed
+            .lines()
+            .find(|l| l.split(' ').nth(3) == Some(name))
+            .unwrap_or_else(|| panic!("{name} is not listed: {listed}"));
+        assert_eq!(line.split(' ').next(), Some("e2e"), "{line}");
+    }
+}
+
+#[test]
+fn release_workflow_runs_the_release_suite() {
+    let path = repo().join(".github/workflows/stapel-release.yml");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "the release workflow {} is missing (write it with stapel init): {e}",
+            path.display()
+        )
+    });
+    let prefix = "cargo install --git https://github.com/kyyyyf/stapel --rev ";
+    let suffix = " --locked stapel-cli";
+    let install = text
+        .lines()
+        .position(|l| {
+            l.find(prefix).is_some_and(|i| {
+                l[i + prefix.len()..].strip_suffix(suffix).is_some_and(|c| {
+                    (c.len() == 40 || c.len() == 64)
+                        && c.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                })
+            })
+        })
+        .unwrap_or_else(|| panic!("no step installs stapel at a pinned commit: {text}"));
+    let suite = text
+        .lines()
+        .position(|l| l.trim_end().ends_with("run: stapel suite release"))
+        .unwrap_or_else(|| panic!("no step runs stapel suite release: {text}"));
+    assert!(suite > install, "the suite runs before the install: {text}");
+}
+
+#[test]
+fn every_e2e_cargo_test_is_e2e() {
+    let dir = repo();
+    let out = stapel(&dir).args(["pyramid", "--list"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let listed = String::from_utf8(out.stdout).unwrap();
+    let file = "crates/stapel-cli/tests/e2e_cargo.rs";
+    let lines: Vec<&str> = listed
+        .lines()
+        .filter(|l| {
+            l.split(' ')
+                .nth(2)
+                .and_then(|p| p.rsplit_once(':'))
+                .is_some_and(|(path, _)| path == file)
+        })
+        .collect();
+    for line in &lines {
+        assert_eq!(line.split(' ').next(), Some("e2e"), "{line}");
+    }
+    let source = std::fs::read_to_string(dir.join(file)).unwrap();
+    let tests = source.lines().filter(|l| l.trim() == "#[test]").count();
+    assert!(tests > 0, "no #[test] in {file}");
+    assert_eq!(lines.len(), tests, "{listed}");
+}

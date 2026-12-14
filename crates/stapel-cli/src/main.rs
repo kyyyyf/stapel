@@ -27,6 +27,8 @@ mod repo;
 mod review;
 mod status;
 mod suites;
+#[cfg(test)]
+mod table_props;
 mod token_records;
 mod pyramid;
 mod test_kinds;
