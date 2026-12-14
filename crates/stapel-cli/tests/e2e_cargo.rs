@@ -235,3 +235,69 @@ fn release_suite_reports() {
     assert!(lines.contains(&"level unit 1"), "{text}");
     assert!(lines.contains(&"technique golden 1"), "{text}");
 }
+
+// AC-5: the entry of step 1 in the check record has the outcome `no-red`.
+// stapel: level=e2e
+#[test]
+fn no_red_is_the_outcome_of_step_one() {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let toy = toy("");
+    let dir = toy.dir();
+    write(dir, "crates/toy/src/lib.rs", LIB_TWO);
+    commit(dir, "ABC-1: two exists");
+    write(dir, "crates/toy/tests/toy.rs", TEST_TWO);
+    commit(dir, "ABC-1 step 1 RED: two is two");
+    write(dir, "crates/toy/src/extra.rs", "pub fn unused() {}\n");
+    commit(dir, "ABC-1 step 1 GREEN: extra");
+    let out = toy.run().args(["check", "ABC-1"]).output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let record = last_check(dir);
+    let step = record["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["label"] == "step 1")
+        .unwrap_or_else(|| panic!("no entry of step 1: {record}"));
+    assert_eq!(step["outcome"], "no-red", "{record}: {text}");
+}
+
+// AC-6: the release report has one line for each level and each technique.
+// stapel: level=e2e
+#[test]
+fn release_report_has_every_kind_line() {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let toy = toy(
+        "\n[guards]\ndir = \"guards\"\n\n[pyramid]\ntolerance = 5\n\n[pyramid.target]\nunit = [0, 100]\n\n[suites.release]\n",
+    );
+    let dir = toy.dir();
+    write(dir, "crates/toy/src/lib.rs", LIB_TWO);
+    write(dir, "crates/toy/tests/toy.rs", TEST_TWO);
+    commit(dir, "ABC-1: the test");
+    let out = toy.run().args(["suite", "release"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{text}{err}");
+    for level in ["unit", "component", "library-api", "system", "e2e"] {
+        let prefix = format!("level {level} ");
+        assert!(
+            text.lines().any(|l| l
+                .strip_prefix(&prefix)
+                .is_some_and(|n| n.parse::<u64>().is_ok())),
+            "no line of level {level}: {text}"
+        );
+    }
+    for technique in ["example", "golden", "property-based"] {
+        let prefix = format!("technique {technique} ");
+        assert!(
+            text.lines().any(|l| l
+                .strip_prefix(&prefix)
+                .is_some_and(|n| n.parse::<u64>().is_ok())),
+            "no line of technique {technique}: {text}"
+        );
+    }
+}
