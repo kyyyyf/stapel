@@ -249,3 +249,28 @@ fn release_workflow_runs_the_release_suite() {
         .unwrap_or_else(|| panic!("no step runs stapel suite release: {text}"));
     assert!(suite > install, "the suite runs before the install: {text}");
 }
+
+#[test]
+fn every_e2e_cargo_test_is_e2e() {
+    let dir = repo();
+    let out = stapel(&dir).args(["pyramid", "--list"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let listed = String::from_utf8(out.stdout).unwrap();
+    let file = "crates/stapel-cli/tests/e2e_cargo.rs";
+    let lines: Vec<&str> = listed
+        .lines()
+        .filter(|l| {
+            l.split(' ')
+                .nth(2)
+                .and_then(|p| p.rsplit_once(':'))
+                .is_some_and(|(path, _)| path == file)
+        })
+        .collect();
+    for line in &lines {
+        assert_eq!(line.split(' ').next(), Some("e2e"), "{line}");
+    }
+    let source = std::fs::read_to_string(dir.join(file)).unwrap();
+    let tests = source.lines().filter(|l| l.trim() == "#[test]").count();
+    assert!(tests > 0, "no #[test] in {file}");
+    assert_eq!(lines.len(), tests, "{listed}");
+}

@@ -98,3 +98,39 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    #[test]
+    fn reads_bare_cr(
+        before in 0usize..4,
+        a in any::<i32>(),
+        b in any::<i32>(),
+    ) {
+        let read_text = |text: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("j.jsonl");
+            std::fs::write(&path, text).unwrap();
+            read(&path).unwrap()
+        };
+        let prefix = "\n".repeat(before);
+        let line = before + 1;
+
+        // A CR with no LF between two objects on one line.
+        let got = read_text(&format!("{prefix}{{\"n\":{a}}}\r{{\"n\":{b}}}\n"));
+        prop_assert_eq!(got.len(), 1);
+        prop_assert_eq!(got[0].0, line);
+        prop_assert!(matches!(got[0].1, Entry::Problem(_)), "not a problem: {:?}", got[0].1);
+
+        // A CR with no LF before an object.
+        let got = read_text(&format!("{prefix}\r{{\"n\":{b}}}\n"));
+        prop_assert_eq!(got.len(), 1);
+        prop_assert_eq!(got[0].0, line);
+        prop_assert!(matches!(got[0].1, Entry::Legacy(_)), "not legacy: {:?}", got[0].1);
+
+        // A file ending in an object and a CR with no LF.
+        let got = read_text(&format!("{prefix}{{\"n\":{a}}}\r"));
+        prop_assert_eq!(got.len(), 1);
+        prop_assert_eq!(got[0].0, line);
+        prop_assert!(matches!(got[0].1, Entry::Legacy(_)), "not legacy: {:?}", got[0].1);
+    }
+}
