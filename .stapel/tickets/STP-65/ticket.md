@@ -309,6 +309,11 @@ criterion (1: AC-2, AC-3; 2: AC-1; 3: AC-4 to AC-6; 4: AC-7 to AC-9; 5: AC-10; 6
   `STAPEL_BUILD_COMMIT` and ran its `init`; the re-pin of `stapel-check.yml` that it wrote was restored.
 - `guards/pyramid.toml`: written by the check of `2c65409` (unit 3, library-api 95, system 1499, e2e 3)
   and committed with a `history:` line. The check ran the ticket suite of 1597 tests in 969 s.
+- Fix steps 7 to 9: two e2e tests, a journal test and a `planned_tests` test were added, no old test
+  changed. `e2e_cargo.rs` keeps its own `fake_cargo_path` (CR1-4): it puts the grammar library built
+  beside the test binary into the toy project, which `common::fake_cargo` does not do. Step 9 is a
+  `step 9 coverage` commit of a comment and a module line only, since a commit with no step marker is not
+  counted as the step of the Plan.
 
 ### Decisions
 
