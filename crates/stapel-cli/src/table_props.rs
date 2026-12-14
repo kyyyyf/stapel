@@ -5,6 +5,42 @@ use proptest::prelude::*;
 
 proptest! {
     #[test]
+    fn planned_tests_read_back(
+        cats in proptest::collection::vec(
+            proptest::collection::vec(("[a-z_]{1,8}", "[a-z_]{1,8}"), 1..=3),
+            0..=4,
+        ),
+        kinds in proptest::collection::vec(("[a-z_]{1,8}", "[a-z_]{1,8}"), 1..=4),
+    ) {
+        let mut text = String::from("## Test plan\n\n");
+        let mut expected: Vec<String> = Vec::new();
+        for (i, tests) in cats.iter().enumerate() {
+            text.push_str("| Category | Cases | Tests |\n|---|---|---|\n");
+            let names: Vec<String> = tests
+                .iter()
+                .enumerate()
+                .map(|(j, (a, b))| format!("c{i}x{j}{a}::{b}"))
+                .collect();
+            let cell: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+            text.push_str(&format!("| row {i} | cases | {} |\n\n", cell.join(", ")));
+            expected.extend(names);
+        }
+        text.push_str("### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n");
+        let kind_names: Vec<String> = kinds
+            .iter()
+            .enumerate()
+            .map(|(j, (a, b))| format!("k{j}{a}::{b}"))
+            .collect();
+        let cell: Vec<String> = kind_names.iter().map(|n| format!("`{n}`")).collect();
+        text.push_str(&format!("| unit | example | {} |\n", cell.join(", ")));
+        let got = planned_tests(&text);
+        prop_assert_eq!(&got, &expected);
+        for k in &kind_names {
+            prop_assert!(!got.contains(k));
+        }
+    }
+
+    #[test]
     fn readers_never_panic(
         text in prop_oneof![
             "[ -~\\n\\t\u{e9}]{0,4096}",

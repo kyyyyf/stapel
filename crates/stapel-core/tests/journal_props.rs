@@ -5,6 +5,40 @@ use stapel_core::journal::{read, Entry};
 
 proptest! {
     #[test]
+    fn reads_lone_cr_and_unknown_v(
+        gaps in proptest::collection::vec(0usize..3, 1..6),
+        unknown in 2u32..1000,
+    ) {
+        let mut text = String::new();
+        let mut line = 0usize;
+        let mut objects = Vec::new();
+        for gap in &gaps {
+            line += 1;
+            text.push_str(&format!("{{\"n\":{line}}}\n"));
+            objects.push(line);
+            for _ in 0..*gap {
+                line += 1;
+                text.push_str("\r\n");
+            }
+        }
+        line += 1;
+        text.push_str(&format!("{{\"v\":{unknown}}}\n"));
+        let bad = line;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("j.jsonl");
+        std::fs::write(&path, &text).unwrap();
+        let got = read(&path).unwrap();
+        prop_assert_eq!(got.len(), objects.len() + 1);
+        for ((n, entry), want) in got.iter().zip(objects.iter()) {
+            prop_assert_eq!(n, want);
+            prop_assert!(matches!(entry, Entry::Legacy(_)), "not legacy: {:?}", entry);
+        }
+        let (n, entry) = got.last().unwrap();
+        prop_assert_eq!(*n, bad);
+        prop_assert!(matches!(entry, Entry::Problem(_)), "not a problem: {:?}", entry);
+    }
+
+    #[test]
     fn reader_never_panics(
         bytes in prop_oneof![
             proptest::collection::vec(any::<u8>(), 0..=4096),
