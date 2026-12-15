@@ -70,6 +70,121 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
     ))
 }
 
+/// One stored index with its commit and the files that changed since that commit.
+struct Stored {
+    language: &'static str,
+    commit: String,
+    precise: stapel_index::scip::Precise,
+    /// Every file counts as changed: the commit object is missing.
+    all_changed: bool,
+    changed: std::collections::BTreeSet<String>,
+}
+
+/// The paths that `git` prints with `-z` for `args` in `top`.
+fn git_paths(top: &Path, args: &[&str]) -> Option<Vec<String>> {
+    let out = Command::new("git").args(args).current_dir(top).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(
+        out.stdout
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect(),
+    )
+}
+
+/// The stored index of `language`, when its files are usable.
+fn load_one(top: &Path, store: &Path, language: &'static str) -> Option<Stored> {
+    let bytes = std::fs::read(store.join(format!("{language}.scip"))).ok()?;
+    let precise = stapel_index::scip::read(&bytes).ok()?;
+    let text = std::fs::read_to_string(store.join(format!("{language}.commit"))).ok()?;
+    let commit = text.strip_suffix('\n')?;
+    let hex = commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !(commit.len() == 40 || commit.len() == 64) || !hex {
+        return None;
+    }
+    let known = Command::new("git")
+        .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
+        .current_dir(top)
+        .output()
+        .is_ok_and(|o| o.status.success());
+    let mut changed = std::collections::BTreeSet::new();
+    if known {
+        changed.extend(git_paths(top, &["diff", "-z", "--name-only", "--no-renames", commit, "--"])?);
+        changed.extend(git_paths(top, &["ls-files", "-z", "--others", "--exclude-standard"])?);
+    } else {
+        changed.extend(git_paths(top, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?);
+    }
+    Some(Stored {
+        language,
+        commit: commit.to_string(),
+        precise,
+        all_changed: !known,
+        changed,
+    })
+}
+
+/// The answer of `stapel q refs` from the stored indexes: the `precise:` lines and, per precise file, the
+/// lines of the references; the paths of imprecise files are not in it.
+pub struct Refs {
+    pub headers: Vec<String>,
+    pub files: std::collections::BTreeMap<String, Vec<usize>>,
+}
+
+/// The precise answer for `name`, or none when no index is stored or no definition has that name.
+pub fn refs(top: &Path, name: &str) -> Option<Refs> {
+    let store = top.join(".stapel/index/precise");
+    let stored: Vec<Stored> = LANGUAGES.iter().filter_map(|l| load_one(top, &store, l)).collect();
+    let known = stored.iter().any(|s| {
+        s.precise
+            .documents
+            .iter()
+            .any(|d| d.occurrences.iter().any(|o| o.definition && o.name.as_deref() == Some(name)))
+    });
+    if !known {
+        return None;
+    }
+    let mut headers = Vec::new();
+    let mut files: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
+    for s in &stored {
+        headers.push(format!(
+            "precise: {} at {}, {} changed files",
+            s.language,
+            &s.commit[..12],
+            s.changed.len()
+        ));
+        let symbols: std::collections::BTreeSet<&str> = s
+            .precise
+            .documents
+            .iter()
+            .flat_map(|d| &d.occurrences)
+            .filter(|o| o.definition && o.name.as_deref() == Some(name))
+            .map(|o| o.symbol.as_str())
+            .collect();
+        for d in &s.precise.documents {
+            if files.contains_key(&d.path)
+                || s.all_changed
+                || s.changed.contains(&d.path)
+                || !top.join(&d.path).is_file()
+            {
+                continue;
+            }
+            let mut lines: Vec<usize> = d
+                .occurrences
+                .iter()
+                .filter(|o| !o.definition && symbols.contains(o.symbol.as_str()))
+                .map(|o| o.line as usize)
+                .collect();
+            lines.sort();
+            lines.dedup();
+            files.insert(d.path.clone(), lines);
+        }
+    }
+    Some(Refs { headers, files })
+}
+
 /// `stapel index --precise`.
 pub fn run(top: &Path) -> Result<(), Fail> {
     let config = crate::repo::load(top)?;

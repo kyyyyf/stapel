@@ -1048,17 +1048,32 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
     }
     let mut found = 0usize;
     let mut objects: Vec<serde_json::Value> = Vec::new();
-    // The map keeps the paths in byte order.
-    for (path, entry) in &built.stored {
-        let Some(lines) = entry["references"][name].as_array() else {
-            continue;
+    let precise = if json { None } else { crate::precise::refs(&top, name) };
+    let mut paths: std::collections::BTreeSet<&String> = built.stored.keys().collect();
+    if let Some(p) = &precise {
+        for header in &p.headers {
+            say!("{header}");
+        }
+        paths.extend(p.files.keys());
+    }
+    // The paths are in byte order.
+    for path in paths {
+        let (lines, prefix) = match precise.as_ref().and_then(|p| p.files.get(path)) {
+            Some(lines) => (lines.clone(), ""),
+            None => {
+                let Some(lines) = built.stored.get(path).and_then(|e| e["references"][name].as_array())
+                else {
+                    continue;
+                };
+                let mut lines: Vec<usize> = lines
+                    .iter()
+                    .filter_map(|l| l.as_u64().map(|l| l as usize))
+                    .collect();
+                lines.sort();
+                lines.dedup();
+                (lines, if precise.is_some() { "imprecise " } else { "" })
+            }
         };
-        let mut lines: Vec<usize> = lines
-            .iter()
-            .filter_map(|l| l.as_u64().map(|l| l as usize))
-            .collect();
-        lines.sort();
-        lines.dedup();
         let Ok(source) = std::fs::read(top.join(path)) else {
             continue;
         };
@@ -1071,7 +1086,7 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
             if json {
                 objects.push(serde_json::json!({"path": path, "line": line, "text": text}));
             } else {
-                say!("{path}:{line} {text}");
+                say!("{prefix}{path}:{line} {text}");
             }
             found += 1;
         }
