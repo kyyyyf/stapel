@@ -111,3 +111,7 @@ component = [0, 30]
 library-api = [0, 20]
 system = [10, 40]
 e2e = [0, 10]
+
+[editor]
+# stapel page runs this with no shell after it writes the page; {path} is the page path
+open = "open -a Zed {path}"

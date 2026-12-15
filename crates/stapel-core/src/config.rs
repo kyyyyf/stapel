@@ -30,8 +30,11 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     }
     text.push_str(PROCESS_COMMENT);
     text.push_str(GUARDS_COMMENT);
+    text.push_str(EDITOR_COMMENT);
     text
 }
+
+const EDITOR_COMMENT: &str = "\n# [editor]\n# open = \"zed {path}\"   # `stapel page` runs this after it writes the page, with no shell: words split at white space, {path} is the page\n";
 
 const GUARDS_COMMENT: &str = "\n# [guards]   # a guard's scripts and configs belong in dir: an agent edits a file outside it with no dialog\n# dir = \"guards\"   # a write into this folder asks the person\n#\n# [[guards.check]]\n# name = \"no-todo\"\n# command = \"grep -rn TODO src\"   # each output line is a violation\n# baseline = \"no-todo.txt\"   # read as <dir>/<baseline>; stapel check removes fixed lines\n";
 
@@ -73,6 +76,18 @@ pub struct Config {
     /// `[pyramid]` (STP-54 AC-13): rules of the project for `stapel pyramid`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pyramid: Option<Pyramid>,
+    /// `[editor]` (STP-66 AC-1): the command that `stapel page` runs; absent means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<EditorSettings>,
+}
+
+/// `[editor]`: the command that opens `page.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorSettings {
+    /// Kept as read, so a missing or non-string value is refused by `Config::validate` with one message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<toml::Value>,
 }
 
 /// `[pyramid]`: the rule tables of the project, kept as raw TOML; the rule code of `stapel pyramid`
@@ -474,6 +489,16 @@ impl Config {
 
     /// Checks that sections, dependencies, the key pattern and `build.requires` fit together.
     fn validate(&self) -> Result<(), String> {
+        if let Some(editor) = &self.editor {
+            let ok = editor
+                .open
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| s.split_whitespace().skip(1).any(|w| w.contains("{path}")));
+            if !ok {
+                return Err("editor.open must be a command with {path} in an argument".into());
+            }
+        }
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {
             if !slots.as_integer().is_some_and(|n| (1..=16).contains(&n)) {
                 return Err("cargo.slots must be a whole number from 1 to 16".into());

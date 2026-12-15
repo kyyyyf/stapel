@@ -274,3 +274,17 @@ fn every_e2e_cargo_test_is_e2e() {
     assert!(tests > 0, "no #[test] in {file}");
     assert_eq!(lines.len(), tests, "{listed}");
 }
+
+// STP-66 AC-11: this repository opens the page in Zed.
+#[test]
+fn editor_opens_zed() {
+    let table = stapel_toml();
+    let editor = table
+        .get("editor")
+        .and_then(|v| v.as_table())
+        .expect("[editor] table");
+    assert_eq!(
+        editor.get("open").and_then(|v| v.as_str()),
+        Some("open -a Zed {path}")
+    );
+}

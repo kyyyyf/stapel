@@ -43,7 +43,10 @@ fn writes_the_page() {
     assert_eq!(
         String::from_utf8(bytes.clone()).unwrap(),
         "# ABC-1 — First\n\n## Sections\n- spec: new, 1 line\n- design: new, 1 line\n\
-         - proof: new, 1 line\n- plan: new, 1 line\n\n## Criteria\n```diff\n The spec.\n```\n"
+         - proof: new, 1 line\n- plan: new, 1 line\n\n## Criteria\n```diff\n The spec.\n```\n\
+         \n## Design\n```diff\n The design.\n```\n\
+         \n## Proof\n```diff\n The proof.\n```\n\
+         \n## Plan\n```diff\n TODO\n```\n"
     );
 
     // Run again with no edit, and with no KEY: the same bytes.
@@ -354,4 +357,222 @@ fn grant_binds_the_page() {
     );
     stapel(dir).args(["page", "ABC-1"]).assert().success();
     grant_fails(&replaced);
+}
+
+// STP-66: the editor command of `[editor] open`.
+
+/// Writes `[editor] open` for a script in `tools` that records its arguments in `args`; with `wait`
+/// the script then waits up to 30 s for a file `go` and writes `done`.
+fn editor_script(dir: &Path, tools: &Path, wait: bool) {
+    let script = tools.join("editor.sh");
+    let tail = if wait {
+        "i=0\nwhile [ ! -f \"$D/go\" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n\
+         echo done > \"$D/done\"\n"
+    } else {
+        ""
+    };
+    std::fs::write(
+        &script,
+        format!("D={}\necho \"$@\" > \"$D/args\"\n{tail}", tools.display()),
+    )
+    .unwrap();
+    let path = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(&format!(
+        "\n[editor]\nopen = \"sh {} {{path}}\"\n",
+        script.display()
+    ));
+    std::fs::write(&path, text).unwrap();
+}
+
+fn appears(file: &Path, secs: u64) -> bool {
+    for _ in 0..secs * 10 {
+        if file.exists() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+#[test]
+fn does_not_wait_for_the_editor() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    let tools = tempfile::tempdir().unwrap();
+    editor_script(dir, tools.path(), true);
+    let start = std::time::Instant::now();
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    assert!(start.elapsed().as_secs() < 20, "stapel page waited for the editor");
+    assert!(appears(&tools.path().join("args"), 10), "the editor did not start");
+    let args = std::fs::read_to_string(tools.path().join("args")).unwrap();
+    assert_eq!(args.trim(), dir.join(PAGE).canonicalize().unwrap().display().to_string());
+    // The child outlived `stapel page`: it is still waiting, then ends by itself.
+    assert!(!tools.path().join("done").exists());
+    std::fs::write(tools.path().join("go"), "").unwrap();
+    assert!(appears(&tools.path().join("done"), 10), "the editor did not outlive stapel page");
+}
+
+#[test]
+fn no_editor_without_a_page() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let tools = tempfile::tempdir().unwrap();
+    let ran = tools.path().join("args");
+    editor_script(dir, tools.path(), false);
+    // The page is not ignored: refused, the editor does not run.
+    let gitignore: String = read(dir, ".gitignore")
+        .lines()
+        .filter(|l| !l.contains("page.md"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(dir.join(".gitignore"), gitignore).unwrap();
+    let out = stapel(dir).args(["page", "ABC-1"]).assert().code(1).get_output().clone();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("editor:"));
+    assert!(!appears(&ran, 2));
+
+    // Nothing waits: the editor does not run.
+    ignore_in_gitignore(dir);
+    for section in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", "ABC-1", section]).assert().success();
+    }
+    let out = stdout_of(dir, &["page", "ABC-1"]);
+    assert_eq!(out, "nothing to confirm: ABC-1\n");
+    assert!(!appears(&ran, 2));
+
+    // A written page of the same repository: the editor runs.
+    set_section(dir, "ABC-1", "Spec", "The spec changed.");
+    stdout_of(dir, &["page", "ABC-1"]);
+    assert!(dir.join(PAGE).exists());
+    assert!(appears(&ran, 10), "the editor did not run for a written page");
+}
+
+/// Replaces the `[editor]` table at the end of `stapel.toml` by one with `open`.
+fn set_open(dir: &Path, open: &str) {
+    let path = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let base = text.split("\n[editor]").next().unwrap().to_string();
+    std::fs::write(&path, format!("{base}\n[editor]\nopen = \"{open}\"\n")).unwrap();
+}
+
+#[test]
+fn opens_the_editor() {
+    let repo = repo_with_ticket();
+    // A page path with a space.
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("my repo");
+    std::fs::rename(repo.path(), &dir).unwrap();
+    let dir = dir.as_path();
+    ignore_in_gitignore(dir);
+    let tools = tempfile::tempdir().unwrap();
+    let script = tools.path().join("editor.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "D={}\nfor a in \"$@\"; do echo \"$a\"; done > \"$D/args\"\n\
+             if [ -f \"$2\" ]; then echo yes > \"$D/exists\"; fi\n",
+            tools.path().display()
+        ),
+    )
+    .unwrap();
+    set_open(dir, &format!("sh {} first {{path}} k={{path}}:{{path}}", script.display()));
+    let out = stapel(dir).args(["page", "ABC-1"]).assert().success().get_output().clone();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{stdout}");
+    assert!(lines[0].starts_with(&format!("page: {PAGE} (sha256:")), "{stdout}");
+    assert_eq!(lines[1], "editor: started sh");
+    assert!(appears(&tools.path().join("args"), 10), "the editor did not run");
+    assert!(appears(&tools.path().join("exists"), 10), "the page did not exist for the editor");
+    let page = dir.join(PAGE).canonicalize().unwrap().display().to_string();
+    assert!(page.contains("my repo"));
+    let args = std::fs::read_to_string(tools.path().join("args")).unwrap();
+    let want = format!("first\n{page}\nk={page}:{page}\n");
+    assert_eq!(args, want);
+}
+
+#[test]
+fn editor_failure_is_a_warning() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    let tools = tempfile::tempdir().unwrap();
+    let exit3 = tools.path().join("exit3.sh");
+    std::fs::write(&exit3, "exit 3\n").unwrap();
+    let kill = tools.path().join("kill.sh");
+    std::fs::write(&kill, "kill -9 $$\n").unwrap();
+    let cases = [
+        (
+            "stapel-no-such-editor-program {path}".to_string(),
+            "warning: editor: stapel-no-such-editor-program: cannot start: ".to_string(),
+        ),
+        (
+            format!("sh {} {{path}}", exit3.display()),
+            "warning: editor: sh: exited with code 3\n".to_string(),
+        ),
+        (
+            format!("sh {} {{path}}", kill.display()),
+            "warning: editor: sh: ended by signal 9\n".to_string(),
+        ),
+    ];
+    for (open, warning) in cases {
+        set_open(dir, &open);
+        let _ = std::fs::remove_file(dir.join(PAGE));
+        let out = stapel(dir).args(["page", "ABC-1"]).assert().success().get_output().clone();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(stdout.lines().count(), 1, "{open}: {stdout}");
+        assert!(stdout.starts_with("page: "), "{open}: {stdout}");
+        assert!(stderr.contains(&warning), "{open}: {stderr}");
+        assert!(dir.join(PAGE).exists());
+    }
+}
+
+#[test]
+fn hunks_of_other_sections() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    let old: Vec<String> = (1..=20).map(|n| format!("d{n}")).collect();
+    set_section(dir, "ABC-1", "Design", &old.join("\n"));
+    for id in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", "ABC-1", id]).assert().success();
+    }
+    // A change in the first line, a deleted line, a change with a tab in the last line.
+    let new: Vec<String> = old
+        .iter()
+        .filter(|l| *l != "d10")
+        .map(|l| match l.as_str() {
+            "d1" => "d1 changed".to_string(),
+            "d20" => "d20\tx".to_string(),
+            other => other.to_string(),
+        })
+        .collect();
+    set_section(dir, "ABC-1", "Design", &new.join("\n"));
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    assert_eq!(read(dir, PAGE), golden("page_sections.md"));
+}
+
+#[test]
+fn part_only_for_changed_sections() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    for id in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", "ABC-1", id]).assert().success();
+    }
+    // The Spec change makes the Design stale with its text equal; the Proof text changes.
+    set_section(dir, "ABC-1", "Spec", "The spec changed.");
+    set_section(dir, "ABC-1", "Proof", "The proof changed.");
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    let page = read(dir, PAGE);
+    assert!(page.contains("- design: unchanged; "), "{page}");
+    assert!(page.contains("- proof: 2 lines changed (+1 -1); "), "{page}");
+    assert!(!page.contains("\n## Design\n"), "{page}");
+    assert!(!page.contains("\n## Plan\n"), "{page}");
+    assert!(
+        page.contains("\n## Proof\n```diff\n@@ line 17 @@\n-The proof.\n+The proof changed.\n```\n"),
+        "{page}"
+    );
 }

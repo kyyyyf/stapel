@@ -593,3 +593,22 @@ fn ignores_the_inbox() {
     let own = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.gitignore")).unwrap();
     assert!(own.lines().any(|l| l == LINE), "{own}");
 }
+
+// STP-66 AC-10: the starter names the editor command, commented, and still loads.
+#[test]
+fn starter_names_the_editor() {
+    let repo = git_repo();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(dir, ".stapel/stapel.toml");
+    assert!(text.lines().any(|l| l == "# [editor]"), "{text}");
+    assert!(
+        text.lines().any(|l| l.starts_with("# open = \"zed {path}\"")),
+        "{text}"
+    );
+    assert!(text.contains("no shell"), "{text}");
+    assert!(Config::parse(&text).unwrap().editor.is_none());
+}

@@ -192,7 +192,30 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
     for p in waiting {
         out.push_str(&format!("- {}\n", flat(&section_line(config, p))));
     }
-    for (title, lines, tail) in marked_parts(waiting) {
+    let mut all: Vec<(String, Vec<String>, Option<String>)> = marked_parts(waiting)
+        .into_iter()
+        .map(|(t, l, tail)| (t.to_string(), l, tail))
+        .collect();
+    for p in waiting {
+        if p.section.eq_ignore_ascii_case("description") || p.section.eq_ignore_ascii_case("spec") {
+            continue;
+        }
+        let title = config
+            .sections
+            .iter()
+            .find(|s| s.id.eq_ignore_ascii_case(&p.section))
+            .map_or(p.section.as_str(), |s| s.title.as_str());
+        let lines: Vec<String> = match old_text(p) {
+            None => p.text.lines().map(|l| format!(" {l}")).collect(),
+            Some(old) if old == p.text => continue,
+            Some(old) => hunks(old, &p.text, first_body_line(p, title))
+                .iter()
+                .flat_map(|h| h.split('\n').map(String::from).collect::<Vec<_>>())
+                .collect(),
+        };
+        all.push((title.to_string(), lines, None));
+    }
+    for (title, lines, tail) in all {
         if lines.is_empty() {
             continue;
         }
@@ -210,6 +233,62 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
             out.push_str(&tail);
             out.push('\n');
         }
+    }
+    out
+}
+
+/// The `ticket.md` line number of the first line of the text of the section titled `title`: the
+/// first line after its heading that is not blank; 1 when the heading is not found.
+fn first_body_line(p: &Prepared, title: &str) -> usize {
+    let Ok(text) = read(&p.dir.join("ticket.md")) else {
+        return 1;
+    };
+    let lines = scan(&text);
+    let Some(at) = lines.iter().position(|s| {
+        s.heading
+            .as_ref()
+            .is_some_and(|(level, t)| *level == 2 && t.eq_ignore_ascii_case(title))
+    }) else {
+        return 1;
+    };
+    let skipped = lines[at + 1..]
+        .iter()
+        .take_while(|s| s.line.trim().is_empty())
+        .count();
+    at + 1 + skipped + 1
+}
+
+/// The hunks of the line diff of `old` to `new`, two context lines each; `first_line` is the
+/// `ticket.md` line number of the first line of `new`.
+pub fn hunks(old: &str, new: &str, first_line: usize) -> Vec<String> {
+    let end_line = |text: &str| {
+        if text.is_empty() || text.ends_with('\n') {
+            text.to_string()
+        } else {
+            format!("{text}\n")
+        }
+    };
+    let (old, new) = (end_line(old), end_line(new));
+    let diff = TextDiff::from_lines(old.as_str(), new.as_str());
+    let mut out = Vec::new();
+    for group in diff.grouped_ops(2) {
+        let start = group.first().map_or(0, |op| op.new_range().start);
+        let mut hunk = format!("@@ line {} @@", first_line + start);
+        for op in &group {
+            for change in diff.iter_changes(op) {
+                let mark = match change.tag() {
+                    ChangeTag::Equal => ' ',
+                    ChangeTag::Insert => '+',
+                    ChangeTag::Delete => '-',
+                };
+                hunk.push('\n');
+                hunk.push(mark);
+                let value = change.value();
+                let value = value.strip_suffix('\n').unwrap_or(value);
+                hunk.extend(value.chars().map(|c| if c.is_control() { ' ' } else { c }));
+            }
+        }
+        out.push(hunk);
     }
     out
 }
