@@ -81,3 +81,13 @@ fn numbers_lines_from_the_heading() {
     );
     assert_eq!(h[0].lines().next(), Some("@@ line 11 @@"), "{h:?}");
 }
+
+#[test]
+fn appended_line_at_the_end() {
+    // texts with no newline at the end, as `page_text` passes them
+    let h = hunks("a\nb", "a\nb\nc", 1);
+    assert_eq!(h, vec!["@@ line 1 @@\n a\n b\n+c".to_string()], "{h:?}");
+
+    let h = hunks("a\nb\nc", "a\nb", 1);
+    assert_eq!(h, vec!["@@ line 1 @@\n a\n b\n-c".to_string()], "{h:?}");
+}
