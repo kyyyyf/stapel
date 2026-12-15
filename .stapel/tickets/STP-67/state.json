@@ -12,7 +12,6 @@
       "hash": "sha256:839000523dcd5ef45b8c7233c08203b4b13464b382a6218335ab9904ed2f21b2",
       "normal_form": 1,
       "depends_on": {},
-      "text": "Source: `docs/PLAN.md`, phase 3c, item 3c.3a (ledger 2026-12-14, the person, in the chat of STP-66).\n\n### Frame\n\n**Problem.** The ticket lint `crates/stapel-cli/tests/ticket_drift.rs` fails on main since the close of\nSTP-65 (an escaped defect of STP-65). It checks a closed ticket fully, and STP-65 gives two kinds of\nproblem:\n\n1. It names the paths `crates/toy`, `crates/toy/src/lib.rs` and `crates/toy/tests/toy.rs` of the toy\n   project, which exist only in the temporary folder of an e2e test.\n2. It names the unit tests `table_props::<name>`. The lint knows only the files under\n   `crates/<crate>/tests/` as test files, so it says `names module table_props, which is not a test file`.\n   `crates/stapel-cli/src/table_props.rs` is a module that `main.rs` declares under `#[cfg(test)]`.\n\nEvery builder runs this lint before each GREEN, so STP-66 cannot build while it fails.\n\n**Plan item:** 3c.3a.\n\n**Risk tags:** none.\n\n**Non-goals.** The deferred defect STP-59 XR3-4 (a test named `plan_kinds::tests::<x>` of a module that\nalso holds code); a lint rule for paths of temporary folders in other tickets; a change of the `stapel`\nbinary.\n\n**Promise (closed list).**\n\n1. The lint takes a file `crates/<crate>/src/<name>.rs` as the test file of the module `<name>` when the\n   crate root (`src/main.rs` or `src/lib.rs`) declares `mod <name>;` on the line right after a line\n   `#[cfg(test)]`.\n2. The text of STP-65 names the toy project paths in a form that the lint does not read as a path of\n   this repository; its meaning does not change.\n3. The lint passes on main after the merge.\n\nNot promised: a module declared under `#[cfg(test)]` with other attributes between, or inline\n(`mod x { … }`); crates other than `stapel-core` and `stapel-cli`.\n\n**Size.** About 20 lines of the lint, 15 test lines and 4 changed words of STP-65. Route: light, auto\n(no risk tags, under 100 lines).\n\n### Decisions\n\n- 2026-12-14: Decision (the person): a separate light ticket fixes the lint before the build of STP-66.",
       "via": "grant"
     },
     {
@@ -34,7 +33,6 @@
       "depends_on": {
         "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
       },
-      "text": "### Shape\n\n- `test_files()` of `crates/stapel-cli/tests/ticket_drift.rs` reads the crate roots and adds each module\n  declared right after `#[cfg(test)]` whose file `src/<name>.rs` exists, unless `tests/` has the name.\n- `.stapel/tickets/STP-65/ticket.md`: `crates/toy` becomes `<toy>/crates/toy` in its three places of\n  backticks, so the path filter (no `<`) skips it.\n\n### As built\n\nTODO",
       "via": "grant"
     },
     {
@@ -47,7 +45,6 @@
         "design": "sha256:c86135fa3cb88727a83ed78e7778f3be42748d5ff3223373351cd5f67c4f97c9",
         "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
       },
-      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::cfg_test_modules_are_test_files` |\n| AC-2 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
       "via": "grant"
     },
     {
@@ -58,6 +55,53 @@
       "normal_form": 1,
       "depends_on": {
         "design": "sha256:c86135fa3cb88727a83ed78e7778f3be42748d5ff3223373351cd5f67c4f97c9",
+        "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-15T06:12:04Z",
+      "hash": "sha256:e4a33e1aa1e07f64a5b885bc424bdcc8540a05b05c0f62b4a4d6dbd16392aff0",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 3c, item 3c.3a (ledger 2026-12-14, the person, in the chat of STP-66).\n\n### Frame\n\n**Problem.** The ticket lint `crates/stapel-cli/tests/ticket_drift.rs` fails on main since the close of\nSTP-65 (an escaped defect of STP-65). It checks a closed ticket fully, and STP-65 gives two kinds of\nproblem:\n\n1. It names three paths of the toy project (its package folder under `crates/` and two files in it),\n   which exist only in the temporary folder of an e2e test.\n2. It names the unit tests `table_props::<name>`. The lint knows only the files under\n   `crates/<crate>/tests/` as test files, so it says `names module table_props, which is not a test file`.\n   `crates/stapel-cli/src/table_props.rs` is a module that `main.rs` declares under `#[cfg(test)]`.\n\nEvery builder runs this lint before each GREEN, so STP-66 cannot build while it fails.\n\n**Plan item:** 3c.3a.\n\n**Risk tags:** none.\n\n**Non-goals.** The deferred defect STP-59 XR3-4 (a test named `plan_kinds::tests::<x>` of a module that\nalso holds code); a lint rule for paths of temporary folders in other tickets; a change of the `stapel`\nbinary.\n\n**Promise (closed list).**\n\n1. The lint takes a file `crates/<crate>/src/<name>.rs` as the test file of the module `<name>` when the\n   crate root (`src/main.rs` or `src/lib.rs`) declares `mod <name>;` on the line right after a line\n   `#[cfg(test)]`.\n2. The text of STP-65 names the toy project paths in a form that the lint does not read as a path of\n   this repository; its meaning does not change.\n3. The lint passes on main after the merge.\n\nNot promised: a module declared under `#[cfg(test)]` with other attributes between, or inline\n(`mod x { … }`); crates other than `stapel-core` and `stapel-cli`.\n\n**Size.** About 20 lines of the lint, 15 test lines and 4 changed words of STP-65. Route: light, auto\n(no risk tags, under 100 lines).\n\n### Decisions\n\n- 2026-12-14: Decision (the person): a separate light ticket fixes the lint before the build of STP-66.",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-15T06:12:04Z",
+      "hash": "sha256:8b7b50e4e2e54a5564974fd6256716d1ead86223cdae8e7b89010289da9c5577",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
+      },
+      "text": "### Shape\n\n- `test_files()` of `crates/stapel-cli/tests/ticket_drift.rs` reads the crate roots and adds each module\n  declared right after `#[cfg(test)]` whose file `src/<name>.rs` exists, unless `tests/` has the name.\n- `.stapel/tickets/STP-65/ticket.md`: each toy project path in backticks gets the prefix `<toy>/`, so the\n  path filter (no `<`) skips it.\n\n### As built\n\nTODO",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-15T06:12:04Z",
+      "hash": "sha256:23384bf9ad7017cb393692d14bb23814f1077fa02be5d7f7cc0234c805f7d616",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:8b7b50e4e2e54a5564974fd6256716d1ead86223cdae8e7b89010289da9c5577",
+        "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::cfg_test_modules_are_test_files` |\n| AC-2 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-15T06:12:04Z",
+      "hash": "sha256:c709bde042aa69ab3f20b7c4c506d0b8afc5b3f93c5ddd11f35bc8e7548f4e13",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:8b7b50e4e2e54a5564974fd6256716d1ead86223cdae8e7b89010289da9c5577",
         "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
       },
       "text": "Route: light, auto.\n\n1. Unit test modules and the STP-65 text (AC-1, AC-2; tests `ticket_drift::cfg_test_modules_are_test_files`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): RED adds the test to\n   `crates/stapel-cli/tests/ticket_drift.rs`; GREEN changes `test_files` in the same file (a `history:`\n   line, since the lint is a test file) and `.stapel/tickets/STP-65/ticket.md`.",
