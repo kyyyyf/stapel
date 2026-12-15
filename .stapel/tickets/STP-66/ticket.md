@@ -405,4 +405,25 @@ Check runs:
 
 ## Summary
 
-TODO
+Done: `stapel page` opens the page with `[editor] open` (this repository: `open -a Zed {path}`) without a
+shell and without waiting, and warns when the editor fails; a malformed `[editor]` is refused at load; the
+page shows the changed lines of every other section as hunks with `@@ line <n> @@`; `stapel lsp` sends
+Warning diagnostics, which Zed 1.32.0 shows with its default settings (Zed stand, 2026-12-15). Nine
+steps, each RED then GREEN; the check of step 9 passed with the ticket suite of 1614 tests.
+
+Review: spec review rounds 1 and 2 (one HIGH, patched); code review round `merge` with stapel-reviewer
+(no finding), the external reviewer (XRM-1 MEDIUM, XRM-2 to XRM-4 LOW) and drift (drift-1 LOW); fix step
+9 patched XRM-1 to XRM-4 and ORM-2.
+
+Agent decisions for the person to overrule: the library tests of `hunks` live in
+`crates/stapel-core/tests/` (step 4); stdout names the editor only on success (SR1-5); `{path}` only in an
+argument (SR1-6); a process group of its own (SR1-8); the fate patch of XRM-1 and of the inside LOWs.
+
+Deferred, for the person at the close or a later ticket:
+
+- SR1-11 and SR2-10 (outside): the editor command comes from the tracked `stapel.toml`, so a checked-out
+  foreign branch runs its program on `stapel page`; a proposal is a local-only config key.
+- drift-1 (outside, the person: defer): the page path is canonical, so through a symlinked worktree the
+  editor gets another path than the `page:` line; the `ended abnormally` warning is not in AC-3.
+- ORM-1 (outside, the person: defer): `stapel check` reads RED tests only from `crates/<dir>/tests/`, so
+  a unit test in `src` can never be RED; a pyramid with a unit share cannot be built RED-first.
