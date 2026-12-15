@@ -215,6 +215,33 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
 }
 
 /// The length of the longest run of backticks in `line`.
+/// The hunks of the line diff of `old` to `new`, two context lines each; `first_line` is the
+/// `ticket.md` line number of the first line of `new`.
+pub fn hunks(old: &str, new: &str, first_line: usize) -> Vec<String> {
+    let diff = TextDiff::from_lines(old, new);
+    let mut out = Vec::new();
+    for group in diff.grouped_ops(2) {
+        let start = group.first().map_or(0, |op| op.new_range().start);
+        let mut hunk = format!("@@ line {} @@", first_line + start);
+        for op in &group {
+            for change in diff.iter_changes(op) {
+                let mark = match change.tag() {
+                    ChangeTag::Equal => ' ',
+                    ChangeTag::Insert => '+',
+                    ChangeTag::Delete => '-',
+                };
+                hunk.push('\n');
+                hunk.push(mark);
+                let value = change.value();
+                let value = value.strip_suffix('\n').unwrap_or(value);
+                hunk.extend(value.chars().map(|c| if c.is_control() { ' ' } else { c }));
+            }
+        }
+        out.push(hunk);
+    }
+    out
+}
+
 fn backtick_run(line: &str) -> usize {
     let (mut best, mut cur) = (0, 0);
     for c in line.chars() {
