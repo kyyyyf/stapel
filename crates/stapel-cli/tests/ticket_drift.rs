@@ -34,6 +34,28 @@ fn test_files() -> BTreeMap<String, PathBuf> {
             }
         }
     }
+    // STP-67: a module that a crate root declares right after `#[cfg(test)]` is a test file.
+    for krate in ["stapel-core", "stapel-cli"] {
+        let src = root().join("crates").join(krate).join("src");
+        for root_file in ["main.rs", "lib.rs"] {
+            let Ok(text) = std::fs::read_to_string(src.join(root_file)) else {
+                continue;
+            };
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            for pair in lines.windows(2) {
+                let Some(name) = pair[1]
+                    .strip_prefix("mod ")
+                    .and_then(|r| r.strip_suffix(';'))
+                else {
+                    continue;
+                };
+                let path = src.join(format!("{name}.rs"));
+                if pair[0] == "#[cfg(test)]" && path.exists() && !files.contains_key(name) {
+                    files.insert(name.to_string(), path);
+                }
+            }
+        }
+    }
     files
 }
 
@@ -507,6 +529,27 @@ fn ticket_test_names_exist_and_every_test_is_named() {
         "ticket drift:\n{}",
         problems.join("\n")
     );
+}
+
+/// STP-67 AC-1: a module that a crate root declares right after `#[cfg(test)]` is a test file; a
+/// module declared without it is not.
+#[test]
+fn cfg_test_modules_are_test_files() {
+    let files = test_files();
+    let src = root().join("crates/stapel-cli/src");
+    assert_eq!(
+        files.get("table_props").map(|p| p.canonicalize().unwrap()),
+        Some(src.join("table_props.rs").canonicalize().unwrap()),
+        "{files:?}"
+    );
+    for module in ["page", "plan_kinds", "lint"] {
+        assert!(
+            files
+                .get(module)
+                .is_none_or(|p| !p.canonicalize().unwrap().starts_with(src.canonicalize().unwrap())),
+            "{module}: {files:?}"
+        );
+    }
 }
 
 /// The checker itself: a quoted line that is in the code passes, one that is not is found.

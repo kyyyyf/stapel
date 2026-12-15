@@ -1,0 +1,13 @@
+{"v":1,"id":"d-4e94a9c06476","at":"2026-12-15T05:20:55Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:839000523dcd5ef45b8c7233c08203b4b13464b382a6218335ab9904ed2f21b2","via":"grant"}
+{"v":1,"id":"d-06bbc5b3106a","at":"2026-12-15T05:20:55Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f","via":"grant"}
+{"v":1,"id":"d-5a71f1b8cfbc","at":"2026-12-15T05:20:55Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c86135fa3cb88727a83ed78e7778f3be42748d5ff3223373351cd5f67c4f97c9","via":"grant"}
+{"v":1,"id":"d-8fee71ebafca","at":"2026-12-15T05:20:55Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:23384bf9ad7017cb393692d14bb23814f1077fa02be5d7f7cc0234c805f7d616","via":"grant"}
+{"v":1,"id":"d-b8c3f322088e","at":"2026-12-15T05:20:55Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:c709bde042aa69ab3f20b7c4c506d0b8afc5b3f93c5ddd11f35bc8e7548f4e13","via":"grant"}
+{"v":1,"id":"d-82694f549478","at":"2026-12-15T06:12:04Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:e4a33e1aa1e07f64a5b885bc424bdcc8540a05b05c0f62b4a4d6dbd16392aff0","via":"grant"}
+{"v":1,"id":"d-a018593657e2","at":"2026-12-15T06:12:04Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:8b7b50e4e2e54a5564974fd6256716d1ead86223cdae8e7b89010289da9c5577","via":"grant"}
+{"v":1,"id":"d-44c7dc820651","at":"2026-12-15T06:12:04Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:23384bf9ad7017cb393692d14bb23814f1077fa02be5d7f7cc0234c805f7d616","via":"grant"}
+{"v":1,"id":"d-38138eb17520","at":"2026-12-15T06:12:04Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:c709bde042aa69ab3f20b7c4c506d0b8afc5b3f93c5ddd11f35bc8e7548f4e13","via":"grant"}
+{"v":1,"id":"d-daa943ea90cf","at":"2026-12-15T07:18:18Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c43182b8809f7b7bc8dcc703bef1a87bc4fe40acf4bb435e19e7524879e7c7ce","via":"grant"}
+{"v":1,"id":"d-b7ad3485f5d9","at":"2026-12-15T07:18:18Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:23384bf9ad7017cb393692d14bb23814f1077fa02be5d7f7cc0234c805f7d616","via":"grant"}
+{"v":1,"id":"d-a5136ded8408","at":"2026-12-15T07:18:18Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:c709bde042aa69ab3f20b7c4c506d0b8afc5b3f93c5ddd11f35bc8e7548f4e13","via":"grant"}
+{"v":1,"id":"d-0c04cc54cb00","at":"2026-12-15T07:30:40Z","by":"kyyyyf","action":"close","reason":"The ticket lint passes on every ticket again: unit test modules under cfg(test) count as test files and STP-65 names its toy paths with a prefix."}
