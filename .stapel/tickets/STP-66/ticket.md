@@ -356,7 +356,11 @@ Findings:
 | spec-review | 1 | external | 1 | 6 | 4 | 0 | defer 1, patch 10 |
 | spec-review | 2 | external | 0 | 3 | 7 | 0 | defer 1, patch 9 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 4ddae17 | 2026-12-15T10:54:49Z | pass 8 |
 <!-- stapel:review:end -->
 
 ## Summary
