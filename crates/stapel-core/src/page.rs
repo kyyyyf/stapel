@@ -192,7 +192,26 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
     for p in waiting {
         out.push_str(&format!("- {}\n", flat(&section_line(config, p))));
     }
-    for (title, lines, tail) in marked_parts(waiting) {
+    let mut all: Vec<(String, Vec<String>, Option<String>)> = marked_parts(waiting)
+        .into_iter()
+        .map(|(t, l, tail)| (t.to_string(), l, tail))
+        .collect();
+    for p in waiting {
+        if p.section.eq_ignore_ascii_case("description") || p.section.eq_ignore_ascii_case("spec") {
+            continue;
+        }
+        if old_text(p).is_some() {
+            continue;
+        }
+        let title = config
+            .sections
+            .iter()
+            .find(|s| s.id.eq_ignore_ascii_case(&p.section))
+            .map_or(p.section.as_str(), |s| s.title.as_str());
+        let lines: Vec<String> = p.text.lines().map(|l| format!(" {l}")).collect();
+        all.push((title.to_string(), lines, None));
+    }
+    for (title, lines, tail) in all {
         if lines.is_empty() {
             continue;
         }
