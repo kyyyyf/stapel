@@ -355,3 +355,92 @@ fn grant_binds_the_page() {
     stapel(dir).args(["page", "ABC-1"]).assert().success();
     grant_fails(&replaced);
 }
+
+// STP-66: the editor command of `[editor] open`.
+
+/// Writes `[editor] open` for a script in `tools` that records its arguments in `args`; with `wait`
+/// the script then waits up to 30 s for a file `go` and writes `done`.
+fn editor_script(dir: &Path, tools: &Path, wait: bool) {
+    let script = tools.join("editor.sh");
+    let tail = if wait {
+        "i=0\nwhile [ ! -f \"$D/go\" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n\
+         echo done > \"$D/done\"\n"
+    } else {
+        ""
+    };
+    std::fs::write(
+        &script,
+        format!("D={}\necho \"$@\" > \"$D/args\"\n{tail}", tools.display()),
+    )
+    .unwrap();
+    let path = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(&format!(
+        "\n[editor]\nopen = \"sh {} {{path}}\"\n",
+        script.display()
+    ));
+    std::fs::write(&path, text).unwrap();
+}
+
+fn appears(file: &Path, secs: u64) -> bool {
+    for _ in 0..secs * 10 {
+        if file.exists() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+#[test]
+fn does_not_wait_for_the_editor() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    let tools = tempfile::tempdir().unwrap();
+    editor_script(dir, tools.path(), true);
+    let start = std::time::Instant::now();
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    assert!(start.elapsed().as_secs() < 20, "stapel page waited for the editor");
+    assert!(appears(&tools.path().join("args"), 10), "the editor did not start");
+    let args = std::fs::read_to_string(tools.path().join("args")).unwrap();
+    assert_eq!(args.trim(), dir.join(PAGE).canonicalize().unwrap().display().to_string());
+    // The child outlived `stapel page`: it is still waiting, then ends by itself.
+    assert!(!tools.path().join("done").exists());
+    std::fs::write(tools.path().join("go"), "").unwrap();
+    assert!(appears(&tools.path().join("done"), 10), "the editor did not outlive stapel page");
+}
+
+#[test]
+fn no_editor_without_a_page() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let tools = tempfile::tempdir().unwrap();
+    let ran = tools.path().join("args");
+    editor_script(dir, tools.path(), false);
+    // The page is not ignored: refused, the editor does not run.
+    let gitignore: String = read(dir, ".gitignore")
+        .lines()
+        .filter(|l| !l.contains("page.md"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(dir.join(".gitignore"), gitignore).unwrap();
+    let out = stapel(dir).args(["page", "ABC-1"]).assert().code(1).get_output().clone();
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("editor:"));
+    assert!(!appears(&ran, 2));
+
+    // Nothing waits: the editor does not run.
+    ignore_in_gitignore(dir);
+    for section in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", "ABC-1", section]).assert().success();
+    }
+    let out = stdout_of(dir, &["page", "ABC-1"]);
+    assert_eq!(out, "nothing to confirm: ABC-1\n");
+    assert!(!appears(&ran, 2));
+
+    // A written page of the same repository: the editor runs.
+    set_section(dir, "ABC-1", "Spec", "The spec changed.");
+    stdout_of(dir, &["page", "ABC-1"]);
+    assert!(dir.join(PAGE).exists());
+    assert!(appears(&ran, 10), "the editor did not run for a written page");
+}
