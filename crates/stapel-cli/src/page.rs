@@ -42,5 +42,33 @@ pub fn run(key: Option<&str>) -> Result<(), String> {
     let hash = page_hash(text.as_bytes());
     let short = &hash[..hash.len().min("sha256:".len() + 12)];
     say!("page: {rel} ({short})");
+    if let Some(open) = config
+        .editor
+        .as_ref()
+        .and_then(|e| e.open.as_ref())
+        .and_then(|v| v.as_str())
+    {
+        let full = root.join(&rel);
+        let full = full.canonicalize().unwrap_or(full);
+        // A failure to start is reported by a later step; the page is written either way.
+        let _ = spawn_editor(open, &full);
+    }
     Ok(())
+}
+
+/// Starts the editor command `open` (`[editor] open`) with `{path}` replaced by `page`, without a
+/// shell, in a process group of its own, and does not wait for it.
+fn spawn_editor(open: &str, page: &Path) -> std::io::Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    let page = page.to_string_lossy();
+    let mut words = open.split_whitespace();
+    let program = words.next().unwrap_or_default();
+    Command::new(program)
+        .args(words.map(|w| w.replace("{path}", &page)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
 }
