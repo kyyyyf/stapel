@@ -106,10 +106,10 @@ unkinded = true
 tolerance = 5
 
 [pyramid.target]
-unit = [40, 80]
-component = [0, 30]
-library-api = [0, 20]
-system = [10, 40]
+unit = [0, 20]
+component = [0, 10]
+library-api = [5, 30]
+system = [50, 95]
 e2e = [0, 10]
 
 [editor]
