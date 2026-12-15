@@ -528,3 +528,51 @@ fn editor_failure_is_a_warning() {
         assert!(dir.join(PAGE).exists());
     }
 }
+
+#[test]
+fn hunks_of_other_sections() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    let old: Vec<String> = (1..=20).map(|n| format!("d{n}")).collect();
+    set_section(dir, "ABC-1", "Design", &old.join("\n"));
+    for id in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", "ABC-1", id]).assert().success();
+    }
+    // A change in the first line, a deleted line, a change with a tab in the last line.
+    let new: Vec<String> = old
+        .iter()
+        .filter(|l| *l != "d10")
+        .map(|l| match l.as_str() {
+            "d1" => "d1 changed".to_string(),
+            "d20" => "d20\tx".to_string(),
+            other => other.to_string(),
+        })
+        .collect();
+    set_section(dir, "ABC-1", "Design", &new.join("\n"));
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    assert_eq!(read(dir, PAGE), golden("page_sections.md"));
+}
+
+#[test]
+fn part_only_for_changed_sections() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    for id in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", "ABC-1", id]).assert().success();
+    }
+    // The Spec change makes the Design stale with its text equal; the Proof text changes.
+    set_section(dir, "ABC-1", "Spec", "The spec changed.");
+    set_section(dir, "ABC-1", "Proof", "The proof changed.");
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    let page = read(dir, PAGE);
+    assert!(page.contains("- design: unchanged; "), "{page}");
+    assert!(page.contains("- proof: 2 lines changed (+1 -1); "), "{page}");
+    assert!(!page.contains("\n## Design\n"), "{page}");
+    assert!(!page.contains("\n## Plan\n"), "{page}");
+    assert!(
+        page.contains("\n## Proof\n```diff\n@@ line 17 @@\n-The proof.\n+The proof changed.\n```\n"),
+        "{page}"
+    );
+}
