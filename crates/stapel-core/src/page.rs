@@ -200,15 +200,19 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
         if p.section.eq_ignore_ascii_case("description") || p.section.eq_ignore_ascii_case("spec") {
             continue;
         }
-        if old_text(p).is_some() {
-            continue;
-        }
         let title = config
             .sections
             .iter()
             .find(|s| s.id.eq_ignore_ascii_case(&p.section))
             .map_or(p.section.as_str(), |s| s.title.as_str());
-        let lines: Vec<String> = p.text.lines().map(|l| format!(" {l}")).collect();
+        let lines: Vec<String> = match old_text(p) {
+            None => p.text.lines().map(|l| format!(" {l}")).collect(),
+            Some(old) if old == p.text => continue,
+            Some(old) => hunks(old, &p.text, first_body_line(p, title))
+                .iter()
+                .flat_map(|h| h.split('\n').map(String::from).collect::<Vec<_>>())
+                .collect(),
+        };
         all.push((title.to_string(), lines, None));
     }
     for (title, lines, tail) in all {
@@ -233,7 +237,27 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
     out
 }
 
-/// The length of the longest run of backticks in `line`.
+/// The `ticket.md` line number of the first line of the text of the section titled `title`: the
+/// first line after its heading that is not blank; 1 when the heading is not found.
+fn first_body_line(p: &Prepared, title: &str) -> usize {
+    let Ok(text) = read(&p.dir.join("ticket.md")) else {
+        return 1;
+    };
+    let lines = scan(&text);
+    let Some(at) = lines.iter().position(|s| {
+        s.heading
+            .as_ref()
+            .is_some_and(|(level, t)| *level == 2 && t.eq_ignore_ascii_case(title))
+    }) else {
+        return 1;
+    };
+    let skipped = lines[at + 1..]
+        .iter()
+        .take_while(|s| s.line.trim().is_empty())
+        .count();
+    at + 1 + skipped + 1
+}
+
 /// The hunks of the line diff of `old` to `new`, two context lines each; `first_line` is the
 /// `ticket.md` line number of the first line of `new`.
 pub fn hunks(old: &str, new: &str, first_line: usize) -> Vec<String> {
@@ -261,6 +285,7 @@ pub fn hunks(old: &str, new: &str, first_line: usize) -> Vec<String> {
     out
 }
 
+/// The length of the longest run of backticks in `line`.
 fn backtick_run(line: &str) -> usize {
     let (mut best, mut cur) = (0, 0);
     for c in line.chars() {
