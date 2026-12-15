@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:58e484b4466ddf83c739face97f237dcb6f38dce27a18e22ee5103ea316a65d8
+# stapel: 0.1.0 sha256:51417153e919757fda098aacaf482cc82beb5c989a301bebca57de9ea798d857
 ---
 # The stapel process
 
@@ -20,7 +20,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `new-ticket`: `stapel new "<title>"`, then write the Frame (rule 1).
 - `review-pyramid`: run `stapel pyramid propose`, tell the person in the chat how the target fits the project and the flags, and ask whether it stays or changes (`stapel pyramid set`); then run the `stapel ledger add` command it printed with the outcome as the text. It comes before `new-ticket`.
 - `write-section`: write that section of `ticket.md`.
-- `write-page`: run `stapel page KEY` and name the path it prints in the chat; the person reads the page in the editor while the dialog of `stapel ok KEY` waits.
+- `write-page`: run `stapel page KEY` and name the path it prints in the chat; the person reads the page in the editor while the dialog of `stapel ok KEY` waits. When `[editor] open` is set, `stapel page` also opens the page in the editor.
 - `build-step` and `green-step`: start the agent `stapel-builder` with the ticket path, the step and the
   base commit only; it runs `stapel brief KEY STEP` itself. During the build you do not read the brief;
   before the spec review you run stapel brief only to check each step's size.

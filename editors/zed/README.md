@@ -10,4 +10,13 @@ This extension only starts `stapel lsp` for Markdown. It finds `stapel` on `PATH
 3. In Zed run `zed: install dev extension` and choose this folder, `editors/zed`.
 4. Open a ticket of a stapel repository and a `ticket.md` or `page.md`; the code actions show the buttons.
 
+## Open the page
+
+`stapel page KEY` opens `page.md` in the editor when `.stapel/stapel.toml` sets `[editor] open`, a command with the
+placeholder `{path}`, for example `open = "open -a Zed {path}"`. The command runs with no shell and without waiting
+for the editor. Without `[editor]` the command only prints the path.
+
+The highlights of waiting sections and changed lines are Warning diagnostics, which Zed shows with its default
+settings.
+
 The wasm build and the lock file stay out of git (`editors/zed/target`, `editors/zed/Cargo.lock`).

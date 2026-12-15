@@ -30,8 +30,11 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     }
     text.push_str(PROCESS_COMMENT);
     text.push_str(GUARDS_COMMENT);
+    text.push_str(EDITOR_COMMENT);
     text
 }
+
+const EDITOR_COMMENT: &str = "\n# [editor]\n# open = \"zed {path}\"   # `stapel page` runs this after it writes the page, with no shell: words split at white space, {path} is the page\n";
 
 const GUARDS_COMMENT: &str = "\n# [guards]   # a guard's scripts and configs belong in dir: an agent edits a file outside it with no dialog\n# dir = \"guards\"   # a write into this folder asks the person\n#\n# [[guards.check]]\n# name = \"no-todo\"\n# command = \"grep -rn TODO src\"   # each output line is a violation\n# baseline = \"no-todo.txt\"   # read as <dir>/<baseline>; stapel check removes fixed lines\n";
 
