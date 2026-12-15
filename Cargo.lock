@@ -814,6 +814,7 @@ name = "stapel-index"
 version = "0.1.0"
 dependencies = [
  "libloading",
+ "protobuf",
  "scip",
  "toml",
  "tree-sitter",

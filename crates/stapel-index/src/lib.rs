@@ -1,6 +1,7 @@
 //! Code index: language adapters, blast radius of a change.
 
 pub mod graph;
+pub mod scip;
 pub mod ts;
 pub mod ts_tests;
 
