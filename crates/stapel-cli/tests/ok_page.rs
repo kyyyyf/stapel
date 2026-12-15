@@ -506,7 +506,10 @@ fn description_without_headings() {
         "{reason}"
     );
     assert!(
-        reason.ends_with("\n## Decisions\n```diff\n - d1\n```\n"),
+        reason.ends_with(
+            "\n## Decisions\n```diff\n - d1\n```\n\n## Design\n```diff\n The design.\n```\n\n\
+             ## Proof\n```diff\n The proof.\n```\n\n## Plan\n```diff\n TODO\n```\n"
+        ),
         "{reason}"
     );
 
@@ -833,7 +836,10 @@ fn decisions_boundaries() {
     // A heading of level 2 ends the Description: its text is no part of the page.
     let reason = page("Source.\n\n### Decisions\n\n- d1\n\n## Next\n\nafter the section");
     assert!(
-        reason.ends_with("\n## Decisions\n```diff\n - d1\n```\n"),
+        reason.ends_with(
+            "\n## Decisions\n```diff\n - d1\n```\n\n## Design\n```diff\n The design.\n```\n\n\
+             ## Proof\n```diff\n The proof.\n```\n\n## Plan\n```diff\n TODO\n```\n"
+        ),
         "{reason}"
     );
     assert!(!reason.contains("after the section"), "{reason}");

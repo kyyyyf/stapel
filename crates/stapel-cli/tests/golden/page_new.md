@@ -27,3 +27,18 @@ spec, other lines: +1 -0
  - d1
  - d2
 ```
+
+## Design
+```diff
+ The design.
+```
+
+## Proof
+```diff
+ The proof.
+```
+
+## Plan
+```diff
+ TODO
+```

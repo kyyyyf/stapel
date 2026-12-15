@@ -43,7 +43,10 @@ fn writes_the_page() {
     assert_eq!(
         String::from_utf8(bytes.clone()).unwrap(),
         "# ABC-1 — First\n\n## Sections\n- spec: new, 1 line\n- design: new, 1 line\n\
-         - proof: new, 1 line\n- plan: new, 1 line\n\n## Criteria\n```diff\n The spec.\n```\n"
+         - proof: new, 1 line\n- plan: new, 1 line\n\n## Criteria\n```diff\n The spec.\n```\n\
+         \n## Design\n```diff\n The design.\n```\n\
+         \n## Proof\n```diff\n The proof.\n```\n\
+         \n## Plan\n```diff\n TODO\n```\n"
     );
 
     // Run again with no edit, and with no KEY: the same bytes.
