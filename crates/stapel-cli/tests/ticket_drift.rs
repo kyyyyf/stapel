@@ -509,6 +509,27 @@ fn ticket_test_names_exist_and_every_test_is_named() {
     );
 }
 
+/// STP-67 AC-1: a module that a crate root declares right after `#[cfg(test)]` is a test file; a
+/// module declared without it is not.
+#[test]
+fn cfg_test_modules_are_test_files() {
+    let files = test_files();
+    let src = root().join("crates/stapel-cli/src");
+    assert_eq!(
+        files.get("table_props").map(|p| p.canonicalize().unwrap()),
+        Some(src.join("table_props.rs").canonicalize().unwrap()),
+        "{files:?}"
+    );
+    for module in ["page", "plan_kinds", "lint"] {
+        assert!(
+            files
+                .get(module)
+                .is_none_or(|p| !p.canonicalize().unwrap().starts_with(src.canonicalize().unwrap())),
+            "{module}: {files:?}"
+        );
+    }
+}
+
 /// The checker itself: a quoted line that is in the code passes, one that is not is found.
 #[test]
 fn checker_finds_a_wrong_quote() {
