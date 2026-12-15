@@ -769,6 +769,7 @@ dependencies = [
  "libc",
  "predicates",
  "proptest",
+ "scip",
  "serde_json",
  "sha2",
  "stapel-core",
