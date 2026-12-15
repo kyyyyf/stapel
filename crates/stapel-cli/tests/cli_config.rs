@@ -54,3 +54,43 @@ fn process_dialogs() {
             )));
     }
 }
+
+// STP-66 AC-4: `[editor] open` is a command with `{path}` in an argument; anything else is a load error.
+#[test]
+fn editor_open() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    for body in [
+        "open = \"open -a Zed {path}\"",
+        "open = \"{path}\\u0020x {path}\"",
+        "open = \"zed --new{path} x\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[editor]\n{body}\n")).unwrap();
+        stapel(dir).arg("status").assert().success();
+    }
+    for body in [
+        "open = \"\"",
+        "open = \"   \"",
+        "open = \"open -a Zed\"",
+        "open = \"{path} -a Zed\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[editor]\n{body}\n")).unwrap();
+        stapel(dir)
+            .arg("status")
+            .assert()
+            .code(1)
+            .stderr(contains(
+                "editor.open must be a command with {path} in an argument",
+            ));
+    }
+    for body in [
+        "",
+        "open = 5",
+        "open = \"open -a Zed {path}\"\nother = \"x\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[editor]\n{body}\n")).unwrap();
+        stapel(dir).arg("status").assert().code(1);
+    }
+}
