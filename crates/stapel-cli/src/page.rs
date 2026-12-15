@@ -5,6 +5,7 @@ use crate::repo;
 use stapel_core::confirm::prepare_waiting;
 use stapel_core::page::{page_hash, page_text};
 use stapel_core::tickets::resolve;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -50,10 +51,50 @@ pub fn run(key: Option<&str>) -> Result<(), String> {
     {
         let full = root.join(&rel);
         let full = full.canonicalize().unwrap_or(full);
-        // A failure to start is reported by a later step; the page is written either way.
-        let _ = spawn_editor(open, &full);
+        // The page is written either way; a failure of the editor is a warning.
+        let name = program_name(open);
+        match spawn_editor(open, &full) {
+            Err(e) => warn!("warning: editor: {name}: cannot start: {e}"),
+            Ok(mut child) => match wait_window(&mut child) {
+                Some(status) if status.success() => say!("editor: started {name}"),
+                Some(status) => match (status.code(), status.signal()) {
+                    (Some(code), _) => {
+                        warn!("warning: editor: {name}: exited with code {code}")
+                    }
+                    (None, Some(sig)) => warn!("warning: editor: {name}: ended by signal {sig}"),
+                    _ => warn!("warning: editor: {name}: ended abnormally"),
+                },
+                None => say!("editor: started {name}"),
+            },
+        }
     }
     Ok(())
+}
+
+/// The program word of `open` with each control character as one space.
+fn program_name(open: &str) -> String {
+    open.split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// Waits up to one second for the editor to end; `None` when it still runs.
+fn wait_window(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) => {}
+            Err(_) => return None,
+        }
+        if std::time::Instant::now() >= end {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 /// Starts the editor command `open` (`[editor] open`) with `{path}` replaced by `page`, without a
