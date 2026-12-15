@@ -34,6 +34,28 @@ fn test_files() -> BTreeMap<String, PathBuf> {
             }
         }
     }
+    // STP-67: a module that a crate root declares right after `#[cfg(test)]` is a test file.
+    for krate in ["stapel-core", "stapel-cli"] {
+        let src = root().join("crates").join(krate).join("src");
+        for root_file in ["main.rs", "lib.rs"] {
+            let Ok(text) = std::fs::read_to_string(src.join(root_file)) else {
+                continue;
+            };
+            let lines: Vec<&str> = text.lines().map(str::trim).collect();
+            for pair in lines.windows(2) {
+                let Some(name) = pair[1]
+                    .strip_prefix("mod ")
+                    .and_then(|r| r.strip_suffix(';'))
+                else {
+                    continue;
+                };
+                let path = src.join(format!("{name}.rs"));
+                if pair[0] == "#[cfg(test)]" && path.exists() && !files.contains_key(name) {
+                    files.insert(name.to_string(), path);
+                }
+            }
+        }
+    }
     files
 }
 

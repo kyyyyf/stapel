@@ -134,7 +134,7 @@ baseline, pyramid guard, suite, member, release form):
 - **This repository**: the working tree that holds the test file, found from `CARGO_MANIFEST_DIR`.
 - **Real cargo**: the `cargo` of `PATH` as the test process got it, with no fake cargo put before it.
 - **Toy project**: a git repository that an e2e test builds in a temporary folder: a cargo workspace with one
-  package `crates/toy` with no dependency, `crates/toy/src/lib.rs` and `crates/toy/tests/toy.rs` (the step
+  package `<toy>/crates/toy` with no dependency, `<toy>/crates/toy/src/lib.rs` and `<toy>/crates/toy/tests/toy.rs` (the step
   tests of `stapel check` are read from `crates/<dir>/tests/`); `.stapel/` written by `stapel init` of the built
   `stapel`, with `[check] runner = "cargo"`; the grammar library
   built in it by `stapel grammar build` with the fake cargo path and a private `HOME`, as the fixtures of
@@ -299,7 +299,7 @@ criterion (1: AC-2, AC-3; 2: AC-1; 3: AC-4 to AC-6; 4: AC-7 to AC-9; 5: AC-10; 6
   are compared by level, technique and `path:line`, since the list file names a unit test by its libtest
   name (`time::tests::known_dates`) and `stapel pyramid --list` by its name in the file
   (`tests::known_dates`); only the test lines of `--list` are read, not its count lines.
-- `e2e_cargo.rs`: the toy project is a workspace with `crates/toy`, since the step tests of the check are
+- `e2e_cargo.rs`: the toy project is a workspace with `<toy>/crates/toy`, since the step tests of the check are
   read only from `crates/<dir>/tests/`; its test has the mark `// stapel: level=unit technique=golden`;
   the config of AC-6 has `[guards] dir`, `[pyramid] tolerance = 5`, `[pyramid.target] unit = [0, 100]`
   and `[suites.release]`; the check record names its outcome `result`, and a step outcome is in `steps`.
