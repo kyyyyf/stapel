@@ -78,7 +78,6 @@
       "depends_on": {
         "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
       },
-      "text": "### Shape\n\n- `test_files()` of `crates/stapel-cli/tests/ticket_drift.rs` reads the crate roots and adds each module\n  declared right after `#[cfg(test)]` whose file `src/<name>.rs` exists, unless `tests/` has the name.\n- `.stapel/tickets/STP-65/ticket.md`: each toy project path in backticks gets the prefix `<toy>/`, so the\n  path filter (no `<`) skips it.\n\n### As built\n\nTODO",
       "via": "grant"
     },
     {
@@ -91,7 +90,6 @@
         "design": "sha256:8b7b50e4e2e54a5564974fd6256716d1ead86223cdae8e7b89010289da9c5577",
         "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
       },
-      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::cfg_test_modules_are_test_files` |\n| AC-2 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
       "via": "grant"
     },
     {
@@ -102,6 +100,43 @@
       "normal_form": 1,
       "depends_on": {
         "design": "sha256:8b7b50e4e2e54a5564974fd6256716d1ead86223cdae8e7b89010289da9c5577",
+        "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-15T07:18:18Z",
+      "hash": "sha256:c43182b8809f7b7bc8dcc703bef1a87bc4fe40acf4bb435e19e7524879e7c7ce",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
+      },
+      "text": "### Shape\n\n- `test_files()` of `crates/stapel-cli/tests/ticket_drift.rs` reads the crate roots and adds each module\n  declared right after `#[cfg(test)]` whose file `src/<name>.rs` exists, unless `tests/` has the name.\n- `.stapel/tickets/STP-65/ticket.md`: each toy project path in backticks gets the prefix `<toy>/`, so the\n  path filter (no `<`) skips it.\n\n### As built\n\n- `test_files()` fills the map from `tests/` first; a unit module whose name a `tests/` file already has\n  is not added (the `tests/` file wins). Only the line pair `#[cfg(test)]` then `mod <name>;` of\n  `src/main.rs` and `src/lib.rs` of `stapel-core` and `stapel-cli` is read: `pub mod`, another attribute\n  between the two lines, and an inline `mod x { … }` are not (CR1-1).\n- The edit of STP-65 prefixes the three backticked toy paths and the one in its As built.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-15T07:18:18Z",
+      "hash": "sha256:23384bf9ad7017cb393692d14bb23814f1077fa02be5d7f7cc0234c805f7d616",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:c43182b8809f7b7bc8dcc703bef1a87bc4fe40acf4bb435e19e7524879e7c7ce",
+        "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `ticket_drift::cfg_test_modules_are_test_files` |\n| AC-2 | `ticket_drift::ticket_test_names_exist_and_every_test_is_named` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-15T07:18:18Z",
+      "hash": "sha256:c709bde042aa69ab3f20b7c4c506d0b8afc5b3f93c5ddd11f35bc8e7548f4e13",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:c43182b8809f7b7bc8dcc703bef1a87bc4fe40acf4bb435e19e7524879e7c7ce",
         "spec": "sha256:11a2ceefdecbf9232acaf7fb94141c4ba78e2c6c00daf96d4da62e5e95c4823f"
       },
       "text": "Route: light, auto.\n\n1. Unit test modules and the STP-65 text (AC-1, AC-2; tests `ticket_drift::cfg_test_modules_are_test_files`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): RED adds the test to\n   `crates/stapel-cli/tests/ticket_drift.rs`; GREEN changes `test_files` in the same file (a `history:`\n   line, since the lint is a test file) and `.stapel/tickets/STP-65/ticket.md`.",
