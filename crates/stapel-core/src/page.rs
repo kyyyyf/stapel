@@ -261,7 +261,15 @@ fn first_body_line(p: &Prepared, title: &str) -> usize {
 /// The hunks of the line diff of `old` to `new`, two context lines each; `first_line` is the
 /// `ticket.md` line number of the first line of `new`.
 pub fn hunks(old: &str, new: &str, first_line: usize) -> Vec<String> {
-    let diff = TextDiff::from_lines(old, new);
+    let end_line = |text: &str| {
+        if text.is_empty() || text.ends_with('\n') {
+            text.to_string()
+        } else {
+            format!("{text}\n")
+        }
+    };
+    let (old, new) = (end_line(old), end_line(new));
+    let diff = TextDiff::from_lines(old.as_str(), new.as_str());
     let mut out = Vec::new();
     for group in diff.grouped_ops(2) {
         let start = group.first().map_or(0, |op| op.new_range().start);
