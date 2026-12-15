@@ -18,7 +18,7 @@ fn head(top: &Path) -> Result<String, Fail> {
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if !out.status.success() || id.is_empty() {
-        return Err(Fail::failed("no commit: the precise index names the commit of HEAD"));
+        return Err(Fail::failed("precise: no commit"));
     }
     Ok(id)
 }
@@ -40,18 +40,20 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
         .stdin(Stdio::null())
         .stdout(Stdio::from(stderr))
         .status()
-        .map_err(|e| format!("precise {language}: {} did not start: {e}", words[0]))?;
+        .map_err(|e| format!("precise {language}: cannot start: {e}"))?;
     if !status.success() {
         let _ = std::fs::remove_file(&new);
-        return Err(format!("precise {language}: the indexer failed: {status}"));
+        return Err(match status.code() {
+            Some(code) => format!("precise {language}: exited with code {code}"),
+            None => format!("precise {language}: exited with code -1 ({status})"),
+        });
     }
-    let bytes = std::fs::read(&new)
-        .map_err(|_| format!("precise {language}: the indexer wrote no index to {}", new.display()))?;
+    let bytes = std::fs::read(&new).map_err(|_| format!("precise {language}: no index written"))?;
     let precise = match stapel_index::scip::read(&bytes) {
         Ok(p) => p,
         Err(cause) => {
             let _ = std::fs::remove_file(&new);
-            return Err(format!("precise {language}: the indexer wrote no SCIP index: {cause}"));
+            return Err(format!("precise {language}: not a SCIP index: {cause}"));
         }
     };
     let documents = precise.documents.len();
@@ -72,9 +74,7 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
 pub fn run(top: &Path) -> Result<(), Fail> {
     let config = crate::repo::load(top)?;
     let Some(table) = config.precise.as_ref().filter(|t| !t.is_empty()) else {
-        return Err(Fail::failed(
-            "no [precise] table in .stapel/stapel.toml: name an indexer command per language",
-        ));
+        return Err(Fail::failed("precise: no [precise] table in .stapel/stapel.toml"));
     };
     let commit = head(top)?;
     let store = top.join(".stapel/index/precise");
