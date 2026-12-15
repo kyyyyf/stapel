@@ -150,7 +150,7 @@ Terms:
 - **Program name**: the program word with each control character as one space.
 - **Wait window**: one second after the start of the editor command.
 - **Other section**: a waiting section whose id is neither `description` nor `spec`.
-- **Hunk**: a run of inserted and deleted lines of the line diff of the raw lines (not the joined logical
+- **Hunk**: a run of inserted and deleted lines of the line diff of the normal-form lines (the lines the section hash reads, with white space at the line ends trimmed; not the joined logical
   lines of the Frame, Criteria and Decisions parts) between the confirmed text and the current text of an
   other section, with up to two equal lines before and after it, each line marked ` `, `+` or `-`; hunks
   whose context lines would meet or overlap are one hunk.
@@ -165,7 +165,7 @@ Terms:
 | AC-3 | IF the program cannot start, or exits with a code other than 0 inside the wait window THEN stdout is only the `page:` line, stderr holds `warning: editor: <program name>: cannot start: <error>` (the error text of the system; tests check the part before it), `warning: editor: <program name>: exited with code <n>` or `warning: editor: <program name>: ended by signal <n>`, the page is written and the exit code is 0. | `page::editor_failure_is_a_warning` |
 | AC-4 | IF `[editor]` has no `open`, or `open` is empty or only white space, has no `{path}` in an argument, is not a string, or `[editor]` holds another key THEN `stapel status` exits 1; stderr holds `editor.open must be a command with {path} in an argument` for the empty, white space, no `{path}` and `{path}` only in the program cases; the other three cases are checked by the exit code only. | `cli_config::editor_open` |
 | AC-5 | WHEN `.stapel/stapel.toml` has no `[editor]` THE stdout of `stapel page KEY` is only the `page:` line, and the page holds the parts of AC-7 for the new Design, Proof and Plan of the test ticket. | `page::writes_the_page` |
-| AC-6 | WHEN an other section waits and its last confirmation holds a text THE page has the part `## <title>` after the Frame, Criteria and Decisions parts that it has, in the order of the sections, with a `diff` fence of the section's hunks, each control character of a line as one space; each hunk starts with the line `@@ line <n> @@`, where n is its hunk line. | `page::hunks_of_other_sections`, `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading` |
+| AC-6 | WHEN an other section waits and its last confirmation holds a text THE page has the part `## <title>` after the Frame, Criteria and Decisions parts that it has, in the order of the sections, with a `diff` fence of the section's hunks, each control character of a line as one space; each hunk starts with the line `@@ line <n> @@`, where n is its hunk line. | `page::hunks_of_other_sections`, `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading`, `page_hunks::appended_line_at_the_end` |
 | AC-7 | WHEN an other section with at least one line waits with no confirmation, or with a confirmation that holds no text THE part `## <title>` holds every line of the section marked with a space, each control character as one space, and no `@@` line; an empty such section has no part. | `page::layout_of_a_new_ticket` |
 | AC-8 | WHEN an other section waits and its text equals the confirmed text THE page has no part for it, while a changed other section of the same page has its part; the line of each in `## Sections` is as today. | `page::part_only_for_changed_sections` |
 | AC-9 | WHEN `stapel lsp` publishes the diagnostics of a `ticket.md` THE diagnostic of a waiting section heading and the diagnostic of a changed line have the severity 2 (Warning), with the ranges and messages of STP-39. | `lsp::waiting_headings`, `lsp::changed_lines` |
@@ -197,6 +197,7 @@ page --test cli_config --test lsp --test init --test pilot --test ok_page -- --t
 | Hunks | a changed line in the middle of a long Design; two changes far apart (two hunks); a deleted line; a change in the first and the last line; the `@@ line <n> @@` numbers; a line with a tab | `page::hunks_of_other_sections` |
 | Hunk grouping | changes 5 lines apart (one hunk) and 6 lines apart (two hunks); only deleted lines at the end; an empty current text | `page_hunks::groups_near_changes` |
 | Hunk lines | the heading at line 1 and at line 40 of `ticket.md`; a hunk at the first line of the section | `page_hunks::numbers_lines_from_the_heading` |
+| Hunk at the end | a line appended after the last line and the last line deleted, with texts that end with no newline as `page_text` passes them: the old last line stays a context line | `page_hunks::appended_line_at_the_end` |
 | New sections | Design, Proof and Plan with no confirmation shown in full, unmarked; an empty one has no part | `page::layout_of_a_new_ticket` |
 | Unchanged section | Design stale by a Spec change with its text equal: no part; Proof changed: its part | `page::part_only_for_changed_sections` |
 | Severity | waiting headings and changed lines with severity 2, told apart by their messages | `lsp::waiting_headings`, `lsp::changed_lines` |
@@ -207,7 +208,7 @@ page --test cli_config --test lsp --test init --test pilot --test ok_page -- --t
 
 | Level | Technique | Tests |
 |---|---|---|
-| library-api | example | `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading` |
+| library-api | example | `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading`, `page_hunks::appended_line_at_the_end` |
 | system | example | `page::opens_the_editor`, `page::does_not_wait_for_the_editor`, `page::editor_failure_is_a_warning`, `page::no_editor_without_a_page`, `cli_config::editor_open`, `page::part_only_for_changed_sections`, `lsp::waiting_headings`, `lsp::changed_lines`, `init::starter_names_the_editor`, `pilot::editor_opens_zed` |
 | system | golden | `page::writes_the_page`, `page::hunks_of_other_sections`, `page::layout_of_a_new_ticket` |
 
@@ -217,7 +218,7 @@ page --test cli_config --test lsp --test init --test pilot --test ok_page -- --t
 |---|---|---|---|---|---|---|
 | `[editor] open` | string | two words, one with `{path}` / any length | absent, empty or white space: exit 1 | no `{path}` in an argument, not a string, an extra key: exit 1; quotes: split as plain words, not promised | words byte for byte; every `{path}` of an argument replaced | `cli_config::editor_open`, `page::opens_the_editor` |
 | `KEY` of `stapel page` | ticket key | as STP-32 | the ticket of the branch | an unknown key: as STP-32 | — | `page::writes_the_page` |
-| section text | Markdown lines | 0 lines / not bounded | empty: no part | — | raw lines byte for byte, control characters as one space | `page::hunks_of_other_sections`, `page::layout_of_a_new_ticket`, `page_hunks::groups_near_changes` |
+| section text | Markdown lines | 0 lines / not bounded | empty: no part | — | normal-form lines, control characters as one space | `page::hunks_of_other_sections`, `page::layout_of_a_new_ticket`, `page_hunks::groups_near_changes`, `page_hunks::appended_line_at_the_end` |
 
 ### External states
 
@@ -230,15 +231,15 @@ page --test cli_config --test lsp --test init --test pilot --test ok_page -- --t
 | editor program | exits non-zero after the wait window | not promised | not promised |
 | editor program | reads stdin or writes to the terminal | its stdin, stdout and stderr are null | not promised |
 | os | a kill of the process group of `stapel page` (Ctrl-C, the timeout of the agent's shell) | the child has a process group of its own | not promised |
-| os | working folder and environment of the child | the root of the working tree; the environment of `stapel page` | not promised |
+| os | working folder and environment of the child | the folder and the environment of `stapel page` | not promised |
 | os | the child outlives `stapel page` | it is not waited for; the system reaps it | `page::does_not_wait_for_the_editor` |
 | file system | a page path with spaces | one argument, no shell | `page::opens_the_editor` |
 | file system | a page path that is not UTF-8 | not promised | not promised |
 | git | the page not ignored | refused as STP-32, the editor does not run | `page::no_editor_without_a_page` |
 | Zed | default settings show Warning diagnostics | checked at the Zed stand | not promised (stand) |
 
-**Review Focus:** a section that changes only in white space at the end of a line (a changed line, as the
-raw line diff says; not promised beyond it); a long editor command with many words (no bound; not
+**Review Focus:** a section that changes only in white space at the end of a line (no change: the normal-form
+lines trim it; not promised beyond it); a long editor command with many words (no bound; not
 promised); a `{path}` written as `{PATH}` (no placeholder, so malformed: `cli_config::editor_open`).
 
 **Author self-check.** Done on 2026-12-14, again after spec review round 1 (2026-12-15): each promise
@@ -270,9 +271,8 @@ the Zed stand; 5: AC-10 and the docs of step 5).
   `deny_unknown_fields`; the check of `validate` gives `editor.open must be a command with {path} in an
   argument`; a method `editor_command(&self, path: &str) -> Option<Vec<String>>`. `starter_toml` gets the
   commented `[editor]` lines.
-- `crates/stapel-cli/src/page.rs`: after the write, `std::process::Command` with the words, the working
-  tree root as its folder, stdin, stdout and stderr null and `process_group(0)`, `spawn`; then `try_wait`
-  every 50 ms up to the wait window; a start error or a status other than 0 is the warning of AC-3; a
+- `crates/stapel-cli/src/page.rs`: after the write, `std::process::Command` with the words, stdin, stdout and stderr null and `process_group(0)`, `spawn`; then `try_wait`
+  every 20 ms up to the wait window; a start error or a status other than 0 is the warning of AC-3; a
   child still running, or one that exited 0, gives the line `editor: started`; a running child is dropped
   without a wait.
 - `crates/stapel-core/src/page.rs`: a function `hunks(old: &str, new: &str, first_line: usize) ->
@@ -288,13 +288,17 @@ the Zed stand; 5: AC-10 and the docs of step 5).
 - `crates/stapel-cli/src/page.rs`: `spawn_editor` splits `[editor] open` with `split_whitespace`, replaces
   `{path}` in the arguments only, passes the canonical page path (`to_string_lossy`), sets stdin, stdout
   and stderr null and `process_group(0)`. It sets no working folder: the child inherits the folder of
-  `stapel page`, unlike the Shape's root of the working tree. `wait_window` polls `try_wait` every 50 ms
+  `stapel page`. `wait_window` polls `try_wait` every 20 ms
   for 1 s; `program_name` turns each control character into a space.
 - `crates/stapel-core/src/page.rs`: `first_body_line` finds the level-2 heading of the section title in
   `ticket.md` and returns the line of the first non-blank line after it, or 1 when there is none; the
   part of a changed section is `hunks(old, text, first_body_line(..))`.
 - `hunks` diffs texts with no newline after the last line, so a line appended at the end of a section
-  shows the old last line as deleted and added again (found in step 6; a finding for code review).
+  showed the old last line as deleted and added again (found in step 6, XRM-1); step 9 ends both texts
+  with a newline before the diff.
+- Not promised (XRM-4): a failed `try_wait` counts as a running editor and gives `editor: started`; an exit
+  with neither a code nor a signal gives `warning: editor: <program name>: ended abnormally`; no test
+  holds the process group or the null stdin, stdout and stderr.
 - Step 4: the RED put the tests first in `src/page_hunks.rs`; `stapel check` reads RED tests only from
   `crates/<dir>/tests/` (`steps::test_file`), so the step was rebuilt with the tests in
   `crates/stapel-core/tests/page_hunks.rs` and a RED that does not compile (no stub in `src`).
@@ -317,7 +321,7 @@ the Zed stand; 5: AC-10 and the docs of step 5).
 | AC-3 | `page::editor_failure_is_a_warning` |
 | AC-4 | `cli_config::editor_open` |
 | AC-5 | `page::writes_the_page` |
-| AC-6 | `page::hunks_of_other_sections`, `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading` |
+| AC-6 | `page::hunks_of_other_sections`, `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading`, `page_hunks::appended_line_at_the_end` |
 | AC-7 | `page::layout_of_a_new_ticket` |
 | AC-8 | `page::part_only_for_changed_sections` |
 | AC-9 | `lsp::waiting_headings`, `lsp::changed_lines` |
@@ -358,6 +362,12 @@ main with the close of STP-67 (the ticket lint).
    `crates/stapel-cli/assets/skill.md`, `editors/zed/README.md` (how the page opens and that the
    highlights are Warnings); the orchestrator adds `[editor]` to `.stapel/stapel.toml` and runs `stapel
    init` for the installed skill in the same GREEN.
+9. Fix step of the merge round (XRM-1, XRM-2, XRM-3, XRM-4, ORM-2; test
+   `page_hunks::appended_line_at_the_end`): RED adds the test to `crates/stapel-core/tests/page_hunks.rs`
+   with texts that end with no newline, as `page_text` passes them; GREEN in
+   `crates/stapel-core/src/page.rs` ends both texts of `hunks` with a newline before the diff, and
+   `editors/zed/README.md` says to install the dev extension from a folder that stays, such as the main
+   checkout, not a worktree.
 
 After step 8 and before code review the orchestrator runs the Zed stand of promise item 4: Zed with its
 default settings, `stapel lsp` of this branch and a ticket with a changed confirmed section; Review
@@ -384,6 +394,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 6 | 4 | 0 | defer 1, patch 10 |
 | spec-review | 2 | external | 0 | 3 | 7 | 0 | defer 1, patch 9 |
+| code-review | merge:a8c471d6 | drift, external, reviewer | 0 | 1 | 6 | 0 | defer 2, patch 5 |
 
 Check runs:
 
