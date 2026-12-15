@@ -332,3 +332,74 @@ fn indexer_failures() {
         assert!(!store.join("typescript.scip.new").exists(), "{expected}");
     }
 }
+
+// STP-68 AC-10: with no stored index the answers of `stapel q refs` are the structural ones, in text and
+// in JSON, and a stored file that cannot be used changes nothing.
+#[test]
+fn refs_without_an_index() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = git_repo();
+    let dir = repo.path();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    // A fake cargo that copies the grammar library cargo built next to the test executable.
+    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\nN=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\ncp '{lib}' \"$T/release/lib$N.{ext}\"\nexit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    std::fs::write(dir.join("a.rs"), "fn target() {}\nfn run() {\n    target();\n}\n").unwrap();
+    std::fs::write(dir.join("b.rs"), "fn go() { target(); }\n").unwrap();
+    commit_all(dir, "initial");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let ask = |args: &[&str]| {
+        let out = stapel(dir).args(args).env("HOME", &home).output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    };
+    let text = (Some(0), "a.rs:3 target();\nb.rs:1 fn go() { target(); }\n".to_string());
+    let json = serde_json::json!([
+        {"path": "a.rs", "line": 3, "text": "target();"},
+        {"path": "b.rs", "line": 1, "text": "fn go() { target(); }"}
+    ]);
+    let check = || {
+        let (code, out, _) = ask(&["q", "refs", "target"]);
+        assert_eq!((code, out), text);
+        let (code, out, _) = ask(&["q", "refs", "target", "--json"]);
+        assert_eq!(code, Some(0));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&out).unwrap(), json);
+        assert_eq!(out.matches('\n').count(), 1, "{out}");
+        let (code, out, err) = ask(&["q", "refs", "nothing"]);
+        assert_eq!((code, out.as_str()), (Some(1), ""));
+        assert!(err.contains("stapel: no reference to nothing\n"), "{err}");
+    };
+    check();
+    // An empty store, then files that the reader does not accept: the answers stay the same.
+    let store = dir.join(".stapel/index/precise");
+    std::fs::create_dir_all(&store).unwrap();
+    check();
+    std::fs::write(store.join("rust.scip"), b"not a scip index at all").unwrap();
+    std::fs::write(store.join("rust.commit"), format!("{}\n", git(dir, &["rev-parse", "HEAD"]))).unwrap();
+    check();
+    std::fs::write(store.join("typescript.commit"), "xyz\n").unwrap();
+    check();
+}
