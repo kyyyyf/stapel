@@ -112,7 +112,7 @@ fn waiting_diagnostics(doc: &TicketDoc, text: &str) -> Result<Option<Computed>, 
                     Position::new(line as u32, 0),
                     Position::new(line as u32, end as u32),
                 ),
-                severity: Some(DiagnosticSeverity::INFORMATION),
+                severity: Some(DiagnosticSeverity::WARNING),
                 source: Some("stapel".to_string()),
                 message: format!("waiting for confirmation (owner: {})", def.owner),
                 ..Default::default()
@@ -207,7 +207,7 @@ fn changed_lines(
                 Position::new(line as u32, 0),
                 Position::new(line as u32, width as u32),
             ),
-            severity: Some(DiagnosticSeverity::HINT),
+            severity: Some(DiagnosticSeverity::WARNING),
             source: Some("stapel".to_string()),
             message: "changed since the last confirmation".to_string(),
             ..Default::default()
