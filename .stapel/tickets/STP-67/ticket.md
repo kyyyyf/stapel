@@ -10,8 +10,8 @@ Source: `docs/PLAN.md`, phase 3c, item 3c.3a (ledger 2026-12-14, the person, in 
 STP-65 (an escaped defect of STP-65). It checks a closed ticket fully, and STP-65 gives two kinds of
 problem:
 
-1. It names the paths `crates/toy`, `crates/toy/src/lib.rs` and `crates/toy/tests/toy.rs` of the toy
-   project, which exist only in the temporary folder of an e2e test.
+1. It names three paths of the toy project (its package folder under `crates/` and two files in it),
+   which exist only in the temporary folder of an e2e test.
 2. It names the unit tests `table_props::<name>`. The lint knows only the files under
    `crates/<crate>/tests/` as test files, so it says `names module table_props, which is not a test file`.
    `crates/stapel-cli/src/table_props.rs` is a module that `main.rs` declares under `#[cfg(test)]`.
@@ -91,8 +91,8 @@ the map is filled first from `tests/`; not promised beyond that).
 
 - `test_files()` of `crates/stapel-cli/tests/ticket_drift.rs` reads the crate roots and adds each module
   declared right after `#[cfg(test)]` whose file `src/<name>.rs` exists, unless `tests/` has the name.
-- `.stapel/tickets/STP-65/ticket.md`: `crates/toy` becomes `<toy>/crates/toy` in its three places of
-  backticks, so the path filter (no `<`) skips it.
+- `.stapel/tickets/STP-65/ticket.md`: each toy project path in backticks gets the prefix `<toy>/`, so the
+  path filter (no `<`) skips it.
 
 ### As built
 
