@@ -124,9 +124,10 @@ test crates/stapel-cli/tests/init.rs
   Warning diagnostics; a Zed stand confirms that Zed shows them.
 - 2026-12-14: Decision (the person): without `[editor] open`, `stapel page` prints the path only; it does
   not guess from `$VISUAL` or `$EDITOR`.
-- 2026-12-15: Decision (pyramid, unit): the pure hunk logic gets two unit tests (`page_hunks`); the rest
-  is the behaviour of commands, config files, a child process and the LSP protocol, which only system
-  tests observe (SR1-1). With them no level departs (SR2-8).
+- 2026-12-15: Decision (pyramid, unit): the pure hunk logic gets two library tests of
+  `stapel_core::page::hunks` (`page_hunks`), not unit tests: `stapel check` reads RED tests only from
+  `crates/<dir>/tests/` (agent, 2026-12-15, step 4); the rest is the behaviour of commands, config files,
+  a child process and the LSP protocol, which only system tests observe (SR1-1, SR2-8).
 - 2026-12-15: Decision (agent, SR1-5): stdout gets `editor: started <program name>` only when the
   command has not failed by the end of the wait window; on a failure stdout is the `page:` line only and
   the reason is one of two fixed forms.
@@ -177,12 +178,11 @@ Terms:
 Test files: `crates/stapel-cli/tests/page.rs` (with the golden files `page_new.md` and the new
 `page_sections.md` in `crates/stapel-cli/tests/golden/`), `crates/stapel-cli/tests/cli_config.rs`,
 `crates/stapel-cli/tests/lsp.rs`, `crates/stapel-cli/tests/init.rs`, `crates/stapel-cli/tests/pilot.rs`,
-and the unit module `crates/stapel-core/src/page_hunks.rs`, declared under `#[cfg(test)]` in
-`crates/stapel-core/src/lib.rs` (the ticket lint reads it since STP-67). The editor command of the tests is
+and `crates/stapel-core/tests/page_hunks.rs`, which calls `stapel_core::page::hunks`. The editor command of the tests is
 a shell script written into the temporary folder, which writes its arguments to a file and then sleeps,
 writes a second file or exits with a given code. Light tests: `stapel cargo test -j 4 -p stapel-cli --test
 page --test cli_config --test lsp --test init --test pilot --test ok_page -- --test-threads=4` and
-`stapel cargo test -j 4 -p stapel-core --lib page_hunks -- --test-threads=4`; before each GREEN also
+`stapel cargo test -j 4 -p stapel-core --test page_hunks -- --test-threads=4`; before each GREEN also
 `--test ticket_drift` (the ticket lint) and `--test fixtures` (the private-data test); step 5 also
 `--test init_process`.
 
@@ -207,7 +207,7 @@ page --test cli_config --test lsp --test init --test pilot --test ok_page -- --t
 
 | Level | Technique | Tests |
 |---|---|---|
-| unit | example | `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading` |
+| library-api | example | `page_hunks::groups_near_changes`, `page_hunks::numbers_lines_from_the_heading` |
 | system | example | `page::opens_the_editor`, `page::does_not_wait_for_the_editor`, `page::editor_failure_is_a_warning`, `page::no_editor_without_a_page`, `cli_config::editor_open`, `page::part_only_for_changed_sections`, `lsp::waiting_headings`, `lsp::changed_lines`, `init::starter_names_the_editor`, `pilot::editor_opens_zed` |
 | system | golden | `page::writes_the_page`, `page::hunks_of_other_sections`, `page::layout_of_a_new_ticket` |
 
@@ -279,8 +279,7 @@ the Zed stand; 5: AC-10 and the docs of step 5).
   Vec<String>` from `similar::TextDiff::from_lines(..).grouped_ops(2)`; `page_text` reads `ticket.md` of
   `Prepared::dir` once, finds each heading line with `ticket::scan`, and adds one part per other section
   in the order of `waiting` after the three parts.
-- `crates/stapel-core/src/page_hunks.rs`: unit tests of `hunks`, declared `#[cfg(test)] mod page_hunks;`
-  in `crates/stapel-core/src/lib.rs`.
+- `crates/stapel-core/tests/page_hunks.rs`: library tests of the public `stapel_core::page::hunks`.
 - `crates/stapel-lsp/src/lib.rs`: both severities become `DiagnosticSeverity::WARNING`; the test helpers
   `waiting_lines` and `hint_lines` of `lsp.rs` tell them apart by the message.
 
@@ -319,9 +318,8 @@ main with the close of STP-67 (the ticket lint).
 3. The editor lines (AC-1, AC-3; tests `page::opens_the_editor`, `page::editor_failure_is_a_warning`):
    RED in `crates/stapel-cli/tests/page.rs`; GREEN in `crates/stapel-cli/src/page.rs` adds the wait
    window, the `editor: started` line and the warnings.
-4. The hunks (AC-6, unit part; tests `page_hunks::groups_near_changes`,
-   `page_hunks::numbers_lines_from_the_heading`): RED adds `crates/stapel-core/src/page_hunks.rs` with its
-   line in `crates/stapel-core/src/lib.rs` and a stub `hunks` in `crates/stapel-core/src/page.rs` that
+4. The hunks (AC-6, library part; tests `page_hunks::groups_near_changes`,
+   `page_hunks::numbers_lines_from_the_heading`): RED adds `crates/stapel-core/tests/page_hunks.rs` and a stub `hunks` in `crates/stapel-core/src/page.rs` that
    returns no line; GREEN in `crates/stapel-core/src/page.rs`.
 5. Full parts of new sections (AC-5, AC-7; tests `page::writes_the_page`, `page::layout_of_a_new_ticket`):
    RED changes the expected page of `page::writes_the_page` and the golden file
