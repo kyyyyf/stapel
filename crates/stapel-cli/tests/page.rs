@@ -444,3 +444,84 @@ fn no_editor_without_a_page() {
     assert!(dir.join(PAGE).exists());
     assert!(appears(&ran, 10), "the editor did not run for a written page");
 }
+
+/// Replaces the `[editor]` table at the end of `stapel.toml` by one with `open`.
+fn set_open(dir: &Path, open: &str) {
+    let path = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let base = text.split("\n[editor]").next().unwrap().to_string();
+    std::fs::write(&path, format!("{base}\n[editor]\nopen = \"{open}\"\n")).unwrap();
+}
+
+#[test]
+fn opens_the_editor() {
+    let repo = repo_with_ticket();
+    // A page path with a space.
+    let parent = tempfile::tempdir().unwrap();
+    let dir = parent.path().join("my repo");
+    std::fs::rename(repo.path(), &dir).unwrap();
+    let dir = dir.as_path();
+    ignore_in_gitignore(dir);
+    let tools = tempfile::tempdir().unwrap();
+    let script = tools.path().join("editor.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "D={}\nfor a in \"$@\"; do echo \"$a\"; done > \"$D/args\"\n\
+             if [ -f \"$2\" ]; then echo yes > \"$D/exists\"; fi\n",
+            tools.path().display()
+        ),
+    )
+    .unwrap();
+    set_open(dir, &format!("sh {} first {{path}} k={{path}}:{{path}}", script.display()));
+    let out = stapel(dir).args(["page", "ABC-1"]).assert().success().get_output().clone();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{stdout}");
+    assert!(lines[0].starts_with(&format!("page: {PAGE} (sha256:")), "{stdout}");
+    assert_eq!(lines[1], "editor: started sh");
+    assert!(appears(&tools.path().join("args"), 10), "the editor did not run");
+    assert!(appears(&tools.path().join("exists"), 10), "the page did not exist for the editor");
+    let page = dir.join(PAGE).canonicalize().unwrap().display().to_string();
+    assert!(page.contains("my repo"));
+    let args = std::fs::read_to_string(tools.path().join("args")).unwrap();
+    let want = format!("first\n{page}\nk={page}:{page}\n");
+    assert_eq!(args, want);
+}
+
+#[test]
+fn editor_failure_is_a_warning() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    ignore_in_gitignore(dir);
+    let tools = tempfile::tempdir().unwrap();
+    let exit3 = tools.path().join("exit3.sh");
+    std::fs::write(&exit3, "exit 3\n").unwrap();
+    let kill = tools.path().join("kill.sh");
+    std::fs::write(&kill, "kill -9 $$\n").unwrap();
+    let cases = [
+        (
+            "stapel-no-such-editor-program {path}".to_string(),
+            "warning: editor: stapel-no-such-editor-program: cannot start: ".to_string(),
+        ),
+        (
+            format!("sh {} {{path}}", exit3.display()),
+            "warning: editor: sh: exited with code 3\n".to_string(),
+        ),
+        (
+            format!("sh {} {{path}}", kill.display()),
+            "warning: editor: sh: ended by signal 9\n".to_string(),
+        ),
+    ];
+    for (open, warning) in cases {
+        set_open(dir, &open);
+        let _ = std::fs::remove_file(dir.join(PAGE));
+        let out = stapel(dir).args(["page", "ABC-1"]).assert().success().get_output().clone();
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(stdout.lines().count(), 1, "{open}: {stdout}");
+        assert!(stdout.starts_with("page: "), "{open}: {stdout}");
+        assert!(stderr.contains(&warning), "{open}: {stderr}");
+        assert!(dir.join(PAGE).exists());
+    }
+}
