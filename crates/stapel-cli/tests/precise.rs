@@ -403,3 +403,92 @@ fn refs_without_an_index() {
     std::fs::write(store.join("typescript.commit"), "xyz\n").unwrap();
     check();
 }
+
+// STP-68 AC-7: with a stored index `stapel q refs` starts with the `precise:` line, answers the files that
+// the index holds and that are unchanged from the index, and marks every other line `imprecise `.
+#[test]
+fn refs_from_the_index() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = git_repo();
+    let dir = repo.path();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\nN=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\ncp '{lib}' \"$T/release/lib$N.{ext}\"\nexit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join(".gitignore"), ".stapel/index/\n").unwrap();
+    // a.rs: line 1 the definition, line 2 a comment, line 3 a reference, line 4 an external `run`
+    // (no definition in the index), line 5 another symbol.
+    std::fs::write(
+        dir.join("src/a.rs"),
+        "pub fn run() {}\n// run is the entry\nfn x() { run(); }\nfn y() { other::run(); }\nfn z() { runner(); }\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/b.rs"), "use crate::a::run;\nfn go() { run(); }\n").unwrap();
+    std::fs::write(dir.join("src/c.rs"), "fn q() { run(); }\n").unwrap();
+    std::fs::write(dir.join("src/d.rs"), "fn q() { run(); }\n").unwrap();
+    commit_all(dir, "initial");
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let run = "rust-analyzer cargo demo 0.1.0 a/run().";
+    write_index(
+        &dir.join(".stapel-fixture.scip"),
+        vec![
+            doc(
+                "src/a.rs",
+                vec![
+                    occ(0, run, 1),
+                    occ(2, run, 0),
+                    occ(3, "rust-analyzer cargo std 1.0.0 other/run().", 0),
+                    occ(4, "rust-analyzer cargo demo 0.1.0 a/runner().", 0),
+                ],
+            ),
+            doc("src/b.rs", vec![occ(0, run, 0), occ(1, run, 0)]),
+            doc("src/d.rs", vec![occ(0, run, 0)]),
+        ],
+    );
+    let store = dir.join(".stapel/index/precise");
+    std::fs::create_dir_all(&store).unwrap();
+    std::fs::rename(dir.join(".stapel-fixture.scip"), store.join("rust.scip")).unwrap();
+    std::fs::write(store.join("rust.commit"), format!("{head}\n")).unwrap();
+    // d.rs changes after the commit of the index.
+    std::fs::write(dir.join("src/d.rs"), "fn q() { run(); } // edit\n").unwrap();
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+
+    let out = stapel(dir)
+        .args(["q", "refs", "run"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    assert_eq!(
+        stdout,
+        format!(
+            "precise: rust at {}, 1 changed files\n\
+             src/a.rs:3 fn x() {{ run(); }}\n\
+             src/b.rs:1 use crate::a::run;\n\
+             src/b.rs:2 fn go() {{ run(); }}\n\
+             imprecise src/c.rs:1 fn q() {{ run(); }}\n\
+             imprecise src/d.rs:1 fn q() {{ run(); }} // edit\n",
+            &head[..12]
+        )
+    );
+}
