@@ -805,10 +805,10 @@ fn waiting_lines(list: &[Value], text: &str) -> Vec<(u64, String)> {
     let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     let mut out: Vec<(u64, String)> = list
         .iter()
-        // the Hints of changed lines (STP-39 step 10) are checked in `changed_lines`
-        .filter(|d| d["severity"] != json!(4))
+        // the changed lines (STP-39 step 10) are checked in `changed_lines`
+        .filter(|d| d["message"] != json!("changed since the last confirmation"))
         .map(|d| {
-            assert_eq!(d["severity"], json!(3), "{d}");
+            assert_eq!(d["severity"], json!(2), "{d}");
             assert_eq!(d["source"], json!("stapel"), "{d}");
             let line = d["range"]["start"]["line"].as_u64().unwrap();
             assert_eq!(d["range"]["start"]["character"], json!(0), "{d}");
@@ -864,6 +864,8 @@ fn waiting_headings() {
     let (_, notes) = c.code_action(&uri, 0);
     let got = published(&notes, &uri);
     assert_eq!(got.len(), 1, "{notes:?}");
+    // STP-66 AC-9: Zed shows Warnings with its default settings.
+    assert!(got[0].iter().all(|d| d["severity"] == json!(2)), "{got:?}");
     assert_eq!(
         waiting_lines(&got[0], &text),
         expected_waiting(&text, &all[1..])
@@ -1186,8 +1188,9 @@ fn hint_lines(list: &[Value], text: &str) -> Vec<u64> {
     let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     let mut out: Vec<u64> = list
         .iter()
-        .filter(|d| d["severity"] == json!(4))
+        .filter(|d| d["message"] == json!("changed since the last confirmation"))
         .map(|d| {
+            assert_eq!(d["severity"], json!(2), "{d}");
             assert_eq!(d["source"], json!("stapel"), "{d}");
             assert_eq!(d["message"], json!("changed since the last confirmation"), "{d}");
             let line = d["range"]["start"]["line"].as_u64().unwrap();
@@ -1248,6 +1251,8 @@ fn changed_lines() {
         let (_, notes) = c.code_action(&uri, 0);
         let got = published(&notes, &uri);
         assert_eq!(got.len(), 1, "{notes:?}");
+        // STP-66 AC-9: Zed shows Warnings with its default settings.
+        assert!(got[0].iter().all(|d| d["severity"] == json!(2)), "{got:?}");
         (hint_lines(&got[0], buffer), notes)
     };
 
