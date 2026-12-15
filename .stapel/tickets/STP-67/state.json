@@ -142,5 +142,10 @@
       "text": "Route: light, auto.\n\n1. Unit test modules and the STP-65 text (AC-1, AC-2; tests `ticket_drift::cfg_test_modules_are_test_files`,\n   `ticket_drift::ticket_test_names_exist_and_every_test_is_named`): RED adds the test to\n   `crates/stapel-cli/tests/ticket_drift.rs`; GREEN changes `test_files` in the same file (a `history:`\n   line, since the lint is a test file) and `.stapel/tickets/STP-65/ticket.md`.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-15T07:30:40Z",
+    "reason": "The ticket lint passes on every ticket again: unit test modules under cfg(test) count as test files and STP-65 names its toy paths with a prefix."
+  }
 }

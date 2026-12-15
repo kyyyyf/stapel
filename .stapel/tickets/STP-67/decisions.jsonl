@@ -10,3 +10,4 @@
 {"v":1,"id":"d-daa943ea90cf","at":"2026-12-15T07:18:18Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c43182b8809f7b7bc8dcc703bef1a87bc4fe40acf4bb435e19e7524879e7c7ce","via":"grant"}
 {"v":1,"id":"d-b7ad3485f5d9","at":"2026-12-15T07:18:18Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:23384bf9ad7017cb393692d14bb23814f1077fa02be5d7f7cc0234c805f7d616","via":"grant"}
 {"v":1,"id":"d-a5136ded8408","at":"2026-12-15T07:18:18Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:c709bde042aa69ab3f20b7c4c506d0b8afc5b3f93c5ddd11f35bc8e7548f4e13","via":"grant"}
+{"v":1,"id":"d-0c04cc54cb00","at":"2026-12-15T07:30:40Z","by":"kyyyyf","action":"close","reason":"The ticket lint passes on every ticket again: unit test modules under cfg(test) count as test files and STP-65 names its toy paths with a prefix."}
