@@ -110,21 +110,24 @@ fn precise_table() {
         std::fs::write(&path, format!("{base}\n[precise]\n{body}\n")).unwrap();
         stapel(dir).arg("status").assert().success();
     }
-    for body in [
-        "rust = \"\"",
-        "rust = \"   \"",
-        "rust = \"rust-analyzer scip .\"",
-        "typescript = \"{output} scip\"",
-        "rust = \"rust-analyzer scip {output}\"\ntypescript = \"scip-typescript index\"",
+    for (key, body) in [
+        ("rust", "rust = \"\""),
+        ("rust", "rust = \"   \""),
+        ("rust", "rust = \"rust-analyzer scip .\""),
+        ("typescript", "typescript = \"{output} scip\""),
+        (
+            "typescript",
+            "rust = \"rust-analyzer scip {output}\"\ntypescript = \"scip-typescript index\"",
+        ),
     ] {
         std::fs::write(&path, format!("{base}\n[precise]\n{body}\n")).unwrap();
         stapel(dir)
             .arg("status")
             .assert()
             .code(1)
-            .stderr(contains(
-                "precise.<language> must be a command with {output} in an argument",
-            ));
+            .stderr(contains(format!(
+                "precise.{key} must be a command with {{output}} in an argument"
+            )));
     }
     for body in [
         "go = \"x {output}\"",

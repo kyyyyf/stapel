@@ -79,6 +79,9 @@ pub struct Config {
     /// `[editor]` (STP-66 AC-1): the command that `stapel page` runs; absent means none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor: Option<EditorSettings>,
+    /// `[precise]` (STP-68 AC-3): language to the SCIP indexer command, kept raw; `validate` checks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precise: Option<BTreeMap<String, toml::Value>>,
 }
 
 /// `[editor]`: the command that opens `page.md`.
@@ -497,6 +500,24 @@ impl Config {
                 .is_some_and(|s| s.split_whitespace().skip(1).any(|w| w.contains("{path}")));
             if !ok {
                 return Err("editor.open must be a command with {path} in an argument".into());
+            }
+        }
+        if let Some(precise) = &self.precise {
+            for (language, value) in precise {
+                if language != "rust" && language != "typescript" {
+                    return Err(format!(
+                        "precise.{language} is not a language: use rust or typescript"
+                    ));
+                }
+                let Some(command) = value.as_str() else {
+                    return Err(format!("precise.{language} must be a string"));
+                };
+                let words: Vec<&str> = command.split_whitespace().collect();
+                if words.is_empty() || !words.iter().skip(1).any(|w| w.contains("{output}")) {
+                    return Err(format!(
+                        "precise.{language} must be a command with {{output}} in an argument"
+                    ));
+                }
             }
         }
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {
