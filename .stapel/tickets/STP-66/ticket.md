@@ -400,7 +400,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 4ddae17 | 2026-12-15T10:54:49Z | pass 8 |
+| head | pass | c9e9b96 | 2026-12-15T17:06:45Z | cached 8, pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
