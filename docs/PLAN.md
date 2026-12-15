@@ -166,6 +166,10 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   confirmations) listed in one view with a button per answer, written back as the same records the chat
   would write; measured by the returns and the interaction minutes of a ticket run from the editor against
   the chat.
+- 3c.3a the ticket lint on closed tickets (ledger 2026-12-14): the lint takes a unit-test module that a
+  crate root declares under `#[cfg(test)]` as a test file, and the text of STP-65 names the paths of its
+  toy project so that the lint does not read them as paths of this repository; an escaped defect of
+  STP-65 that stopped the build of 3c.3. Taken before 3c.3.
 - 3c.3 the review in the editor (ledger 2026-12-09): `stapel page` opens the page in the person's editor
   with the command of `[editor] open` in `.stapel/stapel.toml` (such as `zed {path}`), run by stapel and
   not by the agent; the page marks the lines added or changed in each section since its last
