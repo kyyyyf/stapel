@@ -4,6 +4,25 @@ mod common;
 
 use common::{git_config, git_in, stapel, stapel_repo};
 
+// AC-1: without `[spec]` a broken file in `docs/spec/` changes nothing.
+#[test]
+fn no_table_no_check() {
+    fn lint(dir: &std::path::Path) -> (i32, String, String) {
+        let out = stapel(dir).arg("lint").output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+    let plain = stapel_repo();
+    let broken = stapel_repo();
+    let path = broken.path().join("docs/spec/x.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "no front matter\n## nonsense\n").unwrap();
+    assert_eq!(lint(plain.path()), lint(broken.path()));
+}
+
 /// The exit code, stdout and stderr of `stapel lint` in a repository whose `stapel.toml` ends with `spec`.
 fn lint_with_table(spec: &str) -> (i32, String, String) {
     let repo = stapel_repo();
