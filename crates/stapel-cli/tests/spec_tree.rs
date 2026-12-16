@@ -446,3 +446,201 @@ fn mark_faults() {
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
+
+/// A capability file `id` with one requirement per heading id, an `## Out of scope` and, when
+/// `removed` is not empty, a `## Removed` with one line per id. The first heading is at line 7, each
+/// requirement takes 4 lines.
+fn cap_file(id: &str, headings: &[&str], removed: &[&str]) -> String {
+    let mut text = format!("---\nid: {id}\n---\n\n# {id} title\n\n");
+    for h in headings {
+        text.push_str(&format!("## {h} — Title\n\nWhen asked, it works.\n\n"));
+    }
+    text.push_str("## Out of scope\n\nNothing.\n");
+    if !removed.is_empty() {
+        text.push_str("\n## Removed\n\n");
+        for r in removed {
+            text.push_str(&format!("- {r} — Gone — removed in K-1\n"));
+        }
+    }
+    text
+}
+
+// AC-15: an id in two places is one finding at the second place, naming the first.
+#[test]
+fn duplicate_ids() {
+    let files = [
+        ("x.md", cap_file("X", &["X-1", "X-1"], &[])),
+        ("a.md", cap_file("A", &["A-1"], &[])),
+        ("b.md", cap_file("B", &["A-1"], &[])),
+        ("c.md", cap_file("C", &["C-1"], &["C-1"])),
+        ("d.md", cap_file("D", &[], &["D-1", "D-1"])),
+        ("e.md", cap_file("E", &[], &["Z-1"])),
+        ("f.md", cap_file("F", &["Z-1"], &[])),
+    ];
+    let borrowed: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    let (code, lines) = spec_lines_of(&borrowed);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/b.md:7: id A-1 also at docs/spec/a.md:7",
+        "spec: docs/spec/c.md:17: id C-1 also at docs/spec/c.md:7",
+        "spec: docs/spec/d.md:14: id D-1 also at docs/spec/d.md:13",
+        "spec: docs/spec/f.md:7: id Z-1 also at docs/spec/e.md:13",
+        "spec: docs/spec/x.md:11: id X-1 also at docs/spec/x.md:7",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+/// A repository whose base commit holds the given files (full paths) and, with `base_spec`, a
+/// `[spec]` table with that text; the `state.json` of its ticket names the base commit.
+fn based_repo(base_spec: Option<&str>, files: &[(&str, String)]) -> tempfile::TempDir {
+    let repo = stapel_repo();
+    let d = repo.path();
+    stapel(d).args(["new", "First"]).assert().success();
+    git_config(d, "user.email", "test-user.invalid");
+    if let Some(spec) = base_spec {
+        let path = d.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str("\n[spec]\n");
+        text.push_str(spec);
+        text.push('\n');
+        std::fs::write(&path, text).unwrap();
+    }
+    for (rel, text) in files {
+        put(d, rel, text);
+    }
+    git_in(d, &["add", "-A"]);
+    git_in(d, &["commit", "-q", "-m", "base"]);
+    let sha = git_in(d, &["rev-parse", "HEAD"]).trim().to_string();
+    let path = d.join(".stapel/tickets/ABC-1/state.json");
+    let mut state = common::state_json(d, "ABC-1");
+    state["base"] = serde_json::Value::String(sha);
+    std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    repo
+}
+
+/// The base tree of the `disappeared_ids` cases: two capability files, a map and a glossary.
+fn base_files() -> Vec<(&'static str, String)> {
+    vec![
+        ("docs/spec/README.md", "# Map\n".to_string()),
+        ("docs/spec/glossary.md", "# Glossary\n".to_string()),
+        (
+            "docs/spec/a.md",
+            cap_file("A", &["A-1", "A-2"], &["A-9"]),
+        ),
+        ("docs/spec/b.md", cap_file("B", &["B-1"], &[])),
+    ]
+}
+
+/// The exit code and the `spec:` lines of `stapel lint` in `d`.
+fn spec_lines_in(d: &std::path::Path) -> (i32, Vec<String>) {
+    let (code, lines) = lint_lines(d);
+    (
+        code,
+        lines.into_iter().filter(|l| l.starts_with("spec:")).collect(),
+    )
+}
+
+// AC-16: an id of the base tree that is gone is one finding at its place in the base tree.
+#[test]
+fn disappeared_ids() {
+    let no_finding = |repo: &tempfile::TempDir, what: &str| {
+        let (code, lines) = spec_lines_in(repo.path());
+        assert_eq!(code, 0, "{what}: {lines:?}");
+        assert!(lines.iter().all(|l| l.contains(": clean, ")), "{what}: {lines:?}");
+    };
+    let one_finding = |repo: &tempfile::TempDir, what: &str, want: &str| {
+        let (code, lines) = spec_lines_in(repo.path());
+        assert_eq!(code, 1, "{what}: {lines:?}");
+        assert_eq!(lines, [want.to_string()], "{what}");
+    };
+    let rewrite = |repo: &tempfile::TempDir, rel: &str, text: String| {
+        put(repo.path(), &format!("docs/spec/{rel}"), &text);
+    };
+
+    // no change
+    let repo = based_repo(Some(""), &base_files());
+    no_finding(&repo, "unchanged");
+
+    // an id deleted
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "a.md", cap_file("A", &["A-1"], &["A-9"]));
+    one_finding(&repo, "deleted", "spec: docs/spec/a.md:11: id A-2 disappeared since the base");
+
+    // an id renumbered
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "a.md", cap_file("A", &["A-1", "A-3"], &["A-9"]));
+    one_finding(&repo, "renumbered", "spec: docs/spec/a.md:11: id A-2 disappeared since the base");
+
+    // an id moved to another file
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "a.md", cap_file("A", &["A-1"], &["A-9"]));
+    rewrite(&repo, "b.md", cap_file("B", &["B-1", "A-2"], &[]));
+    no_finding(&repo, "moved to a file");
+
+    // an id moved to Removed
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "a.md", cap_file("A", &["A-1"], &["A-9", "A-2"]));
+    no_finding(&repo, "moved to Removed");
+
+    // a whole file deleted
+    let repo = based_repo(Some(""), &base_files());
+    std::fs::remove_file(repo.path().join("docs/spec/b.md")).unwrap();
+    one_finding(&repo, "file deleted", "spec: docs/spec/b.md:7: id B-1 disappeared since the base");
+
+    // a file renamed
+    let repo = based_repo(Some(""), &base_files());
+    std::fs::rename(
+        repo.path().join("docs/spec/b.md"),
+        repo.path().join("docs/spec/c.md"),
+    )
+    .unwrap();
+    no_finding(&repo, "file renamed");
+
+    // a Removed line deleted
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "a.md", cap_file("A", &["A-1", "A-2"], &[]));
+    one_finding(
+        &repo,
+        "removed line deleted",
+        "spec: docs/spec/a.md:21: removed id A-9 left Removed since the base",
+    );
+
+    // a removed id back as a heading
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "a.md", cap_file("A", &["A-1", "A-2", "A-9"], &[]));
+    one_finding(
+        &repo,
+        "removed id back",
+        "spec: docs/spec/a.md:21: removed id A-9 left Removed since the base",
+    );
+
+    // `dir` changed with the files moved: the base is read with its own `dir`
+    let repo = based_repo(Some(""), &base_files());
+    let d = repo.path();
+    for name in ["README.md", "glossary.md", "a.md", "b.md"] {
+        let text = std::fs::read_to_string(d.join("docs/spec").join(name)).unwrap();
+        put(d, &format!("specs/new/{name}"), &text);
+        std::fs::remove_file(d.join("docs/spec").join(name)).unwrap();
+    }
+    let toml = d.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, text.replace("\n[spec]\n", "\n[spec]\ndir = 'specs/new'\n")).unwrap();
+    no_finding(&repo, "dir changed");
+
+    // no `[spec]` at the base
+    let repo = based_repo(None, &base_files());
+    let toml = repo.path().join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[spec]\n\n");
+    std::fs::write(&toml, text).unwrap();
+    rewrite(&repo, "a.md", cap_file("A", &["A-1"], &[]));
+    no_finding(&repo, "no table at the base");
+
+    // `[spec]` at the base and no tree there
+    let repo = based_repo(Some(""), &[]);
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    rewrite(&repo, "a.md", cap_file("A", &["A-1"], &[]));
+    no_finding(&repo, "no tree at the base");
+}
