@@ -304,11 +304,14 @@ fn section_faults() {
     assert_eq!(code, 1, "{lines:?}");
     let want = [
         "spec: docs/spec/after.md:9: requirement after Out of scope",
+        "spec: docs/spec/after.md:9: requirement has no text",
         "spec: docs/spec/sections.md:11: unknown section Notes",
         "spec: docs/spec/sections.md:13: bad requirement heading",
         "spec: docs/spec/sections.md:15: bad requirement heading",
         "spec: docs/spec/sections.md:17: bad requirement heading",
         "spec: docs/spec/sections.md:19: bad requirement heading",
+        "spec: docs/spec/sections.md:21: requirement has no text",
+        "spec: docs/spec/sections.md:23: requirement has no text",
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
@@ -370,6 +373,41 @@ fn fenced_code() {
     let want = [
         "spec: docs/spec/open.md:9: fence not closed",
         "spec: docs/spec/tilde.md:9: fence not closed",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+// AC-12: the first word of a requirement is `When`, `If`, `While` or `The`; a requirement needs text.
+#[test]
+fn sentence_faults() {
+    let text = "---\nid: SEN\n---\n\n# Sen\n\n## SEN-1 — Export\n\nExport writes a file.\n\n## SEN-2 — Lower\n\nwhen asked, it works.\n\n## SEN-3 — Then\n\nThen it works.\n\n## SEN-4 — Theory\n\nTheory of things.\n\n## SEN-5 — Empty\n\n## SEN-6 — Only mark\n\nMark: read\n\n## SEN-7 — List\n\n- When asked, it works.\n\n## SEN-8 — If\n\nIf asked, it works.\n\n## SEN-9 — While\n\nWhile busy, the tool waits.\n\n## SEN-10 — The\n\nThe tool works.\n\n## Out of scope\n";
+    let (code, lines) = spec_lines_of(&[("sen.md", text)]);
+    assert_eq!(code, 1, "{lines:?}");
+    let first = "first sentence must start with When, If, While or The";
+    let want = [
+        format!("spec: docs/spec/sen.md:11: {first}"),
+        format!("spec: docs/spec/sen.md:15: {first}"),
+        format!("spec: docs/spec/sen.md:19: {first}"),
+        "spec: docs/spec/sen.md:23: requirement has no text".to_string(),
+        "spec: docs/spec/sen.md:25: requirement has no text".to_string(),
+        format!("spec: docs/spec/sen.md:29: {first}"),
+        format!("spec: docs/spec/sen.md:7: {first}"),
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+// AC-13: a `Mark:` line is `Mark: read` or `Mark: assumption`, once, and the last line of the text.
+#[test]
+fn mark_faults() {
+    let text = "---\nid: MK\n---\n\n# Mark\n\n## MK-1 — Done\n\nWhen asked, it works.\nMark: done\n\n## MK-2 — Nospace\n\nWhen asked, it works.\nMark:read\n\n## MK-3 — Lower\n\nWhen asked, it works.\nmark: read\n\n## MK-4 — Two\n\nWhen asked, it works.\nMark: read\nMark: assumption\n\n## MK-5 — Followed\n\nWhen asked, it works.\nMark: read\nMore text.\n\n## MK-6 — Fine\n\nWhen asked, it works.\nMark: assumption\n\n## Out of scope\n";
+    let (code, lines) = spec_lines_of(&[("mk.md", text)]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/mk.md:10: bad mark",
+        "spec: docs/spec/mk.md:15: bad mark",
+        "spec: docs/spec/mk.md:20: bad mark",
+        "spec: docs/spec/mk.md:26: second mark",
+        "spec: docs/spec/mk.md:31: mark not on the last line",
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
