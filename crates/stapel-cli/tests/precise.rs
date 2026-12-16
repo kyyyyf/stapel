@@ -687,3 +687,33 @@ fn unreadable_store() {
         assert!(!err.contains("precise typescript"), "{label}: {err}");
     }
 }
+
+// STP-68 AC-9: the stored commit is not in the repository: every file is changed and every line is
+// prefixed with `imprecise `.
+#[test]
+fn refs_after_a_lost_commit() {
+    let r = refs_repo(&[
+        ("src/a.rs", "pub fn run() {}\nfn x() { run(); }\n"),
+        ("src/b.rs", "fn go() { run(); }\n"),
+    ]);
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/a.rs", vec![occ(0, RUN, 1), occ(1, RUN, 0)]),
+            doc("src/b.rs", vec![occ(0, RUN, 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{}\n", "ab".repeat(20))).unwrap();
+    let (code, out, err) = r.refs("run");
+    assert_eq!(code, Some(0), "{err}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].starts_with("precise: rust at abababababab, "), "{out}");
+    assert_eq!(
+        &lines[1..],
+        [
+            "imprecise src/a.rs:2 fn x() { run(); }",
+            "imprecise src/b.rs:1 fn go() { run(); }",
+        ],
+        "{out}"
+    );
+}
