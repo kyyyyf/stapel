@@ -249,3 +249,86 @@ fn index_runs_the_indexers() {
         std::fs::read(s.aux.path().join("rust.fixture")).unwrap()
     );
 }
+
+/// Replaces the `[precise]` table of the repository at `dir` with `lines`.
+fn set_precise(dir: &Path, lines: &str) {
+    let config = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    // The table at a line start, not the commented example of the starter.
+    let cut = text.find("\n[precise]").expect("the table") + 1;
+    std::fs::write(&config, format!("{}[precise]\n{lines}", &text[..cut])).unwrap();
+}
+
+// STP-68 AC-5: no `[precise]` table and no commit refuse the run with exit 1 and run no indexer.
+#[test]
+fn refusals() {
+    // No table.
+    let s = setup();
+    let dir = s.dir();
+    let config = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    let cut = text.find("[precise]").unwrap();
+    std::fs::write(&config, &text[..cut]).unwrap();
+    let out = stapel(dir).args(["index", "--precise"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("precise: no [precise] table in .stapel/stapel.toml"), "{stderr}");
+    assert!(!s.ctl().join("log").exists(), "an indexer ran");
+    assert!(!dir.join(".stapel/index/precise").exists() || std::fs::read_dir(dir.join(".stapel/index/precise")).unwrap().next().is_none());
+
+    // No commit.
+    let s = setup();
+    let dir = s.dir();
+    git(dir, &["update-ref", "-d", "HEAD"]);
+    let out = stapel(dir).args(["index", "--precise"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("precise: no commit"), "{stderr}");
+    assert!(!s.ctl().join("log").exists(), "an indexer ran");
+}
+
+// STP-68 AC-6: a failed indexer exits 1 with its line, the other language runs, the stored files of
+// the failed language stay, and no `.scip.new` is left; a stale `.scip.new` is removed first.
+#[test]
+fn indexer_failures() {
+    let s = setup();
+    let dir = s.dir();
+    stapel(dir).args(["index", "--precise"]).assert().success();
+    let store = dir.join(".stapel/index/precise");
+    let scip_before = std::fs::read(store.join("rust.scip")).unwrap();
+    let commit_before = std::fs::read(store.join("rust.commit")).unwrap();
+    let aux = s.aux.path();
+    std::fs::write(aux.join("exit3.sh"), "exit 3\n").unwrap();
+    std::fs::write(aux.join("nothing.sh"), "exit 0\n").unwrap();
+    std::fs::write(aux.join("garbage.sh"), "echo 'not a scip index at all' > \"$1\"\n").unwrap();
+    let ts = format!(
+        "typescript = \"/bin/sh {} typescript {} --out={{output}}\"\n",
+        aux.join("ind.sh").display(),
+        aux.join("typescript.fixture").display()
+    );
+    let cases: [(String, &str); 4] = [
+        ("/nonexistent/indexer {output}".to_string(), "precise rust: cannot start: "),
+        (format!("/bin/sh {} {{output}}", aux.join("exit3.sh").display()), "precise rust: exited with code 3"),
+        (format!("/bin/sh {} {{output}}", aux.join("nothing.sh").display()), "precise rust: no index written"),
+        (format!("/bin/sh {} {{output}}", aux.join("garbage.sh").display()), "precise rust: not a SCIP index: "),
+    ];
+    for (command, expected) in cases {
+        set_precise(dir, &format!("rust = \"{command}\"\n{ts}"));
+        // A `.scip.new` left by a killed run.
+        std::fs::write(store.join("rust.scip.new"), b"stale").unwrap();
+        let _ = std::fs::remove_file(s.ctl().join("log"));
+        let out = stapel(dir).args(["index", "--precise"]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{expected}: {stderr}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+        // The other language still ran.
+        let log = std::fs::read_to_string(s.ctl().join("log")).unwrap_or_default();
+        assert!(log.contains("typescript pwd="), "{expected}: {log}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("precise typescript: "), "{expected}");
+        // The stored files of the failed language are as before; no `.new` is left.
+        assert_eq!(std::fs::read(store.join("rust.scip")).unwrap(), scip_before, "{expected}");
+        assert_eq!(std::fs::read(store.join("rust.commit")).unwrap(), commit_before, "{expected}");
+        assert!(!store.join("rust.scip.new").exists(), "{expected}: .scip.new left");
+        assert!(!store.join("typescript.scip.new").exists(), "{expected}");
+    }
+}
