@@ -177,7 +177,7 @@ pub fn dependents(top: &Path, stored: &[Stored], set: &std::collections::BTreeSe
             .flat_map(|s| &s.precise.documents)
             .filter(|d| found.contains(&d.path))
             .flat_map(|d| &d.occurrences)
-            .filter(|o| o.definition)
+            .filter(|o| o.definition && !o.symbol.starts_with("local "))
             .map(|o| o.symbol.as_str())
             .collect();
         let mut added = false;
@@ -232,7 +232,7 @@ pub fn imprecise_dependents(
             .flat_map(|s| &s.precise.documents)
             .filter(|d| found.contains(d.path.as_str()))
             .flat_map(|d| &d.occurrences)
-            .filter(|o| o.definition)
+            .filter(|o| o.definition && !o.symbol.starts_with("local "))
             .map(|o| o.symbol.as_str())
             .collect();
         let mut added: Vec<&str> = Vec::new();

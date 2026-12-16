@@ -817,8 +817,10 @@ fn local_symbols_link_no_files() {
     std::fs::write(dir.join("src/c.rs"), "pub fn fc() { let y = 2; y; }\n// edit\n").unwrap();
 
     let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
-    assert_eq!(code, Some(0), "{err}");
+    // history: the RED expected exit 0; with no dependent and no test line the answer is exit 1 with "nothing depends".
+    assert_eq!(code, Some(1), "{out}{err}");
     assert!(!out.lines().any(|l| l.contains("dependent ")), "{out}");
+    assert!(err.contains("nothing depends on src/a.rs"), "{err}");
 }
 
 // STP-68 AC-13: no stored index: exit 1 with the line, and nothing on stdout.

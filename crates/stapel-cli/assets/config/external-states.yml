@@ -34,6 +34,7 @@ scip-indexer:
   - a stored file cut or edited by hand; a .scip.new left by a killed run
   - paths relative to another root than the top folder
   - a symbol with no definition in the index (external crate)
+  - `rust-analyzer scip` 1.93.1 panics (`Invariant violation: file emitted multiple times`) when several test crates declare one `tests/common/mod.rs`; not promised
 os:
   - case-insensitive file systems; symlinks; file permissions
   - processes: signals, process groups, children that leave the group, pid reuse
