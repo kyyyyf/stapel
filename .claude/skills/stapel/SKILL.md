@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:51417153e919757fda098aacaf482cc82beb5c989a301bebca57de9ea798d857
+# stapel: 0.1.0 sha256:6c53d5c37bada014e6d321a4071a76b31635d40f203c80f2fe0bc619675f643b
 ---
 # The stapel process
 
@@ -81,6 +81,7 @@ list must not only grow.
    estimate: a ticket that outgrows its frame is split, not grown. The person confirms the frame.
 
 - Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.
+- With `[precise]` in `stapel.toml`, `stapel index --precise` stores a SCIP index at the commit of `HEAD`; `stapel q refs` and `stapel q impact --precise` then answer from it and mark other lines `imprecise`. Run it at commit boundaries, not in a hook.
 - The review and drift packs carry the blast radius of the diff in the section `## Blast radius` of pack.md; reviewers read it there.
 
 2. **Questions before text.** Ask the person questions from the coverage map (the categories of

@@ -31,8 +31,11 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     text.push_str(PROCESS_COMMENT);
     text.push_str(GUARDS_COMMENT);
     text.push_str(EDITOR_COMMENT);
+    text.push_str(PRECISE_COMMENT);
     text
 }
+
+const PRECISE_COMMENT: &str = "\n# [precise]\n# rust = \"rust-analyzer scip . --output {output}\"   # `stapel index --precise` runs each indexer in the top folder, with no shell; {output} is the SCIP file\n# typescript = \"scip-typescript index --output {output}\"\n";
 
 const EDITOR_COMMENT: &str = "\n# [editor]\n# open = \"zed {path}\"   # `stapel page` runs this after it writes the page, with no shell: words split at white space, {path} is the page\n";
 

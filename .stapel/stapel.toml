@@ -115,3 +115,7 @@ e2e = [0, 10]
 [editor]
 # stapel page runs this with no shell after it writes the page; {path} is the page path
 open = "open -a Zed {path}"
+
+# STP-68: the SCIP indexer of `stapel index --precise`; {output} is the file it writes.
+[precise]
+rust = "rust-analyzer scip . --output {output}"
