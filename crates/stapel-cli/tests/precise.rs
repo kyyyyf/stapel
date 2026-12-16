@@ -492,3 +492,198 @@ fn refs_from_the_index() {
         )
     );
 }
+
+/// A repository for the refs tests: the grammar library by a fake cargo, a `.gitignore` of the index
+/// folder, and the structural index built.
+struct Refs {
+    repo: tempfile::TempDir,
+    _scratch: tempfile::TempDir,
+    home: PathBuf,
+}
+
+impl Refs {
+    fn dir(&self) -> &Path {
+        self.repo.path()
+    }
+
+    fn store(&self) -> PathBuf {
+        let store = self.dir().join(".stapel/index/precise");
+        std::fs::create_dir_all(&store).unwrap();
+        store
+    }
+
+    /// Runs `stapel q refs NAME`: exit code, stdout, stderr.
+    fn refs(&self, name: &str) -> (Option<i32>, String, String) {
+        let out = stapel(self.dir())
+            .args(["q", "refs", name])
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        )
+    }
+}
+
+/// Commits `files`, then builds the grammar library with a fake cargo.
+fn refs_repo(files: &[(&str, &str)]) -> Refs {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = git_repo();
+    let dir = repo.path();
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
+    assert!(library.is_file(), "no library at {}", library.display());
+    let bin = scratch.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\nN=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\ncp '{lib}' \"$T/release/lib$N.{ext}\"\nexit 0\n",
+        lib = library.display()
+    );
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    // TypeScript files are ignored: the structural index has no grammar for them.
+    std::fs::write(dir.join(".gitignore"), ".stapel/index/\n*.ts\n").unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    commit_all(dir, "initial");
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    Refs { repo, _scratch: scratch, home }
+}
+
+const RUN: &str = "rust-analyzer cargo demo 0.1.0 a/run().";
+
+// STP-68 AC-8: the lines of a changed file (edited, untracked), of a file that no index holds and of a
+// name that is no known name are the structural lines prefixed with `imprecise `; a deleted file gives none.
+#[test]
+fn refs_of_changed_files() {
+    let r = refs_repo(&[
+        ("src/a.rs", "pub fn run() {}\nfn x() { run(); }\n"),
+        ("src/b.rs", "fn go() { run(); }\n"),
+        ("src/c.rs", "fn q() { run(); }\n"),
+        ("src/d.rs", "fn q() { run(); }\n"),
+        ("src/f.rs", "struct S { field: u8 }\nfn m(s: S) -> u8 { s.field }\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let field = "rust-analyzer cargo demo 0.1.0 S#field.";
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/a.rs", vec![occ(0, RUN, 1), occ(1, RUN, 0)]),
+            doc("src/b.rs", vec![occ(0, RUN, 0)]),
+            doc("src/d.rs", vec![occ(0, RUN, 0)]),
+            doc("src/e.rs", vec![occ(0, RUN, 0)]),
+            doc("src/f.rs", vec![occ(1, field, 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+    // a.rs is edited, d.rs is deleted, e.rs is untracked; b.rs is unchanged, c.rs is held by no index.
+    std::fs::write(dir.join("src/a.rs"), "pub fn run() {}\nfn x() { run(); }\n// edit\n").unwrap();
+    std::fs::remove_file(dir.join("src/d.rs")).unwrap();
+    std::fs::write(dir.join("src/e.rs"), "fn e() { run(); }\n").unwrap();
+
+    let (code, out, err) = r.refs("run");
+    assert_eq!(code, Some(0), "{err}");
+    let short = &head[..12];
+    assert_eq!(
+        out,
+        format!(
+            "precise: rust at {short}, 3 changed files\n\
+             imprecise src/a.rs:2 fn x() {{ run(); }}\n\
+             src/b.rs:1 fn go() {{ run(); }}\n\
+             imprecise src/c.rs:1 fn q() {{ run(); }}\n\
+             imprecise src/e.rs:1 fn e() {{ run(); }}\n"
+        ),
+        "{err}"
+    );
+    assert!(!err.contains("warning: precise"), "{err}");
+
+    // A name that no definition of the index has: every file is answered structurally.
+    let (code, out, err) = r.refs("nothing_defined");
+    assert_eq!(code, Some(1));
+    assert_eq!(out, format!("precise: rust at {short}, 3 changed files\n"));
+    assert!(err.contains("warning: precise: no definition named nothing_defined\n"), "{err}");
+    let (code, out, err) = r.refs("field");
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        out,
+        format!("precise: rust at {short}, 3 changed files\nimprecise src/f.rs:1 struct S {{ field: u8 }}\nimprecise src/f.rs:2 fn m(s: S) -> u8 {{ s.field }}\n")
+    );
+    assert!(err.contains("warning: precise: no definition named field\n"), "{err}");
+}
+
+// STP-68 AC-18: a `.scip` that the reader refuses, a `.commit` that is no commit id and a missing `.commit`
+// make that language not stored, with a warning; the other language still answers.
+#[test]
+fn unreadable_store() {
+    let r = refs_repo(&[
+        ("src/a.rs", "pub fn run() {}\nfn x() { run(); }\n"),
+        ("src/b.rs", "fn go() { run(); }\n"),
+    ]);
+    std::fs::write(r.dir().join("src/x.ts"), "export function run() {}\nrun();\n").unwrap();
+    let head = git(r.dir(), &["rev-parse", "HEAD"]);
+    let aux = tempfile::tempdir().unwrap();
+    let good = aux.path().join("rust.good");
+    write_index(
+        &good,
+        vec![
+            doc("src/a.rs", vec![occ(0, RUN, 1), occ(1, RUN, 0)]),
+            doc("src/b.rs", vec![occ(0, RUN, 0)]),
+        ],
+    );
+    let good = std::fs::read(&good).unwrap();
+    write_index(
+        &r.store().join("typescript.scip"),
+        vec![doc(
+            "src/x.ts",
+            vec![
+                occ(0, "scip-typescript npm demo 1.0.0 src/`x.ts`/run().", 1),
+                occ(1, "scip-typescript npm demo 1.0.0 src/`x.ts`/run().", 0),
+            ],
+        )],
+    );
+    std::fs::write(r.store().join("typescript.commit"), format!("{head}\n")).unwrap();
+    let short = &head[..12];
+    let ts_only = format!(
+        "precise: typescript at {short}, 0 changed files\n\
+         imprecise src/a.rs:2 fn x() {{ run(); }}\n\
+         imprecise src/b.rs:1 fn go() {{ run(); }}\n\
+         src/x.ts:2 run();\n"
+    );
+    let cases: [(&str, Vec<u8>, Option<String>); 4] = [
+        ("truncated", good[..good.len() / 2].to_vec(), Some(format!("{head}\n"))),
+        ("bad commit", good.clone(), Some("--output=x\n".to_string())),
+        ("no commit", good.clone(), None),
+        ("empty commit", good.clone(), Some(String::new())),
+    ];
+    for (label, scip, commit) in cases {
+        std::fs::write(r.store().join("rust.scip"), &scip).unwrap();
+        let _ = std::fs::remove_file(r.store().join("rust.commit"));
+        if let Some(commit) = commit {
+            std::fs::write(r.store().join("rust.commit"), commit).unwrap();
+        }
+        let (code, out, err) = r.refs("run");
+        assert_eq!(code, Some(0), "{label}: {err}");
+        assert_eq!(out, ts_only, "{label}: {err}");
+        let warning = err.lines().find(|l| l.starts_with("warning: precise rust: not used: "));
+        let warning = warning.unwrap_or_else(|| panic!("{label}: no warning: {err}"));
+        assert!(warning.len() > "warning: precise rust: not used: ".len(), "{label}: {warning}");
+        assert!(!err.contains("precise typescript"), "{label}: {err}");
+    }
+}
