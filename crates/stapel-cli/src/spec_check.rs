@@ -54,7 +54,14 @@ fn base_tree(root: &Path, base: &str) -> Result<Option<spec_tree::Tree>, String>
     let Some(dir) = config.spec_dir() else {
         return Ok(None);
     };
-    let listing = git(root, &["ls-tree", "-r", "-z", base, "--", &dir])?;
+    let files = files_at(root, base, &dir)?;
+    Ok(Some(spec_tree::read(&files, &dir)))
+}
+
+/// The listed files of `dir` at the commit, with their bytes, in path order. Links and submodules
+/// are skipped.
+pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let listing = git(root, &["ls-tree", "-r", "-z", base, "--", dir])?;
     let mut entries: Vec<(String, String)> = Vec::new();
     for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
         let entry = String::from_utf8_lossy(entry).into_owned();
@@ -75,7 +82,7 @@ fn base_tree(root: &Path, base: &str) -> Result<Option<spec_tree::Tree>, String>
     for (path, sha) in entries {
         files.push((path, git(root, &["cat-file", "blob", &sha])?));
     }
-    Ok(Some(spec_tree::read(&files, &dir)))
+    Ok(files)
 }
 
 /// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
@@ -85,6 +92,29 @@ pub fn findings(root: &Path, dir: &str, base: Option<&str>) -> Result<(Vec<Strin
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
     let files = working_tree(root, dir)?;
+    judge(root, dir, base, &files)
+}
+
+/// The same as `findings` for the tree at the commit `head` (STP-69 step 11).
+pub fn findings_at(
+    root: &Path,
+    dir: &str,
+    head: &str,
+    base: Option<&str>,
+) -> Result<(Vec<String>, bool), String> {
+    let files = files_at(root, head, dir)?;
+    if files.is_empty() {
+        return Ok((vec![format!("spec: {dir}: no such folder")], false));
+    }
+    judge(root, dir, base, &files)
+}
+
+fn judge(
+    root: &Path,
+    dir: &str,
+    base: Option<&str>,
+    files: &[(String, Vec<u8>)],
+) -> Result<(Vec<String>, bool), String> {
     let mut lines = Vec::new();
     let has = |name: &str| files.iter().any(|(p, _)| *p == format!("{dir}/{name}"));
     if !has("README.md") {
