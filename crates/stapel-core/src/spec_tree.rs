@@ -190,6 +190,7 @@ fn read_capability(
     let mut in_removed = false;
     let mut out_seen = false;
     let mut removed_seen = false;
+    let mut body: Option<Body> = None;
     for (i, line) in lines.iter().enumerate().skip(close + 1) {
         let number = i + 1;
         let marker = line
@@ -212,6 +213,11 @@ fn read_capability(
         }
         if fence.is_some() {
             continue;
+        }
+        if is_heading(line) {
+            flush_body(path, &mut body, &mut cap, findings);
+        } else if let Some(b) = body.as_mut() {
+            b.lines.push((number, line));
         }
         if line.starts_with("# ") {
             if seen_section {
@@ -251,6 +257,10 @@ fn read_capability(
                     line: number,
                     mark: Mark::Verified,
                 });
+                body = Some(Body {
+                    index: cap.requirements.len() - 1,
+                    lines: Vec::new(),
+                });
                 if out_seen {
                     findings.push(finding(
                         path,
@@ -273,6 +283,7 @@ fn read_capability(
             }
         }
     }
+    flush_body(path, &mut body, &mut cap, findings);
     if let Some(open) = fence_line {
         findings.push(finding(path, open, "fence not closed".to_string()));
     }
@@ -283,6 +294,67 @@ fn read_capability(
         findings.push(finding(path, lines.len(), "no Out of scope".to_string()));
     }
     Some(cap)
+}
+
+/// The text of a requirement: its lines (number and text) up to the next heading of any level.
+struct Body<'a> {
+    index: usize,
+    lines: Vec<(usize, &'a str)>,
+}
+
+/// True for an ATX heading line: one to six `#` and a space.
+fn is_heading(line: &str) -> bool {
+    let hashes = line.chars().take_while(|c| *c == '#').count();
+    (1..=6).contains(&hashes) && line[hashes..].starts_with(' ')
+}
+
+/// Checks the text of the open requirement and sets its mark.
+fn flush_body(path: &str, body: &mut Option<Body>, cap: &mut Capability, findings: &mut Vec<Finding>) {
+    let Some(b) = body.take() else {
+        return;
+    };
+    let heading = cap.requirements[b.index].line;
+    let is_mark = |l: &str| l.starts_with("Mark:") || l.starts_with("mark:");
+    match b.lines.iter().find(|(_, l)| !l.trim().is_empty() && !is_mark(l)) {
+        None => findings.push(finding(path, heading, "requirement has no text".to_string())),
+        Some((_, l)) => {
+            if !matches!(
+                l.split_whitespace().next(),
+                Some("When" | "If" | "While" | "The")
+            ) {
+                findings.push(finding(
+                    path,
+                    heading,
+                    "first sentence must start with When, If, While or The".to_string(),
+                ));
+            }
+        }
+    }
+    let mut seen_mark = false;
+    for (k, (number, l)) in b.lines.iter().enumerate() {
+        if !is_mark(l) {
+            continue;
+        }
+        let value = match l.trim_end() {
+            "Mark: read" => Some(Mark::Read),
+            "Mark: assumption" => Some(Mark::Assumption),
+            _ => None,
+        };
+        if value.is_none() {
+            findings.push(finding(path, *number, "bad mark".to_string()));
+        } else if seen_mark {
+            findings.push(finding(path, *number, "second mark".to_string()));
+        } else if b.lines[k + 1..]
+            .iter()
+            .any(|(_, n)| !n.trim().is_empty() && !is_mark(n))
+        {
+            findings.push(finding(path, *number, "mark not on the last line".to_string()));
+        }
+        if let (Some(m), false) = (value, seen_mark) {
+            cap.requirements[b.index].mark = m;
+        }
+        seen_mark = true;
+    }
 }
 
 /// True when the first word of a level-2 heading looks like an id (`<ID>-<text>`).
