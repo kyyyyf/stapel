@@ -176,7 +176,7 @@ Terms:
 | AC-9 | IF the commit of a stored index is missing from the repository THEN every file is a changed file and every line of `stapel q refs` is prefixed with `imprecise `. | `precise::refs_after_a_lost_commit` |
 | AC-10 | WHEN no index is stored THE stdout of `stapel q refs NAME` and of `stapel q refs NAME --json` is byte for byte the same as with no precise store, and a NAME with no line still exits 1 with `no reference to <NAME>`. | `precise::refs_without_an_index` |
 | AC-11 | WHEN `stapel q impact --precise PATH...` runs with a stored index THE stdout holds `dependent <path>` for each precise file that references a symbol defined in a PATH or in a file found so, followed transitively, never a PATH itself, in path order, then the test lines of `stapel q impact` for the same PATHs; the definitions of a PATH come from the stored index even when the PATH is changed. A `local` symbol and a module symbol (one whose last descriptor ends with `/`) link no two files. | `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files` |
-| AC-12 | WHEN `stapel q impact --precise` runs THE dependents that are imprecise files, from the precise index or from the structural answer, are printed as `imprecise dependent <path>` in path order among the `dependent` lines; the walk goes on through a changed file that an index holds, with that file's definitions from the index, and every file found behind it is printed as `imprecise dependent <path>`; a PATH that no stored index holds gives only such lines; the stdout of `stapel q impact` without `--precise` is the same as with no precise store. | `precise::impact_changed_files` |
+| AC-12 | WHEN `stapel q impact --precise` runs THE dependents that are imprecise files, from the precise index or from the structural answer, are printed as `imprecise dependent <path>` in path order among the `dependent` lines; the walk goes on through a changed file that an index holds, with that file's definitions from the index, and every file found behind it is printed as `imprecise dependent <path>`; a PATH that no stored index holds gives only such lines; the stdout of `stapel q impact` without `--precise` is the same as with no precise store. | `precise::impact_changed_files`, `precise::walk_through_structural_changes` |
 | AC-13 | IF `stapel q impact --precise` runs with no stored index THEN it exits 1 with `no precise index: run stapel index --precise`. | `precise::impact_without_an_index` |
 | AC-14 | WHEN `--json` is given to `stapel q refs` or `stapel q impact --precise` with a stored index THE array has one object per line of the text answer, each with the field `precise`, false for a line prefixed with `imprecise `, true otherwise; the `precise:` lines go to stderr. | `precise::json_fields` |
 | AC-15 | WHEN the stored index is a `typescript` index of TS files THE `stapel q refs` and `stapel q impact --precise` answers of AC-7 and AC-11 hold for them. | `precise::typescript_index` |
@@ -214,7 +214,8 @@ GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the pr
 | Precise impact | a chain A ← B ← C; a cycle A ↔ B (A not its own dependent); a file that names a symbol of A only by name is left out; an edited PATH; the test lines | `precise::impact_dependents` |
 | Local symbols | two files that share only `local 0` and `local 1`; neither is a dependent of the other | `precise::local_symbols_link_no_files` |
 | Module symbols | `a.rs` defines `m/` and `m/f().`; `b.rs` references only `m/`, `c.rs` references `m/f().`; only `c.rs` is a dependent | `precise::module_symbols_link_no_files` |
-| Imprecise impact | an edited dependent; an untracked file that the structural answer names; a PATH no index holds; the default impact unchanged | `precise::impact_changed_files` |
+| Imprecise impact | an edited dependent; an untracked file that the structural answer names; a PATH no index holds; the default impact unchanged; an unchanged file behind an edited dependent (step 13) | `precise::impact_changed_files`, `precise::impact_dependents` |
+| Walk through structural changes | `c.rs` edited to call `a.rs`, found only by the structural answer; `d.rs` calls `c.rs` and is printed as `imprecise dependent` | `precise::walk_through_structural_changes` |
 | Impact refusal | `--precise` with no store | `precise::impact_without_an_index` |
 | JSON | `refs --json` and `impact --precise --json`, a precise and an imprecise object; the `precise:` line on stderr | `precise::json_fields` |
 | TypeScript | a `typescript` fixture of two `.ts` files: refs and impact | `precise::typescript_index` |
@@ -227,7 +228,7 @@ GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the pr
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `scip_read::names_of_definitions`, `scip_read::refuses_bytes_that_are_not_scip` |
-| system | example | `cli_config::precise_table`, `precise::index_runs_the_indexers`, `precise::refusals`, `precise::indexer_failures`, `precise::refs_from_the_index`, `precise::refs_of_changed_files`, `precise::refs_after_a_lost_commit`, `precise::unreadable_store`, `precise::refs_without_an_index`, `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files`, `precise::impact_changed_files`, `precise::impact_without_an_index`, `precise::json_fields`, `precise::typescript_index`, `init::starter_names_precise`, `pilot::precise_rust`, `pilot::target_is_the_program_proposal` |
+| system | example | `cli_config::precise_table`, `precise::index_runs_the_indexers`, `precise::refusals`, `precise::indexer_failures`, `precise::refs_from_the_index`, `precise::refs_of_changed_files`, `precise::refs_after_a_lost_commit`, `precise::unreadable_store`, `precise::refs_without_an_index`, `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files`, `precise::impact_changed_files`, `precise::walk_through_structural_changes`, `precise::impact_without_an_index`, `precise::json_fields`, `precise::typescript_index`, `init::starter_names_precise`, `pilot::precise_rust`, `pilot::target_is_the_program_proposal` |
 
 ### Inputs
 
@@ -319,7 +320,9 @@ AC-17; 1 and 2: AC-18), AC-15 proves the TypeScript side, and AC-19 repairs a te
   --name-only --no-renames <commit> --` and lists the untracked files; `load_all`, `refs`, `dependents`
   (transitive over the symbols; a file counts only when it exists and is unchanged) and
   `imprecise_dependents` (structural dependents that no stored index holds unchanged, and changed held
-  files that reference the set).
+  files that reference the set, then, to a fixed point, the files behind a changed held file, with its
+  definitions from the index; step 13). Both walks leave out `local ` symbols (step 15) and module
+  symbols, those that end with `/` (step 16); each walk has its own copy of the filter (CR2-1).
 - `crates/stapel-cli/src/index.rs`: `refs` prints the `precise:` lines on stdout, or on stderr with
   `--json`; the unknown-name warning keeps the `precise:` lines; `impact_answer` merges the precise and
   imprecise dependents in path order.
@@ -330,7 +333,9 @@ AC-17; 1 and 2: AC-18), AC-15 proves the TypeScript side, and AC-19 repairs a te
 - History: step 2 GREEN names the key in the message (the RED held `<language>` as literal text);
   the GREEN of steps 7 and 8 fix RED fixtures inside the test functions, with `history:` lines; the
   coverage commit of step 6 comes after its GREEN, since a coverage commit may not change helpers of a
-  shared test file; steps 4, 5 and 6 found part of their behaviour built by the step before.
+  shared test file; steps 4, 5 and 6 found part of their behaviour built by the step before; the GREEN
+  of step 15 changes the RED assertion from exit 0 to exit 1 (`nothing depends on src/a.rs`), with a
+  `history:` line.
 
 ## Proof
 
@@ -347,7 +352,7 @@ AC-17; 1 and 2: AC-18), AC-15 proves the TypeScript side, and AC-19 repairs a te
 | AC-9 | `precise::refs_after_a_lost_commit` |
 | AC-10 | `precise::refs_without_an_index` |
 | AC-11 | `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files` |
-| AC-12 | `precise::impact_changed_files` |
+| AC-12 | `precise::impact_changed_files`, `precise::walk_through_structural_changes` |
 | AC-13 | `precise::impact_without_an_index` |
 | AC-14 | `precise::json_fields` |
 | AC-15 | `precise::typescript_index` |
@@ -414,6 +419,9 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
 16. Fix step of the second measurement (MS-1; test `precise::module_symbols_link_no_files`): RED adds the
     test to `crates/stapel-cli/tests/precise.rs`; GREEN in `crates/stapel-cli/src/precise.rs` leaves out
     module symbols in `dependents` and `imprecise_dependents`. Then the orchestrator measures again.
+17. Fix step of code review round 2 (XR2-1; test `precise::walk_through_structural_changes`): RED adds the
+    test to `crates/stapel-cli/tests/precise.rs`; GREEN in `crates/stapel-cli/src/precise.rs`
+    (`imprecise_dependents` puts the changed held files of the structural part into the walk).
 
 After step 11 and before code review the orchestrator measures (promise item 6): the person installs
 `rust-analyzer` (`rustup component add rust-analyzer`); for STP-62, STP-65 and STP-66, a temporary
@@ -450,6 +458,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 9 | 4 | 0 | defer 1, patch 12 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 9 | 0 | defer 2, no-change 6, patch 3 |
+| code-review | 2 | drift, external, reviewer | 0 | 1 | 10 | 0 | open 10, patch 1 |
 | code-review | stand | orchestrator | 1 | 1 | 0 | 0 | defer 1, patch 1 |
 
 Check runs:
