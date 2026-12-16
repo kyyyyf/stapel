@@ -96,15 +96,33 @@ fn git_paths(top: &Path, args: &[&str]) -> Option<Vec<String>> {
 }
 
 /// The stored index of `language`, when its files are usable.
-fn load_one(top: &Path, store: &Path, language: &'static str) -> Option<Stored> {
-    let bytes = std::fs::read(store.join(format!("{language}.scip"))).ok()?;
-    let precise = stapel_index::scip::read(&bytes).ok()?;
-    let text = std::fs::read_to_string(store.join(format!("{language}.commit"))).ok()?;
-    let commit = text.strip_suffix('\n')?;
+/// Nothing is stored for a language with neither file; any other failure is a cause for a warning.
+fn load_one(top: &Path, store: &Path, language: &'static str) -> Result<Option<Stored>, String> {
+    let scip = store.join(format!("{language}.scip"));
+    let commit_file = store.join(format!("{language}.commit"));
+    if !scip.exists() && !commit_file.exists() {
+        return Ok(None);
+    }
+    let bytes = std::fs::read(&scip).map_err(|e| format!("{language}.scip: {e}"))?;
+    let precise = stapel_index::scip::read(&bytes).map_err(|e| format!("{language}.scip: {e}"))?;
+    let text = std::fs::read_to_string(&commit_file).map_err(|e| format!("{language}.commit: {e}"))?;
+    let commit = text.strip_suffix('\n').unwrap_or("");
     let hex = commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     if !(commit.len() == 40 || commit.len() == 64) || !hex {
-        return None;
+        return Err(format!("{language}.commit is not a commit id"));
     }
+    load_changed(top, language, commit, precise)
+        .ok_or_else(|| "git could not list the changed files".to_string())
+        .map(Some)
+}
+
+/// The stored index with the files that changed since `commit`.
+fn load_changed(
+    top: &Path,
+    language: &'static str,
+    commit: &str,
+    precise: stapel_index::scip::Precise,
+) -> Option<Stored> {
     let known = Command::new("git")
         .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
         .current_dir(top)
@@ -136,7 +154,17 @@ pub struct Refs {
 /// The precise answer for `name`, or none when no index is stored or no definition has that name.
 pub fn refs(top: &Path, name: &str) -> Option<Refs> {
     let store = top.join(".stapel/index/precise");
-    let stored: Vec<Stored> = LANGUAGES.iter().filter_map(|l| load_one(top, &store, l)).collect();
+    let mut stored: Vec<Stored> = Vec::new();
+    for language in LANGUAGES {
+        match load_one(top, &store, language) {
+            Ok(Some(s)) => stored.push(s),
+            Ok(None) => {}
+            Err(cause) => warn!("warning: precise {language}: not used: {cause}"),
+        }
+    }
+    if stored.is_empty() {
+        return None;
+    }
     let known = stored.iter().any(|s| {
         s.precise
             .documents
@@ -144,7 +172,7 @@ pub fn refs(top: &Path, name: &str) -> Option<Refs> {
             .any(|d| d.occurrences.iter().any(|o| o.definition && o.name.as_deref() == Some(name)))
     });
     if !known {
-        return None;
+        warn!("warning: precise: no definition named {name}");
     }
     let mut headers = Vec::new();
     let mut files: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
@@ -164,7 +192,8 @@ pub fn refs(top: &Path, name: &str) -> Option<Refs> {
             .map(|o| o.symbol.as_str())
             .collect();
         for d in &s.precise.documents {
-            if files.contains_key(&d.path)
+            if !known
+                || files.contains_key(&d.path)
                 || s.all_changed
                 || s.changed.contains(&d.path)
                 || !top.join(&d.path).is_file()
