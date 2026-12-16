@@ -72,3 +72,150 @@ fn bad_table_is_refused() {
         );
     }
 }
+
+fn put(dir: &std::path::Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A repository with a ticket and a committed base; `spec` is appended to the `stapel.toml` of the
+/// working tree after the base commit.
+fn spec_repo(spec: &str) -> tempfile::TempDir {
+    let repo = stapel_repo();
+    stapel(repo.path()).args(["new", "First"]).assert().success();
+    git_config(repo.path(), "user.email", "test-user.invalid");
+    git_in(repo.path(), &["add", "-A"]);
+    git_in(repo.path(), &["commit", "-q", "-m", "base"]);
+    let path = repo.path().join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str("\n[spec]\n");
+    text.push_str(spec);
+    text.push('\n');
+    std::fs::write(&path, text).unwrap();
+    repo
+}
+
+/// The exit code and stdout lines of `stapel lint` in `dir`.
+fn lint_lines(dir: &std::path::Path) -> (i32, Vec<String>) {
+    let out = stapel(dir).arg("lint").output().unwrap();
+    let lines = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(String::from)
+        .collect();
+    (out.status.code().unwrap_or(-1), lines)
+}
+
+/// A capability file of one requirement.
+fn capability(id: &str) -> String {
+    format!(
+        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\n\n## Out of scope\n\nNothing.\n"
+    )
+}
+
+// AC-3: the default folder is `docs/spec`; `dir` names another one and the old folder is not read.
+#[test]
+fn reads_the_folder_of_dir() {
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    put(d, "docs/spec/a.md", &capability("A"));
+    let (_, lines) = lint_lines(d);
+    assert!(
+        lines.contains(&"spec: docs/spec: clean, 1 capabilities, 1 requirements".to_string()),
+        "{lines:?}"
+    );
+
+    let repo = spec_repo("dir = 'specs/product'");
+    let d = repo.path();
+    put(d, "docs/spec/x.md", "no front matter\n## nonsense\n");
+    put(d, "specs/product/README.md", "# Map\n");
+    put(d, "specs/product/glossary.md", "# Glossary\n");
+    put(d, "specs/product/b.md", &capability("B"));
+    let (_, lines) = lint_lines(d);
+    assert!(
+        lines.contains(&"spec: specs/product: clean, 1 capabilities, 1 requirements".to_string()),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|l| l.starts_with("spec: docs/spec")),
+        "{lines:?}"
+    );
+}
+
+// AC-4: a missing folder, map or glossary is one finding line and exit 1.
+#[test]
+fn missing_map_and_glossary() {
+    let check = |setup: &dyn Fn(&std::path::Path), want: &str| {
+        let repo = spec_repo("");
+        setup(repo.path());
+        let (code, lines) = lint_lines(repo.path());
+        assert_eq!(code, 1, "{want}: {lines:?}");
+        assert!(lines.contains(&want.to_string()), "{want}: {lines:?}");
+        assert!(
+            !lines.iter().any(|l| l.contains(": clean,")),
+            "{want}: {lines:?}"
+        );
+    };
+    check(&|_| {}, "spec: docs/spec: no such folder");
+    check(
+        &|d| put(d, "docs/spec", "a file\n"),
+        "spec: docs/spec: no such folder",
+    );
+    check(
+        &|d| put(d, "docs/spec/glossary.md", "# Glossary\n"),
+        "spec: docs/spec/README.md: missing map",
+    );
+    check(
+        &|d| put(d, "docs/spec/README.md", "# Map\n"),
+        "spec: docs/spec/glossary.md: missing glossary",
+    );
+}
+
+// AC-5: a valid tree gives the summary line and leaves the exit code to the ticket checks.
+#[test]
+fn valid_tree_passes() {
+    let repo = spec_repo("");
+    let d = repo.path();
+    let without = {
+        // The same repository before the tree exists is not a tree; take the ticket checks alone
+        // from a run with the table removed.
+        let path = d.join(".stapel/stapel.toml");
+        let with = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, with.replace("\n[spec]\n\n", "\n")).unwrap();
+        let baseline = lint_lines(d);
+        std::fs::write(&path, with).unwrap();
+        baseline
+    };
+    assert!(
+        !without.1.iter().any(|l| l.starts_with("spec:")),
+        "{without:?}"
+    );
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    let export = "---\nid: EXPORT\n---\n\n# Export\n\n## EXPORT-1 — Writes a file\n\nWhen asked, the tool writes a file.\nMark: read\n\n### Detail\n\nMore.\n\n## EXPORT-2 — Refuses\n\nThe tool refuses.\nMark: assumption\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n- EXPORT-9 — Old — removed in ABC-1\n\n- EXPORT-8 — Older — removed in ABC-1\n";
+    put(d, "docs/spec/export.md", export);
+    put(d, "docs/spec/area/import.md", &capability("IMPORT"));
+    put(d, "docs/spec/area/README.md", &capability("AREA"));
+    put(d, "docs/spec/nfr/x.md", &capability("NFR"));
+    put(d, ".gitignore", "ignored.md\n");
+    put(d, "docs/spec/ignored.md", &capability("IGN"));
+    git_in(d, &["add", "-A"]);
+    git_in(d, &["commit", "-q", "-m", "tree"]);
+    put(d, "docs/spec/my area/untracked.md", &capability("UNTRACKED"));
+    let (code, lines) = lint_lines(d);
+    assert!(
+        lines.contains(&"spec: docs/spec: clean, 3 capabilities, 4 requirements".to_string()),
+        "{lines:?}"
+    );
+    assert_eq!(code, without.0, "{lines:?}");
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| !l.starts_with("spec:"))
+            .cloned()
+            .collect::<Vec<_>>(),
+        without.1
+    );
+}
