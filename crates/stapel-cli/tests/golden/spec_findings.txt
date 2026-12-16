@@ -1,0 +1,18 @@
+spec: docs/spec/a-crlf.md:1: carriage return
+spec: docs/spec/b-front.md:3: unknown front matter key status
+spec: docs/spec/c-all.md:7: second title
+spec: docs/spec/c-all.md:9: first sentence must start with When, If, While or The
+spec: docs/spec/c-all.md:12: bad mark
+spec: docs/spec/c-all.md:18: second mark
+spec: docs/spec/c-all.md:23: mark not on the last line
+spec: docs/spec/c-all.md:26: requirement has no text
+spec: docs/spec/c-all.md:28: id ALL-1 also at docs/spec/c-all.md:9
+spec: docs/spec/c-all.md:32: bad requirement heading
+spec: docs/spec/c-all.md:34: unknown section Notes
+spec: docs/spec/c-all.md:36: title after a section
+spec: docs/spec/c-all.md:40: requirement after Out of scope
+spec: docs/spec/c-all.md:44: second Out of scope
+spec: docs/spec/c-all.md:48: bad removed line
+spec: docs/spec/c-all.md:50: second Removed
+spec: docs/spec/c-all.md:52: section after Removed
+spec: docs/spec/c-all.md:54: fence not closed

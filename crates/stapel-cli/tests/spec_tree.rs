@@ -385,13 +385,13 @@ fn sentence_faults() {
     assert_eq!(code, 1, "{lines:?}");
     let first = "first sentence must start with When, If, While or The";
     let want = [
+        format!("spec: docs/spec/sen.md:7: {first}"),
         format!("spec: docs/spec/sen.md:11: {first}"),
         format!("spec: docs/spec/sen.md:15: {first}"),
         format!("spec: docs/spec/sen.md:19: {first}"),
         "spec: docs/spec/sen.md:23: requirement has no text".to_string(),
         "spec: docs/spec/sen.md:25: requirement has no text".to_string(),
         format!("spec: docs/spec/sen.md:29: {first}"),
-        format!("spec: docs/spec/sen.md:7: {first}"),
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
@@ -643,4 +643,47 @@ fn disappeared_ids() {
     put(d, "docs/spec/glossary.md", "# Glossary\n");
     rewrite(&repo, "a.md", cap_file("A", &["A-1"], &[]));
     no_finding(&repo, "no tree at the base");
+}
+
+// AC-17: a fault of each kind in three files; the stdout of `stapel lint` is the golden file. Lines
+// are sorted by path, then by line number (7 before 11).
+#[test]
+fn findings_of_a_broken_tree() {
+    // file 1: a byte fault; file 2: a front matter fault (it stops the file); file 3: the other kinds
+    let crlf = capability("CR").replace('\n', "\r\n");
+    let front = "---\nid: FRONT\nstatus: x\n---\n\n# Front\n\n## Out of scope\n";
+    let all = [
+        "---", "id: ALL", "---", "", "# All", "", "# Again", "",
+        "## ALL-1 — Lower", "", "when asked, it works.", "Mark: done", "",
+        "## ALL-2 — Twice", "", "When asked, it works.", "Mark: read", "Mark: assumption", "",
+        "## ALL-3 — Follow", "", "When asked, it works.", "Mark: read", "More text.", "",
+        "## ALL-4 — Empty", "",
+        "## ALL-1 — Again", "", "The tool works.", "",
+        "## ALL-05 — Bad", "",
+        "## Notes", "",
+        "# Late", "",
+        "## Out of scope", "",
+        "## ALL-6 — After", "", "The tool works.", "",
+        "## Out of scope", "",
+        "## Removed", "",
+        "- bad", "",
+        "## Removed", "",
+        "## Extra", "",
+        "```", "text", "",
+    ]
+    .join("\n");
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    put(d, "docs/spec/a-crlf.md", &crlf);
+    put(d, "docs/spec/b-front.md", front);
+    put(d, "docs/spec/c-all.md", &all);
+    let out = stapel(d).arg("lint").output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let golden = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/spec_findings.txt"),
+    )
+    .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), golden);
 }
