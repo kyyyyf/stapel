@@ -339,3 +339,37 @@ fn order_faults() {
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
+
+// AC-10: a non-blank line of Removed that is no Removed line is a finding; blank lines are not.
+#[test]
+fn removed_line_faults() {
+    let removed = "---\nid: REM\n---\n\n# Rem\n\n## Out of scope\n\n## Removed\n\n- REM-1 — Old — removed in ABC-1\n- REM-2 — Old\n- REM-3 — Old — removed in stp-3\n- rem-4 — Old — removed in ABC-1\nfree text\n\n- REM-5 — Old — removed in ABC-1\n";
+    let empty = "---\nid: EMPTY\n---\n\n# Empty\n\n## Out of scope\n\n## Removed\n\n";
+    let (code, lines) = spec_lines_of(&[("removed.md", removed), ("empty.md", empty)]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/removed.md:12: bad removed line",
+        "spec: docs/spec/removed.md:13: bad removed line",
+        "spec: docs/spec/removed.md:14: bad removed line",
+        "spec: docs/spec/removed.md:15: bad removed line",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+// AC-11: fenced lines give no finding; a fence that is not closed is a finding at its first line.
+#[test]
+fn fenced_code() {
+    let fenced = "---\nid: FEN\n---\n\n# Fen\n\n## FEN-1 — A\n\nWhen asked, it works.\n```\n# x\n## FEN-1 — y\nMark: read\n---\n```\n\n~~~\n# z\n~~~\n\n## Out of scope\n";
+    let (_, lines) = spec_lines_of(&[("fenced.md", fenced)]);
+    assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+
+    let open = "---\nid: OPEN\n---\n\n# Open\n\n## Out of scope\n\n```\n## Removed\n";
+    let tilde = "---\nid: TIL\n---\n\n# Til\n\n## Out of scope\n\n~~~\n```\n## Removed\n";
+    let (code, lines) = spec_lines_of(&[("open.md", open), ("tilde.md", tilde)]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/open.md:9: fence not closed",
+        "spec: docs/spec/tilde.md:9: fence not closed",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
