@@ -222,6 +222,7 @@ pub fn imprecise_dependents(
             .any(|s| current(s, path) && s.precise.documents.iter().any(|d| &d.path == path));
         if !held && !set.contains(path) {
             out.insert(path.clone());
+            found.insert(path.as_str());
         }
     }
     // Walk on through the changed files of an index: their definitions come from the index, and the
