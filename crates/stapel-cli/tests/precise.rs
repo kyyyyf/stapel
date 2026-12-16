@@ -321,6 +321,7 @@ fn indexer_failures() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{expected}: {stderr}");
         assert!(stderr.contains(expected), "{expected}: {stderr}");
+        assert!(stderr.matches("not a SCIP index: ").count() == usize::from(expected.contains("not a SCIP index")),"{expected}: cause repeated: {stderr}");
         // The other language still ran.
         let log = std::fs::read_to_string(s.ctl().join("log")).unwrap_or_default();
         assert!(log.contains("typescript pwd="), "{expected}: {log}");
