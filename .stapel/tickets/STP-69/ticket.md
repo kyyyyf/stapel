@@ -140,6 +140,10 @@ test crates/stapel-cli/tests/init.rs
   and stops at a finding, so a broken tree costs no suite run.
 - 2026-12-16: Decision (agent, SR1-13): a byte order mark and a carriage return are findings, not
   normalised.
+- 2026-12-16: Decision (the person): the ticket lint of this repository
+  (`crates/stapel-cli/tests/ticket_drift.rs`) also reads the test files of `stapel-index`, in a commit of
+  this ticket outside its steps; the closed STP-68 names `scip_read`, which the lint did not find, so it
+  failed on main.
 
 ## Spec
 
@@ -361,8 +365,8 @@ main with the close of STP-68.
 
 1. The `[spec]` table (AC-2; test `spec_tree::bad_table_is_refused`): RED adds
    `crates/stapel-cli/tests/spec_tree.rs` with its fixture helpers; GREEN in
-   `crates/stapel-core/src/config.rs`. Before the RED, a coverage commit `step 1 coverage:` adds
-   `spec_tree::no_table_no_check` (AC-1), which passes before any code.
+   `crates/stapel-core/src/config.rs`. After the GREEN, a coverage commit `step 1 coverage:` adds only
+   the test function `spec_tree::no_table_no_check` (AC-1), which passes before any code.
 2. The reader (AC-21; test `spec_tree_read::reads_a_capability`): RED adds
    `crates/stapel-core/tests/spec_tree_read.rs` and a stub `read` in the new
    `crates/stapel-core/src/spec_tree.rs` that returns an empty tree, with `crates/stapel-core/src/lib.rs`;
