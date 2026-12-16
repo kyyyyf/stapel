@@ -30,6 +30,7 @@ mod suites;
 #[cfg(test)]
 mod table_props;
 mod token_records;
+mod precise;
 mod pyramid;
 mod test_kinds;
 mod tokens;
@@ -233,7 +234,11 @@ enum Command {
         command: GrammarCommand,
     },
     /// Rebuild the code index of this working tree and print the counts.
-    Index,
+    Index {
+        /// Run the SCIP indexers of `[precise]` and store their indexes with the commit of HEAD.
+        #[arg(long)]
+        precise: bool,
+    },
     /// Count the tests of this working tree per level and per technique, by the rule file
     /// `.stapel/config/test-kinds/cargo.toml`.
     #[command(args_conflicts_with_subcommands = true)]
@@ -572,7 +577,10 @@ fn main() -> ExitCode {
         Command::Grammar {
             command: GrammarCommand::Build,
         } => return fail::finish(grammar::build()),
-        Command::Index => return fail::finish(index::run()),
+        Command::Index { precise: true } => {
+            return fail::finish(index::toplevel().and_then(|top| precise::run(&top)))
+        }
+        Command::Index { precise: false } => return fail::finish(index::run()),
         Command::Pyramid {
             action: Some(PyramidAction::Accept { key, reason, grant }),
             ..
