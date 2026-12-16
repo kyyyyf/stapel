@@ -288,3 +288,22 @@ fn editor_opens_zed() {
         Some("open -a Zed {path}")
     );
 }
+
+// STP-68 AC-17: this repository names the Rust SCIP indexer and the catalogue has its section.
+#[test]
+fn precise_rust() {
+    let table = stapel_toml();
+    let precise = table
+        .get("precise")
+        .and_then(|v| v.as_table())
+        .expect("[precise] table");
+    assert_eq!(
+        precise.get("rust").and_then(|v| v.as_str()),
+        Some("rust-analyzer scip . --output {output}")
+    );
+    let yml = std::fs::read_to_string(repo().join(".stapel/config/external-states.yml")).unwrap();
+    assert!(
+        yml.lines().any(|l| l == "scip-indexer:"),
+        "no scip-indexer section"
+    );
+}
