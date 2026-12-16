@@ -793,6 +793,34 @@ fn impact_dependents() {
     assert!(out.lines().any(|l| l == "imprecise dependent src/c.rs"), "{out}");
 }
 
+// STP-68 AC-11 (MS-1): a `local N` symbol is scoped to one document, so files that share only locals link
+// no files: neither a precise nor an imprecise dependent.
+#[test]
+fn local_symbols_link_no_files() {
+    let r = refs_repo(&[
+        ("src/a.rs", "pub fn fa() { let x = 1; let y = 2; }\n"),
+        ("src/b.rs", "pub fn fb() { let x = 1; x; }\n"),
+        ("src/c.rs", "pub fn fc() { let y = 2; y; }\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/a.rs", vec![occ(0, "local 0", 1), occ(0, "local 1", 1)]),
+            doc("src/b.rs", vec![occ(0, "local 0", 1), occ(0, "local 0", 0)]),
+            doc("src/c.rs", vec![occ(0, "local 1", 1), occ(0, "local 1", 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+    // c.rs is edited: the walk through the changed files must not reach it by `local 1` either.
+    std::fs::write(dir.join("src/c.rs"), "pub fn fc() { let y = 2; y; }\n// edit\n").unwrap();
+
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!out.lines().any(|l| l.contains("dependent ")), "{out}");
+}
+
 // STP-68 AC-13: no stored index: exit 1 with the line, and nothing on stdout.
 #[test]
 fn impact_without_an_index() {
