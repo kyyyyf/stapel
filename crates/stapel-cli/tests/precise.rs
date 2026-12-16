@@ -859,3 +859,74 @@ fn impact_changed_files() {
     std::fs::remove_dir_all(dir.join(".stapel/index/precise")).unwrap();
     assert_eq!(plain(&r), with_store);
 }
+
+// STP-68 AC-14: with a stored index `refs --json` and `impact --precise --json` give one object per line of
+// the text answer with the field `precise` (false for an `imprecise ` line); the `precise:` line goes to
+// stderr; with no stored index the objects have no such field.
+#[test]
+fn json_fields() {
+    let r = refs_repo(&[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", "mod a;\nmod b;\nmod c;\n"),
+        ("src/a.rs", "pub fn fa() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ta() {}\n}\n"),
+        ("src/b.rs", "use crate::a;\npub fn fb() { a::fa(); }\n"),
+        ("src/c.rs", "use crate::a;\npub fn fc() { a::fa(); }\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let short = &head[..12];
+    let ask = |args: &[&str]| {
+        let out = stapel(dir).args(args).env("HOME", &r.home).output().unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
+        (out.status.code(), json, String::from_utf8(out.stderr).unwrap())
+    };
+
+    // No stored index: no field.
+    let (code, json, _) = ask(&["q", "refs", "fa", "--json"]);
+    assert_eq!(code, Some(0));
+    assert!(json.as_array().unwrap().iter().all(|o| o.get("precise").is_none()), "{json}");
+
+    let fa = "rust-analyzer cargo demo 0.1.0 a/fa().";
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/lib.rs", vec![]),
+            doc("src/a.rs", vec![occ(0, fa, 1)]),
+            doc("src/b.rs", vec![occ(1, fa, 0)]),
+            doc("src/c.rs", vec![occ(1, fa, 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+    std::fs::write(dir.join("src/c.rs"), "use crate::a;\npub fn fc() { a::fa(); }\n// edit\n").unwrap();
+
+    let (code, json, err) = ask(&["q", "refs", "fa", "--json"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains(&format!("precise: rust at {short}, 1 changed files\n")), "{err}");
+    let by_path: Vec<(&str, bool)> = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| (o["path"].as_str().unwrap(), o["precise"].as_bool().unwrap_or_else(|| panic!("{o}"))))
+        .collect();
+    assert!(by_path.contains(&("src/b.rs", true)), "{json}");
+    assert!(by_path.contains(&("src/c.rs", false)), "{json}");
+    assert!(by_path.iter().all(|(p, t)| *t == (*p != "src/c.rs")), "{json}");
+
+    let out = stapel(dir)
+        .args(["q", "impact", "--precise", "--json", "src/a.rs"])
+        .env("HOME", &r.home)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let objects = json.as_array().unwrap();
+    let dependents: Vec<(&str, bool)> = objects
+        .iter()
+        .filter(|o| o["kind"] == "dependent")
+        .map(|o| (o["path"].as_str().unwrap(), o["precise"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(dependents, [("src/b.rs", true), ("src/c.rs", false)], "{json}");
+    assert!(objects.iter().any(|o| o["kind"] == "unit"), "{json}");
+    assert!(objects.iter().filter(|o| o["kind"] != "dependent").all(|o| o["precise"] == true), "{json}");
+}
