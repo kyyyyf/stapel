@@ -63,3 +63,39 @@ fn findings_carry_lines() {
     assert_eq!(tree.capabilities[0].id, "GOOD");
     assert_eq!(tree.capabilities[0].requirements.len(), 1);
 }
+
+// AC-23: the result gives the mark of each requirement and each Removed line.
+#[test]
+fn reads_marks_and_removed() {
+    use stapel_core::spec_tree::Mark;
+    let text = "---\nid: MR\n---\n\n# Mr\n\n## MR-1 — Plain\n\nWhen asked, it works.\n\n## MR-2 — Read\n\nWhen asked, it works.\nMark: read\n\n## MR-3 — Assumed\n\nWhen asked, it works.\nMark: assumption\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n- MR-4 — Old thing — removed in STP-3\n\n- MR-5 — A — B — removed in ABC-12\n";
+    let files = vec![file("docs/spec/mr.md", text)];
+    let tree = read(&files, "docs/spec");
+    assert!(tree.findings.is_empty(), "{:?}", tree.findings);
+    let cap = &tree.capabilities[0];
+    let marks: Vec<(&str, Mark)> = cap
+        .requirements
+        .iter()
+        .map(|r| (r.id.as_str(), r.mark))
+        .collect();
+    assert_eq!(
+        marks,
+        vec![
+            ("MR-1", Mark::Verified),
+            ("MR-2", Mark::Read),
+            ("MR-3", Mark::Assumption)
+        ]
+    );
+    let removed: Vec<(&str, &str, &str, usize)> = cap
+        .removed
+        .iter()
+        .map(|r| (r.id.as_str(), r.title.as_str(), r.key.as_str(), r.line))
+        .collect();
+    assert_eq!(
+        removed,
+        vec![
+            ("MR-4", "Old thing", "STP-3", 27),
+            ("MR-5", "A — B", "ABC-12", 29)
+        ]
+    );
+}
