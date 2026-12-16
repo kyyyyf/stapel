@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-69",
+  "title": "The spec tree and its lint",
+  "base": "f6d52f9cf1f87e92b32a8f9dffb5396acb2474b9",
+  "base_branch": "main",
+  "confirmations": []
+}
