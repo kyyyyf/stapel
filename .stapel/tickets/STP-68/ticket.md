@@ -416,7 +416,8 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | fail | 0bb73e6 | 2026-12-16T09:20:39Z | pass 9, removed 1 |
+| steps | pass | dd2d386 | 2026-12-16T09:24:48Z | pass 10 |
+| head | fail | dd2d386 | 2026-12-16T09:42:13Z | cached 10 |
 <!-- stapel:review:end -->
 
 ## Summary
