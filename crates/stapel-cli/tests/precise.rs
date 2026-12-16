@@ -788,6 +788,8 @@ fn impact_dependents() {
     let (_, out, _) = impact_precise(&r, &["src/a.rs"]);
     assert!(!out.lines().any(|l| l.starts_with("dependent ")), "{out}");
     assert!(out.lines().any(|l| l == "imprecise dependent src/b.rs"), "{out}");
+    // The unchanged c.rs behind the edited b.rs is still a dependent, and an imprecise one.
+    assert!(out.lines().any(|l| l == "imprecise dependent src/c.rs"), "{out}");
 }
 
 // STP-68 AC-13: no stored index: exit 1 with the line, and nothing on stdout.
