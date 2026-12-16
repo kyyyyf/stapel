@@ -59,7 +59,9 @@ CI; the pilot's gate in its first form is in `docs/HISTORY.md` with its verdict 
 
 Each item is one ticket of at most 12 Plan steps, taken in a new session in this order. Item 4.1 was
 started on 2026-11-19 before the order changed and finishes; after it the four tickets of phase 3b in
-their order, then phase 3c, then phase 5, then phase 4, then phase 4b. The
+their order, then phase 3c, then phase 5, then phase 4, then phase 4b. Phase 6 (ledger 2026-12-16) cuts
+into this order: items 6.1 to 6.4 are taken beside 5.5 and before 5.4, items 6.5 to 6.8 after 5.4 and
+before phase 4. The
 foreign repository for the next comparison (a fork of an open-source TypeScript project with jest, open
 issues, GitHub Actions and an MIT or Apache licence) is chosen by a ledger decision right after ticket 3b-1, from
 three candidates. The empty crates `stapel-agent` and `stapel-forge` are removed inside the next ticket that
@@ -68,7 +70,8 @@ touches the workspace; `stapel-lsp` is filled by phase 3c, `stapel-index` and `s
 Why this order: the pilot showed that stapel's value lies in the checks at the boundary (the stand, RED
 before GREEN, the project's CI) and its cost in the mechanics of the process. Phase 3b removes the cost,
 phase 3c gives the person a place to read and answer, phase 5 adds the checks and the index, and the feature level of phase 4 waits until a real feature shows
-the need.
+the need. Phase 6 comes before phase 4 because phase 4 built first would keep requirements inside feature
+tickets, a second store that phase 6 would then move into the tree.
 
 ### Phase 3 — one ticket made lighter (done)
 
@@ -277,7 +280,10 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
 
 ### Phase 4 — the feature level
 
-Optional: a ticket without a feature works as before. Two levels only, feature and ticket.
+Optional: a ticket without a feature works as before. Two levels only, feature and ticket. Taken after
+phase 6 (ledger 2026-12-16): items 4.2 and 4.3 are re-read on the spec tree before they are taken; the
+requirements with ids of a feature are requirements of the tree, and a feature is a set of tickets with
+spec deltas.
 
 - 4.1 the elaboration skill (STP-34, in progress): the questions, the template and the checklists for
   elaborating a feature, ported from the method studied in decisions 0001 to 0003 under its MIT licence,
@@ -292,9 +298,7 @@ Optional: a ticket without a feature works as before. Two levels only, feature a
   human decides.
 - 4.4 computed readiness: a feature is done when its tickets are closed and each requirement is proved by
   a named test; `stapel next` on a feature names the next ticket and what blocks it.
-- Candidates on the ticket-kind mechanism of 4.2: the kind `bug` (a three-line form: the reproduction, the
-  cause hypothesis from the index, the source ticket; one RED, one GREEN, one dialog) and the kind
-  `refactor` (the promise "behaviour unchanged"; the proof: characterisation tests on the blast radius, the
+- Candidates on the ticket-kind mechanism of 4.2: the kind `refactor` (the promise "behaviour unchanged"; the proof: characterisation tests on the blast radius, the
   API snapshot of 5.4 and the full list of call sites from the index).
 
 ### Phase 4b — stapel in Zed through ACP (ledger 2026-11-26)
@@ -309,7 +313,75 @@ elaborated with `stapel-elaborate` before the first ticket.
   the guard on every tool call, and the builder and reviewer sessions shown live; a feature gets one
   overview session over its tickets. The terminal path stays as it is.
 
-## 6. Out of scope
+### Phase 6 — the living spec (ledger 2026-12-16)
+
+Today a ticket is both the record of a change and the only description of the behaviour it built; after the
+close the description is frozen in the ticket, so the current behaviour of the system is read from many
+closed tickets. Phase 6 gives the person one place that says what the system does now, and keeps it in step
+with the code through the tickets. The draft with the work of the person and of the agents is
+`.stapel/features/living-spec.md`; its requirements and tickets are elaborated with `stapel-elaborate`
+before the first ticket. Three living layers and one history:
+
+| Layer | Place | Reader |
+|---|---|---|
+| The spec for the person: capabilities and their requirements | `docs/spec/` | the person |
+| The non-functional requirements (NFR) | `docs/spec/nfr/` and inside capabilities | the person and the agents |
+| The architecture and the conventions | `docs/architecture/` | the agents, the person when needed |
+| The change: criteria, Test plan, Design, Plan, Review | `.stapel/tickets/<KEY>/ticket.md` | the agents (history) |
+
+There is no living agent spec per capability: a criterion becomes a test, and from then on the test is the
+living form of it. The decisions (`docs/decisions/`) stay append-only. Every change of the tree goes
+through a ticket, in either direction. All rules are data (principle 10), so the tree serves any project
+stapel runs in, not only this one.
+
+- 6.1 the spec tree and its lint (STP-69): `docs/spec/` holds one Markdown file per capability, a folder
+  per area, a `README.md` map and a `glossary.md`; a capability has front matter (`id`, `status`),
+  requirements as headings `## <ID>-<n> — <title>` of one to three sentences in the user's words, and a
+  required `## Out of scope`. Ids never change after the first close; a removed requirement keeps the line
+  `REMOVED in <KEY>`. The folder and the format are configurable in `stapel.toml`. The lint checks unique
+  ids, the heading form, the required sections, and links to unknown ids. `stapel init` writes a starter
+  tree.
+- 6.2 the first tree of an existing repository: the orchestrator proposes a tree from the code, the tests and
+  the closed tickets, one area at a time; each requirement is marked `verified` (a test names it), `read`
+  (read from code) or `assumption` (principle 1); the person confirms each area in a dialog. Measured on
+  this repository and on the pilot repository: the person's minutes per area and the share of requirements
+  with a test.
+- 6.3 the links from tickets to the tree: a criterion names the requirement it covers (`Req: EXPORT-3`) or a
+  dated Decision that says why none; the lint checks both ways (each requirement has a test through a
+  closed ticket's criterion or a mark in the test; each criterion of a new ticket names a requirement);
+  `stapel trace <ID>` computes the tickets, criteria and tests of a requirement, and nothing keeps that list
+  by hand; the LSP server shows it on hover over an id.
+- 6.4 the spec delta: a ticket has the section `## Spec delta` with `ADDED`, `MODIFIED` and `REMOVED`
+  requirements; the Frame places a new capability in the tree; `page.md` shows the delta as the first part
+  of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
+  merges the delta into the tree in the close commit and refuses when the tree changed under it since the
+  confirmation; the spec review checks that the delta fits the tree (no contradiction with an existing
+  requirement, no duplicate, the right capability).
+- 6.5 the direct edit of the tree: stapel keeps the hash of each requirement as of its last merged delta; a
+  requirement edited by hand is shown by the lint and the SessionStart hook as changed without a ticket, and
+  `stapel new --from-spec <ID>...` makes a ticket whose intent is that edit; the kind `spec-edit` (wording
+  only: no RED and GREEN, one dialog) is allowed when the lint shows that no id, no `Req:` link and no test
+  name changed.
+- 6.6 the NFR: `docs/spec/nfr/` holds the project-wide NFR with ids (`PERF-1`, `SEC-4`); a capability
+  requirement may name one (`NFR: PERF-2`); each NFR names its check: a guard with a ratchet (5.1, 5.4), a
+  test or a benchmark, or `review` (read by the spec reviewer and the code reviewers); an NFR with no check
+  is a lint warning; the Frame names the NFR the ticket touches, and the spec review compares the Test plan
+  with them.
+- 6.7 the architecture document: `docs/architecture/` holds the modules, their boundaries, the conventions
+  and the terms of the code; the close of a ticket proposes the change of it from Design "as built", shown
+  on the close page and merged with the close; the brief of a step carries the parts of it for the step's
+  places. This is the project context of `docs/decisions/0004` §2.4.
+- 6.8 the kind `bug` (moved from the candidates of phase 4): a short form with the reproduction, the cause
+  found with the index (`stapel q impact`) and the requirement the bug breaks, or the note that the tree has
+  none; the orchestrator proposes one to three fixes with their cost and risk and a recommendation, and the
+  person chooses in one question; a fix that changes behaviour carries a spec delta (6.4); then one RED (the
+  reproduction as a test), one GREEN, one dialog.
+
+Measured per item, against the last closed ticket without it: the person's minutes to answer "what does the
+system do when …" for five questions on this repository, the share of requirements with a test, the size of
+`page.md`, the returns to the person per ticket, and the tokens of the close.
+
+## 7. Out of scope
 
 Jira sync (a one-way import of a ticket's text was declined on 2026-11-20), semantic search on embeddings,
 multi-user locks, a hosted service, a web UI, agents other than Claude Code, deploy and operations after the
