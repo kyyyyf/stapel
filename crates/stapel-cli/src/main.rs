@@ -90,6 +90,9 @@ enum QueryCommand {
         /// Print one JSON array of {kind, path, line} instead of lines.
         #[arg(long)]
         json: bool,
+        /// Give the dependents through the symbols of the stored precise index.
+        #[arg(long)]
+        precise: bool,
     },
 }
 
@@ -603,8 +606,8 @@ fn main() -> ExitCode {
             return fail::finish(index::refs(&name, json))
         }
         Command::Q(QueryCommand::Tests { path, json }) => return fail::finish(index::tests(&path, json)),
-        Command::Q(QueryCommand::Impact { paths, json }) => {
-            return fail::finish(index::impact(&paths, json))
+        Command::Q(QueryCommand::Impact { paths, json, precise }) => {
+            return fail::finish(index::impact(&paths, json, precise))
         }
         Command::Suite { name } => return fail::finish(suites::run(&name)),
         Command::Lsp => return ExitCode::from(stapel_lsp::run() as u8),

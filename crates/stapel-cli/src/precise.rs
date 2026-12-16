@@ -71,7 +71,7 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
 }
 
 /// One stored index with its commit and the files that changed since that commit.
-struct Stored {
+pub struct Stored {
     language: &'static str,
     commit: String,
     precise: stapel_index::scip::Precise,
@@ -151,8 +151,8 @@ pub struct Refs {
     pub files: std::collections::BTreeMap<String, Vec<usize>>,
 }
 
-/// The precise answer for `name`, or none when no index is stored or no definition has that name.
-pub fn refs(top: &Path, name: &str) -> Option<Refs> {
+/// The usable stored indexes of `top`; a store that cannot be used is a warning.
+pub fn load_all(top: &Path) -> Vec<Stored> {
     let store = top.join(".stapel/index/precise");
     let mut stored: Vec<Stored> = Vec::new();
     for language in LANGUAGES {
@@ -162,6 +162,49 @@ pub fn refs(top: &Path, name: &str) -> Option<Refs> {
             Err(cause) => warn!("warning: precise {language}: not used: {cause}"),
         }
     }
+    stored
+}
+
+/// The precise dependents of the files `set` through the symbols of `stored` (STP-68 AC-11): the precise
+/// files that reference a symbol defined in a file of `set` or in a file found so, in path order, never a
+/// file of `set`. The definitions of a file come from the index even when the file is changed.
+pub fn dependents(top: &Path, stored: &[Stored], set: &std::collections::BTreeSet<String>) -> Vec<String> {
+    let mut found: std::collections::BTreeSet<String> = set.clone();
+    let mut dependents: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    loop {
+        let symbols: std::collections::BTreeSet<&str> = stored
+            .iter()
+            .flat_map(|s| &s.precise.documents)
+            .filter(|d| found.contains(&d.path))
+            .flat_map(|d| &d.occurrences)
+            .filter(|o| o.definition)
+            .map(|o| o.symbol.as_str())
+            .collect();
+        let mut added = false;
+        for s in stored {
+            for d in &s.precise.documents {
+                if found.contains(&d.path)
+                    || s.all_changed
+                    || s.changed.contains(&d.path)
+                    || !top.join(&d.path).is_file()
+                    || !d.occurrences.iter().any(|o| !o.definition && symbols.contains(o.symbol.as_str()))
+                {
+                    continue;
+                }
+                found.insert(d.path.clone());
+                dependents.insert(d.path.clone());
+                added = true;
+            }
+        }
+        if !added {
+            return dependents.into_iter().collect();
+        }
+    }
+}
+
+/// The precise answer for `name`, or none when no index is stored or no definition has that name.
+pub fn refs(top: &Path, name: &str) -> Option<Refs> {
+    let stored = load_all(top);
     if stored.is_empty() {
         return None;
     }

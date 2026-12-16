@@ -739,7 +739,7 @@ fn impact_precise(r: &Refs, paths: &[&str]) -> (Option<i32>, String, String) {
 fn impact_dependents() {
     let sym = |n: &str| format!("rust-analyzer cargo demo 0.1.0 {n}().");
     let r = refs_repo(&[
-        ("src/a.rs", "pub fn fa() {}\n#[test]\nfn ta() {}\n"),
+        ("src/a.rs", "pub fn fa() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ta() {}\n}\n"),
         ("src/b.rs", "use crate::a::fa;\npub fn fb() { fa(); }\n"),
         ("src/c.rs", "use crate::b::fb;\npub fn fc() { fb(); }\n"),
         ("src/d.rs", "pub fn fd() { fa(); }\n"),
@@ -780,7 +780,7 @@ fn impact_dependents() {
     assert!(!out.contains("dependent "), "{out}");
 
     // An edited PATH keeps its definitions from the index; an edited dependent is imprecise and cuts the chain.
-    std::fs::write(dir.join("src/a.rs"), "// edit\npub fn fa() {}\n#[test]\nfn ta() {}\n").unwrap();
+    std::fs::write(dir.join("src/a.rs"), "// edit\npub fn fa() {}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ta() {}\n}\n").unwrap();
     let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
     assert_eq!(code, Some(0), "{err}");
     assert_eq!(out.lines().filter(|l| l.starts_with("dependent ")).collect::<Vec<_>>(), ["dependent src/b.rs", "dependent src/c.rs"]);

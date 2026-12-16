@@ -1253,13 +1253,22 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
 /// `stapel q impact PATH...`: first a `dependent <path>` line for each file that reaches the PATH set,
 /// then the tests of the set and of the files that reach it, in path and line order: `unit <path>:<line>`
 /// or `unit <path>`, `test <path>` and `system <path>`, each path once with the first of those kinds.
-pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
+pub fn impact(given: &[String], json: bool, precise: bool) -> Result<(), Fail> {
     let top = toplevel()?;
+    let stored = if precise {
+        let stored = crate::precise::load_all(&top);
+        if stored.is_empty() {
+            return Err(Fail::failed("no precise index: run stapel index --precise"));
+        }
+        Some(stored)
+    } else {
+        None
+    };
     let built = build(&top, true)?;
     if built.parsed > 0 || built.removed > 0 {
         warn!("index: {} parsed, {} removed", built.parsed, built.removed);
     }
-    impact_answer(&top, &built, given, json)?;
+    impact_answer(&top, &built, given, json, stored.as_deref())?;
     built.library_failure()
 }
 
@@ -1386,7 +1395,13 @@ pub fn radius(top: &Path, changed: &[String]) -> Radius {
     }
 }
 
-fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
+fn impact_answer(
+    top: &Path,
+    built: &Built,
+    given: &[String],
+    json: bool,
+    precise: Option<&[crate::precise::Stored]>,
+) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
     let mut skipped = false;
     let mut answered: Vec<&String> = Vec::new();
@@ -1423,7 +1438,10 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         }
         return built.library_failure();
     }
-    let (dependents, tests) = reach_of(built, &set);
+    let (mut dependents, tests) = reach_of(built, &set);
+    if let Some(stored) = precise {
+        dependents = crate::precise::dependents(top, stored, &set);
+    }
     if dependents.is_empty() && tests.is_empty() {
         empty_json(built, json);
         return Err(built.empty_answer(format!(
