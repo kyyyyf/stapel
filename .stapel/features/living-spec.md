@@ -56,6 +56,8 @@ R17: A ticket names the NFR it touches, and the spec review compares its Test pl
 R18: The architecture document changes with each ticket that changes the architecture: the close page shows the change proposed from Design "as built", and the close merges it; shown by a fixture close that writes the change into `docs/architecture/` and a page that shows it.
 R19: The brief of a step carries the parts of the architecture document for the places of the step; shown by `stapel brief` on a fixture step whose places fall under a part of the document.
 R20: A bug ticket has a short form: the reproduction, the cause, the requirement it breaks or a note that none exists, and one to three fixes with their cost, risk, tree change and a recommendation, of which the person chooses one in one question; shown by the ticket lint failing on a bug ticket that lacks a part of the form, and by `stapel next` naming the choice before the Frame is confirmed.
+R21: The spec review of a ticket with a spec delta sees the cascade: the requirements whose linked tests fall in the blast radius of the ticket's places; shown by the spec review pack of a fixture ticket listing a requirement of another capability whose marked test is in the radius, and by the spec reviewer's instructions naming the check of the delta against them.
+R22: The subject of a requirement sentence is a term of the glossary, and terms have ids; shown by the ticket lint failing on a fixture requirement whose subject is not a glossary term and on a link to an unknown term.
 
 ## Constraints
 
@@ -78,6 +80,7 @@ R20: A bug ticket has a short form: the reproduction, the cause, the requirement
 - 2026-12-16: Assumption: a test with a mark that names a removed requirement fails the lint, so the removing ticket also changes or removes that test.
 - 2026-12-16: Assumption: the hash of R13 is taken per requirement, over its heading and text, at each merge of a delta and each area confirmation.
 - 2026-12-16: Assumption: R6 applies to tickets created after ticket 2 closes; closed tickets stay as they are.
+- 2026-12-16: Decision: the person added the cascade to plan item 6.4 (R21) and the glossary terms as item 6.9 (R22), after 6.8 (ledger); goals for requirements stay a candidate without a place.
 - 2026-12-16: Open question: where the hashes of R11 and R13 and the records of an area confirmation of R5 are kept (a file in git or under `.stapel/`); ticket 4 decides with the person.
 
 ## Breakdown
@@ -86,10 +89,11 @@ R20: A bug ticket has a short form: the reproduction, the cause, the requirement
 - 2. Links from criteria and tests: covers R4 (the `verified` rule), R6, R7; after 1 (it reads the ids of the parser of ticket 1); its links are used by tickets 3, 5 and 10; done when the ticket lint fails on a fixture ticket whose criterion names no requirement.
 - 3. The trace and the hover: covers R8, R9; after 2 (it computes the links of ticket 2); done when `stapel trace` on a fixture prints the ticket, the criterion and the marked test of a requirement.
 - 4. The spec delta on the page and at the close: covers R10, R11; after 1 (it merges into the tree of ticket 1); it stores the hashes of the merged requirements, used by tickets 6 and 7, and its close page is used by tickets 8 and 9; done when a fixture close refuses a delta whose requirement changed after the ok.
-- 5. The delta against the tree in the spec review: covers R12; after 2 (delta requirements are named by the links of ticket 2) and 4 (it reads the delta of ticket 4); done when the ticket lint fails on a delta requirement that no criterion names.
+- 5. The delta against the tree in the spec review: covers R12, R21; after 2 (delta requirements are named by the links of ticket 2), 3 (the cascade uses the trace of ticket 3) and 4 (it reads the delta of ticket 4); done when the ticket lint fails on a delta requirement that no criterion names.
 - 6. The first tree of this repository: covers R5 (this repository; the pilot repository is ticket 11); after 2 (the test marks of ticket 2) and 4 (an area confirmation stores the hashes of ticket 4); its tree is used by ticket 11 as the example; done when the lint passes on `docs/spec/` of this repository and every area has a confirmation record.
 - 7. Hand edits of the tree: covers R13, R14, R15; after 6 (it compares with the hashes stored by tickets 4 and 6); done when the SessionStart hook names a fixture requirement edited by hand.
 - 8. The NFR: covers R16, R17; after 5 (the NFR checks extend the lint and the spec review pack of ticket 5) and 4 (the Frame and the page carry the named NFR); done when the ticket lint warns on a fixture NFR with no check.
 - 9. The architecture document: covers R18, R19; after 8 (both change the close page of ticket 4); done when a fixture close writes the proposed change into `docs/architecture/`.
 - 10. The kind bug: covers R20; after 2 (its criteria name the broken requirement), 4 (a fix that changes behaviour carries a delta) and 8 (both add forms to the ticket lint); done when the ticket lint fails on a fixture bug ticket with no fixes to choose from.
 - 11. The first tree of the pilot repository: covers R5 (the pilot repository); after 6 (the same process, first run here); done when the lint passes on `docs/spec/` of the pilot repository and every area has a confirmation record.
+- 12. The glossary terms: covers R22; after 8 and 10 (all three add checks to the ticket lint) and 6 (the first tree gives the terms of this repository); done when the ticket lint fails on a fixture requirement whose subject is not a glossary term.

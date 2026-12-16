@@ -356,7 +356,9 @@ stapel runs in, not only this one.
   of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
   merges the delta into the tree in the close commit and refuses when the tree changed under it since the
   confirmation; the spec review checks that the delta fits the tree (no contradiction with an existing
-  requirement, no duplicate, the right capability).
+  requirement, no duplicate, the right capability). The spec review pack also lists the cascade: the
+  requirements whose linked tests fall in the blast radius of the ticket's places; the spec reviewer checks
+  the delta against them (ledger 2026-12-16).
 - 6.5 the direct edit of the tree: stapel keeps the hash of each requirement as of its last merged delta; a
   requirement edited by hand is shown by the lint and the SessionStart hook as changed without a ticket, and
   `stapel new --from-spec <ID>...` makes a ticket whose intent is that edit; the kind `spec-edit` (wording
@@ -376,6 +378,10 @@ stapel runs in, not only this one.
   none; the orchestrator proposes one to three fixes with their cost and risk and a recommendation, and the
   person chooses in one question; a fix that changes behaviour carries a spec delta (6.4); then one RED (the
   reproduction as a test), one GREEN, one dialog.
+- 6.9 the glossary terms (ledger 2026-12-16; taken after 6.8): the terms of `glossary.md` have ids; the
+  lint checks that the subject of the first sentence of a requirement (`the <subject>`) is a term of the
+  glossary and that a term link names a known term, so that roles and entities are named one way.
+  Candidate without a place: goals with ids in the area notes, named by capabilities.
 
 Measured per item, against the last closed ticket without it: the person's minutes to answer "what does the
 system do when …" for five questions on this repository, the share of requirements with a test, the size of
