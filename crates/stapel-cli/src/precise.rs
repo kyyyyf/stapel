@@ -215,14 +215,6 @@ pub fn imprecise_dependents(
     let current = |s: &Stored, path: &str| !s.all_changed && !s.changed.contains(path);
     let mut found: std::collections::BTreeSet<&str> = set.iter().map(|p| p.as_str()).collect();
     found.extend(precise.iter().map(|p| p.as_str()));
-    let symbols: std::collections::BTreeSet<&str> = stored
-        .iter()
-        .flat_map(|s| &s.precise.documents)
-        .filter(|d| found.contains(d.path.as_str()))
-        .flat_map(|d| &d.occurrences)
-        .filter(|o| o.definition)
-        .map(|o| o.symbol.as_str())
-        .collect();
     let mut out: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for path in structural {
         let held = stored
@@ -232,15 +224,34 @@ pub fn imprecise_dependents(
             out.insert(path.clone());
         }
     }
-    for s in stored {
-        for d in &s.precise.documents {
-            if !current(s, &d.path)
-                && !found.contains(d.path.as_str())
-                && top.join(&d.path).is_file()
-                && d.occurrences.iter().any(|o| !o.definition && symbols.contains(o.symbol.as_str()))
-            {
-                out.insert(d.path.clone());
+    // Walk on through the changed files of an index: their definitions come from the index, and the
+    // files behind them are imprecise too, even when unchanged.
+    loop {
+        let symbols: std::collections::BTreeSet<&str> = stored
+            .iter()
+            .flat_map(|s| &s.precise.documents)
+            .filter(|d| found.contains(d.path.as_str()))
+            .flat_map(|d| &d.occurrences)
+            .filter(|o| o.definition)
+            .map(|o| o.symbol.as_str())
+            .collect();
+        let mut added: Vec<&str> = Vec::new();
+        for s in stored {
+            for d in &s.precise.documents {
+                if !found.contains(d.path.as_str())
+                    && top.join(&d.path).is_file()
+                    && d.occurrences.iter().any(|o| !o.definition && symbols.contains(o.symbol.as_str()))
+                {
+                    added.push(d.path.as_str());
+                }
             }
+        }
+        if added.is_empty() {
+            break;
+        }
+        for p in added {
+            found.insert(p);
+            out.insert(p.to_string());
         }
     }
     out.into_iter().collect()
