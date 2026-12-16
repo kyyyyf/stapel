@@ -167,7 +167,7 @@ Terms:
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `.stapel/stapel.toml` has no `[spec]` THE `stapel lint` stdout, stderr and exit code are the same as before, also when `docs/spec/` holds a broken file. | `spec_tree::no_table_no_check` |
+| AC-1 | WHEN `.stapel/stapel.toml` has no `[spec]` THE `stapel lint` stdout, stderr and exit code are the same as before, also when the folder docs/spec holds a broken file. | `spec_tree::no_table_no_check` |
 | AC-2 | IF `[spec]` holds an unknown key, or `dir` is not a string or is not one or more names joined by `/` (empty, absolute, a trailing `/`, `//`, a `.` or `..` name, a backslash, a first name `.git` or `.stapel`) THEN `stapel lint` exits 2, writes no `spec:` line, and for each `dir` case stderr holds `spec.dir must be a relative folder inside the repository`. | `spec_tree::bad_table_is_refused` |
 | AC-3 | WHEN `[spec]` has no `dir` THE tree is `docs/spec`, and WHEN `dir = "specs/product"` THE tree is that folder and a broken file under `docs/spec/` gives no finding. | `spec_tree::reads_the_folder_of_dir` |
 | AC-4 | IF the tree folder is missing or is not a folder THEN `stapel lint` writes `spec: <dir>: no such folder`; IF the map or the glossary is missing THEN it writes `spec: <dir>/README.md: missing map` or `spec: <dir>/glossary.md: missing glossary`; it exits 1. | `spec_tree::missing_map_and_glossary` |
