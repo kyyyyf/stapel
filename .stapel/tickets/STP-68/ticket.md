@@ -412,7 +412,11 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 9 | 4 | 0 | defer 1, patch 12 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | fail | 0bb73e6 | 2026-12-16T09:20:39Z | pass 9, removed 1 |
 <!-- stapel:review:end -->
 
 ## Summary
