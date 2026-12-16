@@ -717,3 +717,84 @@ fn refs_after_a_lost_commit() {
         "{out}"
     );
 }
+
+/// Runs `stapel q impact --precise PATH...` in `r`: exit code, stdout, stderr.
+fn impact_precise(r: &Refs, paths: &[&str]) -> (Option<i32>, String, String) {
+    let out = stapel(r.dir())
+        .args(["q", "impact", "--precise"])
+        .args(paths)
+        .env("HOME", &r.home)
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+// STP-68 AC-11: the dependents come from the symbols of the stored index: a chain, a cycle, a file that
+// names a symbol only by name, an edited PATH, a changed dependent; then the structural test lines.
+#[test]
+fn impact_dependents() {
+    let sym = |n: &str| format!("rust-analyzer cargo demo 0.1.0 {n}().");
+    let r = refs_repo(&[
+        ("src/a.rs", "pub fn fa() {}\n#[test]\nfn ta() {}\n"),
+        ("src/b.rs", "use crate::a::fa;\npub fn fb() { fa(); }\n"),
+        ("src/c.rs", "use crate::b::fb;\npub fn fc() { fb(); }\n"),
+        ("src/d.rs", "pub fn fd() { fa(); }\n"),
+        ("src/x.rs", "pub fn fx() { fy(); }\n"),
+        ("src/y.rs", "pub fn fy() { fx(); }\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/a.rs", vec![occ(0, &sym("a/fa"), 1)]),
+            doc("src/b.rs", vec![occ(0, &sym("a/fa"), 0), occ(1, &sym("b/fb"), 1)]),
+            doc("src/c.rs", vec![occ(0, &sym("b/fb"), 0), occ(1, &sym("c/fc"), 1)]),
+            doc("src/d.rs", vec![occ(0, &sym("d/fd"), 1)]),
+            doc("src/x.rs", vec![occ(0, &sym("x/fx"), 1), occ(0, &sym("y/fy"), 0)]),
+            doc("src/y.rs", vec![occ(0, &sym("y/fy"), 1), occ(0, &sym("x/fx"), 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    let tests = out.lines().filter(|l| !l.starts_with("dependent ")).collect::<Vec<_>>().join("\n");
+    assert_eq!(out, format!("dependent src/b.rs\ndependent src/c.rs\n{tests}\n"), "chain: {err}");
+    assert!(tests.contains("src/a.rs"), "the test lines of a.rs: {out}");
+    // The test lines are those of the plain answer for the same PATH.
+    let plain = stapel(dir).args(["q", "impact", "src/a.rs"]).env("HOME", &r.home).output().unwrap();
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    let plain_tests = plain.lines().filter(|l| !l.starts_with("dependent ")).collect::<Vec<_>>().join("\n");
+    assert_eq!(tests, plain_tests);
+
+    // A cycle: a PATH is never its own dependent.
+    let (code, out, err) = impact_precise(&r, &["src/x.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out.lines().filter(|l| l.starts_with("dependent ")).collect::<Vec<_>>(), ["dependent src/y.rs"]);
+    let (_, out, _) = impact_precise(&r, &["src/x.rs", "src/y.rs"]);
+    assert!(!out.contains("dependent "), "{out}");
+
+    // An edited PATH keeps its definitions from the index; an edited dependent is imprecise and cuts the chain.
+    std::fs::write(dir.join("src/a.rs"), "// edit\npub fn fa() {}\n#[test]\nfn ta() {}\n").unwrap();
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out.lines().filter(|l| l.starts_with("dependent ")).collect::<Vec<_>>(), ["dependent src/b.rs", "dependent src/c.rs"]);
+    std::fs::write(dir.join("src/b.rs"), "use crate::a::fa;\npub fn fb() { fa(); }\n// edit\n").unwrap();
+    let (_, out, _) = impact_precise(&r, &["src/a.rs"]);
+    assert!(!out.contains("dependent "), "{out}");
+}
+
+// STP-68 AC-13: no stored index: exit 1 with the line, and nothing on stdout.
+#[test]
+fn impact_without_an_index() {
+    let r = refs_repo(&[("src/a.rs", "pub fn fa() {}\n")]);
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(out, "");
+    assert!(err.contains("no precise index: run stapel index --precise"), "{err}");
+}
