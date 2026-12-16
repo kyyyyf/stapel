@@ -58,9 +58,25 @@ pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
         if !is_capability_file(path, dir) {
             continue;
         }
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            continue;
+        let text = match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(e) => {
+                let line = 1 + bytes[..e.valid_up_to()].iter().filter(|b| **b == b'\n').count();
+                tree.findings.push(finding(path, line, "not UTF-8".to_string()));
+                continue;
+            }
         };
+        if text.starts_with('\u{feff}') {
+            tree.findings
+                .push(finding(path, 1, "byte order mark".to_string()));
+            continue;
+        }
+        if let Some(at) = text.find('\r') {
+            let line = 1 + text[..at].matches('\n').count();
+            tree.findings
+                .push(finding(path, line, "carriage return".to_string()));
+            continue;
+        }
         if let Some(cap) = read_capability(path, text, &mut ids, &mut tree.findings) {
             tree.capabilities.push(cap);
         }
