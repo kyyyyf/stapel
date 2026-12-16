@@ -786,7 +786,8 @@ fn impact_dependents() {
     assert_eq!(out.lines().filter(|l| l.starts_with("dependent ")).collect::<Vec<_>>(), ["dependent src/b.rs", "dependent src/c.rs"]);
     std::fs::write(dir.join("src/b.rs"), "use crate::a::fa;\npub fn fb() { fa(); }\n// edit\n").unwrap();
     let (_, out, _) = impact_precise(&r, &["src/a.rs"]);
-    assert!(!out.contains("dependent "), "{out}");
+    assert!(!out.lines().any(|l| l.starts_with("dependent ")), "{out}");
+    assert!(out.lines().any(|l| l == "imprecise dependent src/b.rs"), "{out}");
 }
 
 // STP-68 AC-13: no stored index: exit 1 with the line, and nothing on stdout.
@@ -797,4 +798,61 @@ fn impact_without_an_index() {
     assert_eq!(code, Some(1));
     assert_eq!(out, "");
     assert!(err.contains("no precise index: run stapel index --precise"), "{err}");
+}
+
+// STP-68 AC-12: the dependents that are imprecise files (an edited dependent, an untracked file that the
+// structural answer names, every dependent of a PATH that no index holds) are `imprecise dependent` lines in
+// path order among the `dependent` lines; plain impact does not change.
+#[test]
+fn impact_changed_files() {
+    let r = refs_repo(&[
+        ("src/a.rs", "pub fn fa() {}\n"),
+        ("src/b.rs", "use crate::a::fa;\npub fn fb() { fa(); }\n"),
+        ("src/c.rs", "use crate::a::fa;\npub fn fc() { fa(); }\n"),
+        ("src/d.rs", "use crate::a::fa;\npub fn fd() {}\n"),
+        ("src/z.rs", "pub fn fz() {}\n"),
+        ("src/w.rs", "use crate::z::fz;\npub fn fw() { fz(); }\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let fa = "rust-analyzer cargo demo 0.1.0 a/fa().";
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/a.rs", vec![occ(0, fa, 1)]),
+            doc("src/b.rs", vec![occ(0, fa, 0)]),
+            doc("src/c.rs", vec![occ(0, fa, 0)]),
+            doc("src/d.rs", vec![occ(1, "rust-analyzer cargo demo 0.1.0 d/fd().", 1)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+    // c.rs is edited; e.rs is untracked and names fa; d.rs names it structurally but its index says not.
+    std::fs::write(dir.join("src/c.rs"), "use crate::a::fa;\npub fn fc() { fa(); }\n// edit\n").unwrap();
+    std::fs::write(dir.join("src/e.rs"), "use crate::a::fa;\npub fn fe() { fa(); }\n").unwrap();
+
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    let first: Vec<&str> = out.lines().take(3).collect();
+    assert_eq!(
+        first,
+        ["dependent src/b.rs", "imprecise dependent src/c.rs", "imprecise dependent src/e.rs"],
+        "{out}"
+    );
+    assert!(!out.lines().skip(3).any(|l| l.contains("dependent ")), "{out}");
+
+    // A PATH that no index holds: only imprecise lines.
+    let (code, out, err) = impact_precise(&r, &["src/z.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out.lines().filter(|l| l.contains("dependent ")).collect::<Vec<_>>(), ["imprecise dependent src/w.rs"]);
+
+    // The default impact does not change with a store.
+    let plain = |r: &Refs| {
+        let out = stapel(r.dir()).args(["q", "impact", "src/a.rs"]).env("HOME", &r.home).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let with_store = plain(&r);
+    assert_eq!(with_store.0, Some(0));
+    assert!(!with_store.1.contains("imprecise"), "{}", with_store.1);
+    std::fs::remove_dir_all(dir.join(".stapel/index/precise")).unwrap();
+    assert_eq!(plain(&r), with_store);
 }
