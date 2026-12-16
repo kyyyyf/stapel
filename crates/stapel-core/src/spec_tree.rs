@@ -173,3 +173,25 @@ fn removed_line(item: &str, line: usize) -> Option<Removed> {
         line,
     })
 }
+
+/// The summary line of a clean tree.
+pub fn summary(dir: &str, tree: &Tree) -> String {
+    let requirements: usize = tree.capabilities.iter().map(|c| c.requirements.len()).sum();
+    format!(
+        "spec: {dir}: clean, {} capabilities, {requirements} requirements",
+        tree.capabilities.len()
+    )
+}
+
+/// The finding lines, sorted: `spec: <path>[:<line>]: <message>`.
+pub fn lines(findings: &[Finding]) -> Vec<String> {
+    let mut out: Vec<String> = findings
+        .iter()
+        .map(|f| match f.line {
+            Some(n) => format!("spec: {}:{n}: {}", f.path, f.message),
+            None => format!("spec: {}: {}", f.path, f.message),
+        })
+        .collect();
+    out.sort();
+    out
+}

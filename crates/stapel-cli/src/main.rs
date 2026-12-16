@@ -25,6 +25,7 @@ mod places_block;
 mod plan_kinds;
 mod repo;
 mod review;
+mod spec_check;
 mod status;
 mod suites;
 #[cfg(test)]
