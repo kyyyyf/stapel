@@ -19,7 +19,7 @@ fn root() -> PathBuf {
 /// stem for the rest.
 fn test_files() -> BTreeMap<String, PathBuf> {
     let mut files = BTreeMap::new();
-    for (krate, prefix) in [("stapel-core", "core::"), ("stapel-cli", "")] {
+    for (krate, prefix) in [("stapel-core", "core::"), ("stapel-cli", ""), ("stapel-index", "")] {
         let dir = root().join("crates").join(krate).join("tests");
         for entry in std::fs::read_dir(&dir).unwrap().flatten() {
             let path = entry.path();
