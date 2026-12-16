@@ -612,3 +612,27 @@ fn starter_names_the_editor() {
     assert!(text.contains("no shell"), "{text}");
     assert!(Config::parse(&text).unwrap().editor.is_none());
 }
+
+// STP-68 AC-16: the starter names the SCIP indexers, commented, and still loads.
+#[test]
+fn starter_names_precise() {
+    let repo = git_repo();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(dir, ".stapel/stapel.toml");
+    assert!(text.lines().any(|l| l == "# [precise]"), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("# rust = \"rust-analyzer scip . --output {output}\"")),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("# typescript = \"scip-typescript index --output {output}\"")),
+        "{text}"
+    );
+    Config::parse(&text).unwrap();
+}

@@ -76,6 +76,7 @@ list must not only grow.
    estimate: a ticket that outgrows its frame is split, not grown. The person confirms the frame.
 
 - Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.
+- With `[precise]` in `stapel.toml`, `stapel index --precise` stores a SCIP index at the commit of `HEAD`; `stapel q refs` and `stapel q impact --precise` then answer from it and mark other lines `imprecise`. Run it at commit boundaries, not in a hook.
 - The review and drift packs carry the blast radius of the diff in the section `## Blast radius` of pack.md; reviewers read it there.
 
 2. **Questions before text.** Ask the person questions from the coverage map (the categories of

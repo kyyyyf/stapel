@@ -1048,17 +1048,36 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
     }
     let mut found = 0usize;
     let mut objects: Vec<serde_json::Value> = Vec::new();
-    // The map keeps the paths in byte order.
-    for (path, entry) in &built.stored {
-        let Some(lines) = entry["references"][name].as_array() else {
-            continue;
+    let precise = crate::precise::refs(&top, name);
+    let mut paths: std::collections::BTreeSet<&String> = built.stored.keys().collect();
+    if let Some(p) = &precise {
+        for header in &p.headers {
+            if json {
+                warn!("{header}");
+            } else {
+                say!("{header}");
+            }
+        }
+        paths.extend(p.files.keys());
+    }
+    // The paths are in byte order.
+    for path in paths {
+        let (lines, prefix) = match precise.as_ref().and_then(|p| p.files.get(path)) {
+            Some(lines) => (lines.clone(), ""),
+            None => {
+                let Some(lines) = built.stored.get(path).and_then(|e| e["references"][name].as_array())
+                else {
+                    continue;
+                };
+                let mut lines: Vec<usize> = lines
+                    .iter()
+                    .filter_map(|l| l.as_u64().map(|l| l as usize))
+                    .collect();
+                lines.sort();
+                lines.dedup();
+                (lines, if precise.is_some() { "imprecise " } else { "" })
+            }
         };
-        let mut lines: Vec<usize> = lines
-            .iter()
-            .filter_map(|l| l.as_u64().map(|l| l as usize))
-            .collect();
-        lines.sort();
-        lines.dedup();
         let Ok(source) = std::fs::read(top.join(path)) else {
             continue;
         };
@@ -1069,9 +1088,13 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
             };
             let text = shown(row);
             if json {
-                objects.push(serde_json::json!({"path": path, "line": line, "text": text}));
+                let mut object = serde_json::json!({"path": path, "line": line, "text": text});
+                if precise.is_some() {
+                    object["precise"] = serde_json::json!(prefix.is_empty());
+                }
+                objects.push(object);
             } else {
-                say!("{path}:{line} {text}");
+                say!("{prefix}{path}:{line} {text}");
             }
             found += 1;
         }
@@ -1238,13 +1261,22 @@ fn test_lines(built: &Built, rel: &str) -> Vec<(String, Option<u64>, u8)> {
 /// `stapel q impact PATH...`: first a `dependent <path>` line for each file that reaches the PATH set,
 /// then the tests of the set and of the files that reach it, in path and line order: `unit <path>:<line>`
 /// or `unit <path>`, `test <path>` and `system <path>`, each path once with the first of those kinds.
-pub fn impact(given: &[String], json: bool) -> Result<(), Fail> {
+pub fn impact(given: &[String], json: bool, precise: bool) -> Result<(), Fail> {
     let top = toplevel()?;
+    let stored = if precise {
+        let stored = crate::precise::load_all(&top);
+        if stored.is_empty() {
+            return Err(Fail::failed("no precise index: run stapel index --precise"));
+        }
+        Some(stored)
+    } else {
+        None
+    };
     let built = build(&top, true)?;
     if built.parsed > 0 || built.removed > 0 {
         warn!("index: {} parsed, {} removed", built.parsed, built.removed);
     }
-    impact_answer(&top, &built, given, json)?;
+    impact_answer(&top, &built, given, json, stored.as_deref())?;
     built.library_failure()
 }
 
@@ -1371,7 +1403,13 @@ pub fn radius(top: &Path, changed: &[String]) -> Radius {
     }
 }
 
-fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Result<(), Fail> {
+fn impact_answer(
+    top: &Path,
+    built: &Built,
+    given: &[String],
+    json: bool,
+    precise: Option<&[crate::precise::Stored]>,
+) -> Result<(), Fail> {
     let mut set = std::collections::BTreeSet::new();
     let mut skipped = false;
     let mut answered: Vec<&String> = Vec::new();
@@ -1408,7 +1446,19 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         }
         return built.library_failure();
     }
-    let (dependents, tests) = reach_of(built, &set);
+    let (mut dependents, tests) = reach_of(built, &set);
+    let mut imprecise: Vec<String> = Vec::new();
+    if let Some(stored) = precise {
+        let precise_found = crate::precise::dependents(top, stored, &set);
+        imprecise = crate::precise::imprecise_dependents(top, stored, &set, &precise_found, &dependents);
+        dependents = precise_found;
+    }
+    let mut dependents: Vec<(String, bool)> = dependents
+        .into_iter()
+        .map(|d| (d, false))
+        .chain(imprecise.into_iter().map(|d| (d, true)))
+        .collect();
+    dependents.sort();
     if dependents.is_empty() && tests.is_empty() {
         empty_json(built, json);
         return Err(built.empty_answer(format!(
@@ -1417,9 +1467,15 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
         )));
     }
     let mut objects: Vec<serde_json::Value> = Vec::new();
-    for file in dependents {
+    for (file, imprecise) in dependents {
         if json {
-            objects.push(serde_json::json!({"kind": "dependent", "path": file, "line": null}));
+            let mut object = serde_json::json!({"kind": "dependent", "path": file, "line": null});
+            if precise.is_some() {
+                object["precise"] = serde_json::json!(!imprecise);
+            }
+            objects.push(object);
+        } else if imprecise {
+            say!("imprecise dependent {file}");
         } else {
             say!("dependent {file}");
         }
@@ -1427,7 +1483,11 @@ fn impact_answer(top: &Path, built: &Built, given: &[String], json: bool) -> Res
     for (path, line, rank) in tests {
         let kind = ["unit", "test", "system"][rank as usize];
         if json {
-            objects.push(serde_json::json!({"kind": kind, "path": path, "line": line}));
+            let mut object = serde_json::json!({"kind": kind, "path": path, "line": line});
+            if precise.is_some() {
+                object["precise"] = serde_json::json!(true);
+            }
+            objects.push(object);
             continue;
         }
         match line {

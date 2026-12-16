@@ -94,3 +94,47 @@ fn editor_open() {
         stapel(dir).arg("status").assert().code(1);
     }
 }
+
+// STP-68 AC-3: `[precise]` names `rust` and `typescript` commands with `{output}` in an argument.
+#[test]
+fn precise_table() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    for body in [
+        "rust = \"rust-analyzer scip . --output {output}\"",
+        "rust = \"rust-analyzer scip . --output {output}\"\ntypescript = \"scip-typescript index --output {output}\"",
+        "typescript = \"scip-typescript --out={output}x\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[precise]\n{body}\n")).unwrap();
+        stapel(dir).arg("status").assert().success();
+    }
+    for (key, body) in [
+        ("rust", "rust = \"\""),
+        ("rust", "rust = \"   \""),
+        ("rust", "rust = \"rust-analyzer scip .\""),
+        ("typescript", "typescript = \"{output} scip\""),
+        (
+            "typescript",
+            "rust = \"rust-analyzer scip {output}\"\ntypescript = \"scip-typescript index\"",
+        ),
+    ] {
+        std::fs::write(&path, format!("{base}\n[precise]\n{body}\n")).unwrap();
+        stapel(dir)
+            .arg("status")
+            .assert()
+            .code(1)
+            .stderr(contains(format!(
+                "precise.{key} must be a command with {{output}} in an argument"
+            )));
+    }
+    for body in [
+        "go = \"x {output}\"",
+        "rust = 5",
+        "rust = \"rust-analyzer scip {output}\"\nother = \"x {output}\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[precise]\n{body}\n")).unwrap();
+        stapel(dir).arg("status").assert().code(1);
+    }
+}

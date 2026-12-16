@@ -26,6 +26,15 @@ claude-code:
   - transcripts: main and subagent files, streamed lines of one message, resumed sessions, compaction
   - settings at user, project and local level; allow rules that skip the dialog
   - tool call succeeded or failed (PostToolUse versus PostToolUseFailure)
+scip-indexer:
+  - not found on PATH; exits non-zero; exits 0 and writes no file, or a file that is not SCIP
+  - runs for minutes or hangs (no time limit)
+  - reads stdin; writes to stdout and stderr
+  - runs cargo (metadata, build scripts) and so holds a cargo slot
+  - a stored file cut or edited by hand; a .scip.new left by a killed run
+  - paths relative to another root than the top folder
+  - a symbol with no definition in the index (external crate)
+  - `rust-analyzer scip` 1.93.1 panics (`Invariant violation: file emitted multiple times`) when several test crates declare one `tests/common/mod.rs`; not promised
 os:
   - case-insensitive file systems; symlinks; file permissions
   - processes: signals, process groups, children that leave the group, pid reuse

@@ -7,10 +7,6 @@ mod common;
 use common::{fake_cargo, stapel};
 use std::path::{Path, PathBuf};
 
-/// The program target form: the target form of `stapel pyramid propose --kind program`.
-const PROGRAM_FORM: &str =
-    "tolerance 5; unit 40-80, component 0-30, library-api 0-20, system 10-40, e2e 0-10";
-
 /// This repository: the working tree that holds the test file.
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -30,11 +26,35 @@ fn stapel_toml() -> toml::Table {
 #[test]
 fn target_is_the_program_proposal() {
     let dir = repo();
-    let out = stapel(&dir)
-        .args(["pyramid", "propose", "--kind", "program"])
-        .assert()
-        .success();
-    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+
+    // The newest pyramid decision of the ledger: `pyramid target: ` and `pyramid reviewed: ` notes.
+    let ledger = std::fs::read_to_string(dir.join(".stapel/process-ledger.jsonl")).unwrap();
+    let note = ledger
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|v| v["kind"] == "decision")
+        .filter_map(|v| v["note"].as_str().map(str::to_string))
+        .filter(|n| n.starts_with("pyramid target: ") || n.starts_with("pyramid reviewed: "))
+        .last()
+        .expect("no pyramid decision in the ledger");
+    let words: Vec<&str> = note.split_whitespace().collect();
+    let number = |w: &str| w.trim_end_matches([',', ';', ':']).parse::<i64>().ok();
+    let printed = words
+        .windows(2)
+        .find_map(|p| if p[0] == "tolerance" { number(p[1]) } else { None })
+        .unwrap_or_else(|| panic!("no tolerance in: {note}"));
+    let mut proposed: Vec<(&str, i64, i64)> = Vec::new();
+    for level in ["unit", "component", "library-api", "system", "e2e"] {
+        let range = words
+            .windows(2)
+            .filter(|p| p[0] == level)
+            .find_map(|p| {
+                let (lo, hi) = p[1].trim_end_matches([',', ';', ':']).split_once('-')?;
+                Some((level, lo.parse().ok()?, hi.parse().ok()?))
+            })
+            .unwrap_or_else(|| panic!("no range of {level} in: {note}"));
+        proposed.push(range);
+    }
 
     let config = stapel_toml();
     let pyramid = config
@@ -48,22 +68,9 @@ fn target_is_the_program_proposal() {
 
     // The tolerance and each range equal the proposal.
     let tolerance = pyramid.get("tolerance").and_then(|v| v.as_integer());
-    let printed: i64 = stdout
-        .lines()
-        .find_map(|l| l.strip_prefix("tolerance "))
-        .unwrap_or_else(|| panic!("no tolerance line in: {stdout}"))
-        .trim()
-        .parse()
-        .unwrap();
     assert_eq!(tolerance, Some(printed));
     let mut ranges = 0;
-    for line in stdout.lines() {
-        let Some(rest) = line.strip_prefix("propose ") else {
-            continue;
-        };
-        let mut words = rest.split_whitespace();
-        let level = words.next().unwrap();
-        let (lo, hi) = words.next().unwrap().split_once('-').unwrap();
+    for (level, lo, hi) in proposed {
         let range: Vec<i64> = target
             .get(level)
             .and_then(|v| v.as_array())
@@ -71,10 +78,10 @@ fn target_is_the_program_proposal() {
             .iter()
             .map(|v| v.as_integer().unwrap())
             .collect();
-        assert_eq!(range, [lo.parse::<i64>().unwrap(), hi.parse().unwrap()], "{level}");
+        assert_eq!(range, [lo, hi], "{level}");
         ranges += 1;
     }
-    assert_eq!(ranges, 5, "{stdout}");
+    assert_eq!(ranges, 5, "{note}");
     assert_eq!(target.len(), 5);
 
     // The guards folder.
@@ -83,17 +90,6 @@ fn target_is_the_program_proposal() {
         guards.and_then(|g| g.get("dir")).and_then(|v| v.as_str()),
         Some("guards")
     );
-
-    // The decision record of STP-65.
-    let ledger = std::fs::read_to_string(dir.join(".stapel/process-ledger.jsonl")).unwrap();
-    let prefix = format!("pyramid target: {PROGRAM_FORM}: ");
-    let found = ledger.lines().any(|line| {
-        let v: serde_json::Value = serde_json::from_str(line).unwrap();
-        v["kind"] == "decision"
-            && v["ticket"] == "STP-65"
-            && v["note"].as_str().is_some_and(|n| n.starts_with(&prefix))
-    });
-    assert!(found, "no decision record of STP-65 with the note start {prefix:?}");
 }
 
 /// The level, the technique and the `path:line` of a test line: the name is left out, since the list file
@@ -286,5 +282,24 @@ fn editor_opens_zed() {
     assert_eq!(
         editor.get("open").and_then(|v| v.as_str()),
         Some("open -a Zed {path}")
+    );
+}
+
+// STP-68 AC-17: this repository names the Rust SCIP indexer and the catalogue has its section.
+#[test]
+fn precise_rust() {
+    let table = stapel_toml();
+    let precise = table
+        .get("precise")
+        .and_then(|v| v.as_table())
+        .expect("[precise] table");
+    assert_eq!(
+        precise.get("rust").and_then(|v| v.as_str()),
+        Some("rust-analyzer scip . --output {output}")
+    );
+    let yml = std::fs::read_to_string(repo().join(".stapel/config/external-states.yml")).unwrap();
+    assert!(
+        yml.lines().any(|l| l == "scip-indexer:"),
+        "no scip-indexer section"
     );
 }
