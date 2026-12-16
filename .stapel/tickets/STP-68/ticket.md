@@ -133,6 +133,9 @@ system crates/stapel-cli/tests/index_query.rs
   ticket changes that test to compare the target with the newest pyramid decision of the ledger (AC-19).
 - 2026-12-16: Decision (the person): MS-2 (`rust-analyzer scip` 1.93.1 panics on a `tests/common/mod.rs`
   shared by several test crates) is deferred and recorded in the catalogue; a workaround is for a later ticket.
+- 2026-12-16: Decision (the person): after step 15 the measurement still removed 0 % of the radius and added 6–30
+  files through module symbols (`... brief/`); step 16 leaves module symbols out, then the measurement runs
+  again and a ledger decision records what 5.5 gives to 5.4.
 - 2026-12-16: Decision (agent): an indexer ended by a signal prints `precise <language>: exited with code
   -1 (<status>)`; not promised.
 - 2026-12-16: Decision (agent): in `stapel q impact --precise --json` the test objects have `precise`
@@ -172,7 +175,7 @@ Terms:
 | AC-8 | WHEN `stapel q refs NAME` runs with a stored index THE lines of each imprecise file are the structural lines of today for that file (with the definition lines it gives) prefixed with `imprecise `, in path order with the precise lines; a deleted file gives no line; when NAME is not a known name, stderr holds `warning: precise: no definition named <NAME>` and every file is answered so. | `precise::refs_of_changed_files` |
 | AC-9 | IF the commit of a stored index is missing from the repository THEN every file is a changed file and every line of `stapel q refs` is prefixed with `imprecise `. | `precise::refs_after_a_lost_commit` |
 | AC-10 | WHEN no index is stored THE stdout of `stapel q refs NAME` and of `stapel q refs NAME --json` is byte for byte the same as with no precise store, and a NAME with no line still exits 1 with `no reference to <NAME>`. | `precise::refs_without_an_index` |
-| AC-11 | WHEN `stapel q impact --precise PATH...` runs with a stored index THE stdout holds `dependent <path>` for each precise file that references a symbol defined in a PATH or in a file found so, followed transitively, never a PATH itself, in path order, then the test lines of `stapel q impact` for the same PATHs; the definitions of a PATH come from the stored index even when the PATH is changed. A `local` symbol links no two files. | `precise::impact_dependents`, `precise::local_symbols_link_no_files` |
+| AC-11 | WHEN `stapel q impact --precise PATH...` runs with a stored index THE stdout holds `dependent <path>` for each precise file that references a symbol defined in a PATH or in a file found so, followed transitively, never a PATH itself, in path order, then the test lines of `stapel q impact` for the same PATHs; the definitions of a PATH come from the stored index even when the PATH is changed. A `local` symbol and a module symbol (one whose last descriptor ends with `/`) link no two files. | `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files` |
 | AC-12 | WHEN `stapel q impact --precise` runs THE dependents that are imprecise files, from the precise index or from the structural answer, are printed as `imprecise dependent <path>` in path order among the `dependent` lines; the walk goes on through a changed file that an index holds, with that file's definitions from the index, and every file found behind it is printed as `imprecise dependent <path>`; a PATH that no stored index holds gives only such lines; the stdout of `stapel q impact` without `--precise` is the same as with no precise store. | `precise::impact_changed_files` |
 | AC-13 | IF `stapel q impact --precise` runs with no stored index THEN it exits 1 with `no precise index: run stapel index --precise`. | `precise::impact_without_an_index` |
 | AC-14 | WHEN `--json` is given to `stapel q refs` or `stapel q impact --precise` with a stored index THE array has one object per line of the text answer, each with the field `precise`, false for a line prefixed with `imprecise `, true otherwise; the `precise:` lines go to stderr. | `precise::json_fields` |
@@ -210,6 +213,7 @@ GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the pr
 | No index | stdout of text and JSON equals the answer of a repository without the store | `precise::refs_without_an_index` |
 | Precise impact | a chain A ← B ← C; a cycle A ↔ B (A not its own dependent); a file that names a symbol of A only by name is left out; an edited PATH; the test lines | `precise::impact_dependents` |
 | Local symbols | two files that share only `local 0` and `local 1`; neither is a dependent of the other | `precise::local_symbols_link_no_files` |
+| Module symbols | `a.rs` defines `m/` and `m/f().`; `b.rs` references only `m/`, `c.rs` references `m/f().`; only `c.rs` is a dependent | `precise::module_symbols_link_no_files` |
 | Imprecise impact | an edited dependent; an untracked file that the structural answer names; a PATH no index holds; the default impact unchanged | `precise::impact_changed_files` |
 | Impact refusal | `--precise` with no store | `precise::impact_without_an_index` |
 | JSON | `refs --json` and `impact --precise --json`, a precise and an imprecise object; the `precise:` line on stderr | `precise::json_fields` |
@@ -223,7 +227,7 @@ GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the pr
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `scip_read::names_of_definitions`, `scip_read::refuses_bytes_that_are_not_scip` |
-| system | example | `cli_config::precise_table`, `precise::index_runs_the_indexers`, `precise::refusals`, `precise::indexer_failures`, `precise::refs_from_the_index`, `precise::refs_of_changed_files`, `precise::refs_after_a_lost_commit`, `precise::unreadable_store`, `precise::refs_without_an_index`, `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::impact_changed_files`, `precise::impact_without_an_index`, `precise::json_fields`, `precise::typescript_index`, `init::starter_names_precise`, `pilot::precise_rust`, `pilot::target_is_the_program_proposal` |
+| system | example | `cli_config::precise_table`, `precise::index_runs_the_indexers`, `precise::refusals`, `precise::indexer_failures`, `precise::refs_from_the_index`, `precise::refs_of_changed_files`, `precise::refs_after_a_lost_commit`, `precise::unreadable_store`, `precise::refs_without_an_index`, `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files`, `precise::impact_changed_files`, `precise::impact_without_an_index`, `precise::json_fields`, `precise::typescript_index`, `init::starter_names_precise`, `pilot::precise_rust`, `pilot::target_is_the_program_proposal` |
 
 ### Inputs
 
@@ -342,7 +346,7 @@ AC-17; 1 and 2: AC-18), AC-15 proves the TypeScript side, and AC-19 repairs a te
 | AC-8 | `precise::refs_of_changed_files` |
 | AC-9 | `precise::refs_after_a_lost_commit` |
 | AC-10 | `precise::refs_without_an_index` |
-| AC-11 | `precise::impact_dependents`, `precise::local_symbols_link_no_files` |
+| AC-11 | `precise::impact_dependents`, `precise::local_symbols_link_no_files`, `precise::module_symbols_link_no_files` |
 | AC-12 | `precise::impact_changed_files` |
 | AC-13 | `precise::impact_without_an_index` |
 | AC-14 | `precise::json_fields` |
@@ -407,6 +411,9 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
     `local ` symbols in `dependents` and `imprecise_dependents`, and adds the row of the rust-analyzer panic
     to the `scip-indexer` section of `.stapel/config/external-states.yml` and
     `crates/stapel-cli/assets/config/external-states.yml`. Then the orchestrator measures again.
+16. Fix step of the second measurement (MS-1; test `precise::module_symbols_link_no_files`): RED adds the
+    test to `crates/stapel-cli/tests/precise.rs`; GREEN in `crates/stapel-cli/src/precise.rs` leaves out
+    module symbols in `dependents` and `imprecise_dependents`. Then the orchestrator measures again.
 
 After step 11 and before code review the orchestrator measures (promise item 6): the person installs
 `rust-analyzer` (`rustup component add rust-analyzer`); for STP-62, STP-65 and STP-66, a temporary
