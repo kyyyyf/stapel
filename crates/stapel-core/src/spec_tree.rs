@@ -467,15 +467,18 @@ pub fn summary(dir: &str, tree: &Tree) -> String {
     )
 }
 
-/// The finding lines, sorted: `spec: <path>[:<line>]: <message>`.
+/// The finding lines, sorted by path, then line number (a finding without a line first), then
+/// message: `spec: <path>[:<line>]: <message>`.
 pub fn lines(findings: &[Finding]) -> Vec<String> {
-    let mut out: Vec<String> = findings
-        .iter()
+    let mut sorted: Vec<&Finding> = findings.iter().collect();
+    sorted.sort_by(|a, b| {
+        (&a.path, a.line, &a.message).cmp(&(&b.path, b.line, &b.message))
+    });
+    sorted
+        .into_iter()
         .map(|f| match f.line {
             Some(n) => format!("spec: {}:{n}: {}", f.path, f.message),
             None => format!("spec: {}: {}", f.path, f.message),
         })
-        .collect();
-    out.sort();
-    out
+        .collect()
 }
