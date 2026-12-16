@@ -186,6 +186,7 @@ fn read_capability(
         removed: Vec::new(),
     };
     let mut fence: Option<char> = None;
+    let mut fence_line: Option<usize> = None;
     let mut in_removed = false;
     let mut out_seen = false;
     let mut removed_seen = false;
@@ -197,8 +198,14 @@ fn read_capability(
             .or_else(|| line.strip_prefix("~~~").map(|_| '~'));
         if let Some(m) = marker {
             fence = match fence {
-                None => Some(m),
-                Some(open) if open == m => None,
+                None => {
+                    fence_line = Some(number);
+                    Some(m)
+                }
+                Some(open) if open == m => {
+                    fence_line = None;
+                    None
+                }
                 other => other,
             };
             continue;
@@ -256,13 +263,18 @@ fn read_capability(
             } else {
                 findings.push(finding(path, number, format!("unknown section {heading}")));
             }
-        } else if in_removed {
-            if let Some(item) = line.strip_prefix("- ") {
-                if let Some(r) = removed_line(item, number) {
-                    cap.removed.push(r);
-                }
+        } else if in_removed && !line.trim().is_empty() {
+            match line
+                .strip_prefix("- ")
+                .and_then(|item| removed_line(item, number))
+            {
+                Some(r) => cap.removed.push(r),
+                None => findings.push(finding(path, number, "bad removed line".to_string())),
             }
         }
+    }
+    if let Some(open) = fence_line {
+        findings.push(finding(path, open, "fence not closed".to_string()));
     }
     if !seen_title {
         findings.push(finding(path, 1, "no title".to_string()));
