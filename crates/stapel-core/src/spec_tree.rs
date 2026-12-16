@@ -53,6 +53,7 @@ pub struct Tree {
 /// Reads the listed files (path and bytes, in path order) of the tree `dir`.
 pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
     let mut tree = Tree::default();
+    let mut ids: Vec<(String, String)> = Vec::new();
     for (path, bytes) in files {
         if !is_capability_file(path, dir) {
             continue;
@@ -60,7 +61,7 @@ pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
         let Ok(text) = std::str::from_utf8(bytes) else {
             continue;
         };
-        if let Some(cap) = read_capability(path, text) {
+        if let Some(cap) = read_capability(path, text, &mut ids, &mut tree.findings) {
             tree.capabilities.push(cap);
         }
     }
@@ -104,17 +105,80 @@ fn is_prefix(id: &str) -> bool {
         && chars.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
-fn read_capability(path: &str, text: &str) -> Option<Capability> {
-    let lines: Vec<&str> = text.lines().collect();
+fn finding(path: &str, line: usize, message: String) -> Finding {
+    Finding {
+        path: path.to_string(),
+        line: Some(line),
+        message,
+    }
+}
+
+/// Reads the front matter: the capability id and the line after its closing `---`, or the faults.
+fn read_front_matter(path: &str, lines: &[&str], findings: &mut Vec<Finding>) -> Option<(String, usize)> {
     if lines.first() != Some(&"---") {
+        findings.push(finding(path, 1, "no front matter".to_string()));
         return None;
     }
-    let close = lines.iter().skip(1).position(|l| *l == "---")? + 1;
-    let id = lines[1..close]
-        .iter()
-        .find_map(|l| l.strip_prefix("id:"))
-        .map(|v| v.trim().to_string())
-        .filter(|v| is_prefix(v))?;
+    let Some(close) = lines.iter().skip(1).position(|l| *l == "---").map(|p| p + 1) else {
+        findings.push(finding(path, 1, "front matter not closed".to_string()));
+        return None;
+    };
+    let before = findings.len();
+    let mut id = None;
+    for (i, line) in lines.iter().enumerate().take(close).skip(1) {
+        let number = i + 1;
+        let (key, value) = line.split_once(':').unwrap_or((line, ""));
+        if key.trim() == "id" {
+            let value = value.trim();
+            if !is_prefix(value) {
+                findings.push(finding(path, number, format!("bad capability id {value}")));
+            } else {
+                id = Some((value.to_string(), number));
+            }
+        } else {
+            findings.push(finding(
+                path,
+                number,
+                format!("unknown front matter key {}", key.trim()),
+            ));
+        }
+    }
+    if findings.len() > before {
+        return None;
+    }
+    match id {
+        Some((id, _)) => Some((id, close + 1)),
+        None => {
+            findings.push(finding(path, 1, "bad capability id ".to_string()));
+            None
+        }
+    }
+}
+
+fn read_capability(
+    path: &str,
+    text: &str,
+    ids: &mut Vec<(String, String)>,
+    findings: &mut Vec<Finding>,
+) -> Option<Capability> {
+    let lines: Vec<&str> = text.lines().collect();
+    let (id, close) = read_front_matter(path, &lines, findings)?;
+    let close = close - 1;
+    if let Some((_, first)) = ids.iter().find(|(i, _)| *i == id) {
+        let line = lines
+            .iter()
+            .position(|l| l.trim_start().starts_with("id:"))
+            .map_or(1, |p| p + 1);
+        findings.push(finding(
+            path,
+            line,
+            format!("capability id {id} also in {first}"),
+        ));
+    } else {
+        ids.push((id.clone(), path.to_string()));
+    }
+    let mut seen_title = false;
+    let mut seen_section = false;
     let mut cap = Capability {
         path: path.to_string(),
         id,
@@ -140,7 +204,15 @@ fn read_capability(path: &str, text: &str) -> Option<Capability> {
         if fence.is_some() {
             continue;
         }
-        if let Some(heading) = line.strip_prefix("## ") {
+        if line.starts_with("# ") {
+            if seen_section {
+                findings.push(finding(path, number, "title after a section".to_string()));
+            } else if seen_title {
+                findings.push(finding(path, number, "second title".to_string()));
+            }
+            seen_title = true;
+        } else if let Some(heading) = line.strip_prefix("## ") {
+            seen_section = true;
             in_removed = heading == "Removed";
             if let Some((id, title)) = heading.split_once(" — ") {
                 if is_id(id) {
@@ -159,6 +231,9 @@ fn read_capability(path: &str, text: &str) -> Option<Capability> {
                 }
             }
         }
+    }
+    if !seen_title {
+        findings.push(finding(path, 1, "no title".to_string()));
     }
     Some(cap)
 }
