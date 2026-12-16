@@ -168,7 +168,13 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
 - 3c.2 the inbox: the decisions the person owes (questions, findings with the fate `ask-human`, waiting
   confirmations) listed in one view with a button per answer, written back as the same records the chat
   would write; measured by the returns and the interaction minutes of a ticket run from the editor against
-  the chat.
+  the chat. The view is the project diagnostics of the editor (ledger 2026-12-16): each owed decision is a
+  diagnostic of the file it concerns, with its button as a code action; no view of its own. Taken after
+  6.4.
+- 3c.4 the agent panel stand (ledger 2026-12-16; taken right after STP-69): one ticket of this repository
+  is run from the agent panel of Zed with Claude Code as an external agent over ACP; Review records whether
+  the stapel hooks (the guard, the tokens, SessionStart) and the permission dialog of `stapel ok` work there
+  as in the terminal. The result sets the scope of 4b.
 - 3c.3a the ticket lint on closed tickets (ledger 2026-12-14): the lint takes a unit-test module that a
   crate root declares under `#[cfg(test)]` as a test file, and the text of STP-65 names the paths of its
   toy project so that the lint does not read them as paths of this repository; an escaped defect of
@@ -350,7 +356,10 @@ stapel runs in, not only this one.
   dated Decision that says why none; the lint checks both ways (each requirement has a test through a
   closed ticket's criterion or a mark in the test; each criterion of a new ticket names a requirement);
   `stapel trace <ID>` computes the tickets, criteria and tests of a requirement, and nothing keeps that list
-  by hand; the LSP server shows it on hover over an id.
+  by hand; the LSP server shows it on hover over an id. Widened (ledger 2026-12-16), as a ticket of its own
+  after the trace: the LSP server gives the navigation of the tree: document symbols (the requirements in
+  the outline), workspace symbols (an id found by name), go to definition from an id in a ticket or a
+  `Req:` link, and find references (the tickets, criteria and tests of a requirement).
 - 6.4 the spec delta: a ticket has the section `## Spec delta` with `ADDED`, `MODIFIED` and `REMOVED`
   requirements; the Frame places a new capability in the tree; `page.md` shows the delta as the first part
   of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
@@ -382,6 +391,8 @@ stapel runs in, not only this one.
   lint checks that the subject of the first sentence of a requirement (`the <subject>`) is a term of the
   glossary and that a term link names a known term, so that roles and entities are named one way.
   Candidate without a place: goals with ids in the area notes, named by capabilities.
+- 6.10 the completion in the tree (ledger 2026-12-16; taken after 6.9): the LSP server completes the next
+  free id of a capability, the sentence template of a requirement and the terms of the glossary.
 
 Measured per item, against the last closed ticket without it: the person's minutes to answer "what does the
 system do when …" for five questions on this repository, the share of requirements with a test, the size of

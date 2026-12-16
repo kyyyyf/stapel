@@ -58,6 +58,8 @@ R19: The brief of a step carries the parts of the architecture document for the 
 R20: A bug ticket has a short form: the reproduction, the cause, the requirement it breaks or a note that none exists, and one to three fixes with their cost, risk, tree change and a recommendation, of which the person chooses one in one question; shown by the ticket lint failing on a bug ticket that lacks a part of the form, and by `stapel next` naming the choice before the Frame is confirmed.
 R21: The spec review of a ticket with a spec delta sees the cascade: the requirements whose linked tests fall in the blast radius of the ticket's places; shown by the spec review pack of a fixture ticket listing a requirement of another capability whose marked test is in the radius, and by the spec reviewer's instructions naming the check of the delta against them.
 R22: The subject of a requirement sentence is a term of the glossary, and terms have ids; shown by the ticket lint failing on a fixture requirement whose subject is not a glossary term and on a link to an unknown term.
+R23: The person moves through the tree in the editor: the requirements of a capability in the outline, an id found by name, a jump from an id in a ticket or a `Req:` link to its requirement, and the tickets, criteria and tests of a requirement as its references; shown by the LSP server answering document symbols, workspace symbols, definition and references on a fixture tree and ticket.
+R24: The person gets help when editing the tree: the next free id of a capability, the sentence template of a requirement and the glossary terms; shown by the LSP server answering completion at a new requirement heading, at the start of its first sentence and after `the ` on a fixture tree.
 
 ## Constraints
 
@@ -81,6 +83,7 @@ R22: The subject of a requirement sentence is a term of the glossary, and terms 
 - 2026-12-16: Assumption: the hash of R13 is taken per requirement, over its heading and text, at each merge of a delta and each area confirmation.
 - 2026-12-16: Assumption: R6 applies to tickets created after ticket 2 closes; closed tickets stay as they are.
 - 2026-12-16: Decision: the person added the cascade to plan item 6.4 (R21) and the glossary terms as item 6.9 (R22), after 6.8 (ledger); goals for requirements stay a candidate without a place.
+- 2026-12-16: Decision: the person added the navigation of the tree to item 6.3 (R23) and the completion as item 6.10 (R24), with the inbox as project diagnostics (3c.2) and the agent panel stand (3c.4) outside this feature (ledger).
 - 2026-12-16: Open question: where the hashes of R11 and R13 and the records of an area confirmation of R5 are kept (a file in git or under `.stapel/`); ticket 4 decides with the person.
 
 ## Breakdown
@@ -97,3 +100,5 @@ R22: The subject of a requirement sentence is a term of the glossary, and terms 
 - 10. The kind bug: covers R20; after 2 (its criteria name the broken requirement), 4 (a fix that changes behaviour carries a delta) and 8 (both add forms to the ticket lint); done when the ticket lint fails on a fixture bug ticket with no fixes to choose from.
 - 11. The first tree of the pilot repository: covers R5 (the pilot repository); after 6 (the same process, first run here); done when the lint passes on `docs/spec/` of the pilot repository and every area has a confirmation record.
 - 12. The glossary terms: covers R22; after 8 and 10 (all three add checks to the ticket lint) and 6 (the first tree gives the terms of this repository); done when the ticket lint fails on a fixture requirement whose subject is not a glossary term.
+- 13. The navigation of the tree: covers R23; after 3 (the references are the trace of ticket 3); done when the LSP server answers a definition request on a `Req:` link of a fixture ticket with the line of its requirement.
+- 14. The completion in the tree: covers R24; after 12 (the terms of ticket 12) and 13 (both extend the LSP server for tree files); done when the LSP server completes the next free id at a new requirement heading of a fixture tree.
