@@ -930,3 +930,67 @@ fn json_fields() {
     assert!(objects.iter().any(|o| o["kind"] == "unit"), "{json}");
     assert!(objects.iter().filter(|o| o["kind"] != "dependent").all(|o| o["precise"] == true), "{json}");
 }
+
+// STP-68 AC-15: a stored `typescript` index of two `.ts` files answers `q refs` and `q impact --precise` as a
+// Rust index does: the precise lines of the importing file, no line for a comment, and the dependent.
+#[test]
+fn typescript_index() {
+    // Both grammar libraries come from the dev-dependencies; the fake cargo copies the one of the crate it runs in.
+    let r = {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = git_repo();
+        let scratch = tempfile::tempdir().unwrap();
+        let home = scratch.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
+        let bin = scratch.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = format!(
+            "#!/bin/sh\nL=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\ncp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\nexit 0\n",
+            deps = deps.display()
+        );
+        let cargo = bin.join("cargo");
+        std::fs::write(&cargo, script).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        std::fs::create_dir_all(repo.path().join("src")).unwrap();
+        std::fs::write(repo.path().join(".gitignore"), ".stapel/index/\n").unwrap();
+        std::fs::write(repo.path().join("src/a.ts"), "export function run() {}\n").unwrap();
+        std::fs::write(repo.path().join("src/b.ts"), "import { run } from './a';\nrun();\n// run later\n").unwrap();
+        commit_all(repo.path(), "initial");
+        stapel(repo.path())
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        Refs { repo, _scratch: scratch, home }
+    };
+    let head = git(r.dir(), &["rev-parse", "HEAD"]);
+    let sym ="scip-typescript npm demo 1.0.0 src/`a.ts`/run().";
+    write_index(
+        &r.store().join("typescript.scip"),
+        vec![
+            doc("src/a.ts", vec![occ(0, sym, 1)]),
+            doc("src/b.ts", vec![occ(0, sym, 0), occ(1, sym, 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("typescript.commit"), format!("{head}\n")).unwrap();
+    let short = &head[..12];
+
+    let (code, out, err) = r.refs("run");
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(
+        out,
+        format!("precise: typescript at {short}, 0 changed files\nsrc/b.ts:1 import {{ run }} from './a';\nsrc/b.ts:2 run();\n"),
+        "{err}"
+    );
+
+    let (code, out, err) = impact_precise(&r, &["src/a.ts"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out.lines().filter(|l| l.contains("dependent ")).collect::<Vec<_>>(), ["dependent src/b.ts"], "{out}");
+    let (_, out, _) = impact_precise(&r, &["src/b.ts"]);
+    assert!(!out.contains("dependent "), "{out}");
+}
