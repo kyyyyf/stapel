@@ -457,7 +457,7 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | dd2d386 | 2026-12-16T09:24:48Z | pass 10 |
-| head | pass | 7a57a19 | 2026-12-16T14:28:23Z | cached 10, pass 2 |
+| head | pass | f0742cf | 2026-12-16T15:50:26Z | cached 12, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
