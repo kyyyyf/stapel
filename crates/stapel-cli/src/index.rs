@@ -1439,9 +1439,18 @@ fn impact_answer(
         return built.library_failure();
     }
     let (mut dependents, tests) = reach_of(built, &set);
+    let mut imprecise: Vec<String> = Vec::new();
     if let Some(stored) = precise {
-        dependents = crate::precise::dependents(top, stored, &set);
+        let precise_found = crate::precise::dependents(top, stored, &set);
+        imprecise = crate::precise::imprecise_dependents(top, stored, &set, &precise_found, &dependents);
+        dependents = precise_found;
     }
+    let mut dependents: Vec<(String, bool)> = dependents
+        .into_iter()
+        .map(|d| (d, false))
+        .chain(imprecise.into_iter().map(|d| (d, true)))
+        .collect();
+    dependents.sort();
     if dependents.is_empty() && tests.is_empty() {
         empty_json(built, json);
         return Err(built.empty_answer(format!(
@@ -1450,9 +1459,11 @@ fn impact_answer(
         )));
     }
     let mut objects: Vec<serde_json::Value> = Vec::new();
-    for file in dependents {
+    for (file, imprecise) in dependents {
         if json {
             objects.push(serde_json::json!({"kind": "dependent", "path": file, "line": null}));
+        } else if imprecise {
+            say!("imprecise dependent {file}");
         } else {
             say!("dependent {file}");
         }

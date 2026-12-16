@@ -806,12 +806,14 @@ fn impact_without_an_index() {
 #[test]
 fn impact_changed_files() {
     let r = refs_repo(&[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", "mod a;\nmod b;\nmod c;\nmod d;\nmod e;\nmod w;\nmod z;\n"),
         ("src/a.rs", "pub fn fa() {}\n"),
-        ("src/b.rs", "use crate::a::fa;\npub fn fb() { fa(); }\n"),
-        ("src/c.rs", "use crate::a::fa;\npub fn fc() { fa(); }\n"),
-        ("src/d.rs", "use crate::a::fa;\npub fn fd() {}\n"),
+        ("src/b.rs", "use crate::a;\npub fn fb() { a::fa(); }\n"),
+        ("src/c.rs", "use crate::a;\npub fn fc() { a::fa(); }\n"),
+        ("src/d.rs", "use crate::a;\npub fn fd() {}\n"),
         ("src/z.rs", "pub fn fz() {}\n"),
-        ("src/w.rs", "use crate::z::fz;\npub fn fw() { fz(); }\n"),
+        ("src/w.rs", "use crate::z;\npub fn fw() { z::fz(); }\n"),
     ]);
     let dir = r.dir();
     let head = git(dir, &["rev-parse", "HEAD"]);
@@ -819,6 +821,7 @@ fn impact_changed_files() {
     write_index(
         &r.store().join("rust.scip"),
         vec![
+            doc("src/lib.rs", vec![]),
             doc("src/a.rs", vec![occ(0, fa, 1)]),
             doc("src/b.rs", vec![occ(0, fa, 0)]),
             doc("src/c.rs", vec![occ(0, fa, 0)]),
@@ -827,8 +830,8 @@ fn impact_changed_files() {
     );
     std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
     // c.rs is edited; e.rs is untracked and names fa; d.rs names it structurally but its index says not.
-    std::fs::write(dir.join("src/c.rs"), "use crate::a::fa;\npub fn fc() { fa(); }\n// edit\n").unwrap();
-    std::fs::write(dir.join("src/e.rs"), "use crate::a::fa;\npub fn fe() { fa(); }\n").unwrap();
+    std::fs::write(dir.join("src/c.rs"), "use crate::a;\npub fn fc() { a::fa(); }\n// edit\n").unwrap();
+    std::fs::write(dir.join("src/e.rs"), "use crate::a;\npub fn fe() { a::fa(); }\n").unwrap();
 
     let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
     assert_eq!(code, Some(0), "{err}");

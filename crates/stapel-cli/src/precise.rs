@@ -202,6 +202,50 @@ pub fn dependents(top: &Path, stored: &[Stored], set: &std::collections::BTreeSe
     }
 }
 
+/// The imprecise dependents of the files `set` (STP-68 AC-12), in path order: the structural dependents
+/// `structural` that no stored index holds unchanged, and the changed files of an index that reference a
+/// symbol defined in `set` or in a precise dependent `precise`. Never a file of `set`.
+pub fn imprecise_dependents(
+    top: &Path,
+    stored: &[Stored],
+    set: &std::collections::BTreeSet<String>,
+    precise: &[String],
+    structural: &[String],
+) -> Vec<String> {
+    let current = |s: &Stored, path: &str| !s.all_changed && !s.changed.contains(path);
+    let mut found: std::collections::BTreeSet<&str> = set.iter().map(|p| p.as_str()).collect();
+    found.extend(precise.iter().map(|p| p.as_str()));
+    let symbols: std::collections::BTreeSet<&str> = stored
+        .iter()
+        .flat_map(|s| &s.precise.documents)
+        .filter(|d| found.contains(d.path.as_str()))
+        .flat_map(|d| &d.occurrences)
+        .filter(|o| o.definition)
+        .map(|o| o.symbol.as_str())
+        .collect();
+    let mut out: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for path in structural {
+        let held = stored
+            .iter()
+            .any(|s| current(s, path) && s.precise.documents.iter().any(|d| &d.path == path));
+        if !held && !set.contains(path) {
+            out.insert(path.clone());
+        }
+    }
+    for s in stored {
+        for d in &s.precise.documents {
+            if !current(s, &d.path)
+                && !found.contains(d.path.as_str())
+                && top.join(&d.path).is_file()
+                && d.occurrences.iter().any(|o| !o.definition && symbols.contains(o.symbol.as_str()))
+            {
+                out.insert(d.path.clone());
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// The precise answer for `name`, or none when no index is stored or no definition has that name.
 pub fn refs(top: &Path, name: &str) -> Option<Refs> {
     let stored = load_all(top);
