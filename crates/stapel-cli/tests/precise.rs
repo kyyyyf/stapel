@@ -823,6 +823,40 @@ fn local_symbols_link_no_files() {
     assert!(err.contains("nothing depends on src/a.rs"), "{err}");
 }
 
+// STP-68 AC-11 (MS-1): a module symbol (its symbol string ends with `/`) is named by every file that
+// declares or uses a path through the module, so it links no files: only the file that names `m/f().` is a
+// dependent, in the precise walk and in the walk through changed files.
+#[test]
+fn module_symbols_link_no_files() {
+    let r = refs_repo(&[
+        ("src/a.rs", "pub mod m { pub fn f() {} }\n"),
+        ("src/b.rs", "use crate::m;\npub fn fb() {}\n"),
+        ("src/c.rs", "pub fn fc() { crate::m::f(); }\n"),
+        ("src/d.rs", "use crate::m;\npub fn fd() {}\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let module = "rust-analyzer cargo demo 0.1.0 m/";
+    let func = "rust-analyzer cargo demo 0.1.0 m/f().";
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/a.rs", vec![occ(0, module, 1), occ(0, func, 1)]),
+            doc("src/b.rs", vec![occ(0, module, 0)]),
+            doc("src/c.rs", vec![occ(0, func, 0)]),
+            doc("src/d.rs", vec![occ(0, module, 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+    // d.rs is edited: the walk through the changed files must not reach it by `m/` either.
+    std::fs::write(dir.join("src/d.rs"), "use crate::m;\npub fn fd() {}\n// edit\n").unwrap();
+
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    let dependents = out.lines().filter(|l| l.contains("dependent ")).collect::<Vec<_>>();
+    assert_eq!(dependents, ["dependent src/c.rs"], "{out}{err}");
+}
+
 // STP-68 AC-13: no stored index: exit 1 with the line, and nothing on stdout.
 #[test]
 fn impact_without_an_index() {
