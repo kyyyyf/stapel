@@ -55,6 +55,7 @@ fn findings_carry_lines() {
         vec![
             ("docs/spec/bad.md", Some(2), "bad capability id bad"),
             ("docs/spec/empty.md", Some(1), "no front matter"),
+            ("docs/spec/good.md", Some(9), "no Out of scope"),
             ("docs/spec/status.md", Some(3), "unknown front matter key status"),
         ]
     );

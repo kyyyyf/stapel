@@ -251,7 +251,9 @@ fn front_matter_faults() {
     ]);
     assert_eq!(code, 1, "{lines:?}");
     let want = [
+        "spec: docs/spec/a.md:5: no Out of scope",
         "spec: docs/spec/b.md:2: capability id EXPORT also in docs/spec/a.md",
+        "spec: docs/spec/b.md:5: no Out of scope",
         "spec: docs/spec/blank.md:2: bad capability id ",
         "spec: docs/spec/digit.md:2: bad capability id 1A",
         "spec: docs/spec/empty.md:1: no front matter",
@@ -282,9 +284,58 @@ fn title_faults() {
     ]);
     assert_eq!(code, 1, "{lines:?}");
     let want = [
+        "spec: docs/spec/fenced.md:9: no Out of scope",
+        "spec: docs/spec/late.md:9: no Out of scope",
         "spec: docs/spec/late.md:9: title after a section",
         "spec: docs/spec/none.md:1: no title",
+        "spec: docs/spec/none.md:7: no Out of scope",
+        "spec: docs/spec/two.md:7: no Out of scope",
         "spec: docs/spec/two.md:7: second title",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+// AC-8: a heading that is no section, a bad requirement heading and a requirement after Out of scope.
+#[test]
+fn section_faults() {
+    let sections = "---\nid: SEC\n---\n\n# Sec\n\nIntro one.\n\nIntro two.\n\n## Notes\n\n## SEC-01 — x\n\n## SEC-0 — x\n\n## SEC-3\n\n## SEC-3 - x\n\n## SEC-3 — x \n\n## SEC-4 — a — b\n\n## Out of scope\n";
+    let after = "---\nid: AFTER\n---\n\n# After\n\n## Out of scope\n\n## AFTER-1 — A\n";
+    let (code, lines) = spec_lines_of(&[("sections.md", sections), ("after.md", after)]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/after.md:9: requirement after Out of scope",
+        "spec: docs/spec/sections.md:11: unknown section Notes",
+        "spec: docs/spec/sections.md:13: bad requirement heading",
+        "spec: docs/spec/sections.md:15: bad requirement heading",
+        "spec: docs/spec/sections.md:17: bad requirement heading",
+        "spec: docs/spec/sections.md:19: bad requirement heading",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+// AC-9: Out of scope is needed once; Removed is once and last.
+#[test]
+fn order_faults() {
+    let head = |id: &str| format!("---\nid: {id}\n---\n\n# T\n\n");
+    let none = "---\nid: NONE\n---\n\n# None\n".to_string();
+    let two = format!("{}## Out of scope\n\n## Out of scope\n", head("TWO"));
+    let removed2 = format!("{}## Out of scope\n\n## Removed\n\n## Removed\n", head("RTWO"));
+    let after = format!("{}## Out of scope\n\n## Removed\n\n## Notes\n", head("AFTER"));
+    let before = format!("{}## Removed\n\n## Out of scope\n", head("BEFORE"));
+    let (code, lines) = spec_lines_of(&[
+        ("none.md", &none),
+        ("two.md", &two),
+        ("removed2.md", &removed2),
+        ("after.md", &after),
+        ("before.md", &before),
+    ]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/after.md:11: section after Removed",
+        "spec: docs/spec/before.md:9: section after Removed",
+        "spec: docs/spec/none.md:5: no Out of scope",
+        "spec: docs/spec/removed2.md:11: second Removed",
+        "spec: docs/spec/two.md:9: second Out of scope",
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
