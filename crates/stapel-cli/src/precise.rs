@@ -53,7 +53,7 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
         Ok(p) => p,
         Err(cause) => {
             let _ = std::fs::remove_file(&new);
-            return Err(format!("precise {language}: not a SCIP index: {cause}"));
+            return Err(format!("precise {language}: {cause}"));
         }
     };
     let documents = precise.documents.len();
