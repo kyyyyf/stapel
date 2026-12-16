@@ -128,6 +128,13 @@ system crates/stapel-cli/tests/index_query.rs
 - 2026-12-15: Decision (agent): of `stapel q`, `refs` answers from the precise index; `impact` gets
   precise dependents only behind `--precise`, for the measurement of promise item 6; its default answer
   changes only after that measurement and a ledger decision.
+- 2026-12-16: Decision (the person): the main commit f6d52f9c (the pyramid target near the measured
+  shares, ledger 2026-12-15) broke `pilot::target_is_the_program_proposal` of STP-65; step 12 of this
+  ticket changes that test to compare the target with the newest pyramid decision of the ledger (AC-19).
+- 2026-12-16: Decision (agent): an indexer ended by a signal prints `precise <language>: exited with code
+  -1 (<status>)`; not promised.
+- 2026-12-16: Decision (agent): in `stapel q impact --precise --json` the test objects have `precise`
+  true; `stapel index --precise` does not rebuild the structural index.
 
 ## Spec
 
@@ -171,6 +178,7 @@ Terms:
 | AC-16 | WHEN `stapel init` writes a new `.stapel/stapel.toml` THE file holds the lines `# [precise]`, `# rust = "rust-analyzer scip . --output {output}"` and `# typescript = "scip-typescript index --output {output}"`, and the file loads. | `init::starter_names_precise` |
 | AC-17 | WHEN `.stapel/stapel.toml` of this repository is read THE `[precise] rust` is `rust-analyzer scip . --output {output}`, and `.stapel/config/external-states.yml` has a section `scip-indexer`. | `pilot::precise_rust` |
 | AC-18 | IF a `.scip` of the store is refused by the reader, its `.commit` is missing or is not 40 or 64 lowercase hex characters THEN `stapel q refs` and `stapel q impact --precise` treat that language as not stored, stderr holds `warning: precise <language>: not used: <cause>`, and the other language still answers. | `precise::unreadable_store` |
+| AC-19 | WHEN the tests of this repository run THE tolerance and the ranges of `[pyramid.target]` in `.stapel/stapel.toml` equal those of the newest `decision` record of `.stapel/process-ledger.jsonl` whose note starts with `pyramid target: ` or `pyramid reviewed: `, and `[guards] dir` is `guards`. | `pilot::target_is_the_program_proposal` |
 
 ## Test plan
 
@@ -193,7 +201,7 @@ GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the pr
 | Run | both languages; words in order; the folder is the top folder (`pwd`) from a subfolder; empty stdin; indexer stdout not on stapel stdout; stored files and commit; a dirty tree records `HEAD`; waits while every cargo slot is held | `precise::index_runs_the_indexers` |
 | Run refusals | no `[precise]`; a repository with no commit; no indexer ran (no record file) | `precise::refusals` |
 | Indexer fails | missing program; exit 3; no file written with a stale `.scip.new` from an earlier run present; garbage written; no `.scip.new` left; a failed `rust` with a good `typescript`; the old stored files unchanged | `precise::indexer_failures` |
-| Precise refs | a reference through `use`; a same-named function of another module left out; a comment with the name left out; the definition line left out; the `precise:` line | `precise::refs_from_the_index` |
+| Precise refs | a reference through `use`; an external symbol named NAME with no definition left out; a comment with the name left out; the definition line left out; the `precise:` line | `precise::refs_from_the_index` |
 | Imprecise refs | an edited file; an untracked file; a file the index does not hold; a deleted file; the order of the lines; a NAME that is no known name (a field) with the warning | `precise::refs_of_changed_files` |
 | Lost commit | the stored commit id of a commit that is not in the repository | `precise::refs_after_a_lost_commit` |
 | Unreadable store | a truncated `.scip`; a `.commit` of `--output=x`; a `.scip` with no `.commit`; a good `typescript` store next to a bad `rust` one | `precise::unreadable_store` |
@@ -205,13 +213,14 @@ GREEN also `--test ticket_drift` (the ticket lint) and `--test fixtures` (the pr
 | TypeScript | a `typescript` fixture of two `.ts` files: refs and impact | `precise::typescript_index` |
 | Starter | the commented lines; the starter loads | `init::starter_names_precise` |
 | This repository | `[precise] rust`; the section of the catalogue | `pilot::precise_rust` |
+| Pyramid target | the tolerance and five ranges against the newest pyramid decision; `[guards] dir` | `pilot::target_is_the_program_proposal` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `scip_read::names_of_definitions`, `scip_read::refuses_bytes_that_are_not_scip` |
-| system | example | `cli_config::precise_table`, `precise::index_runs_the_indexers`, `precise::refusals`, `precise::indexer_failures`, `precise::refs_from_the_index`, `precise::refs_of_changed_files`, `precise::refs_after_a_lost_commit`, `precise::unreadable_store`, `precise::refs_without_an_index`, `precise::impact_dependents`, `precise::impact_changed_files`, `precise::impact_without_an_index`, `precise::json_fields`, `precise::typescript_index`, `init::starter_names_precise`, `pilot::precise_rust` |
+| system | example | `cli_config::precise_table`, `precise::index_runs_the_indexers`, `precise::refusals`, `precise::indexer_failures`, `precise::refs_from_the_index`, `precise::refs_of_changed_files`, `precise::refs_after_a_lost_commit`, `precise::unreadable_store`, `precise::refs_without_an_index`, `precise::impact_dependents`, `precise::impact_changed_files`, `precise::impact_without_an_index`, `precise::json_fields`, `precise::typescript_index`, `init::starter_names_precise`, `pilot::precise_rust`, `pilot::target_is_the_program_proposal` |
 
 ### Inputs
 
@@ -253,7 +262,8 @@ three numbers against four, and of two (`scip_read::names_of_definitions`).
 
 **Author self-check.** Done on 2026-12-15: each promise item maps to criteria (1: AC-4; 2: AC-3, AC-5,
 AC-6; 3: AC-1, AC-2, AC-7 to AC-10; 4: AC-11 to AC-13; 5: AC-14; 6: the measurement of the Plan; 7: AC-16,
-AC-17; 1 and 2: AC-18), and AC-15 proves the TypeScript side; again after spec review round 1
+AC-17; 1 and 2: AC-18), AC-15 proves the TypeScript side, and AC-19 repairs a test of STP-65 (Decisions,
+2026-12-16); again after spec review round 1
 (2026-12-15).
 
 ## Design
@@ -288,6 +298,32 @@ AC-17; 1 and 2: AC-18), and AC-15 proves the TypeScript side; again after spec r
   structural lines of the other files; `crates/stapel-cli/src/main.rs`: `--precise` on `Index` and on
   `Impact`.
 
+### As built
+
+- `crates/stapel-index/Cargo.toml`: `scip = "0.10.0"` and `protobuf = "=3.7.2"`, a direct dependency for the
+  `Message` trait of `Index::parse_from_bytes`.
+- `crates/stapel-core/src/config.rs`: `precise: Option<BTreeMap<String, toml::Value>>`, checked in
+  `validate`; `PRECISE_COMMENT` in `starter_toml`, its explanation as a trailing comment of the `rust`
+  line, since `init::writes_commented_check_otherwise` parses every line after `# [check]`.
+- `crates/stapel-cli/src/precise.rs`: `run` takes a slot with the existing `cargo::take`
+  (`crates/stapel-cli/src/cargo.rs` is unchanged) and does not rebuild the structural index;
+  `load_one` gives no warning when both files of a language are absent; `load_changed` runs `git diff -z
+  --name-only --no-renames <commit> --` and lists the untracked files; `load_all`, `refs`, `dependents`
+  (transitive over the symbols; a file counts only when it exists and is unchanged) and
+  `imprecise_dependents` (structural dependents that no stored index holds unchanged, and changed held
+  files that reference the set).
+- `crates/stapel-cli/src/index.rs`: `refs` prints the `precise:` lines on stdout, or on stderr with
+  `--json`; the unknown-name warning keeps the `precise:` lines; `impact_answer` merges the precise and
+  imprecise dependents in path order.
+- The structural answer gives no definition line for a Rust function; a struct field declaration is a
+  structural line.
+- `crates/stapel-cli/assets/config/external-states.yml` holds the same `scip-indexer` section as
+  `.stapel/config/external-states.yml`, for `init_process::installs_the_catalogues`.
+- History: step 2 GREEN names the key in the message (the RED held `<language>` as literal text);
+  the GREEN of steps 7 and 8 fix RED fixtures inside the test functions, with `history:` lines; the
+  coverage commit of step 6 comes after its GREEN, since a coverage commit may not change helpers of a
+  shared test file; steps 4, 5 and 6 found part of their behaviour built by the step before.
+
 ## Proof
 
 | Criterion | Test |
@@ -310,6 +346,7 @@ AC-17; 1 and 2: AC-18), and AC-15 proves the TypeScript side; again after spec r
 | AC-16 | `init::starter_names_precise` |
 | AC-17 | `pilot::precise_rust` |
 | AC-18 | `precise::unreadable_store` |
+| AC-19 | `pilot::target_is_the_program_proposal` |
 
 ## Plan
 
@@ -351,6 +388,9 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
     (section `scip-indexer` with the dimensions of the External states table), `.stapel/stapel.toml`
     (`[precise] rust`) and `crates/stapel-cli/assets/skill.md` (one line on `stapel index --precise`),
     then `stapel init` for the installed skill.
+12. The pyramid target test (AC-19; test `pilot::target_is_the_program_proposal`): one commit
+    `step 12 coverage:` changes the test in `crates/stapel-cli/tests/pilot.rs` to read the newest pyramid
+    decision of the ledger; it passes with no code change, since the data changed in main.
 
 After step 11 and before code review the orchestrator measures (promise item 6): the person installs
 `rust-analyzer` (`rustup component add rust-analyzer`); for STP-62, STP-65 and STP-66, a temporary
