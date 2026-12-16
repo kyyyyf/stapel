@@ -187,6 +187,8 @@ fn read_capability(
     };
     let mut fence: Option<char> = None;
     let mut in_removed = false;
+    let mut out_seen = false;
+    let mut removed_seen = false;
     for (i, line) in lines.iter().enumerate().skip(close + 1) {
         let number = i + 1;
         let marker = line
@@ -214,15 +216,45 @@ fn read_capability(
         } else if let Some(heading) = line.strip_prefix("## ") {
             seen_section = true;
             in_removed = heading == "Removed";
-            if let Some((id, title)) = heading.split_once(" — ") {
-                if is_id(id) {
-                    cap.requirements.push(Requirement {
-                        id: id.to_string(),
-                        title: title.to_string(),
-                        line: number,
-                        mark: Mark::Verified,
-                    });
+            if removed_seen {
+                if heading == "Removed" {
+                    findings.push(finding(path, number, "second Removed".to_string()));
+                } else {
+                    findings.push(finding(path, number, "section after Removed".to_string()));
                 }
+                if heading == "Out of scope" {
+                    out_seen = true;
+                }
+                continue;
+            }
+            if heading == "Out of scope" {
+                if out_seen {
+                    findings.push(finding(path, number, "second Out of scope".to_string()));
+                }
+                out_seen = true;
+            } else if heading == "Removed" {
+                removed_seen = true;
+            } else if let Some((id, title)) = heading
+                .split_once(" — ")
+                .filter(|(id, title)| is_id(id) && !title.is_empty())
+            {
+                cap.requirements.push(Requirement {
+                    id: id.to_string(),
+                    title: title.to_string(),
+                    line: number,
+                    mark: Mark::Verified,
+                });
+                if out_seen {
+                    findings.push(finding(
+                        path,
+                        number,
+                        "requirement after Out of scope".to_string(),
+                    ));
+                }
+            } else if looks_like_requirement(heading) {
+                findings.push(finding(path, number, "bad requirement heading".to_string()));
+            } else {
+                findings.push(finding(path, number, format!("unknown section {heading}")));
             }
         } else if in_removed {
             if let Some(item) = line.strip_prefix("- ") {
@@ -235,7 +267,16 @@ fn read_capability(
     if !seen_title {
         findings.push(finding(path, 1, "no title".to_string()));
     }
+    if !out_seen {
+        findings.push(finding(path, lines.len(), "no Out of scope".to_string()));
+    }
     Some(cap)
+}
+
+/// True when the first word of a level-2 heading looks like an id (`<ID>-<text>`).
+fn looks_like_requirement(heading: &str) -> bool {
+    let word = heading.split(' ').next().unwrap_or("");
+    word.split_once('-').is_some_and(|(prefix, _)| is_prefix(prefix))
 }
 
 fn removed_line(item: &str, line: usize) -> Option<Removed> {
