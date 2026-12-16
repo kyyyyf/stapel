@@ -466,7 +466,7 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | dd2d386 | 2026-12-16T09:24:48Z | pass 10 |
-| head | pass | f0742cf | 2026-12-16T15:50:26Z | cached 12, pass 2 |
+| head | pass | 0984473 | 2026-12-16T16:19:44Z | cached 14, pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
