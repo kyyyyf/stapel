@@ -81,7 +81,75 @@ pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
             tree.capabilities.push(cap);
         }
     }
+    duplicate_ids(&mut tree);
     tree
+}
+
+/// One finding for each id met a second time, headings and Removed lines together, in path and line
+/// order; it names the first place.
+fn duplicate_ids(tree: &mut Tree) {
+    let mut first: std::collections::HashMap<&str, (&str, usize)> = std::collections::HashMap::new();
+    let mut found = Vec::new();
+    for cap in &tree.capabilities {
+        let mut places: Vec<(usize, &str)> = cap
+            .requirements
+            .iter()
+            .map(|r| (r.line, r.id.as_str()))
+            .chain(cap.removed.iter().map(|r| (r.line, r.id.as_str())))
+            .collect();
+        places.sort();
+        for (line, id) in places {
+            match first.get(id) {
+                Some((path, at)) => found.push(finding(
+                    &cap.path,
+                    line,
+                    format!("id {id} also at {path}:{at}"),
+                )),
+                None => {
+                    first.insert(id, (cap.path.as_str(), line));
+                }
+            }
+        }
+    }
+    tree.findings.extend(found);
+}
+
+/// The findings of the ids of the `base` tree that are gone from `tree`, at the paths and lines of
+/// the base tree: a heading id must stay a heading or become a Removed line, a Removed id must stay a
+/// Removed line.
+pub fn disappeared(base: &Tree, tree: &Tree) -> Vec<Finding> {
+    let headings: std::collections::HashSet<&str> = tree
+        .capabilities
+        .iter()
+        .flat_map(|c| c.requirements.iter().map(|r| r.id.as_str()))
+        .collect();
+    let removed: std::collections::HashSet<&str> = tree
+        .capabilities
+        .iter()
+        .flat_map(|c| c.removed.iter().map(|r| r.id.as_str()))
+        .collect();
+    let mut out = Vec::new();
+    for cap in &base.capabilities {
+        for r in &cap.requirements {
+            if !headings.contains(r.id.as_str()) && !removed.contains(r.id.as_str()) {
+                out.push(finding(
+                    &cap.path,
+                    r.line,
+                    format!("id {} disappeared since the base", r.id),
+                ));
+            }
+        }
+        for r in &cap.removed {
+            if !removed.contains(r.id.as_str()) {
+                out.push(finding(
+                    &cap.path,
+                    r.line,
+                    format!("removed id {} left Removed since the base", r.id),
+                ));
+            }
+        }
+    }
+    out
 }
 
 fn is_capability_file(path: &str, dir: &str) -> bool {

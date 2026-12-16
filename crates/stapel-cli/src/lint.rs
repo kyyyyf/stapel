@@ -566,7 +566,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
     }
     let mut spec_faults = false;
     if let Some(dir) = config.spec_dir() {
-        match crate::spec_check::findings(&root, &dir) {
+        match crate::spec_check::findings(&root, &dir, base.as_deref()) {
             Ok((lines, clean)) => {
                 for line in &lines {
                     say!("{line}");

@@ -1,5 +1,6 @@
 //! The spec tree of a project (STP-69): the files of the tree and the lines of `stapel lint`.
 
+use stapel_core::config::Config;
 use stapel_core::spec_tree;
 use stapel_core::steps::git;
 use std::path::Path;
@@ -40,9 +41,46 @@ pub fn working_tree(root: &Path, dir: &str) -> Result<Vec<(String, Vec<u8>)>, St
     Ok(files)
 }
 
+/// The base tree: the tree at the commit `base` with the `dir` of the `stapel.toml` of that commit.
+/// No `[spec]` there, no readable `stapel.toml` or no files give no base tree. Links and submodules
+/// are skipped.
+fn base_tree(root: &Path, base: &str) -> Result<Option<spec_tree::Tree>, String> {
+    let Ok(toml) = git(root, &["show", &format!("{base}:.stapel/stapel.toml")]) else {
+        return Ok(None);
+    };
+    let Ok(config) = Config::parse(&String::from_utf8_lossy(&toml)) else {
+        return Ok(None);
+    };
+    let Some(dir) = config.spec_dir() else {
+        return Ok(None);
+    };
+    let listing = git(root, &["ls-tree", "-r", "-z", base, "--", &dir])?;
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        let entry = String::from_utf8_lossy(entry).into_owned();
+        let Some((meta, path)) = entry.split_once('\t') else {
+            continue;
+        };
+        let mut parts = meta.split(' ');
+        let (mode, kind, sha) = (parts.next(), parts.next(), parts.next());
+        if !matches!(mode, Some("100644" | "100755")) || kind != Some("blob") {
+            continue;
+        }
+        if let Some(sha) = sha {
+            entries.push((path.to_string(), sha.to_string()));
+        }
+    }
+    entries.sort();
+    let mut files = Vec::new();
+    for (path, sha) in entries {
+        files.push((path, git(root, &["cat-file", "blob", &sha])?));
+    }
+    Ok(Some(spec_tree::read(&files, &dir)))
+}
+
 /// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
-/// for the summary line of a clean tree.
-pub fn findings(root: &Path, dir: &str) -> Result<(Vec<String>, bool), String> {
+/// for the summary line of a clean tree. The ids of the tree at `base` must still be there.
+pub fn findings(root: &Path, dir: &str, base: Option<&str>) -> Result<(Vec<String>, bool), String> {
     if !root.join(dir).is_dir() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
@@ -55,7 +93,13 @@ pub fn findings(root: &Path, dir: &str) -> Result<(Vec<String>, bool), String> {
     if !has("glossary.md") {
         lines.push(format!("spec: {dir}/glossary.md: missing glossary"));
     }
-    let tree = spec_tree::read(&files, dir);
+    let mut tree = spec_tree::read(&files, dir);
+    if let Some(base) = base {
+        if let Some(base_tree) = base_tree(root, base)? {
+            let gone = spec_tree::disappeared(&base_tree, &tree);
+            tree.findings.extend(gone);
+        }
+    }
     lines.extend(spec_tree::lines(&tree.findings));
     if lines.is_empty() {
         return Ok((vec![spec_tree::summary(dir, &tree)], true));
