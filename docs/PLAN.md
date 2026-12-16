@@ -318,9 +318,9 @@ elaborated with `stapel-elaborate` before the first ticket.
 Today a ticket is both the record of a change and the only description of the behaviour it built; after the
 close the description is frozen in the ticket, so the current behaviour of the system is read from many
 closed tickets. Phase 6 gives the person one place that says what the system does now, and keeps it in step
-with the code through the tickets. The draft with the work of the person and of the agents is
-`.stapel/features/living-spec.md`; its requirements and tickets are elaborated with `stapel-elaborate`
-before the first ticket. Three living layers and one history:
+with the code through the tickets. The work of the person and of the agents is
+`docs/decisions/0005`; the requirements and tickets are `.stapel/features/living-spec.md`, elaborated with
+`stapel-elaborate` before the first ticket. Three living layers and one history:
 
 | Layer | Place | Reader |
 |---|---|---|

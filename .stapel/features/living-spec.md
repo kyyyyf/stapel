@@ -2,137 +2,94 @@
 
 ## Description
 
-Plan phase 6 (`docs/PLAN.md`, ledger 2026-12-16). When the work is done, a project that stapel runs in has
-one place that says what the system does now: a tree of capabilities and their requirements for the person
-under `docs/spec/`, with the non-functional requirements (NFR) under `docs/spec/nfr/`, and a living
-architecture document for the agents under `docs/architecture/`. Tickets stay the records of changes: a
-ticket carries a spec delta that the close merges into the tree, its criteria name the requirements they
-cover, and a direct edit of the tree becomes the intent of a new ticket. There is no living agent spec per
-capability; for the agents the current state is the architecture, the NFR and the tests.
+Plan phase 6 (`docs/PLAN.md`, ledger 2026-12-16); the work of the person and of the agents, with the
+scenarios, is `docs/decisions/0005`. When the work is done, a project that stapel runs in has one place
+that says what the system does now: a tree of capabilities and their requirements for the person under
+`docs/spec/`, the non-functional requirements (NFR) under `docs/spec/nfr/`, and a living architecture
+document for the agents under `docs/architecture/`. Tickets stay the records of changes: a ticket carries a
+spec delta that its close merges into the tree, its criteria name the requirements they cover, and a hand
+edit of the tree becomes the intent of a new ticket. It matters because today the current behaviour of a
+system built with stapel is readable only from closed tickets (60 in this repository, about 32 kB each),
+and the person wants to follow the system in one place and go into the agent specs only when needed.
 
-The sections Outcome to Breakdown are written by `stapel-elaborate` before the first ticket. The section
-below is the input to it: what the person reads and does, and what the agents and the program do.
+## Outcome
 
-## The work of the person and of the agents
+The person of a project reads what the system does now in one tree, and every change of it reaches the code
+and the tests through a ticket, and back.
 
-Three actors:
+## Done when
 
-- **the person**: works in the chat and in the editor; reads the tree and the human page; answers
-  questions and permission dialogs; may edit the tree by hand;
-- **the agents**: the orchestrator (the main agent with the stapel skill) and its subagents
-  (`stapel-spec-reviewer`, `stapel-builder`, `stapel-drift`, `stapel-reviewer`,
-  `stapel-external-reviewer`);
-- **the program**: `stapel`, its hooks and its LSP server; it checks, computes and merges, and makes no
-  judgment.
+- The ticket lint on this repository checks the tree under `docs/spec/`: the form of each capability, unique and stable ids, and links to known ids.
+- This repository has a tree confirmed by the person area by area, and each requirement in it is marked `verified`, `read` or `assumption`, where `verified` means a linked test exists.
+- A ticket whose page shows its spec delta first merges that delta into the tree at its close, and the close refuses when the tree changed after the confirmation.
+- A requirement edited by hand is shown as changed without a ticket, and a ticket made from it carries the edit as its delta.
+- Every NFR names its check, and a bug ticket offers the person one to three fixes in one question.
 
-The person never writes criteria, a Test plan, Design or a Plan, never edits `ticket.md`, and types no
-stapel command. The person may read every layer, but needs only the tree and the page to make every
-decision.
+## Boundaries
 
-### What the person reads, by depth
+- Out: a living agent spec per capability; the agents read the architecture, the NFR and the tests.
+- Out: a planned capability in the tree before it is built; unbuilt work lives in feature drafts and open tickets.
+- Out: an MCP server for the tree; the agents read files and `stapel trace` through Bash (ledger 2026-12-04, item 5.3).
+- Out: the kind `refactor`; it stays a candidate of phase 4.
+- Out: the feature kind of 4.2 to 4.4; phase 4 is re-read on the tree after this feature.
+- Must not change: a ticket whose project has no tree works as before, with no `Req:` demand and no delta section.
 
-| Depth | What | When |
-|---|---|---|
-| 1 | `docs/spec/README.md`: the areas and one line per capability | to find a place in the system |
-| 2 | a capability file: its requirements, their marks (`verified`, `read`, `assumption`) and Out of scope | to know what the system does |
-| 2 | `docs/spec/nfr/`: budgets and limits with their check | to know the limits the system keeps |
-| 3 | `page.md` of a ticket: the spec delta first, then the Frame, the criteria and the Decisions | at a confirmation |
-| 4 | hover over an id in the editor (`stapel trace`): the tickets, criteria and tests of a requirement | to see how a requirement is proved |
-| 5 | `ticket.md` (Design, Test plan, Review), `docs/architecture/`, `docs/decisions/` | only to learn why or how |
+## Requirements
 
-The lint shows in the editor, at depth 1 and 2: a requirement without a test, an NFR without a check, a
-requirement changed without a ticket, a link to an unknown id.
+R1: A project keeps its spec for the person as a tree of Markdown files: one file per capability, a folder per area, a map file and a glossary; a capability file has an id and a status, requirements as headings with an id and one to three sentences, and a section Out of scope; shown by the ticket lint passing on a valid fixture tree and failing, each with its own line, on a missing section, a requirement heading without an id, and a capability without an id.
+R2: A requirement id carries the prefix of its capability and never changes or is reused; a moved requirement keeps its id, and a removed one keeps a line that names the ticket that removed it; shown by the ticket lint failing on a duplicate id, on the reuse of a removed id, and on a merged requirement whose id changed.
+R3: The place and the format of the tree are project settings, and `stapel init` writes a starter tree; shown by a fixture with the tree in another folder that the lint reads, and by the golden files of an init on a fixture.
+R4: Each requirement is marked `verified`, `read` or `assumption`; `verified` holds only when a linked test exists; shown by the ticket lint failing on a `verified` requirement with no linked test and on an unknown mark.
+R5: The orchestrator proposes the first tree of an existing repository from its code, tests and closed tickets, one area at a time, and the person confirms each area in one dialog; shown by this repository having a tree whose every area has a confirmation record, and by the measure of the person's minutes per area and the share of requirements with a test.
+R6: A criterion of a new ticket names the requirement it covers, or a dated Decision says why it covers none; shown by the ticket lint failing on a fixture ticket with a criterion that names neither, and on a criterion that names an unknown id.
+R7: A test that no criterion names links to a requirement by a mark in its code; shown by the ticket lint counting a marked test as the link of its requirement and failing on a mark with an unknown id.
+R8: The tickets, criteria and tests of a requirement are computed, never kept by hand; shown by `stapel trace` on a fixture printing them for a requirement linked through a criterion and through a test mark.
+R9: The person sees the trace of a requirement in the editor; shown by the LSP server answering a hover over an id in a tree file and in `ticket.md` with the trace of R8.
+R10: A ticket carries a spec delta with added, modified and removed requirements, and the page shows it first, as the tree will read after the close, with the changed lines marked; shown by `stapel page` on a fixture ticket with each kind of change.
+R11: The close merges the delta into the tree in the close commit, and refuses when the tree changed after the delta was confirmed; shown by a fixture close that writes the merged tree, and by a fixture where a requirement changed after the ok, whose close exits with an error that names it.
+R12: The spec review checks that the delta fits the tree: no contradiction with a requirement, no duplicate, the right capability, every added or modified requirement covered by a criterion; shown by the spec review pack carrying the parts of the tree the delta touches, by the spec reviewer's instructions naming the four checks, and by the ticket lint failing on a delta requirement that no criterion names.
+R13: A requirement edited outside a ticket is shown as changed without a ticket; shown by the ticket lint and the SessionStart hook naming a fixture requirement whose text differs from its last merged delta.
+R14: A ticket can start from hand edits of the tree, which become its intent and its delta; shown by `stapel new --from-spec` on a fixture with an edited requirement making a ticket whose delta holds that edit.
+R15: An edit that changes only wording goes through a ticket with no build and one dialog; shown by a fixture `spec-edit` ticket that closes with no RED or GREEN commit, and by the ticket lint refusing that kind when an id, a `Req:` link or a test name changed.
+R16: A project keeps its NFR with ids, each naming its check (a guard, a test, or a review), and a requirement may name an NFR; shown by the ticket lint warning on an NFR with no check and failing on a link to an unknown NFR.
+R17: A ticket names the NFR it touches, and the spec review compares its Test plan with them; shown by the ticket lint failing on a fixture ticket that names an NFR whose check is a test and plans no test for it, and by the spec review pack carrying the named NFR.
+R18: The architecture document changes with each ticket that changes the architecture: the close page shows the change proposed from Design "as built", and the close merges it; shown by a fixture close that writes the change into `docs/architecture/` and a page that shows it.
+R19: The brief of a step carries the parts of the architecture document for the places of the step; shown by `stapel brief` on a fixture step whose places fall under a part of the document.
+R20: A bug ticket has a short form: the reproduction, the cause, the requirement it breaks or a note that none exists, and one to three fixes with their cost, risk, tree change and a recommendation, of which the person chooses one in one question; shown by the ticket lint failing on a bug ticket that lacks a part of the form, and by `stapel next` naming the choice before the Frame is confirmed.
 
-### Scenario A — the first tree of an existing repository (item 6.2)
+## Constraints
 
-1. The person asks for the tree in the chat.
-2. The orchestrator reads the code, the tests, the closed tickets and the existing guards, and proposes a
-   map: the areas and their capabilities.
-3. The person answers one question: the map as proposed, or with named changes.
-4. For each area, the orchestrator writes the capability files and marks every requirement: `verified`
-   (a test names it), `read` (read from the code), `assumption`.
-5. The orchestrator proposes the NFR from what the project already checks (a coverage floor, a bundle
-   ceiling, the pyramid target) and lists the budgets it could not find.
-6. The person reads one area at a time, the `assumption` lines first, and confirms the area in one
-   dialog; a wrong line is a short answer in the chat, and the orchestrator corrects it before the dialog.
-7. The program records the hash of each confirmed requirement.
+- Every rule of the tree is data and serves any project stapel runs in, not only this repository; the person said so when 5.2d was added (ledger 2026-11-26) and again for phase 6 (ledger 2026-12-16). This bends R1 and R3: the tree format and folders are settings.
+- The person types no stapel command, and confirms only in permission dialogs (`docs/decisions/0004` §3). This bends R5 (one dialog per area), R11 and R14 (the orchestrator runs the commands).
+- Every artifact of this repository is in English (`CLAUDE.md`); the person confirmed it for the tree on 2026-12-16. This bends R1: the lint reads ids and headings, not words.
+- No MCP server: the agents get the radius and the trace through files and Bash (ledger 2026-12-04). This bends R8 and R9.
 
-The person's work: one question for the map, one read and one dialog per area, the NFR budgets.
+## Decisions
 
-### Scenario B — a new feature or a change of behaviour
+- 2026-12-16: Decision: the person added phase 6 to `docs/PLAN.md` with items 6.1 to 6.8 and the order: 6.1 to 6.4 now beside 5.5 and before 5.4, 6.5 to 6.8 after 5.4 and before phase 4 (ledger).
+- 2026-12-16: Decision: the person chose no living agent spec per capability; the architecture, the NFR and the tests are the current state for the agents.
+- 2026-12-16: Decision: the person chose ids with the prefix of the capability, kept when the requirement moves (R2).
+- 2026-12-16: Decision: the person chose links from criteria for new tests and marks in the test code for tests no criterion names (R6, R7).
+- 2026-12-16: Decision: the person chose this repository for the first tree, then the pilot repository (R5).
+- 2026-12-16: Decision: the person chose English for the tree of this repository (Constraints).
+- 2026-12-16: Decision: ticket 1 is not a thin end-to-end path: it is plan item 6.1, which the person placed first, and every later ticket reads the tree format it fixes.
+- 2026-12-16: Assumption: the tree holds only built behaviour; a requirement enters it at the close of the ticket that built it.
+- 2026-12-16: Assumption: in a feature of several tickets, each ticket merges its own delta at its own close.
+- 2026-12-16: Assumption: a test with a mark that names a removed requirement fails the lint, so the removing ticket also changes or removes that test.
+- 2026-12-16: Assumption: the hash of R13 is taken per requirement, over its heading and text, at each merge of a delta and each area confirmation.
+- 2026-12-16: Assumption: R6 applies to tickets created after ticket 2 closes; closed tickets stay as they are.
+- 2026-12-16: Open question: where the hashes of R11 and R13 and the records of an area confirmation of R5 are kept (a file in git or under `.stapel/`); ticket 4 decides with the person.
 
-1. The person writes in the chat what they want: "I want a CSV export".
-2. The orchestrator creates the ticket and reads the tree: the map, the capabilities near the request, the
-   NFR, the architecture. It runs `stapel q impact` and `stapel places` on the code.
-3. The orchestrator writes the Frame and a draft spec delta: which capability, which requirements are
-   ADDED, MODIFIED or REMOVED, which NFR the ticket touches.
-4. The orchestrator asks the person at most four questions in one dialog, each with options and a
-   recommendation. The questions of phase 6: where the new capability goes in the tree, a conflict with an
-   existing requirement, a budget of a touched NFR, a case the request left out.
-5. The orchestrator writes the criteria (each with `Req: <ID>`), the Test plan, Design and the Plan.
-6. `stapel-spec-reviewer` checks the ticket and also that the delta fits the tree: no contradiction, no
-   duplicate, the right capability, every delta requirement covered by a criterion, every touched NFR
-   covered by a test or a review.
-7. The orchestrator runs `stapel page`. The page shows:
-   1. the spec delta, as the tree will read after the close, with the changed lines marked;
-   2. the Frame: the problem, the promise, the non-goals;
-   3. the criteria, each with its requirement id;
-   4. the Decisions;
-   5. one line for each other section.
-8. The person reads part 1, and parts 2 to 4 when part 1 is not enough, and answers the `stapel ok`
-   dialog. This is the main decision of the ticket.
-9. The agents build without the person: builders per step, `stapel check`, the drift review, the code
-   review rounds. The person is asked only for an `intent_gap` or a HIGH finding after round 2.
-10. Before code review, the person answers one more `stapel ok` dialog when the spec changed during the
-    build; the orchestrator lists each change in one sentence before it.
-11. At the close the page also shows the change of `docs/architecture/` from Design "as built" and the
-    agent decisions the person may overrule. The person answers the `stapel close` dialog.
-12. The program merges the delta into the tree and the architecture change in the close commit, and
-    records the new hashes. The orchestrator merges the branch into main.
+## Breakdown
 
-The person's work: up to four answers, two or three dialogs; the reading is the delta first.
-
-### Scenario C — a bug (item 6.8)
-
-1. The person writes what is wrong, with a reproduction when they have one.
-2. The orchestrator reproduces the bug as a failing test, finds the cause with the index, and finds the
-   requirement the bug breaks in the tree.
-3. The orchestrator classifies the bug:
-   - the code breaks an existing requirement: no spec delta, the criteria name that requirement;
-   - the tree has no requirement for the case: a spec gap, the fix adds one (ADDED);
-   - the requirement itself is wrong: the fix changes it (MODIFIED).
-4. The orchestrator proposes one to three fixes in one question. Each fix has its change in one sentence,
-   its cost, its risk, whether it changes the tree, and the recommendation.
-5. The person chooses a fix.
-6. The page shows the short form: the reproduction, the cause, the chosen fix, the delta when there is one.
-   The person answers one `stapel ok` dialog.
-7. The agents build one RED (the reproduction) and one GREEN, run the check and the review by risk.
-8. The person answers the `stapel close` dialog; the program merges the delta when there is one.
-
-The person's work: one choice and two dialogs.
-
-### Scenario D — the person edits the tree by hand (item 6.5)
-
-1. The person edits a capability file in the editor: a requirement or an NFR budget.
-2. The program sees the requirement's hash differ from its last merged delta; the lint in the editor and
-   the SessionStart hook show "changed without a ticket".
-3. The person says in the chat: "build it", or the orchestrator names the change at the session start.
-4. The orchestrator runs `stapel new --from-spec <ID>...`; the edit is the ticket's intent and its spec
-   delta. Questions only where the edit is ambiguous.
-5. Then as scenario B from step 5. At the close the program records the new hashes.
-
-When the edit changes only the wording, the lint shows that no id, no `Req:` link and no test name
-changed, and the orchestrator offers the kind `spec-edit`: no build, one dialog.
-
-The person's work: the edit, then as scenario B with fewer questions.
-
-### What the agents keep in step, and the program checks
-
-| Link | Kept by | Checked by |
-|---|---|---|
-| requirement → criterion | the orchestrator writes `Req: <ID>` | the lint, both ways |
-| criterion → test | the orchestrator names the test | the lint and `stapel check` (RED, GREEN) |
-| delta → tree | the program merges at the close | the close refuses a tree changed since the confirmation |
-| tree → ticket | the person's edit becomes a ticket | the hash per requirement, the lint, SessionStart |
-| NFR → check | the orchestrator names the check | the lint warns on an NFR without one |
-| Design "as built" → architecture | the orchestrator proposes, the close merges | the close page shows it to the person |
+- 1. The tree and its lint: covers R1, R2, R3, R4 (the marks and their form; the `verified` rule waits for the links of ticket 2); after none; its parser of the tree is used by every later ticket; done when the ticket lint fails on a fixture tree with a duplicate id.
+- 2. Links from criteria and tests: covers R4 (the `verified` rule), R6, R7; after 1 (it reads the ids of the parser of ticket 1); its links are used by tickets 3, 5 and 10; done when the ticket lint fails on a fixture ticket whose criterion names no requirement.
+- 3. The trace and the hover: covers R8, R9; after 2 (it computes the links of ticket 2); done when `stapel trace` on a fixture prints the ticket, the criterion and the marked test of a requirement.
+- 4. The spec delta on the page and at the close: covers R10, R11; after 1 (it merges into the tree of ticket 1); it stores the hashes of the merged requirements, used by tickets 6 and 7, and its close page is used by tickets 8 and 9; done when a fixture close refuses a delta whose requirement changed after the ok.
+- 5. The delta against the tree in the spec review: covers R12; after 2 (delta requirements are named by the links of ticket 2) and 4 (it reads the delta of ticket 4); done when the ticket lint fails on a delta requirement that no criterion names.
+- 6. The first tree of this repository: covers R5 (this repository; the pilot repository is ticket 11); after 2 (the test marks of ticket 2) and 4 (an area confirmation stores the hashes of ticket 4); its tree is used by ticket 11 as the example; done when the lint passes on `docs/spec/` of this repository and every area has a confirmation record.
+- 7. Hand edits of the tree: covers R13, R14, R15; after 6 (it compares with the hashes stored by tickets 4 and 6); done when the SessionStart hook names a fixture requirement edited by hand.
+- 8. The NFR: covers R16, R17; after 5 (the NFR checks extend the lint and the spec review pack of ticket 5) and 4 (the Frame and the page carry the named NFR); done when the ticket lint warns on a fixture NFR with no check.
+- 9. The architecture document: covers R18, R19; after 8 (both change the close page of ticket 4); done when a fixture close writes the proposed change into `docs/architecture/`.
+- 10. The kind bug: covers R20; after 2 (its criteria name the broken requirement), 4 (a fix that changes behaviour carries a delta) and 8 (both add forms to the ticket lint); done when the ticket lint fails on a fixture bug ticket with no fixes to choose from.
+- 11. The first tree of the pilot repository: covers R5 (the pilot repository); after 6 (the same process, first run here); done when the lint passes on `docs/spec/` of the pilot repository and every area has a confirmation record.
