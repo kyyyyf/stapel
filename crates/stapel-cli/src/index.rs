@@ -1048,11 +1048,15 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
     }
     let mut found = 0usize;
     let mut objects: Vec<serde_json::Value> = Vec::new();
-    let precise = if json { None } else { crate::precise::refs(&top, name) };
+    let precise = crate::precise::refs(&top, name);
     let mut paths: std::collections::BTreeSet<&String> = built.stored.keys().collect();
     if let Some(p) = &precise {
         for header in &p.headers {
-            say!("{header}");
+            if json {
+                warn!("{header}");
+            } else {
+                say!("{header}");
+            }
         }
         paths.extend(p.files.keys());
     }
@@ -1084,7 +1088,11 @@ pub fn refs(name: &str, json: bool) -> Result<(), Fail> {
             };
             let text = shown(row);
             if json {
-                objects.push(serde_json::json!({"path": path, "line": line, "text": text}));
+                let mut object = serde_json::json!({"path": path, "line": line, "text": text});
+                if precise.is_some() {
+                    object["precise"] = serde_json::json!(prefix.is_empty());
+                }
+                objects.push(object);
             } else {
                 say!("{prefix}{path}:{line} {text}");
             }
@@ -1461,7 +1469,11 @@ fn impact_answer(
     let mut objects: Vec<serde_json::Value> = Vec::new();
     for (file, imprecise) in dependents {
         if json {
-            objects.push(serde_json::json!({"kind": "dependent", "path": file, "line": null}));
+            let mut object = serde_json::json!({"kind": "dependent", "path": file, "line": null});
+            if precise.is_some() {
+                object["precise"] = serde_json::json!(!imprecise);
+            }
+            objects.push(object);
         } else if imprecise {
             say!("imprecise dependent {file}");
         } else {
@@ -1471,7 +1483,11 @@ fn impact_answer(
     for (path, line, rank) in tests {
         let kind = ["unit", "test", "system"][rank as usize];
         if json {
-            objects.push(serde_json::json!({"kind": kind, "path": path, "line": line}));
+            let mut object = serde_json::json!({"kind": kind, "path": path, "line": line});
+            if precise.is_some() {
+                object["precise"] = serde_json::json!(true);
+            }
+            objects.push(object);
             continue;
         }
         match line {
