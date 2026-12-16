@@ -396,6 +396,41 @@ fn sentence_faults() {
     assert_eq!(lines, want, "{lines:?}");
 }
 
+// AC-14: a file that is not UTF-8, has a byte order mark or holds a carriage return is one finding;
+// the other files are still checked.
+#[test]
+fn bytes_faults() {
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    let good = "---\nid: GOOD\n---\n\n# Good\n";
+    let valid = capability("OK");
+    let bytes = [
+        ("bom.md", format!("\u{feff}{valid}")),
+        ("crlf.md", valid.replace('\n', "\r\n")),
+        ("good.md", good.to_string()),
+    ];
+    for (name, text) in &bytes {
+        put(d, &format!("docs/spec/{name}"), text);
+    }
+    let mut invalid = b"---\nid: INV\n---\n\n# ".to_vec();
+    invalid.extend_from_slice(&[0xff, 0xfe]);
+    invalid.extend_from_slice(b"\n\n## INV-1 \xe2\x80\x94 A\n");
+    std::fs::write(d.join("docs/spec/invalid.md"), invalid).unwrap();
+    let (_, lines) = lint_lines(d);
+    let lines: Vec<String> = lines.into_iter().filter(|l| l.starts_with("spec:")).collect();
+    let want = [
+        "spec: docs/spec/bom.md:1: byte order mark",
+        "spec: docs/spec/crlf.md:1: carriage return",
+        "spec: docs/spec/good.md:5: no Out of scope",
+        "spec: docs/spec/invalid.md:5: not UTF-8",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+    let (code, _) = lint_lines(d);
+    assert_eq!(code, 1);
+}
+
 // AC-13: a `Mark:` line is `Mark: read` or `Mark: assumption`, once, and the last line of the text.
 #[test]
 fn mark_faults() {
