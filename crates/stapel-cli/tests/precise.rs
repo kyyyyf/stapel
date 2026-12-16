@@ -927,6 +927,42 @@ fn impact_changed_files() {
     assert_eq!(plain(&r), with_store);
 }
 
+// STP-68 AC-12 (XR2-1): a changed file that only the structural answer finds goes into the walk, so the
+// files behind it are imprecise dependents too.
+#[test]
+fn walk_through_structural_changes() {
+    let r = refs_repo(&[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", "mod a;\nmod c;\nmod d;\n"),
+        ("src/a.rs", "pub fn fa() {}\n"),
+        ("src/c.rs", "pub fn fc() {}\n"),
+        ("src/d.rs", "use crate::c;\npub fn fd() { c::fc(); }\n"),
+    ]);
+    let dir = r.dir();
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    let fc = "rust-analyzer cargo demo 0.1.0 c/fc().";
+    write_index(
+        &r.store().join("rust.scip"),
+        vec![
+            doc("src/lib.rs", vec![]),
+            doc("src/a.rs", vec![occ(0, "rust-analyzer cargo demo 0.1.0 a/fa().", 1)]),
+            doc("src/c.rs", vec![occ(0, fc, 1)]),
+            doc("src/d.rs", vec![occ(1, fc, 0)]),
+        ],
+    );
+    std::fs::write(r.store().join("rust.commit"), format!("{head}\n")).unwrap();
+    std::fs::write(dir.join("src/c.rs"), "use crate::a;\npub fn fc() { a::fa(); }\n").unwrap();
+
+    let plain = stapel(dir).args(["q", "impact", "src/a.rs"]).env("HOME", &r.home).output().unwrap();
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("dependent src/c.rs") && plain.contains("dependent src/d.rs"), "{plain}");
+
+    let (code, out, err) = impact_precise(&r, &["src/a.rs"]);
+    assert_eq!(code, Some(0), "{err}");
+    let lines: Vec<&str> = out.lines().filter(|l| l.contains("dependent ")).collect();
+    assert_eq!(lines, ["imprecise dependent src/c.rs", "imprecise dependent src/d.rs"], "{out}");
+}
+
 // STP-68 AC-14: with a stored index `refs --json` and `impact --precise --json` give one object per line of
 // the text answer with the field `precise` (false for an `imprecise ` line); the `precise:` line goes to
 // stderr; with no stored index the objects have no such field.
