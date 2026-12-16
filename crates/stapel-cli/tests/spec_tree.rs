@@ -219,3 +219,72 @@ fn valid_tree_passes() {
         without.1
     );
 }
+
+/// The `spec:` lines of `stapel lint` for a tree of the given files (path under `docs/spec`, text).
+fn spec_lines_of(files: &[(&str, &str)]) -> (i32, Vec<String>) {
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    for (rel, text) in files {
+        put(d, &format!("docs/spec/{rel}"), text);
+    }
+    let (code, lines) = lint_lines(d);
+    (
+        code,
+        lines.into_iter().filter(|l| l.starts_with("spec:")).collect(),
+    )
+}
+
+// AC-6: each fault of the front matter is one finding at its line.
+#[test]
+fn front_matter_faults() {
+    let (code, lines) = spec_lines_of(&[
+        ("empty.md", ""),
+        ("open.md", "---\nid: OPEN\n\n# Open\n"),
+        ("status.md", "---\nid: STATUS\nstatus: x\n---\n\n# Status\n"),
+        ("lower.md", "---\nid: export\n---\n\n# Lower\n"),
+        ("digit.md", "---\nid: 1A\n---\n\n# Digit\n"),
+        ("blank.md", "---\nid:\n---\n\n# Blank\n"),
+        ("a.md", "---\nid: EXPORT\n---\n\n# A\n"),
+        ("b.md", "---\nid: EXPORT\n---\n\n# B\n"),
+    ]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/b.md:2: capability id EXPORT also in docs/spec/a.md",
+        "spec: docs/spec/blank.md:2: bad capability id ",
+        "spec: docs/spec/digit.md:2: bad capability id 1A",
+        "spec: docs/spec/empty.md:1: no front matter",
+        "spec: docs/spec/lower.md:2: bad capability id export",
+        "spec: docs/spec/open.md:1: front matter not closed",
+        "spec: docs/spec/status.md:3: unknown front matter key status",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}
+
+// AC-7: a file needs one title, before every level-2 heading.
+#[test]
+fn title_faults() {
+    let (code, lines) = spec_lines_of(&[
+        (
+            "none.md",
+            "---\nid: NONE\n---\n\n## NONE-1 — A\n\nWhen asked, it works.\n",
+        ),
+        ("two.md", "---\nid: TWO\n---\n\n# One\n\n# Two\n"),
+        (
+            "late.md",
+            "---\nid: LATE\n---\n\n## LATE-1 — A\n\nWhen asked, it works.\n\n# Late\n",
+        ),
+        (
+            "fenced.md",
+            "---\nid: FENCED\n---\n\n# Fenced\n\n```\n# not a title\n```\n",
+        ),
+    ]);
+    assert_eq!(code, 1, "{lines:?}");
+    let want = [
+        "spec: docs/spec/late.md:9: title after a section",
+        "spec: docs/spec/none.md:1: no title",
+        "spec: docs/spec/two.md:7: second title",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+}

@@ -33,3 +33,32 @@ fn reads_a_capability() {
         ]
     );
 }
+
+// AC-22: a tree with faults gives findings with path, line and message, and the readable files.
+#[test]
+fn findings_carry_lines() {
+    let good = "---\nid: GOOD\n---\n\n# Good\n\n## GOOD-1 — Works\n\nWhen asked, it works.\n";
+    let files = vec![
+        file("docs/spec/bad.md", "---\nid: bad\n---\n\n# Bad\n"),
+        file("docs/spec/empty.md", ""),
+        file("docs/spec/good.md", good),
+        file("docs/spec/status.md", "---\nid: S\nstatus: x\n---\n\n# S\n"),
+    ];
+    let tree = read(&files, "docs/spec");
+    let got: Vec<(&str, Option<usize>, &str)> = tree
+        .findings
+        .iter()
+        .map(|f| (f.path.as_str(), f.line, f.message.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("docs/spec/bad.md", Some(2), "bad capability id bad"),
+            ("docs/spec/empty.md", Some(1), "no front matter"),
+            ("docs/spec/status.md", Some(3), "unknown front matter key status"),
+        ]
+    );
+    assert_eq!(tree.capabilities.len(), 1, "{:?}", tree.capabilities);
+    assert_eq!(tree.capabilities[0].id, "GOOD");
+    assert_eq!(tree.capabilities[0].requirements.len(), 1);
+}
