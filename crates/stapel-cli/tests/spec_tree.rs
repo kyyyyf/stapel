@@ -17,6 +17,11 @@ fn no_table_no_check() {
     }
     let plain = stapel_repo();
     let broken = stapel_repo();
+    for repo in [&plain, &broken] {
+        let toml = repo.path().join(".stapel/stapel.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        std::fs::write(&toml, common::replace_spec_table(&text, None)).unwrap();
+    }
     let path = broken.path().join("docs/spec/x.md");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "no front matter\n## nonsense\n").unwrap();
@@ -630,9 +635,8 @@ fn disappeared_ids() {
     // no `[spec]` at the base
     let repo = based_repo(None, &base_files());
     let toml = repo.path().join(".stapel/stapel.toml");
-    let mut text = std::fs::read_to_string(&toml).unwrap();
-    text.push_str("\n[spec]\n\n");
-    std::fs::write(&toml, text).unwrap();
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, common::replace_spec_table(&text, Some(""))).unwrap();
     rewrite(&repo, "a.md", cap_file("A", &["A-1"], &[]));
     no_finding(&repo, "no table at the base");
 

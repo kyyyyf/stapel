@@ -32,8 +32,11 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     text.push_str(GUARDS_COMMENT);
     text.push_str(EDITOR_COMMENT);
     text.push_str(PRECISE_COMMENT);
+    text.push_str(SPEC_TABLE);
     text
 }
+
+const SPEC_TABLE: &str = "\n[spec]\ndir = \"docs/spec\"\n";
 
 const PRECISE_COMMENT: &str = "\n# [precise]\n# rust = \"rust-analyzer scip . --output {output}\"   # `stapel index --precise` runs each indexer in the top folder, with no shell; {output} is the SCIP file\n# typescript = \"scip-typescript index --output {output}\"\n";
 

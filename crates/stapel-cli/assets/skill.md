@@ -62,6 +62,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
   after review, pushes. Agents do not write files the guard denies by other means (a script, Bash); they
   hand such changes to the person as a short command.
 - stapel ok and stapel close run only as one plain command whose permission dialog the person answers.
+- When `.stapel/stapel.toml` has `[spec]`, the tree of capabilities and requirements is in its `dir` (default `docs/spec`): the map `README.md`, the glossary `glossary.md` and one file for each capability; `stapel lint` checks its format.
 
 ## The spec process
 

@@ -185,6 +185,22 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         include_str!("../assets/config/test-kinds/targets.toml").into(),
         &mut plan,
     );
+    if let Some(dir) = config.spec_dir() {
+        for (name, text) in [
+            ("README.md", include_str!("../assets/spec/README.md")),
+            ("glossary.md", include_str!("../assets/spec/glossary.md")),
+        ] {
+            let rel = format!("{dir}/{name}");
+            if !root.join(&rel).exists() {
+                plan.push(Step {
+                    label: format!("created: {rel}"),
+                    rel,
+                    content: text.into(),
+                    executable: false,
+                });
+            }
+        }
+    }
     let is_local = config
         .repository
         .as_ref()
