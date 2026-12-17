@@ -57,6 +57,30 @@ pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
     let mut tree = Tree::default();
     let mut ids: Vec<(String, String)> = Vec::new();
     for (path, bytes) in files {
+        let is_map = path
+            .strip_prefix(dir)
+            .and_then(|r| r.strip_prefix('/'))
+            .is_some_and(|r| r == "README.md" || r == "glossary.md");
+        if is_map {
+            // The map and the glossary get only the byte check (STP-69 step 17).
+            match std::str::from_utf8(bytes) {
+                Err(e) => {
+                    let line = 1 + bytes[..e.valid_up_to()].iter().filter(|b| **b == b'\n').count();
+                    tree.findings.push(finding(path, line, "not UTF-8".to_string()));
+                }
+                Ok(text) if text.starts_with('\u{feff}') => {
+                    tree.findings.push(finding(path, 1, "byte order mark".to_string()));
+                }
+                Ok(text) => {
+                    if let Some(at) = text.find('\r') {
+                        let line = 1 + text[..at].matches('\n').count();
+                        tree.findings
+                            .push(finding(path, line, "carriage return".to_string()));
+                    }
+                }
+            }
+            continue;
+        }
         if !is_capability_file(path, dir) {
             continue;
         }
