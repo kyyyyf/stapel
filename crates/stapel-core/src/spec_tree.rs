@@ -48,6 +48,8 @@ pub struct Finding {
 pub struct Tree {
     pub capabilities: Vec<Capability>,
     pub findings: Vec<Finding>,
+    /// Paths of capability files not read for a fault of their own (bytes, front matter).
+    pub unread: Vec<String>,
 }
 
 /// Reads the listed files (path and bytes, in path order) of the tree `dir`.
@@ -63,22 +65,26 @@ pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
             Err(e) => {
                 let line = 1 + bytes[..e.valid_up_to()].iter().filter(|b| **b == b'\n').count();
                 tree.findings.push(finding(path, line, "not UTF-8".to_string()));
+                tree.unread.push(path.clone());
                 continue;
             }
         };
         if text.starts_with('\u{feff}') {
             tree.findings
                 .push(finding(path, 1, "byte order mark".to_string()));
+            tree.unread.push(path.clone());
             continue;
         }
         if let Some(at) = text.find('\r') {
             let line = 1 + text[..at].matches('\n').count();
             tree.findings
                 .push(finding(path, line, "carriage return".to_string()));
+            tree.unread.push(path.clone());
             continue;
         }
-        if let Some(cap) = read_capability(path, text, &mut ids, &mut tree.findings) {
-            tree.capabilities.push(cap);
+        match read_capability(path, text, &mut ids, &mut tree.findings) {
+            Some(cap) => tree.capabilities.push(cap),
+            None => tree.unread.push(path.clone()),
         }
     }
     duplicate_ids(&mut tree);
@@ -130,6 +136,9 @@ pub fn disappeared(base: &Tree, tree: &Tree) -> Vec<Finding> {
         .collect();
     let mut out = Vec::new();
     for cap in &base.capabilities {
+        if tree.unread.contains(&cap.path) {
+            continue;
+        }
         for r in &cap.requirements {
             if !headings.contains(r.id.as_str()) && !removed.contains(r.id.as_str()) {
                 out.push(finding(
