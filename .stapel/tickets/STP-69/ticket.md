@@ -181,22 +181,22 @@ Terms:
 | AC-1 | WHEN `.stapel/stapel.toml` has no `[spec]` THE `stapel lint` stdout, stderr and exit code are the same as before, also when the folder docs/spec holds a broken file. | `spec_tree::no_table_no_check` |
 | AC-2 | IF `[spec]` holds an unknown key, or `dir` is not a string or is not one or more names joined by `/` (empty, absolute, a trailing `/`, `//`, a `.` or `..` name, a backslash, a first name `.git` or `.stapel`) THEN `stapel lint` exits 2, writes no `spec:` line, and for each `dir` case stderr holds `spec.dir must be a relative folder inside the repository`. | `spec_tree::bad_table_is_refused` |
 | AC-3 | WHEN `[spec]` has no `dir` THE tree is the folder docs/spec, and WHEN `dir = "specs/product"` THE tree is that folder and a broken file under the folder docs/spec gives no finding. | `spec_tree::reads_the_folder_of_dir` |
-| AC-4 | IF the tree folder is missing or is not a folder THEN `stapel lint` writes `spec: <dir>: no such folder`; IF the map or the glossary is missing THEN it writes `spec: <dir>/README.md: missing map` or `spec: <dir>/glossary.md: missing glossary`; it exits 1. | `spec_tree::missing_map_and_glossary` |
+| AC-4 | IF the tree folder is missing or is not a folder THEN `stapel lint` writes `spec: <dir>: no such folder`; IF the map or the glossary is missing THEN it writes `spec: <dir>/README.md: missing map` or `spec: <dir>/glossary.md: missing glossary`, in path order with the other finding lines; it exits 1. | `spec_tree::missing_map_and_glossary`, `spec_tree::missing_map_in_path_order` |
 | AC-5 | WHEN the tree is valid THE `stapel lint` writes `spec: <dir>: clean, <c> capabilities, <r> requirements` and its exit code is that of the ticket checks alone; an ignored file and a file under `nfr/` are not read. | `spec_tree::valid_tree_passes` |
 | AC-6 | IF the front matter is missing, not closed, has a key other than `id`, has a bad `<ID>`, or repeats the `id` of an earlier file THEN `stapel lint` writes `no front matter`, `front matter not closed`, `unknown front matter key <key>`, `bad capability id <value>` or `capability id <ID> also in <path>` at its line, and exits 1. | `spec_tree::front_matter_faults` |
 | AC-7 | IF a capability file has no `# ` title, a second title, or a title after a level-2 heading THEN `stapel lint` writes `no title`, `second title` or `title after a section` at its line and exits 1. | `spec_tree::title_faults` |
 | AC-8 | IF a level-2 heading is not a requirement, `## Out of scope` or `## Removed`, a requirement heading has a bad id or no ` — <title>`, or a requirement comes after `## Out of scope` THEN `stapel lint` writes `unknown section <heading text>`, `bad requirement heading` or `requirement after Out of scope` at the heading, and exits 1. | `spec_tree::section_faults` |
 | AC-9 | IF `## Out of scope` is missing or twice, `## Removed` is twice, or a section follows `## Removed` THEN `stapel lint` writes `no Out of scope`, `second Out of scope`, `second Removed` or `section after Removed` and exits 1. | `spec_tree::order_faults` |
 | AC-10 | IF a non-blank line of `## Removed` is not a Removed line THEN `stapel lint` writes `bad removed line` at it and exits 1. | `spec_tree::removed_line_faults` |
-| AC-11 | WHEN a requirement holds fenced code (three backticks or tildes) THE lines inside it give no finding; IF a fence is not closed THEN `stapel lint` writes `fence not closed` at its first line and exits 1. | `spec_tree::fenced_code` |
+| AC-11 | WHEN a requirement holds fenced code (three or more backticks or tildes) THE lines inside it give no finding, and only a line of the same character, at least as long as the opening marker and with nothing after it, closes the fence; IF a fence is not closed THEN `stapel lint` writes `fence not closed` at its first line and exits 1. | `spec_tree::fenced_code`, `spec_tree::longer_fence` |
 | AC-12 | IF a requirement has no text besides a `Mark:` line, or its first word is not exactly `When`, `If`, `While` or `The` THEN `stapel lint` writes `requirement has no text` or `first sentence must start with When, If, While or The` at the heading and exits 1. | `spec_tree::sentence_faults` |
 | AC-13 | IF a line starts with `Mark:` or `mark:` and is not `Mark: read` or `Mark: assumption`, or is a second mark, or is not the last line of the requirement text THEN `stapel lint` writes `bad mark`, `second mark` or `mark not on the last line` at it and exits 1. | `spec_tree::mark_faults` |
-| AC-14 | IF a tree file is not UTF-8, starts with a byte order mark, or holds a carriage return THEN `stapel lint` writes `not UTF-8`, `byte order mark` or `carriage return` (at the first such line) for it, reads no more of it, checks the other files, and exits 1. | `spec_tree::bytes_faults` |
+| AC-14 | IF a tree file is not UTF-8, starts with a byte order mark, or holds a carriage return THEN `stapel lint` writes `not UTF-8`, `byte order mark` or `carriage return` (at the first such line) for it, reads no more of it, checks the other files, and exits 1; the map and the glossary are tree files too. | `spec_tree::bytes_faults`, `spec_tree::map_and_glossary_bytes` |
 | AC-15 | IF one id is in two places of the tree (headings, Removed lines, or both) THEN `stapel lint` writes `id <id> also at <path>:<line>` at the second place, naming the first, and exits 1. | `spec_tree::duplicate_ids` |
-| AC-16 | IF a heading id of the base tree is in the checked tree neither as a heading nor as a Removed line, or a Removed id of the base tree is not a Removed line THEN `stapel lint` writes `id <id> disappeared since the base` or `removed id <id> left Removed since the base`, at the path and line of the base tree, and exits 1; an id moved to another file, to `## Removed` or with a renamed file gives no finding, and the base is read with the `dir` of its own `stapel.toml`. | `spec_tree::disappeared_ids` |
+| AC-16 | IF a heading id of the base tree is in the checked tree neither as a heading nor as a Removed line, or a Removed id of the base tree is not a Removed line THEN `stapel lint` writes `id <id> disappeared since the base` or `removed id <id> left Removed since the base`, at the path and line of the base tree, and exits 1; an id moved to another file, to `## Removed` or with a renamed file gives no finding, the ids of a checked file that is not read for a fault of its own (bytes, front matter) give no such finding, and the base is read with the `dir` of its own `stapel.toml`. | `spec_tree::disappeared_ids`, `spec_tree::unreadable_file_keeps_its_ids` |
 | AC-17 | WHEN the tree has a fault of each kind in three files THE stdout of `stapel lint` equals the golden file `spec_findings.txt`. | `spec_tree::findings_of_a_broken_tree` |
-| AC-18 | WHEN the tree at `HEAD` has a finding THE `stapel check` writes its finding lines on stdout, runs no test, and exits 1, also when the working tree holds the fix; WHEN it is valid THE check writes the summary line of AC-5 (a file with a non-ASCII name counted) and goes on as before; IF `[spec]` is malformed THEN it exits 2. | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes` |
-| AC-19 | WHEN `stapel init` runs with no `.stapel/stapel.toml` THE new file holds `[spec]` with `dir = "docs/spec"`, the files README.md and glossary.md of the folder docs/spec are written, a second run leaves edited copies of both unchanged, and `stapel lint` on the result writes the summary line with 0 capabilities. | `init::starter_tree` |
+| AC-18 | WHEN the tree at the checked commit (`HEAD`, or the last commit of a closed ticket), read with the `[spec]` of that commit, has a finding THE `stapel check` writes its finding lines on stdout, runs no test, and exits 1, also when the working tree holds the fix or another `[spec]`; WHEN it is valid THE check writes the summary line of AC-5 (a file with a non-ASCII name counted) and goes on as before; IF `[spec]` is malformed THEN it exits 2. | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit` |
+| AC-19 | WHEN `stapel init` runs with no `.stapel/stapel.toml` THE new file holds `[spec]` with `dir = "docs/spec"`, the files README.md and glossary.md of the folder docs/spec are written, a second run leaves edited copies of both unchanged, and `stapel lint` on the result writes the summary line with 0 capabilities; in local mode the printed checklist commits the tree folder too. | `init::starter_tree`, `init_local::checklist_commits_the_tree` |
 | AC-20 | WHEN `stapel init` runs with an existing `stapel.toml` THE map and the glossary are written into `dir` if `[spec]` is set and they are missing, nothing is written and no `[spec]` is added if it is not set, and nothing is written if `[spec]` is malformed. | `init::tree_of_an_existing_config` |
 | AC-21 | WHEN `stapel_core::spec_tree::read` reads a valid tree THE result names each capability file with its path and id, and each requirement with its id, title and line. | `spec_tree_read::reads_a_capability` |
 | AC-22 | WHEN `stapel_core::spec_tree::read` reads a tree with faults THE result holds each finding with its path, line and message, and the requirements of the files that could be read. | `spec_tree_read::findings_carry_lines` |
@@ -236,6 +236,13 @@ before any code: it is the coverage commit of step 1.
 | Check | a finding committed and fixed only in the working tree: exit 1, the line, no test run; a valid tree with a Cyrillic file name: the summary line and the run as before; a malformed `[spec]`: exit 2 | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes` |
 | Init | a new project: the `[spec]` lines, both files, a second run over edited files, the lint on the result | `init::starter_tree` |
 | Init, existing config | `[spec]` set and no files: written; no `[spec]`: nothing; a malformed `[spec]`: nothing written | `init::tree_of_an_existing_config` |
+| Order of missing files (fix XR1-3) | no `glossary.md` and a fault in `a.md`; no `README.md` and a fault in `API.md`: path order | `spec_tree::missing_map_in_path_order` |
+| Long fences (fix XR1-2) | four backticks closed by three (still open), by ```` ```rust ```` (still open), by four (closed); a heading inside stays text | `spec_tree::longer_fence` |
+| Map bytes (fix XR1-4) | `README.md` with `\r\n`; `glossary.md` with an invalid byte | `spec_tree::map_and_glossary_bytes` |
+| Unreadable file (fix CR1-2) | a base file with two ids, checked with a carriage return; with a front matter fault: only the file's own finding | `spec_tree::unreadable_file_keeps_its_ids` |
+| Checked commit (fix CR1-1) | `[spec]` at `HEAD` with a broken tree, removed or `dir` changed in the working tree: the finding stays; `[spec]` only in the working tree: no spec line | `check_spec::config_at_the_checked_commit` |
+| Closed ticket (fix XR1-5) | a closed ticket and a later commit with a broken tree file: the tree of its last commit, no finding | `check_spec::closed_ticket_reads_its_last_commit` |
+| Local checklist (fix XR1-1) | `stapel init` in local mode: the printed `git add` line names the tree folder; following the checklist leaves `git status` clean | `init_local::checklist_commits_the_tree` |
 | Library | a valid capability; a broken tree; marks and Removed lines | `spec_tree_read::reads_a_capability`, `spec_tree_read::findings_carry_lines`, `spec_tree_read::reads_marks_and_removed` |
 
 ### Kinds
@@ -243,7 +250,7 @@ before any code: it is the coverage commit of step 1.
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `spec_tree_read::reads_a_capability`, `spec_tree_read::findings_carry_lines`, `spec_tree_read::reads_marks_and_removed` |
-| system | example | `spec_tree::no_table_no_check`, `spec_tree::bad_table_is_refused`, `spec_tree::reads_the_folder_of_dir`, `spec_tree::missing_map_and_glossary`, `spec_tree::valid_tree_passes`, `spec_tree::front_matter_faults`, `spec_tree::title_faults`, `spec_tree::section_faults`, `spec_tree::order_faults`, `spec_tree::removed_line_faults`, `spec_tree::fenced_code`, `spec_tree::sentence_faults`, `spec_tree::mark_faults`, `spec_tree::bytes_faults`, `spec_tree::duplicate_ids`, `spec_tree::disappeared_ids`, `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `init::starter_tree`, `init::tree_of_an_existing_config` |
+| system | example | `spec_tree::no_table_no_check`, `spec_tree::bad_table_is_refused`, `spec_tree::reads_the_folder_of_dir`, `spec_tree::missing_map_and_glossary`, `spec_tree::valid_tree_passes`, `spec_tree::front_matter_faults`, `spec_tree::title_faults`, `spec_tree::section_faults`, `spec_tree::order_faults`, `spec_tree::removed_line_faults`, `spec_tree::fenced_code`, `spec_tree::sentence_faults`, `spec_tree::mark_faults`, `spec_tree::bytes_faults`, `spec_tree::duplicate_ids`, `spec_tree::disappeared_ids`, `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `init::starter_tree`, `init::tree_of_an_existing_config`, `spec_tree::missing_map_in_path_order`, `spec_tree::longer_fence`, `spec_tree::map_and_glossary_bytes`, `spec_tree::unreadable_file_keeps_its_ids`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `init_local::checklist_commits_the_tree` |
 | system | golden | `spec_tree::findings_of_a_broken_tree` |
 
 ### Inputs
@@ -278,7 +285,7 @@ before any code: it is the coverage commit of step 1.
 | os | a tree file that cannot be read (permissions) | a finding line `cannot read` | not promised |
 
 **Review Focus:** a fence opened with four backticks and closed with three (not closed: a finding,
-`spec_tree::fenced_code`); a heading `##X-1 — t` with no space (an unknown text line, not a section; not
+`spec_tree::longer_fence`); a heading `##X-1 — t` with no space (an unknown text line, not a section; not
 promised); a tracked file deleted from the working tree (not listed on disk: skipped; not promised).
 
 **Author self-check.** Done on 2026-12-16, again after spec review round 1: each promise item maps to a
@@ -352,17 +359,19 @@ criterion (1: AC-1, AC-2; 2: AC-3, AC-4, AC-5; 3: AC-6 to AC-11; 4: AC-12, AC-13
   line, matched exactly (`When,` fails); each mark line gives at most one finding, in the order `bad
   mark`, `second mark`, `mark not on the last line`.
 - Bytes: one byte finding per capability file, in the order not UTF-8, byte order mark, carriage return,
-  at the line of the first bad byte (a byte order mark at line 1); the map and the glossary get no byte
-  check.
+  at the line of the first bad byte (a byte order mark at line 1); the map and the glossary get the
+  byte check too (fix step 17).
 - Ids: a repeated id is reported at the later place (path, then line) and names the first; an unreadable
   `stapel.toml` at the base, or a base folder with no files, gives no finding; the base reads regular
-  blobs only; the ids of a checked file that cannot be read count as disappeared.
+  blobs only; the ids of a checked file that is not read for a fault of its own give no disappeared
+  finding (fix step 15).
 - Lines: `spec_tree::lines` sorts by path, line number and message; a finding with no line comes first in
   its path. The golden file holds every kind that a tree without a base gives, except `no title`, `no Out
   of scope` and a capability id in two files, which cannot stand with the others in three files;
   `title_faults`, `section_faults` and `front_matter_faults` cover them.
 - Check: `stapel check` reads the tree at `HEAD` after `--history` and before the dirty-tree refusal and
-  the lock; `dir` comes from the working-tree `stapel.toml`; a folder with no file at `HEAD` gives `no
+  the lock; `[spec]` and the tree come from the checked commit, the last commit for a closed ticket (fix
+  step 13); a folder with no file at that commit gives `no
   such folder`; the spec lines are printed also without `[check]`. `spec_check` reads a commit with
   `git ls-tree -z` and `git cat-file`.
 - Init: the starter `[spec]` table has no comment line; the starter map and glossary say `None yet.`.
@@ -374,22 +383,22 @@ criterion (1: AC-1, AC-2; 2: AC-3, AC-4, AC-5; 3: AC-6 to AC-11; 4: AC-12, AC-13
 | AC-1 | `spec_tree::no_table_no_check` |
 | AC-2 | `spec_tree::bad_table_is_refused` |
 | AC-3 | `spec_tree::reads_the_folder_of_dir` |
-| AC-4 | `spec_tree::missing_map_and_glossary` |
+| AC-4 | `spec_tree::missing_map_and_glossary`, `spec_tree::missing_map_in_path_order` |
 | AC-5 | `spec_tree::valid_tree_passes` |
 | AC-6 | `spec_tree::front_matter_faults` |
 | AC-7 | `spec_tree::title_faults` |
 | AC-8 | `spec_tree::section_faults` |
 | AC-9 | `spec_tree::order_faults` |
 | AC-10 | `spec_tree::removed_line_faults` |
-| AC-11 | `spec_tree::fenced_code` |
+| AC-11 | `spec_tree::fenced_code`, `spec_tree::longer_fence` |
 | AC-12 | `spec_tree::sentence_faults` |
 | AC-13 | `spec_tree::mark_faults` |
-| AC-14 | `spec_tree::bytes_faults` |
+| AC-14 | `spec_tree::bytes_faults`, `spec_tree::map_and_glossary_bytes` |
 | AC-15 | `spec_tree::duplicate_ids` |
-| AC-16 | `spec_tree::disappeared_ids` |
+| AC-16 | `spec_tree::disappeared_ids`, `spec_tree::unreadable_file_keeps_its_ids` |
 | AC-17 | `spec_tree::findings_of_a_broken_tree` |
-| AC-18 | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes` |
-| AC-19 | `init::starter_tree` |
+| AC-18 | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit` |
+| AC-19 | `init::starter_tree`, `init_local::checklist_commits_the_tree` |
 | AC-20 | `init::tree_of_an_existing_config` |
 | AC-21 | `spec_tree_read::reads_a_capability` |
 | AC-22 | `spec_tree_read::findings_carry_lines` |
@@ -442,6 +451,19 @@ main with the close of STP-68.
     `crates/stapel-cli/assets/spec/glossary.md`; the skill text `crates/stapel-cli/assets/skill.md` names
     the tree in one line, and the orchestrator runs `stapel init` for the installed skill in the same
     GREEN.
+13. Fix CR1-1, XR1-5, the checked commit (AC-18; tests `check_spec::config_at_the_checked_commit`,
+    `check_spec::closed_ticket_reads_its_last_commit`): RED in `crates/stapel-cli/tests/check_spec.rs`;
+    GREEN in `crates/stapel-cli/src/check.rs` and `crates/stapel-cli/src/spec_check.rs`.
+14. Fix XR1-1, the local checklist (AC-19; test `init_local::checklist_commits_the_tree`): RED in
+    `crates/stapel-cli/tests/init_local.rs`; GREEN in `crates/stapel-cli/src/init.rs`.
+15. Fix CR1-2, an unreadable file keeps its ids (AC-16; test `spec_tree::unreadable_file_keeps_its_ids`):
+    RED in `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`.
+16. Fix XR1-2, long fences (AC-11; test `spec_tree::longer_fence`): RED in
+    `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`.
+17. Fix XR1-4, bytes of the map and the glossary (AC-14; test `spec_tree::map_and_glossary_bytes`): RED in
+    `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`.
+18. Fix XR1-3, drift-1, the order of missing files (AC-4; test `spec_tree::missing_map_in_path_order`): RED
+    in `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs`.
 
 ## Review
 
@@ -455,12 +477,13 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 10 | 6 | 0 | defer 1, patch 15 |
+| code-review | 1 | drift, external, reviewer | 1 | 6 | 5 | 0 | defer 4, patch 8 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 72f1b82 | 2026-12-17T11:02:25Z | pass 12 |
+| head | pass | ab71079 | 2026-12-17T12:44:02Z | cached 12 |
 <!-- stapel:review:end -->
 
 ## Summary
