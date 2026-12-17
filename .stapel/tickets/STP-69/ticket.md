@@ -369,8 +369,8 @@ criterion (1: AC-1, AC-2; 2: AC-3, AC-4, AC-5; 3: AC-6 to AC-11; 4: AC-12, AC-13
 - Ids: a repeated id is reported at the later place (path, then line) and names the first; an unreadable
   `stapel.toml` at the base, or a base folder with no files, gives no finding; the base reads regular
   blobs only; while a checked file is not read for a fault of its own, no base id gives a disappeared
-  finding, also after a rename (fix steps 15 and 20); the disappeared check comes back once the file is
-  fixed.
+  finding, also after a rename (fix steps 15 and 20): one unread file holds back every disappeared
+  finding of the tree, and the check comes back once the file is fixed.
 - Lines: `spec_tree::lines` sorts by path, line number and message; a finding with no line comes first in
   its path. The golden file holds every kind that a tree without a base gives, except `no title`, `no Out
   of scope` and a capability id in two files, which cannot stand with the others in three files;
@@ -472,7 +472,8 @@ main with the close of STP-68.
 18. Fix XR1-3, drift-1, the order of missing files (AC-4; test `spec_tree::missing_map_in_path_order`): RED
     in `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs`.
 19. Fix XR2-1, only `[spec]` of the checked commit (AC-18; test `check_spec::only_spec_of_the_checked_commit`):
-    RED in `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs`.
+    RED in `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs` and
+    `crates/stapel-core/src/config.rs` (`Config::spec_dir_of` reads only the `[spec]` table of a text).
 20. Fix XR2-2, a renamed unreadable file (AC-16; test `spec_tree::renamed_unreadable_file`): RED in
     `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`.
 
