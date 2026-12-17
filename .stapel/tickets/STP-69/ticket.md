@@ -144,6 +144,11 @@ test crates/stapel-cli/tests/init.rs
   (`crates/stapel-cli/tests/ticket_drift.rs`) also reads the test files of `stapel-index`, in a commit of
   this ticket outside its steps; the closed STP-68 names `scip_read`, which the lint did not find, so it
   failed on main.
+- 2026-12-17: Decision (the person): `stapel init` turns the tree on by default, as AC-19 says; the old
+  tests that read the `lint`, `check` or `init` output of a new project (`plan_kinds`, `lint`,
+  `radius_unnamed`, `check`, `check_history`, `init_local`, the golden files `check_report.txt` and
+  `check_report_build_inputs.txt`) change in the RED of step 12 to expect the summary line and the starter
+  folder.
 
 ## Spec
 
@@ -157,7 +162,9 @@ Terms:
 - **Capability file**: a listed `.md` file that is not the map, not the glossary, not a `README.md` in a
   sub-folder, and not under `<dir>/nfr/`.
 - **Requirement**: a section of a capability file whose heading is `## <id> — <title>`, split at the first
-  ` — `; its text runs to the next heading of level 2 outside fenced code.
+  ` — `; its text runs to the next heading of level 2 outside fenced code. The checked text of a
+  requirement (its first sentence and its `Mark:` line) ends at the first heading of any level, so a
+  `### ` part inside a requirement is free text.
 - **Id**: `<ID>-<n>`: `<ID>` an upper-case letter followed by upper-case letters or digits, `<n>` a whole
   number from 1 with no leading zero.
 - **Removed line**: `- <id> — <title> — removed in <KEY>`, split at the first ` — ` and the last
@@ -331,6 +338,35 @@ criterion (1: AC-1, AC-2; 2: AC-3, AC-4, AC-5; 3: AC-6 to AC-11; 4: AC-12, AC-13
 
 ### As built
 
+- Front matter: a front matter with no `id` key gives `bad capability id ` with an empty value at line 1;
+  a file with a front matter fault or a byte fault is not read as a capability; a file with a title
+  fault keeps its requirements.
+- Sections: a bad requirement heading is a level-2 heading whose first word looks like `<PREFIX>-…`; any
+  other unknown level-2 heading is `unknown section`; a requirement after `## Out of scope` is kept and
+  flagged; after `## Removed` every level-2 heading gives `section after Removed`, a second `## Removed`
+  gives `second Removed`. `no Out of scope` stands at the last line of the file.
+- Removed and fences: every non-blank line in `## Removed` that is not a Removed line is `bad removed
+  line`, a `### ` line too; a fence closes only on a marker of its own kind; an open fence is reported
+  once, at its first line.
+- Sentence and mark: the first word is the first token of the first non-blank line that is not a `Mark:`
+  line, matched exactly (`When,` fails); each mark line gives at most one finding, in the order `bad
+  mark`, `second mark`, `mark not on the last line`.
+- Bytes: one byte finding per capability file, in the order not UTF-8, byte order mark, carriage return,
+  at the line of the first bad byte (a byte order mark at line 1); the map and the glossary get no byte
+  check.
+- Ids: a repeated id is reported at the later place (path, then line) and names the first; an unreadable
+  `stapel.toml` at the base, or a base folder with no files, gives no finding; the base reads regular
+  blobs only; the ids of a checked file that cannot be read count as disappeared.
+- Lines: `spec_tree::lines` sorts by path, line number and message; a finding with no line comes first in
+  its path. The golden file holds every kind that a tree without a base gives, except `no title`, `no Out
+  of scope` and a capability id in two files, which cannot stand with the others in three files;
+  `title_faults`, `section_faults` and `front_matter_faults` cover them.
+- Check: `stapel check` reads the tree at `HEAD` after `--history` and before the dirty-tree refusal and
+  the lock; `dir` comes from the working-tree `stapel.toml`; a folder with no file at `HEAD` gives `no
+  such folder`; the spec lines are printed also without `[check]`. `spec_check` reads a commit with
+  `git ls-tree -z` and `git cat-file`.
+- Init: the starter `[spec]` table has no comment line; the starter map and glossary say `None yet.`.
+
 ## Proof
 
 | Criterion | Test |
@@ -400,7 +436,8 @@ main with the close of STP-68.
 11. The check (AC-18; tests `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`):
    RED adds `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/check.rs`.
 12. The starter (AC-19, AC-20; tests `init::starter_tree`, `init::tree_of_an_existing_config`): RED in
-    `crates/stapel-cli/tests/init.rs`; GREEN in `crates/stapel-core/src/config.rs` (`starter_toml`),
+    `crates/stapel-cli/tests/init.rs`, with the old tests of the Decision of 2026-12-17 and the helper
+    `replace_spec_table` in `crates/stapel-cli/tests/common/mod.rs`; GREEN in `crates/stapel-core/src/config.rs` (`starter_toml`),
     `crates/stapel-cli/src/init.rs` and the new `crates/stapel-cli/assets/spec/README.md` and
     `crates/stapel-cli/assets/spec/glossary.md`; the skill text `crates/stapel-cli/assets/skill.md` names
     the tree in one line, and the orchestrator runs `stapel init` for the installed skill in the same
@@ -419,7 +456,11 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 10 | 6 | 0 | defer 1, patch 15 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 72f1b82 | 2026-12-17T11:02:25Z | pass 12 |
 <!-- stapel:review:end -->
 
 ## Summary
