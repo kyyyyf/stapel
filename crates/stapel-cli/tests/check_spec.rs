@@ -108,3 +108,79 @@ fn valid_tree_passes() {
     );
     assert!(!repo.runs().is_empty());
 }
+
+// AC-18: the `[spec]` of the checked commit rules, not the one of the working tree.
+#[test]
+fn config_at_the_checked_commit() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let finding = "spec: docs/spec/bad.md:1: no front matter";
+    let toml = ".stapel/stapel.toml";
+
+    // `[spec]` removed in the working tree only: the finding at `HEAD` stays.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/bad.md", "not a capability\n");
+    commit(dir, "a broken file");
+    let text = std::fs::read_to_string(dir.join(toml)).unwrap();
+    write(dir, toml, &common::replace_spec_table(&text, None));
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.lines().any(|l| l == finding), "{out}{err}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+
+    // `dir` changed in the working tree only: the folder at `HEAD` is still read.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/bad.md", "not a capability\n");
+    commit(dir, "a broken file");
+    write(dir, "other/README.md", "# Map\n");
+    write(dir, "other/glossary.md", "# Glossary\n");
+    let text = std::fs::read_to_string(dir.join(toml)).unwrap();
+    write(
+        dir,
+        toml,
+        &common::replace_spec_table(&text, Some("dir = 'other'")),
+    );
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.lines().any(|l| l == finding), "{out}{err}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+
+    // `[spec]` only in the working tree: no spec line at all.
+    let repo = junit_repo();
+    let dir = repo.dir();
+    let text = std::fs::read_to_string(dir.join(toml)).unwrap();
+    write(dir, toml, &common::replace_spec_table(&text, None));
+    commit(dir, "no spec table");
+    write(dir, toml, &common::replace_spec_table(&text, Some("")));
+    let (_, out, err) = check(dir);
+    assert!(!out.contains("spec:"), "{out}{err}");
+    assert!(!err.contains("spec:"), "{out}{err}");
+}
+
+// XR1-5: a closed ticket is checked at its last commit, tree included.
+#[test]
+fn closed_ticket_reads_its_last_commit() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    let mut state = common::state_json(dir, "ABC-1");
+    state["closed"] =
+        serde_json::json!({"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"});
+    write(
+        dir,
+        ".stapel/tickets/ABC-1/state.json",
+        &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    );
+    commit(dir, "ABC-1: close");
+    write(dir, "docs/spec/bad.md", "not a capability\n");
+    commit(dir, "XYZ-2: a later broken file");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l == "spec: docs/spec: clean, 0 capabilities, 0 requirements"),
+        "{out}{err}"
+    );
+    assert!(!out.contains("no front matter"), "{out}{err}");
+}
