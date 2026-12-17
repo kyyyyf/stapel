@@ -126,22 +126,24 @@ fn judge(
     base: Option<&str>,
     files: &[(String, Vec<u8>)],
 ) -> Result<(Vec<String>, bool), String> {
-    let mut lines = Vec::new();
     let has = |name: &str| files.iter().any(|(p, _)| *p == format!("{dir}/{name}"));
-    if !has("README.md") {
-        lines.push(format!("spec: {dir}/README.md: missing map"));
-    }
-    if !has("glossary.md") {
-        lines.push(format!("spec: {dir}/glossary.md: missing glossary"));
-    }
     let mut tree = spec_tree::read(&files, dir);
+    for (name, message) in [("README.md", "missing map"), ("glossary.md", "missing glossary")] {
+        if !has(name) {
+            tree.findings.push(spec_tree::Finding {
+                path: format!("{dir}/{name}"),
+                line: None,
+                message: message.to_string(),
+            });
+        }
+    }
     if let Some(base) = base {
         if let Some(base_tree) = base_tree(root, base)? {
             let gone = spec_tree::disappeared(&base_tree, &tree);
             tree.findings.extend(gone);
         }
     }
-    lines.extend(spec_tree::lines(&tree.findings));
+    let lines = spec_tree::lines(&tree.findings);
     if lines.is_empty() {
         return Ok((vec![spec_tree::summary(dir, &tree)], true));
     }
