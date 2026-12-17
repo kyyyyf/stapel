@@ -262,7 +262,10 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         say!("note: restart Claude Code so that it loads the new agents and skill");
     }
     if is_local {
-        say!("{}", LOCAL_CHECKLIST.trim_end());
+        // The tree folder is committed with `.stapel`; without `[spec]` the line names only `.stapel`.
+        let spec = config.spec_dir().unwrap_or_default();
+        let text = LOCAL_CHECKLIST.replace(" {SPEC}", &format!(" {spec}")).replace(" \n", "\n");
+        say!("{}", text.trim_end());
     }
     Ok(())
 }
@@ -434,7 +437,7 @@ fn unchanged_workflow_version(text: &str) -> Option<(u64, u64, u64)> {
 /// The person's manual steps after `init` in the local mode.
 const LOCAL_CHECKLIST: &str = "checklist:
 1. Commit the installed files on the base branch with these two lines:
-   git add .stapel
+   git add .stapel {SPEC}
    git add -f .claude/skills/stapel .claude/skills/stapel-elaborate .claude/agents/stapel-*.md .claude/settings.json
 2. Fill in [check] command in .stapel/stapel.toml.
 3. Restart Claude Code and see \"stapel next\" at session start.
