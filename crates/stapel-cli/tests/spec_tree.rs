@@ -455,6 +455,24 @@ fn bytes_faults() {
     assert_eq!(code, 1);
 }
 
+// AC-14 (XR1-4): the map and the glossary are tree files too; a byte fault in them is a finding.
+#[test]
+fn map_and_glossary_bytes() {
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\r\n\r\nText.\r\n");
+    std::fs::write(d.join("docs/spec/glossary.md"), b"# Glossary\n\nTerm \xff\n").unwrap();
+    put(d, "docs/spec/a.md", &capability("A"));
+    let (code, lines) = lint_lines(d);
+    let lines: Vec<String> = lines.into_iter().filter(|l| l.starts_with("spec:")).collect();
+    let want = [
+        "spec: docs/spec/README.md:1: carriage return",
+        "spec: docs/spec/glossary.md:3: not UTF-8",
+    ];
+    assert_eq!(lines, want, "{lines:?}");
+    assert_eq!(code, 1);
+}
+
 // AC-13: a `Mark:` line is `Mark: read` or `Mark: assumption`, once, and the last line of the text.
 #[test]
 fn mark_faults() {
