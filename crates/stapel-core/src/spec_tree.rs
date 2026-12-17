@@ -159,10 +159,11 @@ pub fn disappeared(base: &Tree, tree: &Tree) -> Vec<Finding> {
         .flat_map(|c| c.removed.iter().map(|r| r.id.as_str()))
         .collect();
     let mut out = Vec::new();
+    // A file that is not read may hold any base id, also under a new name: no id finding then.
+    if !tree.unread.is_empty() {
+        return out;
+    }
     for cap in &base.capabilities {
-        if tree.unread.contains(&cap.path) {
-            continue;
-        }
         for r in &cap.requirements {
             if !headings.contains(r.id.as_str()) && !removed.contains(r.id.as_str()) {
                 out.push(finding(
