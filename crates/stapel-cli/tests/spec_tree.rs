@@ -649,6 +649,32 @@ fn disappeared_ids() {
     no_finding(&repo, "no tree at the base");
 }
 
+// AC-16: a checked file that is not read for a fault of its own keeps its base ids: only its own finding.
+#[test]
+fn unreadable_file_keeps_its_ids() {
+    let one_finding = |repo: &tempfile::TempDir, what: &str, want: &str| {
+        let (code, lines) = spec_lines_in(repo.path());
+        assert_eq!(code, 1, "{what}: {lines:?}");
+        assert_eq!(lines, [want.to_string()], "{what}");
+    };
+
+    // a carriage return
+    let repo = based_repo(Some(""), &base_files());
+    let crlf = cap_file("A", &["A-1", "A-2"], &["A-9"]).replace('\n', "\r\n");
+    put(repo.path(), "docs/spec/a.md", &crlf);
+    one_finding(&repo, "carriage return", "spec: docs/spec/a.md:1: carriage return");
+
+    // a front matter fault
+    let repo = based_repo(Some(""), &base_files());
+    let text = cap_file("A", &["A-1", "A-2"], &["A-9"]).replace("id: A\n", "id: A\nstatus: x\n");
+    put(repo.path(), "docs/spec/a.md", &text);
+    one_finding(
+        &repo,
+        "front matter",
+        "spec: docs/spec/a.md:3: unknown front matter key status",
+    );
+}
+
 // AC-17: a fault of each kind in three files; the stdout of `stapel lint` is the golden file. Lines
 // are sorted by path, then by line number (7 before 11).
 #[test]
