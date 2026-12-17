@@ -739,6 +739,18 @@ fn unreadable_file_keeps_its_ids() {
     );
 }
 
+// AC-16: a base file renamed into a checked file that is not read gives no id finding, only its own.
+#[test]
+fn renamed_unreadable_file() {
+    let repo = based_repo(Some(""), &base_files());
+    std::fs::remove_file(repo.path().join("docs/spec/a.md")).unwrap();
+    let crlf = cap_file("A", &["A-1", "A-2"], &["A-9"]).replace('\n', "\r\n");
+    put(repo.path(), "docs/spec/c.md", &crlf);
+    let (code, lines) = spec_lines_in(repo.path());
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, ["spec: docs/spec/c.md:1: carriage return".to_string()]);
+}
+
 // AC-17: a fault of each kind in three files; the stdout of `stapel lint` is the golden file. Lines
 // are sorted by path, then by line number (7 before 11).
 #[test]
