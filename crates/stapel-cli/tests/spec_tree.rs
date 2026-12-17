@@ -387,6 +387,20 @@ fn fenced_code() {
     assert_eq!(lines, want, "{lines:?}");
 }
 
+// AC-11: only a marker of the same character, at least as long as the opening one and with nothing
+// after it, closes a fence.
+#[test]
+fn longer_fence() {
+    let closed = "---\nid: LON\n---\n\n# Lon\n\n## LON-1 — A\n\nWhen asked, it works.\n````\n```\n## LON-2 — x\n```rust\n## LON-3 — y\n~~~~\n````\n\n## Out of scope\n";
+    let (_, lines) = spec_lines_of(&[("closed.md", closed)]);
+    assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+
+    let open = "---\nid: OPN\n---\n\n# Opn\n\n## Out of scope\n\n````\n```\n```rust\n";
+    let (code, lines) = spec_lines_of(&[("open.md", open)]);
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, ["spec: docs/spec/open.md:9: fence not closed"], "{lines:?}");
+}
+
 // AC-12: the first word of a requirement is `When`, `If`, `While` or `The`; a requirement needs text.
 #[test]
 fn sentence_faults() {
