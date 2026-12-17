@@ -1,6 +1,6 @@
 checklist:
 1. Commit the installed files on the base branch with these two lines:
-   git add .stapel
+   git add .stapel docs/spec
    git add -f .claude/skills/stapel .claude/skills/stapel-elaborate .claude/agents/stapel-*.md .claude/settings.json
 2. Fill in [check] command in .stapel/stapel.toml.
 3. Restart Claude Code and see "stapel next" at session start.
