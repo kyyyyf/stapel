@@ -158,6 +158,50 @@ fn config_at_the_checked_commit() {
     assert!(!err.contains("spec:"), "{out}{err}");
 }
 
+// XR2-1: only `[spec]` of the `stapel.toml` at the checked commit is read: a key that today's stapel
+// refuses elsewhere does not stop the check; a malformed `[spec]` there does, also when the working
+// tree is valid.
+#[test]
+fn only_spec_of_the_checked_commit() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let toml = ".stapel/stapel.toml";
+
+    // A closed ticket whose last commit holds a refused key and no `[spec]`; a later commit is valid.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    let good = std::fs::read_to_string(dir.join(toml)).unwrap();
+    let old = format!(
+        "[cargo]\nslots = 99\n\n{}",
+        common::replace_spec_table(&good, None)
+    );
+    write(dir, toml, &old);
+    let mut state = common::state_json(dir, "ABC-1");
+    state["closed"] =
+        serde_json::json!({"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"});
+    write(
+        dir,
+        ".stapel/tickets/ABC-1/state.json",
+        &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    );
+    commit(dir, "ABC-1: close");
+    write(dir, toml, &good);
+    commit(dir, "XYZ-2: a valid config again");
+    let (code, out, err) = check(dir);
+    assert_ne!(code, 2, "{out}{err}");
+    assert!(!out.contains("spec:"), "{out}{err}");
+    assert!(!err.contains("cargo.slots"), "{out}{err}");
+    assert!(out.contains("step 1:"), "{out}{err}");
+
+    // A malformed `[spec]` only at `HEAD`; the working tree is valid.
+    let repo = spec_repo("colour = 'red'");
+    let dir = repo.dir();
+    write(dir, toml, &good);
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(!out.contains("spec:"), "{out}{err}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+}
+
 // XR1-5: a closed ticket is checked at its last commit, tree included.
 #[test]
 fn closed_ticket_reads_its_last_commit() {
