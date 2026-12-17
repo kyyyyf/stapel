@@ -58,6 +58,17 @@ fn base_tree(root: &Path, base: &str) -> Result<Option<spec_tree::Tree>, String>
     Ok(Some(spec_tree::read(&files, &dir)))
 }
 
+/// The folder of the spec tree by the `[spec]` of the `stapel.toml` at `commit`: `None` when that
+/// commit has no `stapel.toml` or no `[spec]`; a malformed `[spec]` there is an error.
+pub fn dir_at(root: &Path, commit: &str) -> Result<Option<String>, String> {
+    let Ok(toml) = git(root, &["show", &format!("{commit}:.stapel/stapel.toml")]) else {
+        return Ok(None);
+    };
+    let config = Config::parse(&String::from_utf8_lossy(&toml))
+        .map_err(|e| format!(".stapel/stapel.toml at {}: {e}", &commit[..commit.len().min(7)]))?;
+    Ok(config.spec_dir())
+}
+
 /// The listed files of `dir` at the commit, with their bytes, in path order. Links and submodules
 /// are skipped.
 pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
