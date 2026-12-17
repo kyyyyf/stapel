@@ -39,13 +39,19 @@ fn ticket(dir: &Path, key: &str, text: &str, closed: bool) {
     );
 }
 
-/// The exit code, the lines of stdout and the text of stderr of `stapel lint <args>`.
+/// The exit code, the lines of stdout and the text of stderr of `stapel lint <args>`; the summary line
+/// of the spec tree, which a new project has on by default (STP-69), must be there once and is left out.
 fn lint(dir: &Path, args: &[&str]) -> (i32, Vec<String>, String) {
     let out = stapel(dir).arg("lint").args(args).output().unwrap();
-    let lines = String::from_utf8_lossy(&out.stdout)
+    let all: Vec<String> = String::from_utf8_lossy(&out.stdout)
         .lines()
         .map(String::from)
         .collect();
+    let spec = "spec: docs/spec: clean, 0 capabilities, 0 requirements";
+    // A refusal (exit 2) prints no summary.
+    let want = if out.status.code() == Some(2) { 0 } else { 1 };
+    assert_eq!(all.iter().filter(|l| *l == spec).count(), want, "{all:?}");
+    let lines = all.into_iter().filter(|l| l != spec).collect();
     (
         out.status.code().unwrap_or(-1),
         lines,

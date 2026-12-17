@@ -4,6 +4,34 @@ use assert_cmd::Command;
 use std::path::Path;
 use tempfile::TempDir;
 
+/// The `stapel.toml` text `config` with its `[spec]` table replaced: the starter table (if any) is
+/// removed, then `spec` is appended as a new `[spec]` table; `None` leaves no `[spec]` table at all.
+pub fn replace_spec_table(config: &str, spec: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for line in config.split_inclusive('\n') {
+        let bare = line.trim();
+        if bare == "[spec]" {
+            inside = true;
+            continue;
+        }
+        if inside && bare.starts_with('[') {
+            inside = false;
+        }
+        if !inside {
+            out.push_str(line);
+        }
+    }
+    let mut out = out.trim_end().to_string();
+    out.push('\n');
+    if let Some(spec) = spec {
+        out.push_str("\n[spec]\n");
+        out.push_str(spec);
+        out.push('\n');
+    }
+    out
+}
+
 /// `text` without the generated block of the Review section (the lines from
 /// `<!-- stapel:review:begin -->` to `<!-- stapel:review:end -->` and the one empty line before them),
 /// so that a test can compare a `ticket.md` that a block writer rewrote; a text without the block is

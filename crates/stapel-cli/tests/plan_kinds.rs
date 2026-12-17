@@ -28,13 +28,26 @@ fn ticket(dir: &Path, key: &str, text: &str) {
     );
 }
 
-/// The exit code and the lines of stdout of `stapel lint KEY`.
+/// The lines of a `stapel lint` stdout without the summary line of the spec tree that a new project has
+/// on by default (STP-69); the line must be there once.
+fn without_spec_line(all: Vec<String>, code: Option<i32>) -> Vec<String> {
+    let spec = "spec: docs/spec: clean, 0 capabilities, 0 requirements";
+    // A refusal (exit 2) prints no summary.
+    let want = if code == Some(2) { 0 } else { 1 };
+    assert_eq!(all.iter().filter(|l| *l == spec).count(), want, "{all:?}");
+    all.into_iter().filter(|l| l != spec).collect()
+}
+
+/// The exit code and the lines of stdout of `stapel lint KEY`, without the spec summary line.
 fn lint(dir: &Path, key: &str) -> (i32, Vec<String>, String) {
     let out = stapel(dir).args(["lint", key]).output().unwrap();
-    let lines = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(String::from)
-        .collect();
+    let lines = without_spec_line(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(String::from)
+            .collect(),
+        out.status.code(),
+    );
     (
         out.status.code().unwrap_or(-1),
         lines,
@@ -485,10 +498,13 @@ fn departure_needs_decision() {
             .env("HOME", &home)
             .output()
             .unwrap();
-        let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(String::from)
-            .collect();
+        let lines = without_spec_line(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(String::from)
+                .collect(),
+            out.status.code(),
+        );
         (
             out.status.code().unwrap_or(-1),
             lines,
@@ -641,10 +657,13 @@ fn decision_allows_departure() {
             .env("HOME", &home)
             .output()
             .unwrap();
-        let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(String::from)
-            .collect();
+        let lines = without_spec_line(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(String::from)
+                .collect(),
+            out.status.code(),
+        );
         (
             out.status.code().unwrap_or(-1),
             lines,
@@ -1104,10 +1123,13 @@ fn two_departing_levels() {
         .env("HOME", &home)
         .output()
         .unwrap();
-    let lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(String::from)
-        .collect();
+    let lines = without_spec_line(
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(String::from)
+            .collect(),
+        out.status.code(),
+    );
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{lines:?} {err}");
     assert_eq!(

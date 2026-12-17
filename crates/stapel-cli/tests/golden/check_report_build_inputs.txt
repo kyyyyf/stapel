@@ -1,3 +1,4 @@
+spec: docs/spec: clean, 0 capabilities, 0 requirements
 copy: <n> s
 clean: <n> s
 cargo slot: waited <n> s

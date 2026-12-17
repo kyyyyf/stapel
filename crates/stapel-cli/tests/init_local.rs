@@ -753,7 +753,7 @@ fn foreign_repository_real_pushes() {
         .assert()
         .success();
     // The checklist's two lines, as printed.
-    git_in(dir, &["add", ".stapel"]);
+    git_in(dir, &["add", ".stapel", "docs"]);
     git_in(
         dir,
         &[

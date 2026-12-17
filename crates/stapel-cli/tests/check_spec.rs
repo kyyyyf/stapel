@@ -29,11 +29,8 @@ fn spec_repo(spec: &str) -> JunitRepo {
     let repo = junit_repo();
     let dir = repo.dir();
     let path = dir.join(".stapel/stapel.toml");
-    let mut text = std::fs::read_to_string(&path).unwrap();
-    text.push_str("\n[spec]\n");
-    text.push_str(spec);
-    text.push('\n');
-    std::fs::write(&path, text).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, common::replace_spec_table(&text, Some(spec))).unwrap();
     write(dir, "docs/spec/README.md", "# Map\n");
     write(dir, "docs/spec/glossary.md", "# Glossary\n");
     commit(dir, "the spec tree");

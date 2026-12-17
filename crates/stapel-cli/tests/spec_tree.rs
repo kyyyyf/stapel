@@ -23,6 +23,17 @@ fn no_table_no_check() {
     assert_eq!(lint(plain.path()), lint(broken.path()));
 }
 
+/// A stapel repository without the starter spec tree (`docs/spec`) that `stapel init` writes, so that a
+/// test decides which files the tree has.
+fn bare_tree_repo() -> tempfile::TempDir {
+    let repo = stapel_repo();
+    let tree = repo.path().join("docs/spec");
+    if tree.exists() {
+        std::fs::remove_dir_all(tree).unwrap();
+    }
+    repo
+}
+
 /// The exit code, stdout and stderr of `stapel lint` in a repository whose `stapel.toml` ends with `spec`.
 fn lint_with_table(spec: &str) -> (i32, String, String) {
     let repo = stapel_repo();
@@ -31,11 +42,8 @@ fn lint_with_table(spec: &str) -> (i32, String, String) {
     git_in(repo.path(), &["add", "-A"]);
     git_in(repo.path(), &["commit", "-q", "-m", "base"]);
     let path = repo.path().join(".stapel/stapel.toml");
-    let mut text = std::fs::read_to_string(&path).unwrap();
-    text.push_str("\n[spec]\n");
-    text.push_str(spec);
-    text.push('\n');
-    std::fs::write(&path, text).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, common::replace_spec_table(&text, Some(spec))).unwrap();
     let out = stapel(repo.path()).arg("lint").output().unwrap();
     (
         out.status.code().unwrap_or(-1),
@@ -82,17 +90,14 @@ fn put(dir: &std::path::Path, rel: &str, text: &str) {
 /// A repository with a ticket and a committed base; `spec` is appended to the `stapel.toml` of the
 /// working tree after the base commit.
 fn spec_repo(spec: &str) -> tempfile::TempDir {
-    let repo = stapel_repo();
+    let repo = bare_tree_repo();
     stapel(repo.path()).args(["new", "First"]).assert().success();
     git_config(repo.path(), "user.email", "test-user.invalid");
     git_in(repo.path(), &["add", "-A"]);
     git_in(repo.path(), &["commit", "-q", "-m", "base"]);
     let path = repo.path().join(".stapel/stapel.toml");
-    let mut text = std::fs::read_to_string(&path).unwrap();
-    text.push_str("\n[spec]\n");
-    text.push_str(spec);
-    text.push('\n');
-    std::fs::write(&path, text).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, common::replace_spec_table(&text, Some(spec))).unwrap();
     repo
 }
 
@@ -493,18 +498,13 @@ fn duplicate_ids() {
 /// A repository whose base commit holds the given files (full paths) and, with `base_spec`, a
 /// `[spec]` table with that text; the `state.json` of its ticket names the base commit.
 fn based_repo(base_spec: Option<&str>, files: &[(&str, String)]) -> tempfile::TempDir {
-    let repo = stapel_repo();
+    let repo = bare_tree_repo();
     let d = repo.path();
     stapel(d).args(["new", "First"]).assert().success();
     git_config(d, "user.email", "test-user.invalid");
-    if let Some(spec) = base_spec {
-        let path = d.join(".stapel/stapel.toml");
-        let mut text = std::fs::read_to_string(&path).unwrap();
-        text.push_str("\n[spec]\n");
-        text.push_str(spec);
-        text.push('\n');
-        std::fs::write(&path, text).unwrap();
-    }
+    let path = d.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, common::replace_spec_table(&text, base_spec)).unwrap();
     for (rel, text) in files {
         put(d, rel, text);
     }
