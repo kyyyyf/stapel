@@ -278,7 +278,7 @@ fn read_capability(
         requirements: Vec::new(),
         removed: Vec::new(),
     };
-    let mut fence: Option<char> = None;
+    let mut fence: Option<(char, usize)> = None;
     let mut fence_line: Option<usize> = None;
     let mut in_removed = false;
     let mut out_seen = false;
@@ -286,22 +286,23 @@ fn read_capability(
     let mut body: Option<Body> = None;
     for (i, line) in lines.iter().enumerate().skip(close + 1) {
         let number = i + 1;
-        let marker = line
-            .strip_prefix("```")
-            .map(|_| '`')
-            .or_else(|| line.strip_prefix("~~~").map(|_| '~'));
-        if let Some(m) = marker {
-            fence = match fence {
+        let marker = ['`', '~']
+            .into_iter()
+            .find(|m| line.starts_with(*m))
+            .map(|m| (m, line.chars().take_while(|c| *c == m).count()))
+            .filter(|(_, n)| *n >= 3);
+        if let Some((m, n)) = marker {
+            match fence {
                 None => {
                     fence_line = Some(number);
-                    Some(m)
+                    fence = Some((m, n));
                 }
-                Some(open) if open == m => {
+                Some((open, len)) if open == m && n >= len && line.len() == n => {
                     fence_line = None;
-                    None
+                    fence = None;
                 }
-                other => other,
-            };
+                Some(_) => {}
+            }
             continue;
         }
         if fence.is_some() {
