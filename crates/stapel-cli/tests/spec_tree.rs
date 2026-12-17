@@ -183,6 +183,38 @@ fn missing_map_and_glossary() {
     );
 }
 
+// AC-4: a missing map or glossary stands in path order with the other finding lines.
+#[test]
+fn missing_map_in_path_order() {
+    let position = |lines: &[String], prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix}: {lines:?}"))
+    };
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/a.md", "not a capability file\n");
+    let (code, lines) = lint_lines(d);
+    assert_eq!(code, 1, "{lines:?}");
+    assert!(
+        position(&lines, "spec: docs/spec/a.md") < position(&lines, "spec: docs/spec/glossary.md: missing glossary"),
+        "{lines:?}"
+    );
+
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    put(d, "docs/spec/API.md", "not a capability file\n");
+    let (code, lines) = lint_lines(d);
+    assert_eq!(code, 1, "{lines:?}");
+    assert!(
+        position(&lines, "spec: docs/spec/API.md") < position(&lines, "spec: docs/spec/README.md: missing map"),
+        "{lines:?}"
+    );
+}
+
 // AC-5: a valid tree gives the summary line and leaves the exit code to the ticket checks.
 #[test]
 fn valid_tree_passes() {
