@@ -48,10 +48,7 @@ fn base_tree(root: &Path, base: &str) -> Result<Option<spec_tree::Tree>, String>
     let Ok(toml) = git(root, &["show", &format!("{base}:.stapel/stapel.toml")]) else {
         return Ok(None);
     };
-    let Ok(config) = Config::parse(&String::from_utf8_lossy(&toml)) else {
-        return Ok(None);
-    };
-    let Some(dir) = config.spec_dir() else {
+    let Ok(Some(dir)) = Config::spec_dir_of(&String::from_utf8_lossy(&toml)) else {
         return Ok(None);
     };
     let files = files_at(root, base, &dir)?;
@@ -64,9 +61,8 @@ pub fn dir_at(root: &Path, commit: &str) -> Result<Option<String>, String> {
     let Ok(toml) = git(root, &["show", &format!("{commit}:.stapel/stapel.toml")]) else {
         return Ok(None);
     };
-    let config = Config::parse(&String::from_utf8_lossy(&toml))
-        .map_err(|e| format!(".stapel/stapel.toml at {}: {e}", &commit[..commit.len().min(7)]))?;
-    Ok(config.spec_dir())
+    Config::spec_dir_of(&String::from_utf8_lossy(&toml))
+        .map_err(|e| format!(".stapel/stapel.toml at {}: {e}", &commit[..commit.len().min(7)]))
 }
 
 /// The listed files of `dir` at the commit, with their bytes, in path order. Links and submodules

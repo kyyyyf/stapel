@@ -106,6 +106,30 @@ pub struct SpecSettings {
 }
 
 impl Config {
+    /// The folder of the spec tree by the `[spec]` of a `stapel.toml` text alone: no other table is
+    /// read or validated. `None` without `[spec]`; a malformed `[spec]` or text that is not TOML is an
+    /// error.
+    pub fn spec_dir_of(text: &str) -> Result<Option<String>, String> {
+        let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+        let Some(spec) = table.get("spec") else {
+            return Ok(None);
+        };
+        let settings: SpecSettings = spec.clone().try_into().map_err(|e| e.to_string())?;
+        if let Some(dir) = &settings.dir {
+            if !dir.as_str().is_some_and(valid_spec_dir) {
+                return Err("spec.dir must be a relative folder inside the repository".into());
+            }
+        }
+        Ok(Some(
+            settings
+                .dir
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .unwrap_or(DEFAULT_SPEC_DIR)
+                .to_string(),
+        ))
+    }
+
     /// The folder of the spec tree: `None` without `[spec]`, else `dir` or `docs/spec`.
     pub fn spec_dir(&self) -> Option<String> {
         let spec = self.spec.as_ref()?;
