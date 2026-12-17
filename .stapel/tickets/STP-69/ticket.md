@@ -3,12 +3,12 @@
 ## Description
 
 Source: `docs/PLAN.md`, phase 6, item 6.1 (ledger 2026-12-16); ticket 1 of `.stapel/features/living-spec.md`
-(R1, R2, R3, the form part of R4); the scenarios are `docs/decisions/0005`.
+(R1, R2, R3, the form part of R4); the scenarios are in decision 0005 (`docs/decisions/0005-the-living-spec.md`).
 
 ### Frame
 
 **Problem.** The behaviour of a project is read only from closed tickets. Phase 6 adds a tree of
-capabilities and requirements under `docs/spec/`; every later ticket of phase 6 reads it,
+capabilities and requirements under the folder docs/spec; every later ticket of phase 6 reads it,
 so its format is checked first: an unreadable tree, or an id that changes or comes
 back, breaks every link to it.
 
@@ -24,7 +24,7 @@ diagnostics for tree files.
 **Promise (closed list).** Tree, Capability file, Requirement, Id, Removed line and Listed file are Terms
 of the Spec.
 
-1. The tree is on when `.stapel/stapel.toml` has `[spec]`; `dir` (default `docs/spec`) is one or more
+1. The tree is on when `.stapel/stapel.toml` has `[spec]`; `dir` (default: the folder docs/spec) is one or more
    folder names joined by `/`. A malformed `[spec]` is refused at load: `stapel lint` and `stapel check`
    exit 2. Without `[spec]` nothing changes.
 2. The tree has `README.md` (the map) and `glossary.md` at its top; the other listed `.md` files are
@@ -149,7 +149,7 @@ test crates/stapel-cli/tests/init.rs
 
 Terms:
 
-- **Tree**: the folder `dir` of `[spec]` (default `docs/spec`): the map `README.md`, the `glossary.md` and
+- **Tree**: the folder `dir` of `[spec]` (default: the folder docs/spec): the map `README.md`, the `glossary.md` and
   the capability files.
 - **Listed file**: for `stapel lint`, a file under the tree that `git ls-files --cached --others
   --exclude-standard` lists and that is a regular file on disk; at a commit, a blob of `git ls-tree -r -z`
@@ -209,9 +209,9 @@ before any code: it is the coverage commit of step 1.
 
 | Category | Cases | Tests |
 |---|---|---|
-| No table | a broken `docs/spec/x.md` and no `[spec]`: output and exit equal to a run without the folder | `spec_tree::no_table_no_check` |
+| No table | a broken file x.md in the folder docs/spec and no `[spec]`: output and exit equal to a run without the folder | `spec_tree::no_table_no_check` |
 | Bad table | an unknown key; `dir` an integer, `""`, `/abs`, `a/`, `a//b`, `.`, `./a`, `a/../b`, `a\b`, `.git/x`, `.stapel`; exit 2, no `spec:` line | `spec_tree::bad_table_is_refused` |
-| Folder | default `docs/spec`; `dir = "specs/product"` with a broken file left in `docs/spec` | `spec_tree::reads_the_folder_of_dir` |
+| Folder | default: the folder docs/spec; `dir = "specs/product"` with a broken file left in the folder docs/spec | `spec_tree::reads_the_folder_of_dir` |
 | Missing | no folder; the folder is a file; no `README.md`; no `glossary.md` | `spec_tree::missing_map_and_glossary` |
 | Valid | two depths; an area `README.md`; `nfr/x.md` broken; an ignored broken `.md`; an untracked valid file counted; Removed with a blank line; both marks; `###` inside a requirement; a path with a space; the summary line | `spec_tree::valid_tree_passes` |
 | Front matter | none in an empty file; not closed; `status: x`; `id: export`, `id: 1A`, `id:` empty; two files with `id: EXPORT` | `spec_tree::front_matter_faults` |
@@ -243,7 +243,7 @@ before any code: it is the coverage commit of step 1.
 
 | Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
 |---|---|---|---|---|---|---|
-| `[spec] dir` | string | one name / any depth | absent: `docs/spec`; `""`: exit 2 | each form of AC-2: exit 2 | names joined by one `/` | `spec_tree::bad_table_is_refused`, `spec_tree::reads_the_folder_of_dir` |
+| `[spec] dir` | string | one name / any depth | absent: the folder docs/spec; `""`: exit 2 | each form of AC-2: exit 2 | names joined by one `/` | `spec_tree::bad_table_is_refused`, `spec_tree::reads_the_folder_of_dir` |
 | capability file | Markdown, UTF-8 | front matter, title, Out of scope / not bounded | an empty file: `no front matter` | each fault of AC-6 to AC-14 | headings byte for byte; `—` is U+2014 | `spec_tree::front_matter_faults`, `spec_tree::section_faults`, `spec_tree::bytes_faults` |
 | id | `<ID>-<n>` | `A-1` / any length | — | lower case, leading zero, `0`, no prefix | exact text | `spec_tree::section_faults`, `spec_tree::duplicate_ids` |
 | `Mark:` line | `read` or `assumption` | — | no line: verified | AC-13 | exact text | `spec_tree::mark_faults` |
@@ -302,7 +302,8 @@ criterion (1: AC-1, AC-2; 2: AC-3, AC-4, AC-5; 3: AC-6 to AC-11; 4: AC-12, AC-13
 - `crates/stapel-core/src/config.rs`: `pub spec: Option<Spec>`, `Spec { dir: Option<toml::Value> }`
   with `deny_unknown_fields`; `validate` gives `spec.dir must be a relative folder inside the repository`
   for every malformed `dir`; a method `spec_dir(&self) -> Option<String>` (`None` without `[spec]`,
-  `docs/spec` by default). `starter_toml` gets `[spec]` and `dir = "docs/spec"` with a comment.
+  the folder docs/spec by default). `starter_toml` gets `[spec]` and `dir = "docs/spec"`, with no comment
+  line (a comment there breaks the uncommenting of the `[check]` starter).
 - `crates/stapel-core/src/spec_tree.rs` (new, public): `read(files: &[(String, Vec<u8>)], dir: &str) ->
   Tree`, where the caller gives the path and the bytes of each listed file in path order, so that the
   same code reads the working tree, `HEAD` and the base; `Tree { capabilities: Vec<Capability>, findings:
