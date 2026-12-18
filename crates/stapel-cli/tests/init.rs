@@ -636,3 +636,110 @@ fn starter_names_precise() {
     );
     Config::parse(&text).unwrap();
 }
+
+// STP-69 AC-19: a new project gets `[spec]`, the map and the glossary; a second run keeps edits;
+// the lint of the result is clean with no capabilities.
+#[test]
+fn starter_tree() {
+    let repo = git_repo();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(dir, ".stapel/stapel.toml");
+    assert!(text.lines().any(|l| l == "[spec]"), "{text}");
+    assert!(text.lines().any(|l| l == "dir = \"docs/spec\""), "{text}");
+    assert_eq!(
+        Config::parse(&text).unwrap().spec_dir().as_deref(),
+        Some("docs/spec")
+    );
+    for name in ["README.md", "glossary.md"] {
+        let file = dir.join("docs/spec").join(name);
+        assert!(file.is_file(), "{name}");
+        assert!(!std::fs::read_to_string(&file).unwrap().trim().is_empty());
+    }
+
+    stapel(dir).args(["new", "First"]).assert().success();
+    common::git_config(dir, "user.email", "test-user.invalid");
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .arg("lint")
+        .assert()
+        .success()
+        .stdout(contains("spec: docs/spec: clean, 0 capabilities, 0 requirements"));
+
+    for name in ["README.md", "glossary.md"] {
+        std::fs::write(
+            dir.join("docs/spec").join(name),
+            format!("# edited {name}\n"),
+        )
+        .unwrap();
+    }
+    stapel(dir).arg("init").assert().success();
+    for name in ["README.md", "glossary.md"] {
+        assert_eq!(
+            read(dir, &format!("docs/spec/{name}")),
+            format!("# edited {name}\n")
+        );
+    }
+}
+
+// STP-69 AC-20: an existing config: files are written when `[spec]` is set and they are missing,
+// nothing when it is not set or malformed.
+#[test]
+fn tree_of_an_existing_config() {
+    fn run(spec: Option<&str>, init_args: &[&str]) -> (tempfile::TempDir, bool) {
+        let repo = git_repo();
+        let dir = repo.path();
+        let mut text = stapel_core::config::default_toml("ABC");
+        if let Some(spec) = spec {
+            text.push_str(&format!("\n[spec]\n{spec}\n"));
+        }
+        std::fs::create_dir_all(dir.join(".stapel")).unwrap();
+        std::fs::write(dir.join(".stapel/stapel.toml"), &text).unwrap();
+        let ok = stapel(dir).args(init_args).output().unwrap().status.success();
+        (repo, ok)
+    }
+
+    // `[spec]` set, no files: both written.
+    let (repo, ok) = run(Some(""), &["init"]);
+    assert!(ok);
+    for name in ["README.md", "glossary.md"] {
+        assert!(repo.path().join("docs/spec").join(name).is_file(), "{name}");
+    }
+
+    // A custom dir.
+    let (repo, ok) = run(Some("dir = \"specs/main\""), &["init"]);
+    assert!(ok);
+    assert!(repo.path().join("specs/main/README.md").is_file());
+    assert!(repo.path().join("specs/main/glossary.md").is_file());
+    assert!(!repo.path().join("docs/spec").exists());
+
+    // No `[spec]`: nothing written, none added.
+    let (repo, ok) = run(None, &["init"]);
+    assert!(ok);
+    assert!(!repo.path().join("docs/spec").exists());
+    assert!(!read(repo.path(), ".stapel/stapel.toml").contains("[spec]"));
+
+    // A malformed `[spec]`: refused, nothing written.
+    let (repo, ok) = run(Some("colour = 'red'"), &["init"]);
+    assert!(!ok);
+    assert!(!repo.path().join("docs/spec").exists());
+
+    // One file present: only the missing one is written.
+    let repo = git_repo();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".stapel")).unwrap();
+    std::fs::write(
+        dir.join(".stapel/stapel.toml"),
+        stapel_core::config::default_toml("ABC") + "\n[spec]\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("docs/spec")).unwrap();
+    std::fs::write(dir.join("docs/spec/README.md"), "mine\n").unwrap();
+    stapel(dir).arg("init").assert().success();
+    assert_eq!(read(dir, "docs/spec/README.md"), "mine\n");
+    assert!(dir.join("docs/spec/glossary.md").is_file());
+}

@@ -506,6 +506,26 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         }
         return print_history(&root, &ticket.key, &head, end.as_deref(), &steps, bounds);
     }
+    // The spec tree at the checked commit (HEAD, or the last commit of a closed ticket), read with the
+    // `[spec]` of that commit, comes before the dirty-tree refusal and every test run (STP-69 AC-18).
+    let checked = end.as_deref().unwrap_or(&head);
+    let spec_dir = match crate::spec_check::dir_at(&root, checked) {
+        Ok(d) => d,
+        Err(e) => return refuse(e),
+    };
+    if let Some(dir) = spec_dir {
+        match crate::spec_check::findings_at(&root, &dir, checked, base.as_deref()) {
+            Ok((lines, clean)) => {
+                for line in &lines {
+                    say!("{line}");
+                }
+                if !clean {
+                    return ExitCode::from(1);
+                }
+            }
+            Err(e) => return refuse(e),
+        }
+    }
     if let Err(f) = crate::findings::guard_block(&ticket.dir) {
         return refuse(f.message);
     }

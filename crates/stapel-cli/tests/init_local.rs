@@ -211,6 +211,55 @@ fn commit_all(dir: &std::path::Path, message: &str) -> String {
     git_in(dir, &["rev-parse", "HEAD"]).trim().to_string()
 }
 
+/// Runs each indented `git ...` line of the checklist in `init` output, as the person types it.
+fn run_printed_git_lines(dir: &std::path::Path, out: &str) -> usize {
+    let mut count = 0;
+    for line in out.lines().filter(|l| l.starts_with("   git ")) {
+        let status = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(line.trim())
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{line}");
+        count += 1;
+    }
+    count
+}
+
+// STP-69 AC-19 (XR1-1): the printed checklist lines commit the starter tree too; after them and a
+// commit, `git status` is clean.
+#[test]
+fn checklist_commits_the_tree() {
+    let repo = git_repo();
+    let dir = repo.path();
+    let out = String::from_utf8(
+        stapel(dir)
+            .args(["init", "--local", "--prefix", "ABC"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(run_printed_git_lines(dir, &out), 2, "{out}");
+    git_in(
+        dir,
+        &[
+            "-c",
+            "user.email=a@b.c",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "-m",
+            "install stapel",
+        ],
+    );
+    let status = git_in(dir, &["status", "--porcelain"]);
+    assert!(status.is_empty(), "{status}");
+    assert!(dir.join("docs/spec/README.md").exists());
+}
+
 fn make_local(dir: &std::path::Path) {
     let path = dir.join(".stapel/stapel.toml");
     let mut text = std::fs::read_to_string(&path).unwrap();
@@ -748,23 +797,16 @@ fn foreign_repository_real_pushes() {
         base
     );
 
-    stapel(dir)
-        .args(["init", "--local", "--prefix", "ABC"])
-        .assert()
-        .success();
+    let init_out = String::from_utf8(
+        stapel(dir)
+            .args(["init", "--local", "--prefix", "ABC"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
     // The checklist's two lines, as printed.
-    git_in(dir, &["add", ".stapel"]);
-    git_in(
-        dir,
-        &[
-            "add",
-            "-f",
-            ".claude/skills/stapel",
-            ".claude/skills/stapel-elaborate",
-            ".claude/agents/stapel-*.md",
-            ".claude/settings.json",
-        ],
-    );
+    run_printed_git_lines(dir, &init_out);
     git_in(
         dir,
         &[

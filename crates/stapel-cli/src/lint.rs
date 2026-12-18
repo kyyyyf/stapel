@@ -564,7 +564,19 @@ pub fn run(key: Option<&str>) -> ExitCode {
             }
         }
     }
-    if missing.is_empty() && unnamed.is_empty() && kinds_faults == 0 {
+    let mut spec_faults = false;
+    if let Some(dir) = config.spec_dir() {
+        match crate::spec_check::findings(&root, &dir, base.as_deref()) {
+            Ok((lines, clean)) => {
+                for line in &lines {
+                    say!("{line}");
+                }
+                spec_faults = !clean;
+            }
+            Err(e) => return refuse(e),
+        }
+    }
+    if missing.is_empty() && unnamed.is_empty() && kinds_faults == 0 && !spec_faults {
         say!("lint: {} clean", ticket.key);
         return ExitCode::SUCCESS;
     }

@@ -5012,12 +5012,16 @@ fn closed_ticket_is_checked_at_its_last_commit() {
     let dir = repo.path();
     let (code, text) = check_with(dir, Cargo::Real);
     assert_eq!(code, 0, "{text}");
-    let first: Vec<&str> = text.lines().take(4).collect();
-    assert!(first[0].starts_with("copy: "), "{text}");
-    assert!(first[1].starts_with("clean: "), "{text}");
-    assert!(first[2].starts_with("cargo slot: waited "), "{text}");
+    let first: Vec<&str> = text.lines().take(5).collect();
     assert_eq!(
-        first[3],
+        first[0], "spec: docs/spec: clean, 0 capabilities, 0 requirements",
+        "{text}"
+    );
+    assert!(first[1].starts_with("copy: "), "{text}");
+    assert!(first[2].starts_with("clean: "), "{text}");
+    assert!(first[3].starts_with("cargo slot: waited "), "{text}");
+    assert_eq!(
+        first[4],
         format!("ticket: ABC-1 at {} (closed)", &end[..7]),
         "{text}"
     );
@@ -5034,12 +5038,16 @@ fn closed_ticket_is_checked_at_its_last_commit() {
     let dir = repo.path();
     let (code, text) = check_with(dir, Cargo::Real);
     assert_eq!(code, 1, "{text}");
-    let first: Vec<&str> = text.lines().take(4).collect();
-    assert!(first[0].starts_with("copy: "), "{text}");
-    assert!(first[1].starts_with("clean: "), "{text}");
-    assert!(first[2].starts_with("cargo slot: waited "), "{text}");
+    let first: Vec<&str> = text.lines().take(5).collect();
     assert_eq!(
-        first[3],
+        first[0], "spec: docs/spec: clean, 0 capabilities, 0 requirements",
+        "{text}"
+    );
+    assert!(first[1].starts_with("copy: "), "{text}");
+    assert!(first[2].starts_with("clean: "), "{text}");
+    assert!(first[3].starts_with("cargo slot: waited "), "{text}");
+    assert_eq!(
+        first[4],
         format!("ticket: ABC-1 at {}", short_head(dir)),
         "{text}"
     );

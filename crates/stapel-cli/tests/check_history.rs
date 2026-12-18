@@ -601,23 +601,26 @@ fn retired_alone_exits_0() {
 
 #[test]
 fn refuses_as_the_full_check() {
-    /// Both checks on `key`: exit 2 with the same text, and nothing on the history's stdout.
-    fn same_refusal(dir: &Path, key: &str, what: &str, want: &str) {
+    /// Both checks on `key`: exit 2 with the same text on stderr, and nothing on the history's stdout.
+    /// The full check may print the `spec:` summary line before the refusal; it returns its stdout.
+    fn same_refusal(dir: &Path, key: &str, what: &str, want: &str) -> String {
         let out = {
             let _one = CARGO.lock().unwrap_or_else(|e| e.into_inner());
             stapel(dir).args(["check", key]).output().unwrap()
         };
-        let full = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let full = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(2), "{what}: {stdout}{full}");
+        assert!(
+            stdout.lines().all(|l| l.starts_with("spec: ")),
+            "{what}: {stdout}"
         );
-        assert_eq!(out.status.code(), Some(2), "{what}: {full}");
         assert!(full.contains(want), "{what}: {full}");
         let (code, hist, err) = history_args(dir, &[key]);
         assert_eq!(code, 2, "{what}: {hist}{err}");
         assert_eq!(hist, "", "{what}");
         assert_eq!(err, full, "{what}");
+        stdout
     }
 
     // A legacy and an unreadable ticket.
@@ -678,7 +681,11 @@ fn refuses_as_the_full_check() {
     // No step commits.
     let repo = cargo_repo();
     let dir = repo.path();
-    same_refusal(dir, "ABC-1", "no steps", "no step commits");
+    let stdout = same_refusal(dir, "ABC-1", "no steps", "no step commits");
+    assert_eq!(
+        stdout, "spec: docs/spec: clean, 0 capabilities, 0 requirements\n",
+        "no steps"
+    );
 }
 
 // ---- AC-5 ----

@@ -2105,14 +2105,15 @@ fn lint_stdout_unchanged() {
     }
 
     // Both test files named, the radius working: the stdout is the clean line, no warning.
+    let clean = "spec: docs/spec: clean, 0 capabilities, 0 requirements\nlint: ABC-1 clean\n";
     let (out, err, code) = run(true);
-    assert_eq!(out, "lint: ABC-1 clean\n", "{err}");
+    assert_eq!(out, clean, "{err}");
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("stapel: lint: "), "{err}");
 
     // `tests/u.rs` unnamed: the same stdout and exit code, the warnings on stderr only.
     let (out, err, code) = run(false);
-    assert_eq!(out, "lint: ABC-1 clean\n", "{err}");
+    assert_eq!(out, clean, "{err}");
     assert_eq!(code, 0, "{err}");
     let warnings: Vec<&str> = err.lines().filter(|l| l.starts_with("stapel: lint: ")).collect();
     assert_eq!(

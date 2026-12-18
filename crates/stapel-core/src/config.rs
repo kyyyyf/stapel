@@ -32,8 +32,11 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     text.push_str(GUARDS_COMMENT);
     text.push_str(EDITOR_COMMENT);
     text.push_str(PRECISE_COMMENT);
+    text.push_str(SPEC_TABLE);
     text
 }
+
+const SPEC_TABLE: &str = "\n[spec]\ndir = \"docs/spec\"\n";
 
 const PRECISE_COMMENT: &str = "\n# [precise]\n# rust = \"rust-analyzer scip . --output {output}\"   # `stapel index --precise` runs each indexer in the top folder, with no shell; {output} is the SCIP file\n# typescript = \"scip-typescript index --output {output}\"\n";
 
@@ -85,6 +88,69 @@ pub struct Config {
     /// `[precise]` (STP-68 AC-3): language to the SCIP indexer command, kept raw; `validate` checks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub precise: Option<BTreeMap<String, toml::Value>>,
+    /// `[spec]` (STP-69 AC-2): the spec tree; absent means the tree is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<SpecSettings>,
+}
+
+/// The folder of the spec tree when `[spec] dir` is absent.
+pub const DEFAULT_SPEC_DIR: &str = "docs/spec";
+
+/// `[spec]`: the spec tree settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpecSettings {
+    /// Kept as read, so a non-string value is refused by `Config::validate` with one message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<toml::Value>,
+}
+
+impl Config {
+    /// The folder of the spec tree by the `[spec]` of a `stapel.toml` text alone: no other table is
+    /// read or validated. `None` without `[spec]`; a malformed `[spec]` or text that is not TOML is an
+    /// error.
+    pub fn spec_dir_of(text: &str) -> Result<Option<String>, String> {
+        let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+        let Some(spec) = table.get("spec") else {
+            return Ok(None);
+        };
+        let settings: SpecSettings = spec.clone().try_into().map_err(|e| e.to_string())?;
+        if let Some(dir) = &settings.dir {
+            if !dir.as_str().is_some_and(valid_spec_dir) {
+                return Err("spec.dir must be a relative folder inside the repository".into());
+            }
+        }
+        Ok(Some(
+            settings
+                .dir
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .unwrap_or(DEFAULT_SPEC_DIR)
+                .to_string(),
+        ))
+    }
+
+    /// The folder of the spec tree: `None` without `[spec]`, else `dir` or `docs/spec`.
+    pub fn spec_dir(&self) -> Option<String> {
+        let spec = self.spec.as_ref()?;
+        Some(
+            spec.dir
+                .as_ref()
+                .and_then(|v| v.as_str())
+                .unwrap_or(DEFAULT_SPEC_DIR)
+                .to_string(),
+        )
+    }
+}
+
+/// `[spec] dir` is one or more names joined by `/`, none of them empty, `.`, `..` or with a backslash,
+/// and the first is not `.git` or `.stapel`.
+fn valid_spec_dir(dir: &str) -> bool {
+    !dir.contains('\\')
+        && dir
+            .split('/')
+            .all(|n| !n.is_empty() && n != "." && n != "..")
+        && !matches!(dir.split('/').next(), Some(".git" | ".stapel"))
 }
 
 /// `[editor]`: the command that opens `page.md`.
@@ -526,6 +592,11 @@ impl Config {
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {
             if !slots.as_integer().is_some_and(|n| (1..=16).contains(&n)) {
                 return Err("cargo.slots must be a whole number from 1 to 16".into());
+            }
+        }
+        if let Some(dir) = self.spec.as_ref().and_then(|s| s.dir.as_ref()) {
+            if !dir.as_str().is_some_and(valid_spec_dir) {
+                return Err("spec.dir must be a relative folder inside the repository".into());
             }
         }
         if let Some(lines) = self.review.as_ref().and_then(|r| r.radius_lines.as_ref()) {

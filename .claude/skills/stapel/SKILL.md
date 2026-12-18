@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:6c53d5c37bada014e6d321a4071a76b31635d40f203c80f2fe0bc619675f643b
+# stapel: 0.1.0 sha256:cea906da2c75cd3cce390bdb91db733c2d1b61932c0cfbdebf0c0a367bb50a49
 ---
 # The stapel process
 
@@ -67,6 +67,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
   after review, pushes. Agents do not write files the guard denies by other means (a script, Bash); they
   hand such changes to the person as a short command.
 - stapel ok and stapel close run only as one plain command whose permission dialog the person answers.
+- When `.stapel/stapel.toml` has `[spec]`, the tree of capabilities and requirements is in its `dir` (default `docs/spec`): the map `README.md`, the glossary `glossary.md` and one file for each capability; `stapel lint` checks its format.
 
 ## The spec process
 
