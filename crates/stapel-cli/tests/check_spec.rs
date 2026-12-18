@@ -228,3 +228,40 @@ fn closed_ticket_reads_its_last_commit() {
     );
     assert!(!out.contains("no front matter"), "{out}{err}");
 }
+
+// AC-18 (fix XRM-1): an id of the base tree that is gone at `HEAD` without a Removed line fails the
+// check before any test runs.
+#[test]
+fn disappeared_id_fails_the_check() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/a.md", &capability("A"));
+    let mut state = common::state_json(dir, "ABC-1");
+    commit(dir, "a capability");
+    state["base"] = serde_json::json!(git_in(dir, &["rev-parse", "HEAD"]).trim());
+    write(
+        dir,
+        ".stapel/tickets/ABC-1/state.json",
+        &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    );
+    commit(dir, "ABC-1: base");
+    write(
+        dir,
+        "__tests__/step2.test.ts",
+        "it(\"subs\", () => { /* needs src/sub.ts */ });\n",
+    );
+    commit(dir, "ABC-1 step 2 RED: sub");
+    std::fs::remove_file(dir.join("docs/spec/a.md")).unwrap();
+    write(dir, "src/sub.ts", "export const sub = 1;\n");
+    commit(dir, "ABC-1 step 2 GREEN: sub");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l == "spec: docs/spec/a.md:7: id A-1 disappeared since the base"),
+        "{out}{err}"
+    );
+    assert!(!out.contains("clean"), "{out}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+}
