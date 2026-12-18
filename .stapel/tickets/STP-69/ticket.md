@@ -504,12 +504,13 @@ Findings:
 | code-review | 2 | drift, external, reviewer | 0 | 2 | 5 | 0 | defer 4, patch 3 |
 | code-review | 3 | drift, external, reviewer | 0 | 0 | 8 | 0 | defer 6, no-change 1, patch 1 |
 | code-review | merge | external | 0 | 1 | 2 | 0 | defer 2, patch 1 |
+| code-review | merge:5ea867b1 | external | 0 | 0 | 1 | 0 | defer 1 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | e7c6d63 | 2026-12-17T18:16:03Z | cached 18, pass 2 |
+| head | pass | 941cc38 | 2026-12-18T09:33:45Z | cached 20 |
 <!-- stapel:review:end -->
 
 ## Summary
@@ -536,4 +537,9 @@ For the person to decide at the close or in a later ticket:
   second Out of scope after Removed gives only `section after Removed` (drift-3); the LOW group XR1-L
   (empty Removed title, empty front matter key, `.MD` files, PLAN.md item 6.1 text, lint exit 2 after
   ticket findings).
+- Merge round: in shared mode only the local checklist says to commit the starter tree, so committing
+  `.stapel` alone makes `stapel lint` pass and `stapel check` exit 1 with `no such folder` (XRM-2); the
+  line of `capability id <ID> also in <path>` misses a front matter line written `id : X` (XRM-3); the
+  removed-id message and a base with another `dir` are tested in `stapel lint` only, not in
+  `stapel check` (XRM2-1). XRM-1 was fixed by step 21.
 - Agent decisions of 2026-12-16 in Decisions (SR1 choices), open to overrule.
