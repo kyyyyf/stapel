@@ -195,7 +195,7 @@ Terms:
 | AC-15 | IF one id is in two places of the tree (headings, Removed lines, or both) THEN `stapel lint` writes `id <id> also at <path>:<line>` at the second place, naming the first, and exits 1. | `spec_tree::duplicate_ids` |
 | AC-16 | IF a heading id of the base tree is in the checked tree neither as a heading nor as a Removed line, or a Removed id of the base tree is not a Removed line THEN `stapel lint` writes `id <id> disappeared since the base` or `removed id <id> left Removed since the base`, at the path and line of the base tree, and exits 1; an id moved to another file, to `## Removed` or with a renamed file gives no finding, while a checked file is not read for a fault of its own (bytes, front matter), no base id gives such a finding, also when the file was renamed, and the base is read with the `dir` of its own `stapel.toml`. | `spec_tree::disappeared_ids`, `spec_tree::unreadable_file_keeps_its_ids`, `spec_tree::renamed_unreadable_file` |
 | AC-17 | WHEN the tree has a fault of each kind in three files THE stdout of `stapel lint` equals the golden file `spec_findings.txt`. | `spec_tree::findings_of_a_broken_tree` |
-| AC-18 | WHEN the tree at the checked commit (`HEAD`, or the last commit of a closed ticket), read with the `[spec]` of that commit, has a finding THE `stapel check` writes its finding lines on stdout, runs no test, and exits 1, also when the working tree holds the fix or another `[spec]`; WHEN it is valid THE check writes the summary line of AC-5 (a file with a non-ASCII name counted) and goes on as before; IF `[spec]` at the checked commit is malformed THEN it exits 2, and any other content of that `stapel.toml` is not read. | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `check_spec::only_spec_of_the_checked_commit` |
+| AC-18 | WHEN the tree at the checked commit (`HEAD`, or the last commit of a closed ticket), read with the `[spec]` of that commit, has a finding (an id that disappeared since the base tree of the ticket included) THE `stapel check` writes its finding lines on stdout, runs no test, and exits 1, also when the working tree holds the fix or another `[spec]`; WHEN it is valid THE check writes the summary line of AC-5 (a file with a non-ASCII name counted) and goes on as before; IF `[spec]` at the checked commit is malformed THEN it exits 2, and any other content of that `stapel.toml` is not read. | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `check_spec::only_spec_of_the_checked_commit`, `check_spec::disappeared_id_fails_the_check` |
 | AC-19 | WHEN `stapel init` runs with no `.stapel/stapel.toml` THE new file holds `[spec]` with `dir = "docs/spec"`, the files README.md and glossary.md of the folder docs/spec are written, a second run leaves edited copies of both unchanged, and `stapel lint` on the result writes the summary line with 0 capabilities; in local mode the printed checklist commits the tree folder too. | `init::starter_tree`, `init_local::checklist_commits_the_tree` |
 | AC-20 | WHEN `stapel init` runs with an existing `stapel.toml` THE map and the glossary are written into `dir` if `[spec]` is set and they are missing, nothing is written and no `[spec]` is added if it is not set, and nothing is written if `[spec]` is malformed. | `init::tree_of_an_existing_config` |
 | AC-21 | WHEN `stapel_core::spec_tree::read` reads a valid tree THE result names each capability file with its path and id, and each requirement with its id, title and line. | `spec_tree_read::reads_a_capability` |
@@ -245,6 +245,7 @@ before any code: it is the coverage commit of step 1.
 | Local checklist (fix XR1-1) | `stapel init` in local mode: the printed `git add` line names the tree folder; following the checklist leaves `git status` clean | `init_local::checklist_commits_the_tree` |
 | Only `[spec]` at the commit (fix XR2-1) | a closed ticket whose last `stapel.toml` holds a key today's stapel refuses and no `[spec]`: the check goes on; a malformed `[spec]` only at the checked commit, valid in the working tree: exit 2 | `check_spec::only_spec_of_the_checked_commit` |
 | Renamed unreadable file (fix XR2-2) | a base `a.md` with two ids renamed to `b.md` with a carriage return: only the carriage return line | `spec_tree::renamed_unreadable_file` |
+| Disappeared id in the check (fix XRM-1) | a base tree with `## A-1 — …` and a `HEAD` without it: the line `spec: <path>:<line>: id A-1 disappeared since the base`, exit 1, no test run | `check_spec::disappeared_id_fails_the_check` |
 | Library | a valid capability; a broken tree; marks and Removed lines | `spec_tree_read::reads_a_capability`, `spec_tree_read::findings_carry_lines`, `spec_tree_read::reads_marks_and_removed` |
 
 ### Kinds
@@ -252,7 +253,7 @@ before any code: it is the coverage commit of step 1.
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `spec_tree_read::reads_a_capability`, `spec_tree_read::findings_carry_lines`, `spec_tree_read::reads_marks_and_removed` |
-| system | example | `spec_tree::no_table_no_check`, `spec_tree::bad_table_is_refused`, `spec_tree::reads_the_folder_of_dir`, `spec_tree::missing_map_and_glossary`, `spec_tree::valid_tree_passes`, `spec_tree::front_matter_faults`, `spec_tree::title_faults`, `spec_tree::section_faults`, `spec_tree::order_faults`, `spec_tree::removed_line_faults`, `spec_tree::fenced_code`, `spec_tree::sentence_faults`, `spec_tree::mark_faults`, `spec_tree::bytes_faults`, `spec_tree::duplicate_ids`, `spec_tree::disappeared_ids`, `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `init::starter_tree`, `init::tree_of_an_existing_config`, `spec_tree::missing_map_in_path_order`, `spec_tree::longer_fence`, `spec_tree::map_and_glossary_bytes`, `spec_tree::unreadable_file_keeps_its_ids`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `init_local::checklist_commits_the_tree`, `check_spec::only_spec_of_the_checked_commit`, `spec_tree::renamed_unreadable_file` |
+| system | example | `spec_tree::no_table_no_check`, `spec_tree::bad_table_is_refused`, `spec_tree::reads_the_folder_of_dir`, `spec_tree::missing_map_and_glossary`, `spec_tree::valid_tree_passes`, `spec_tree::front_matter_faults`, `spec_tree::title_faults`, `spec_tree::section_faults`, `spec_tree::order_faults`, `spec_tree::removed_line_faults`, `spec_tree::fenced_code`, `spec_tree::sentence_faults`, `spec_tree::mark_faults`, `spec_tree::bytes_faults`, `spec_tree::duplicate_ids`, `spec_tree::disappeared_ids`, `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `init::starter_tree`, `init::tree_of_an_existing_config`, `spec_tree::missing_map_in_path_order`, `spec_tree::longer_fence`, `spec_tree::map_and_glossary_bytes`, `spec_tree::unreadable_file_keeps_its_ids`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `init_local::checklist_commits_the_tree`, `check_spec::only_spec_of_the_checked_commit`, `spec_tree::renamed_unreadable_file`, `check_spec::disappeared_id_fails_the_check` |
 | system | golden | `spec_tree::findings_of_a_broken_tree` |
 
 ### Inputs
@@ -404,7 +405,7 @@ criterion (1: AC-1, AC-2; 2: AC-3, AC-4, AC-5; 3: AC-6 to AC-11; 4: AC-12, AC-13
 | AC-15 | `spec_tree::duplicate_ids` |
 | AC-16 | `spec_tree::disappeared_ids`, `spec_tree::unreadable_file_keeps_its_ids`, `spec_tree::renamed_unreadable_file` |
 | AC-17 | `spec_tree::findings_of_a_broken_tree` |
-| AC-18 | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `check_spec::only_spec_of_the_checked_commit` |
+| AC-18 | `check_spec::tree_finding_fails_the_check`, `check_spec::valid_tree_passes`, `check_spec::config_at_the_checked_commit`, `check_spec::closed_ticket_reads_its_last_commit`, `check_spec::only_spec_of_the_checked_commit`, `check_spec::disappeared_id_fails_the_check` |
 | AC-19 | `init::starter_tree`, `init_local::checklist_commits_the_tree` |
 | AC-20 | `init::tree_of_an_existing_config` |
 | AC-21 | `spec_tree_read::reads_a_capability` |
@@ -476,6 +477,8 @@ main with the close of STP-68.
     `crates/stapel-core/src/config.rs` (`Config::spec_dir_of` reads only the `[spec]` table of a text).
 20. Fix XR2-2, a renamed unreadable file (AC-16; test `spec_tree::renamed_unreadable_file`): RED in
     `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`.
+21. Fix XRM-1, a disappeared id fails the check (AC-18; test `check_spec::disappeared_id_fails_the_check`):
+    a coverage commit in `crates/stapel-cli/tests/check_spec.rs`; no code changes.
 
 ## Review
 
@@ -500,6 +503,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 1 | 6 | 5 | 0 | defer 4, patch 8 |
 | code-review | 2 | drift, external, reviewer | 0 | 2 | 5 | 0 | defer 4, patch 3 |
 | code-review | 3 | drift, external, reviewer | 0 | 0 | 8 | 0 | defer 6, no-change 1, patch 1 |
+| code-review | merge | external | 0 | 1 | 2 | 0 | defer 2, patch 1 |
 
 Check runs:
 
