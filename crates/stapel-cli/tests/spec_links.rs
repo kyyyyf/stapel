@@ -120,30 +120,30 @@ fn missing_req_column() {
 // the row line.
 #[test]
 fn bad_req_cells() {
-    let cells: [(&str, Option<&str>); 16] = [
-        ("", Some("empty Req cell")),
-        ("   ", Some("empty Req cell")),
-        ("A-1,A-2", Some("bad Req cell A-1,A-2")),
-        ("A-1 , A-2", Some("bad Req cell A-1 , A-2")),
-        ("a-1", Some("bad Req cell a-1")),
-        ("A-01", Some("bad Req cell A-01")),
-        ("none, A-1", Some("bad Req cell none, A-1")),
-        ("`A-1`", None),
-        ("``A-1``", Some("bad Req cell ``A-1``")),
-        ("None", Some("bad Req cell None")),
-        ("A-1, ", Some("bad Req cell A-1,")),
-        ("A-1, A-2", None),
-        ("none", None),
-        ("`A-1`, A-2", None),
-        ("A-1,  A-2", Some("bad Req cell A-1,  A-2")),
-        ("A-1; A-2", Some("bad Req cell A-1; A-2")),
+    let cells: [(&str, Vec<&str>); 16] = [
+        ("", vec!["empty Req cell"]),
+        ("   ", vec!["empty Req cell"]),
+        ("A-1,A-2", vec!["bad Req cell A-1,A-2"]),
+        ("A-1 , A-2", vec!["bad Req cell A-1 , A-2"]),
+        ("a-1", vec!["bad Req cell a-1"]),
+        ("A-01", vec!["bad Req cell A-01"]),
+        ("none, A-1", vec!["bad Req cell none, A-1"]),
+        ("`A-1`", vec!["unknown requirement A-1"]),
+        ("``A-1``", vec!["bad Req cell ``A-1``"]),
+        ("None", vec!["bad Req cell None"]),
+        ("A-1, ", vec!["bad Req cell A-1,"]),
+        ("A-1, A-2", vec!["unknown requirement A-1", "unknown requirement A-2"]),
+        ("none", vec!["Req none needs a dated Decision line"]),
+        ("`A-1`, A-2", vec!["unknown requirement A-1", "unknown requirement A-2"]),
+        ("A-1,  A-2", vec!["bad Req cell A-1,  A-2"]),
+        ("A-1; A-2", vec!["bad Req cell A-1; A-2"]),
     ];
     let mut text = String::from("# ABC-1\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n");
     let mut want = Vec::new();
     for (i, (cell, fault)) in cells.iter().enumerate() {
         let n = i + 1;
         text.push_str(&format!("| AC-{n} | row | `x::a` | {cell} |\n"));
-        if let Some(fault) = fault {
+        for fault in fault {
             want.push(format!("spec: {TICKET}:{}: AC-{n}: {fault}", 7 + i));
         }
     }
@@ -213,4 +213,89 @@ fn no_table_no_links() {
         "{err}"
     );
     assert!(!err.contains("test marks"), "{err}");
+}
+
+// AC-4: a Req cell with an id that is not a Known id is a finding at the row line: `unknown requirement`
+// for an unknown id, a capability id with no such requirement and one bad id beside a good one;
+// `removed in <KEY>` for a Removed id.
+#[test]
+fn unknown_and_removed_ids() {
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(
+        dir,
+        "docs/spec/aaa.md",
+        &format!(
+            "{}\n## Removed\n\n- AAA-2 — Old thing — removed in ABC-9\n",
+            capability("AAA")
+        ),
+    );
+    write(dir, "docs/spec/bbb.md", &capability("BBB"));
+    let cells: [(&str, Option<&str>); 7] = [
+        ("AAA-9", Some("unknown requirement AAA-9")),
+        ("AAA-2", Some("requirement AAA-2 removed in ABC-9")),
+        ("AAA-1, AAA-8", Some("unknown requirement AAA-8")),
+        ("AAA-1", None),
+        ("`AAA-9`", Some("unknown requirement AAA-9")),
+        ("BBB-2", Some("unknown requirement BBB-2")),
+        ("BBB-1, AAA-1", None),
+    ];
+    let mut text = String::from("# ABC-1\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n");
+    let mut want = Vec::new();
+    for (i, (cell, fault)) in cells.iter().enumerate() {
+        let n = i + 1;
+        text.push_str(&format!("| AC-{n} | row | `x::a` | {cell} |\n"));
+        if let Some(fault) = fault {
+            want.push(format!("spec: {TICKET}:{}: AC-{n}: {fault}", 7 + i));
+        }
+    }
+    write(dir, TICKET, &text);
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(lines, want, "{all}");
+}
+
+// AC-5: a `none` cell needs a None line of the Description section for its own criterion with a date
+// and a reason; each other form of the line leaves the finding at the row line.
+#[test]
+fn none_needs_a_decision() {
+    /// A ticket with a Description holding `line` (and a Spec section holding `spec`) and one row
+    /// `AC-1 | none`; the row is at line `row`.
+    fn ticket(line: &str, spec: &str) -> String {
+        format!(
+            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n{spec}\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n"
+        )
+    }
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    let row = 15;
+    let want = vec![format!(
+        "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
+    )];
+    let good = "- 2026-12-21: Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let bad = [
+        ("", ""),
+        (
+            "- Decision (the person): AC-1 covers no requirement: it checks a message.",
+            "",
+        ),
+        (
+            "- 2026-12-21: Decision (the person): AC-10 covers no requirement: it checks a message.",
+            "",
+        ),
+        ("- 2026-12-21: Decision (the person): AC-1 covers no requirement: ", ""),
+        ("- 2026-12-21: Decision (the person): AC-1 covers no requirement:   ", ""),
+        ("", good),
+    ];
+    for (line, spec) in bad {
+        write(dir, TICKET, &ticket(line, spec));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 1, "{line:?} {spec:?}: {all}");
+        assert_eq!(lines, want, "{line:?} {spec:?}: {all}");
+    }
+
+    write(dir, TICKET, &ticket(good, ""));
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
 }
