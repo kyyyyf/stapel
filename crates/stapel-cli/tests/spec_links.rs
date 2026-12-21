@@ -655,3 +655,54 @@ fn runner_data() {
         "{err}"
     );
 }
+
+// AC-12: a link fault of each kind of AC-2 to AC-9 in the ticket, two test files and two capability
+// files gives the stdout of the golden file `spec_links.txt`.
+#[test]
+fn findings_of_broken_links() {
+    let ticket = "# ABC-1\n\n## Description\n\n\
+        - 2026-12-21: AC-5 covers no requirement: only a refusal\n\n\
+        ## Proof\n\n\
+        | № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n\n\
+        | № | Criterion | Test | Req |\n|---|---|---|---|\n\
+        | AC-2 | two | `x::a` |  |\n\
+        | AC-3 | three | `x::a` | AAA-1,AAA-2 |\n\
+        | AC-4 | four | `x::a` | AAA-9, AAA-1 |\n\
+        | AC-5 | five | `x::a` | none |\n\
+        | AC-6 | six | `x::a` | none |\n\
+        | AC-7 | seven | `x::a` | AAA-90 |\n";
+    let repo = linking_repo(ticket);
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(2));
+    write(
+        dir,
+        "docs/spec/bbb.md",
+        "---\nid: BBB\n---\n\n# BBB title\n\n## BBB-1 — Title\n\nWhen asked, it works.\n\n## Out of scope\n\nNothing.\n",
+    );
+    let mark = |ids: &str| format!("// {}: {ids}\n", "Req");
+    write(
+        dir,
+        "crates/x/tests/f.rs",
+        &format!(
+            "{}#[test]\nfn one() {{}}\n\n{}#[test]\nfn two() {{}}\n\n{}#[test]\nfn three() {{}}\n\n{}let x = 1;\n",
+            format!("// {}:\n", "Req"),
+            mark("AAA-9"),
+            mark("AAA-1"),
+            mark("AAA-1"),
+        ),
+    );
+    write(
+        dir,
+        "crates/x/tests/g.rs",
+        &format!("{}#[test]\nfn four() {{}}\n\n{}", mark("AAA-90"), mark("AAA-1")),
+    );
+    commit(dir, "a broken tree");
+    let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stdout).unwrap();
+    let golden = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/spec_links.txt"),
+    )
+    .unwrap();
+    assert_eq!(text, golden);
+}
