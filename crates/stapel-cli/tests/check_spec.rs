@@ -16,11 +16,33 @@ fn commit(dir: &Path, message: &str) {
     git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
 }
 
-/// A capability file of one requirement.
+/// A capability file of one requirement, marked `read` so that it needs no linked test (STP-71 step 7).
 fn capability(id: &str) -> String {
     format!(
-        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\n\n## Out of scope\n\nNothing.\n"
+        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
     )
+}
+
+/// A capability file `VER` whose one requirement has no `Mark:` line (STP-71 AC-7).
+fn verified_capability() -> String {
+    "---\nid: VER\n---\n\n# Ver\n\n## VER-1 — Verified\n\nWhen asked, it works.\n\n## Out of scope\n\nNothing.\n"
+        .to_string()
+}
+
+/// The line of `ticket.md` of ABC-1 that holds `needle`, counted from 1.
+fn line_of(dir: &Path, needle: &str) -> usize {
+    let text = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/ticket.md")).unwrap();
+    text.lines().position(|l| l.contains(needle)).unwrap() + 1
+}
+
+/// Appends a criteria table with one row to the `ticket.md` of ABC-1; `req` is the `Req` cell.
+fn add_criteria(dir: &Path, req: &str) {
+    let path = dir.join(".stapel/tickets/ABC-1/ticket.md");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(&format!(
+        "\n| № | Criterion | Req | Test |\n|---|---|---|---|\n| AC-1 | WHEN x THEN y | {req} | `__tests__/step.test.ts::adds` |\n"
+    ));
+    std::fs::write(path, text).unwrap();
 }
 
 /// A junit repository whose `stapel.toml` has `[spec]` with `spec`, a map and a glossary, and a step 1
@@ -104,6 +126,104 @@ fn valid_tree_passes() {
     );
     assert!(
         out.lines().any(|l| l.starts_with("step 1: pass")),
+        "{out}{err}"
+    );
+    assert!(!repo.runs().is_empty());
+
+    // STP-71 AC-7: a further requirement with no Mark line and no linked test fails the check.
+    let runs = repo.runs().len();
+    write(dir, "docs/spec/zz-verified.md", &verified_capability());
+    commit(dir, "a verified requirement");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.lines().any(|l| l
+            == "spec: docs/spec/zz-verified.md:7: requirement VER-1 is verified but no test links to it"),
+        "{out}{err}"
+    );
+    assert_eq!(repo.runs().len(), runs, "{:?}", repo.runs());
+}
+
+// STP-71 AC-11: link findings at the checked commit fail the check before any test runs, also when the
+// working tree holds the fix; malformed runner data at that commit exits 2; valid links go on.
+#[test]
+fn link_finding_fails_the_check() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let ticket = ".stapel/tickets/ABC-1/ticket.md";
+    let data = ".stapel/config/test-marks/junit.toml";
+
+    // A bad Req cell committed, fixed only in the working tree.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/a.md", &capability("A"));
+    add_criteria(dir, "NOPE-1");
+    commit(dir, "a bad Req cell");
+    let row = line_of(dir, "| AC-1 |");
+    let text = std::fs::read_to_string(dir.join(ticket)).unwrap();
+    write(dir, ticket, &text.replace("NOPE-1", "A-1"));
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l == format!("spec: {ticket}:{row}: AC-1: unknown requirement NOPE-1")),
+        "{out}{err}"
+    );
+    assert!(!out.contains("step 1"), "{out}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+
+    // A mark above no test in a test file of the runner data of the commit.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/a.md", &capability("A"));
+    write(
+        dir,
+        data,
+        "files = [\"__tests__/*.ts\"]\ncomment = \"//\"\nbetween = [\"//\"]\nattributes = [\"//\"]\ndefinitions = [\"it(\"]\n",
+    );
+    write(
+        dir,
+        "__tests__/marked.ts",
+        &format!("const x = 1;\n// {}: A-1\n", "Req"),
+    );
+    add_criteria(dir, "A-1");
+    commit(dir, "a mark above no test");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l == "spec: __tests__/marked.ts:2: mark stands above no test"),
+        "{out}{err}"
+    );
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+
+    // Malformed runner data committed: exit 2, no `spec:` line, no test run.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/a.md", &capability("A"));
+    write(dir, data, "this is not toml =\n");
+    add_criteria(dir, "A-1");
+    commit(dir, "bad runner data");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains(&format!("stapel: test marks: {data}:")),
+        "{out}{err}"
+    );
+    assert!(!out.contains("spec:"), "{out}{err}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+
+    // Valid links: a verified requirement linked by the test of the open ticket; the summary line and
+    // the run as before.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    add_criteria(dir, "VER-1");
+    commit(dir, "a linked requirement");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l == "spec: docs/spec: clean, 1 capabilities, 1 requirements"),
         "{out}{err}"
     );
     assert!(!repo.runs().is_empty());
