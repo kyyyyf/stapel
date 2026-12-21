@@ -299,3 +299,49 @@ fn none_needs_a_decision() {
     assert_eq!(code, 0, "{all}");
     assert!(lines.is_empty(), "{all}");
 }
+
+// AC-6: a closed ticket, an open ticket with no criterion rows and a second open ticket give no link
+// finding for `stapel lint ABC-1`.
+#[test]
+fn only_the_open_ticket() {
+    let bad = "| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | NOPE-1 |\n| AC-2 | two | `x::b` | none |\n";
+    let repo = linking_repo(&format!("# ABC-1\n\n## Proof\n\n{bad}"));
+    let dir = repo.path();
+
+    // The second open ticket has bad cells and is not the ticket of the run.
+    write(dir, ".stapel/tickets/ABC-2/ticket.md", &format!("# ABC-2\n\n## Proof\n\n{bad}"));
+    let state = serde_json::json!({
+        "schema_version": 1,
+        "key": "ABC-2",
+        "title": "t",
+        "confirmations": [],
+    });
+    write(dir, ".stapel/tickets/ABC-2/state.json", &state.to_string());
+
+    // The open ticket with no Spec and no criterion rows gives no finding.
+    write(dir, TICKET, "# ABC-1\n\n## Description\n\nNothing yet.\n");
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+    assert!(!all.contains("ABC-2/ticket.md"), "{all}");
+
+    // The open ticket with the bad cells has findings, so the reading is on.
+    write(dir, TICKET, &format!("# ABC-1\n\n## Proof\n\n{bad}"));
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(lines.len(), 2, "{all}");
+    assert!(!all.contains("ABC-2/ticket.md"), "{all}");
+
+    // The same ticket closed is not read for links.
+    let state = serde_json::json!({
+        "schema_version": 1,
+        "key": "ABC-1",
+        "title": "t",
+        "confirmations": [],
+        "closed": { "by": "test-user", "at": "2026-01-01T00:00:00Z", "reason": "done" },
+    });
+    write(dir, ".stapel/tickets/ABC-1/state.json", &state.to_string());
+    let (_, lines, all) = lint(dir);
+    assert!(lines.is_empty(), "{all}");
+    assert!(all.contains("ABC-1"), "{all}");
+}
