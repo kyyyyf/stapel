@@ -1,0 +1,73 @@
+# STP-70 — stand notes
+
+Notes of the agent panel stand (promise item 1). They move into Review as the stand table before code
+review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 1.33.0.
+
+## 1.1 SessionStart
+
+- 2026-12-21, agent: the first turn of the session got this hook output, verbatim:
+
+  ```
+  SessionStart:startup hook success: This repository follows the stapel process: load the skill stapel and follow it.
+  stapel next:
+  ticket: STP-70 — The agent panel stand in Zed
+  next: write-section Spec — .stapel/tickets/STP-70/ticket.md
+  ```
+
+  The agent loaded the skill and ran `stapel next` with no prompt from the person. Agent's view: `works`.
+- Person's screen report: not given yet (the message held the unfilled template
+  `<вставьте, что агент ответил в шаге 4>`).
+- Observation: the person's first message showed as `This repository follows the stapel process…`
+  (cut). Later the person sent `next: write-section Spec`, the stale action of the hook, after the
+  agent had moved on to Plan; the hook text is a snapshot of the session start.
+
+## 1.2 PreToolUse deny
+
+- 2026-12-21, agent: `cargo --version` run directly was refused before it ran. The tool result:
+
+  ```
+  PreToolUse:Bash hook error: [command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use]: stapel: cargo runs only through `stapel cargo`, which waits for the machine-wide cargo lock
+  ```
+
+  The agent sees the reason. Agent's view: `works` for the refusal.
+- Person's screen report, 2026-12-21, verbatim: `видел` ("I saw"; first typed as `dbltk`, the same word
+  in the Latin layout). Read by the agent as: the panel showed the reason of the refusal. The form in
+  which the panel showed it is not reported. Result: `works`.
+
+## 1.4 Refusal of `stapel ok` without its dialog
+
+- 2026-12-21, agent: `env | grep -E '^CLAUDE(CODE|_CODE_ENTRYPOINT)='` gave:
+
+  ```
+  CLAUDE_CODE_ENTRYPOINT=sdk-ts
+  CLAUDECODE=1
+  ```
+
+  Both variables are set, so `stapel ok` without the grant refuses in the panel shell. The entry point
+  is `sdk-ts` (the value in a terminal session is not checked here). Agent's view: `works` (the refusal itself is not yet run).
+- Person's screen report: none needed for the variables.
+
+## Session mode
+
+- 2026-12-21: the panel session runs in auto mode. Its classifier blocked `stapel findings import`
+  (a user auto-mode rule names `stapel findings`); the block also stopped the file writes of the same
+  shell command. The import waits for the person to ask for it by name.
+
+## 1.7 Subagents in the panel
+
+- 2026-12-21: the stapel-spec-reviewer ran in the panel (13 tool calls, 68 s) and handed back its report
+  as a message. Person's screen report of its calls: waits for the person.
+
+## 1.3 PreToolUse ask (`stapel ok`)
+
+- 2026-12-21, first run: the agent ran `stapel ok STP-70` after `stapel page STP-70`; the tool result was
+  `User refused permission to run tool`. After it `stapel next` still lists all five sections as not
+  confirmed and `decisions.jsonl` does not exist: reject wrote no confirmation. Whether the dialog showed
+  the section facts: waits for the person.
+- Person's report, 2026-12-21: "Я нажал No для проверки пункта 1.3" (the No was deliberate). Checked
+  again after the report: `stapel next` lists five sections not confirmed, no `decisions.jsonl`.
+  Reject half: `works`.
+- 2026-12-21, second run: `stapel ok STP-70` ran after the person allowed it; it printed the facts
+  (Frame, criteria, Decisions, section sizes) and `confirmed:` lines for description, spec, design,
+  proof and plan. Allow half: `works`. Whether the panel dialog itself showed the facts before the
+  answer: waits for the person.
