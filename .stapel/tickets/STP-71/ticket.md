@@ -312,11 +312,25 @@ for the trace of the next ticket of 6.3.
   at that commit.
 - `crates/stapel-cli/src/init.rs` and `crates/stapel-cli/assets/config/test-marks/cargo.toml` (new):
   `files = ["**/*.rs"]`, `comment = "//"`, `between = ["//", "#["]`, `attributes = ["#[test]"]`,
-  `definitions = ["fn ", "pub fn ", "async fn "]`; written with `plan_create`.
+  `definitions = ["fn ", "pub fn ", "async fn ", "pub async fn "]`; written with `plan_create`.
 - `crates/stapel-cli/assets/skill.md` and its installed copy `.claude/skills/stapel/SKILL.md`: rule 3 gets
   one sentence: with `[spec]`, the criteria table has a column `Req` (ids or `none` with a dated Decision
   line `AC-<n> covers no requirement: <reason>`), and a test no criterion names may carry a mark
   `// Req: <id>` above it.
+
+### As built
+
+- Step 4: five old tests of `spec_tree.rs` with malformed fixtures (`title_faults`, `section_faults`,
+  `sentence_faults`, `mark_faults`, `findings_of_a_broken_tree`) assert the new verified finding in their
+  expected lists instead of getting `Mark: read`, since `Mark: read` would shift their asserted lines; the
+  golden `spec_findings.txt` gained 4 lines. The other 11 changed old tests use `Mark: read` plus one
+  asserted finding on `zz-verified.md`. The helper `capability()` of `spec_links.rs` writes `Mark: read`.
+- Step 5: the cargo runner data adds `pub async fn ` to `definitions`.
+- Step 7: `spec_check::findings_at` takes the key of the open ticket (`None` when the checked ticket is
+  closed) and reads the tickets, the test files (`test_files_at`, `entries_at`) and the runner data at the
+  checked commit; `exists` and `tree_files` of `lint.rs` are `pub(crate)` so that the check judges a test
+  of a closed ticket the same way as the lint. The helper `capability()` of `check_spec.rs` writes
+  `Mark: read`, and `valid_tree_passes` asserts the verified finding of `VER-1`.
 
 ## Proof
 
@@ -384,7 +398,11 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 4 | 6 | 0 | defer 1, patch 10 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | dad435e | 2026-12-21T17:43:05Z | pass 7 |
 <!-- stapel:review:end -->
 
 ## Summary
