@@ -467,6 +467,25 @@ fn indented_fence() {
     assert_eq!(lines, ["spec: docs/spec/lng.md:9: fence not closed"], "{lines:?}");
 }
 
+// AC-3: a run after four or more spaces, or after a tab, is no marker: it opens no fence outside one
+// and closes none inside one.
+#[test]
+fn deep_indent_is_no_fence() {
+    for (n, indent) in ["    ", "\t", " \t"].into_iter().enumerate() {
+        let text = format!(
+            "---\nid: DE{n}\n---\n\n# De\n\n## Out of scope\n\n{indent}```\n## Bad\n"
+        );
+        let (code, lines) = spec_lines_of(&[("de.md", &text)]);
+        assert_eq!(code, 1, "{indent:?}: {lines:?}");
+        assert_eq!(lines, ["spec: docs/spec/de.md:10: unknown section Bad"], "{indent:?}: {lines:?}");
+    }
+
+    let inside = "---\nid: INS\n---\n\n# Ins\n\n## Out of scope\n\n```\n    ```\n";
+    let (code, lines) = spec_lines_of(&[("ins.md", inside)]);
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, ["spec: docs/spec/ins.md:9: fence not closed"], "{lines:?}");
+}
+
 // AC-12: the first word of a requirement is `When`, `If`, `While` or `The`; a requirement needs text.
 #[test]
 fn sentence_faults() {
