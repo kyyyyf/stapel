@@ -313,6 +313,47 @@ fn links_at_the_commit() {
         assert!(out.lines().any(|l| l == line), "{line}: {out}{err}");
     }
     assert!(repo.runs().is_empty(), "{:?}", repo.runs());
+
+    // The ticket is open in the working tree, but its state cannot be read at the commit (closed there,
+    // not committed, not JSON): the same two findings (XR2-1, XR2-2).
+    let state = ".stapel/tickets/ABC-1/state.json";
+    for case in ["closed", "not committed", "not JSON"] {
+        let repo = spec_repo("");
+        let dir = repo.dir();
+        write(dir, "docs/spec/v.md", &verified_capability());
+        junit_marks(dir);
+        write(
+            dir,
+            "marked/m.rs",
+            &format!("// {}: NOPE-1\n#[test]\nfn m() {{}}\n", "Req"),
+        );
+        let open = std::fs::read_to_string(dir.join(state)).unwrap();
+        match case {
+            "closed" => {
+                close_ticket(dir, "ABC-1");
+                commit(dir, "ABC-1: close");
+            }
+            "not committed" => {
+                git_in(dir, &["add", "-A"]);
+                git_in(dir, &["rm", "-q", "--cached", state]);
+                git_in(dir, &["commit", "-q", "-m", "no state"]);
+            }
+            _ => {
+                write(dir, state, "not json\n");
+                commit(dir, "a broken state");
+            }
+        }
+        write(dir, state, &open);
+        let (code, out, err) = check(dir);
+        assert_eq!(code, 1, "{case}: {out}{err}");
+        for line in [
+            "spec: docs/spec/v.md:7: requirement VER-1 is verified but no test links to it",
+            "spec: marked/m.rs:1: mark names unknown requirement NOPE-1",
+        ] {
+            assert!(out.lines().any(|l| l == line), "{case}: {line}: {out}{err}");
+        }
+        assert!(repo.runs().is_empty(), "{case}: {:?}", repo.runs());
+    }
 }
 
 // STP-71 AC-1: a tree with no requirement is not a linking tree: a criteria table without `Req`, a mark of
