@@ -575,9 +575,37 @@ pub fn run(key: Option<&str>) -> ExitCode {
                 .unwrap_or(&ticket.dir)
                 .display()
         );
+        // A test of a criterion links its ids when the criterion is of a closed ticket or of the open
+        // ticket of the run and the test exists at HEAD.
+        let mut linked = BTreeSet::new();
+        if !closed {
+            let mut texts = vec![text.clone()];
+            for other in list(&root) {
+                if matches!(other.status, Status::Closed(_)) {
+                    if let Ok(t) = std::fs::read_to_string(other.dir.join("ticket.md")) {
+                        texts.push(t);
+                    }
+                }
+            }
+            for t in &texts {
+                for row in stapel_core::spec_links::criteria(t).rows {
+                    let stapel_core::spec_links::ReqCell::Ids(ids) = row.req else {
+                        continue;
+                    };
+                    if row
+                        .tests
+                        .iter()
+                        .any(|n| exists(&root, &head, &files, n) == Some(true))
+                    {
+                        linked.extend(ids);
+                    }
+                }
+            }
+        }
         let links = (!closed).then_some(crate::spec_check::Links {
             ticket_path: &ticket_path,
             ticket_text: &text,
+            linked: &linked,
         });
         match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
             Ok((lines, clean)) => {

@@ -98,6 +98,8 @@ pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u
 pub struct Links<'a> {
     pub ticket_path: &'a str,
     pub ticket_text: &'a str,
+    /// The ids that a linked test exists for: from the closed tickets and the open ticket of the run.
+    pub linked: &'a std::collections::BTreeSet<String>,
 }
 
 /// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
@@ -170,6 +172,17 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Findin
                 row.line,
                 format!("AC-{}: bad Req cell {cell}", row.n),
             )),
+        }
+    }
+    for cap in &tree.capabilities {
+        for req in &cap.requirements {
+            if req.mark == spec_tree::Mark::Verified && !links.linked.contains(&req.id) {
+                out.push(spec_tree::Finding {
+                    path: cap.path.clone(),
+                    line: Some(req.line),
+                    message: format!("requirement {} is verified but no test links to it", req.id),
+                });
+            }
         }
     }
     out
