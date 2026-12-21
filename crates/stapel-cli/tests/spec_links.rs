@@ -398,6 +398,16 @@ fn only_the_open_ticket() {
     let (_, lines, all) = lint(dir);
     assert!(lines.is_empty(), "{all}");
     assert!(all.contains("ABC-1"), "{all}");
+
+    // The lint of the closed ticket still gives the findings of the verified rule and of the marks.
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(1));
+    let mark = format!("// {}: NOPE-1\n", "Req");
+    write(dir, "crates/x/tests/x.rs", &format!("{mark}#[test]\nfn t() {{}}\n"));
+    let (code, _, all) = lint(dir);
+    assert_eq!(code, 1, "{all}");
+    assert!(all.contains("requirement AAA-1 is verified but no test links to it"), "{all}");
+    assert!(all.contains("mark names unknown requirement NOPE-1"), "{all}");
+    assert!(!all.contains("ABC-2/ticket.md"), "{all}");
 }
 
 // AC-7: a requirement with no `Mark:` line needs a linked test: a criterion of a closed ticket or of the
