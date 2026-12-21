@@ -135,9 +135,11 @@ system crates/stapel-cli/tests/index_query.rs
   of this repository reads as a mark when it gets a tree.
 - 2026-12-21: Decision (agent, SR1-8): a line that looks like a mark but is mis-written (`//Req:`,
   `// req:`, `// Req :`) is a mark that is not good, so it gives `bad mark`.
-- 2026-12-21: Decision (agent, XR1-1, XR1-5): a criteria table is a table of the Spec section outside
-  code fences, and a criterion row may be indented; the Proof table, which repeats the criteria with
-  their tests, is not read. Rejected: a Req column in the Proof table too (each bad cell twice).
+- 2026-12-21: Decision (agent, XR1-1, XR1-5): a criteria table is a table outside the Proof section,
+  code fences and HTML comments, and a criterion row may be indented; the Proof table, which repeats the
+  criteria with their tests, is not read. Rejected: a Req column in the Proof table too (each bad cell
+  twice); only the Spec section (the library test and the check fixtures hold criteria tables with no
+  Spec heading, and step 8 could not change them at GREEN).
 - 2026-12-21: Decision (agent, XR1-2): a closed ticket of the run drops only the rules of its own
   criteria; the tree-wide rules (verified with no test, marks, runner data) still apply, because they
   judge the tree and the tests, not the ticket.
@@ -146,10 +148,10 @@ system crates/stapel-cli/tests/index_query.rs
 
 Terms (Tree, Id, Requirement and Removed line are the Terms of STP-69):
 
-- **Criteria table**: a table of the ticket's Spec section (from the line `## Spec` to the next line that
-  starts with `## `), outside code fences, whose header row has a cell `Criterion` and a separator line
-  under it; its **criterion rows** start, after leading blanks, with `| AC-<n> |`. The table of the Proof
-  section is not one.
+- **Criteria table**: a table of the ticket outside the Proof section (from the line `## Proof` to the
+  next line that starts with `## `), code fences and HTML comments, whose header row has a cell
+  `Criterion` and a separator line under it; its **criterion rows** start, after leading blanks, with
+  `| AC-<n> |`. The table of the Proof section, which repeats the criteria with their tests, is not one.
 - **Req cell**: the cell of a criterion row under the header cell `Req`, trimmed: `none`, or one or more
   items joined by `, `, each an Id, optionally inside one pair of backticks.
 - **Known id**: an id of a requirement heading of the checked tree. **Removed id**: an id of a Removed line
@@ -214,7 +216,7 @@ lint) and `fixtures` (the private-data test); step 7 also `init_process`, `check
 tree (6.2). Coverage tests, which pass before
 their code: `spec_links::no_table_no_links` (after step 2), `spec_links::only_the_open_ticket` (after step
 3), `spec_links::findings_of_broken_links` (after step 7) and `check_spec::no_tree_no_links` (after step
-9).
+10).
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -402,12 +404,13 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    the Test plan, and the Old fixtures of `spec_links.rs` whose criteria table stands under `## Proof`
    move it under `## Spec` and get a Proof table `| Criterion | Test |` with AC rows, so each fails at
    RED; GREEN in `crates/stapel-core/src/spec_links.rs`.
-9. Fix of XR1-2 and XR1-3, the links of a closed ticket of the run and at the commit (AC-6, AC-11; tests
-   `spec_links::only_the_open_ticket`, `check_spec::links_at_the_commit`): RED in
-   `crates/stapel-cli/tests/spec_links.rs` (the new case of the Which ticket row) and
-   `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/lint.rs` and
-   `crates/stapel-cli/src/spec_check.rs`. After the GREEN, a coverage commit `step 9 coverage:` adds only
-   the test function `check_spec::no_tree_no_links` (AC-1, XR1-10).
+9. Fix of XR1-2, the links when the ticket of the lint is closed (AC-6; test
+   `spec_links::only_the_open_ticket`): RED in `crates/stapel-cli/tests/spec_links.rs` (the new case of the
+   Which ticket row); GREEN in `crates/stapel-cli/src/lint.rs`.
+10. Fix of XR1-3, the links at the checked commit (AC-11; test `check_spec::links_at_the_commit`): RED in
+   `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs`. After the
+   GREEN, a coverage commit `step 10 coverage:` adds only the test function `check_spec::no_tree_no_links`
+   (AC-1, XR1-10).
 
 ## Review
 
