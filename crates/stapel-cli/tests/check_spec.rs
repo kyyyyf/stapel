@@ -45,6 +45,29 @@ fn add_criteria(dir: &Path, req: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+/// The runner data of the junit runner: marks `//` above a `#[test] fn` in `marked/*.rs`, a folder that
+/// the junit check does not take for tests (STP-71).
+fn junit_marks(dir: &Path) {
+    write(
+        dir,
+        ".stapel/config/test-marks/junit.toml",
+        "files = [\"marked/*.rs\"]\ncomment = \"//\"\nbetween = [\"//\", \"#[\"]\nattributes = [\"#[test]\"]\ndefinitions = [\"fn \"]\n",
+    );
+}
+
+/// Writes the state of ticket `key` as closed, with the state of ABC-1 as its base.
+fn close_ticket(dir: &Path, key: &str) {
+    let mut state = common::state_json(dir, "ABC-1");
+    state["key"] = serde_json::json!(key);
+    state["closed"] =
+        serde_json::json!({"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"});
+    write(
+        dir,
+        &format!(".stapel/tickets/{key}/state.json"),
+        &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    );
+}
+
 /// A junit repository whose `stapel.toml` has `[spec]` with `spec`, a map and a glossary, and a step 1
 /// with a RED and a GREEN commit.
 fn spec_repo(spec: &str) -> JunitRepo {
@@ -227,6 +250,69 @@ fn link_finding_fails_the_check() {
         "{out}{err}"
     );
     assert!(!repo.runs().is_empty());
+}
+
+// STP-71 AC-11 (XR1-3): the links are read at the checked commit: a closed ticket and a committed mark
+// link a verified requirement; a ticket closed at that commit keeps the verified and mark findings.
+#[test]
+fn links_at_the_commit() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let clean = "spec: docs/spec: clean, 1 capabilities, 1 requirements";
+
+    // Linked only by a closed ticket whose test exists at the commit.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    write(
+        dir,
+        ".stapel/tickets/XYZ-2/ticket.md",
+        "# XYZ-2: Other\n\n## Spec\n\n| № | Criterion | Req | Test |\n|---|---|---|---|\n| AC-1 | WHEN x THEN y | VER-1 | `__tests__/step.test.ts::adds` |\n",
+    );
+    close_ticket(dir, "XYZ-2");
+    commit(dir, "a closed ticket links");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.lines().any(|l| l == clean), "{out}{err}");
+    assert!(!repo.runs().is_empty());
+
+    // Linked only by a mark in a committed test file.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    junit_marks(dir);
+    write(
+        dir,
+        "marked/m.rs",
+        &format!("// {}: VER-1\n#[test]\nfn m() {{}}\n", "Req"),
+    );
+    commit(dir, "a committed mark links");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.lines().any(|l| l == clean), "{out}{err}");
+    assert!(!repo.runs().is_empty());
+
+    // The checked ticket is closed at that commit: the unlinked requirement and the mark of an
+    // unknown id are findings.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    junit_marks(dir);
+    write(
+        dir,
+        "marked/m.rs",
+        &format!("// {}: NOPE-1\n#[test]\nfn m() {{}}\n", "Req"),
+    );
+    close_ticket(dir, "ABC-1");
+    commit(dir, "ABC-1: close");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    for line in [
+        "spec: docs/spec/v.md:7: requirement VER-1 is verified but no test links to it",
+        "spec: marked/m.rs:1: mark names unknown requirement NOPE-1",
+    ] {
+        assert!(out.lines().any(|l| l == line), "{line}: {out}{err}");
+    }
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
 }
 
 // AC-18: the `[spec]` of the checked commit rules, not the one of the working tree.
