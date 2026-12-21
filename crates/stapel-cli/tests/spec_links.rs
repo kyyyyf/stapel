@@ -17,10 +17,11 @@ fn commit(dir: &Path, message: &str) {
     git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
 }
 
-/// A capability file of one requirement `<id>-1`.
+/// A capability file of one requirement `<id>-1`, marked `read` so that it needs no linked test
+/// (STP-71 step 4).
 fn capability(id: &str) -> String {
     format!(
-        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\n\n## Out of scope\n\nNothing.\n"
+        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
     )
 }
 
@@ -344,4 +345,78 @@ fn only_the_open_ticket() {
     let (_, lines, all) = lint(dir);
     assert!(lines.is_empty(), "{all}");
     assert!(all.contains("ABC-1"), "{all}");
+}
+
+// AC-7: a requirement with no `Mark:` line needs a linked test: a criterion of a closed ticket or of the
+// open ticket of the run, whose Req cell names it and whose test exists; no other ticket, missing test,
+// test that cannot be judged or `none` cell links one.
+#[test]
+fn verified_needs_a_test() {
+    /// The capability file `V`: requirements `V-1` to `V-8` with no mark (4 lines each, from line 7),
+    /// `V-9` marked read and `V-10` marked assumption.
+    fn tree() -> String {
+        let mut text = String::from("---\nid: V\n---\n\n# V title\n\n");
+        for k in 1..=10 {
+            let mark = match k {
+                9 => "Mark: read\n",
+                10 => "Mark: assumption\n",
+                _ => "",
+            };
+            text.push_str(&format!(
+                "## V-{k} — Title\n\nWhen asked, it works.\n{mark}\n"
+            ));
+        }
+        text.push_str("## Out of scope\n\nNothing.\n");
+        text
+    }
+    fn state(key: &str, closed: bool) -> String {
+        let mut state = serde_json::json!({
+            "schema_version": 1,
+            "key": key,
+            "title": "t",
+            "confirmations": [],
+        });
+        if closed {
+            state["closed"] =
+                serde_json::json!({ "by": "test-user", "at": "2026-01-01T00:00:00Z", "reason": "done" });
+        }
+        state.to_string()
+    }
+    const HEAD: &str = "\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n";
+
+    let run = format!("# ABC-1\n{HEAD}| AC-1 | one | `x::present` | V-8 |\n");
+    let repo = linking_repo(&run);
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &tree());
+    write(dir, "crates/x/tests/x.rs", "#[test]\nfn present() {}\n");
+
+    // A closed ticket: a missing test, a name that cannot be judged, a `none` cell, a present test and
+    // a cell of two tests with one present.
+    write(
+        dir,
+        ".stapel/tickets/ABC-2/ticket.md",
+        &format!(
+            "# ABC-2\n{HEAD}| AC-1 | a | `x::absent` | V-3 |\n| AC-2 | b | `not a test` | V-4 |\n| AC-3 | c | `x::present` | none |\n| AC-4 | d | `x::present` | V-6 |\n| AC-5 | e | `x::absent`, `x::present` | V-7 |\n"
+        ),
+    );
+    write(dir, ".stapel/tickets/ABC-2/state.json", &state("ABC-2", true));
+    // Another open ticket with an existing test.
+    write(
+        dir,
+        ".stapel/tickets/ABC-3/ticket.md",
+        &format!("# ABC-3\n{HEAD}| AC-1 | a | `x::present` | V-2 |\n"),
+    );
+    write(dir, ".stapel/tickets/ABC-3/state.json", &state("ABC-3", false));
+    commit(dir, "tickets");
+
+    let (code, _, all) = lint(dir);
+    let found: Vec<&str> = all.lines().filter(|l| l.starts_with("spec: docs/spec/aaa.md")).collect();
+    let want: Vec<String> = [(1, 7), (2, 11), (3, 15), (4, 19), (5, 23)]
+        .iter()
+        .map(|(k, line)| {
+            format!("spec: docs/spec/aaa.md:{line}: requirement V-{k} is verified but no test links to it")
+        })
+        .collect();
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(found, want, "{all}");
 }
