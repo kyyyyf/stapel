@@ -351,7 +351,8 @@ stapel runs in, not only this one.
   the closed tickets, one area at a time; each requirement is marked `verified` (a test names it), `read`
   (read from code) or `assumption` (principle 1); the person confirms each area in a dialog. Measured on
   this repository and on the pilot repository: the person's minutes per area and the share of requirements
-  with a test.
+  with a test. Taken after 6.4 (ledger 2026-12-21): the first tree needs the test links of 6.3 and the
+  confirmation hashes of 6.4.
 - 6.3 the links from tickets to the tree: a criterion names the requirement it covers (`Req: EXPORT-3`) or a
   dated Decision that says why none; the lint checks both ways (each requirement has a test through a
   closed ticket's criterion or a mark in the test; each criterion of a new ticket names a requirement);
