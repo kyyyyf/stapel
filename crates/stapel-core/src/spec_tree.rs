@@ -324,7 +324,9 @@ fn read_capability(
                     fence_line = Some(number);
                     fence = Some((m, n));
                 }
-                Some((open, len)) if open == m && n >= len && marked.len() == n => {
+                Some((open, len)) if open == m && n >= len
+                    && marked[n..].bytes().all(|b| b == b' ' || b == b'\t') =>
+                {
                     fence_line = None;
                     fence = None;
                 }
