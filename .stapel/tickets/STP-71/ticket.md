@@ -233,7 +233,7 @@ their code: `spec_links::no_table_no_links` (after step 2), `spec_links::only_th
 | Mark faults | `// Req:`; `// Req: a-1`; `// Req: none`; `//Req: A-1`; `//  Req: A-1`; `// req: A-1`; `// Req : A-1`; an unknown id; a Removed id; a blank line between; `let x = 1;` after; a `fn` with no `#[test]`; the last line of the file; `/* Req: A-1 */` and `/// Req: A-1` (not marks) | `spec_links::mark_faults` |
 | Runner data | missing (a mark-only link gives the AC-7 finding); not TOML; no `definitions`; an unknown key; `files = ["/x"]`; not TOML with a tree finding (no `spec:` line); `[check] runner = "junit"` reads `junit.toml` | `spec_links::runner_data` |
 | Check | a bad Req cell committed and fixed only in the working tree: the line, exit 1, no test run; a malformed runner data file committed: exit 2, no test run; a valid tree and links: the summary line and the run as before | `check_spec::link_finding_fails_the_check` |
-| Check links | at the checked commit: a verified requirement linked only by a closed ticket whose test exists (no finding); one linked only by a committed mark (no finding); the check of a ticket closed at that commit with an unlinked verified requirement and a mark of an unknown id (both findings, exit 1); the same tree for a ticket open in the working tree and closed at the checked commit, for one whose `state.json` is not committed, and for one whose committed `state.json` is not JSON (both findings, exit 1 each) | `check_spec::links_at_the_commit` |
+| Check links | at the checked commit: a verified requirement linked only by a closed ticket whose test exists (no finding); one linked only by a committed mark (no finding); the check of a ticket closed at that commit with an unlinked verified requirement and a mark of an unknown id (both findings, exit 1); the same tree for a ticket open in the working tree and closed at the checked commit, for one whose `state.json` is not committed, and for one whose committed `state.json` is not JSON (both findings, exit 1 each); a ticket open at the checked commit with an open `state.json` and an uncommitted `ticket.md` (both findings, exit 1); a ticket closed in the working tree and open at the checked commit whose own criterion links a verified requirement to an existing test (no finding) | `check_spec::links_at_the_commit` |
 | Check, no tree | a starter tree with no requirement at the checked commit, a criteria table without `Req`, a mark of an unknown id and runner data that is not TOML: the check runs as before | `check_spec::no_tree_no_links` |
 | Old fixtures | the changed tests of `spec_tree.rs` (step 4), `check_spec.rs` (step 7) and `spec_links.rs` (step 8): `Mark: read` on their verified requirements and one asserted AC-7 finding each (steps 4 and 7); the criteria table moved under `## Spec` with a Proof table added (step 8) | the changed tests, listed by the builder of the step in its report |
 | Golden | a fault of each kind of AC-2 to AC-9 in the ticket, two test files and two capability files | `spec_links::findings_of_broken_links` |
@@ -422,6 +422,11 @@ Route: full (tag `interface`), auto. Each step names its files by path.
 11. Fix of XR2-1 and XR2-2, the check of a ticket whose state cannot be read at the commit (AC-11; test
    `check_spec::links_at_the_commit`): RED in `crates/stapel-cli/tests/check_spec.rs` (the new cases of the
    Check links row); GREEN in `crates/stapel-cli/src/spec_check.rs`.
+12. Fix of XR3-1, XR3-2 and XR3-3, the open ticket judged at the checked commit (AC-11; test
+   `check_spec::links_at_the_commit`): RED in `crates/stapel-cli/tests/check_spec.rs` (the last two cases of
+   the Check links row); GREEN in `crates/stapel-cli/src/check.rs` (the key of the ticket always passed, the
+   comment corrected) and `crates/stapel-cli/src/spec_check.rs` (its `state.json` at the commit decides;
+   the key stays in the ticket path).
 
 ## Review
 
@@ -437,6 +442,7 @@ Findings:
 | spec-review | 1 | reviewer | 1 | 4 | 6 | 0 | defer 1, patch 10 |
 | code-review | 1 | external, reviewer | 0 | 3 | 11 | 0 | defer 6, no-change 1, patch 7 |
 | code-review | 2 | external, reviewer | 0 | 1 | 11 | 0 | defer 7, no-change 1, patch 4 |
+| code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | defer 1, patch 4 |
 
 Check runs:
 
