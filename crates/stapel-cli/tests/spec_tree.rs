@@ -419,8 +419,8 @@ fn fenced_code() {
     assert_eq!(lines, want, "{lines:?}");
 }
 
-// AC-11: only a marker of the same character, at least as long as the opening one and with nothing
-// after it, closes a fence.
+// AC-11, AC-2: only a marker of the same character, at least as long as the opening one and with only
+// spaces or tabs after it, closes a fence.
 #[test]
 fn longer_fence() {
     let closed = "---\nid: LON\n---\n\n# Lon\n\n## LON-1 — A\n\nWhen asked, it works.\n````\n```\n## LON-2 — x\n```rust\n## LON-3 — y\n~~~~\n````\n\n## Out of scope\n";
@@ -431,6 +431,89 @@ fn longer_fence() {
     let (code, lines) = spec_lines_of(&[("open.md", open)]);
     assert_eq!(code, 1, "{lines:?}");
     assert_eq!(lines, ["spec: docs/spec/open.md:9: fence not closed"], "{lines:?}");
+}
+
+// AC-1: a marker line indented by one to three spaces opens and closes a fence as one at column 0
+// does; the lines between give no finding.
+#[test]
+fn indented_fence() {
+    for (n, indent) in [" ", "  ", "   "].into_iter().enumerate() {
+        for run in ["```", "~~~"] {
+            let text = format!(
+                "---\nid: IN{n}\n---\n\n# In\n\n## IN{n}-1 — A\n\nWhen asked, it works.\n{indent}{run}\n## IN{n}-2 — y\n# x\n{indent}{run}\n\n## Out of scope\n"
+            );
+            let (code, lines) = spec_lines_of(&[("in.md", &text)]);
+            assert!(
+                lines.iter().all(|l| l.contains(": clean,")),
+                "{indent:?} {run}: {code} {lines:?}"
+            );
+        }
+    }
+
+    // a column-0 fence closed by an indented marker
+    let closed = "---\nid: CLO\n---\n\n# Clo\n\n## CLO-1 — A\n\nWhen asked, it works.\n```\n## CLO-2 — y\n   ```\n\n## Out of scope\n";
+    let (_, lines) = spec_lines_of(&[("clo.md", closed)]);
+    assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+
+    // a fence opened with two spaces closed at column 0
+    let opened = "---\nid: OPD\n---\n\n# Opd\n\n## OPD-1 — A\n\nWhen asked, it works.\n  ~~~\n## OPD-2 — y\n~~~\n\n## Out of scope\n";
+    let (_, lines) = spec_lines_of(&[("opd.md", opened)]);
+    assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+
+    // four backticks are not closed by three indented ones
+    let longer = "---\nid: LNG\n---\n\n# Lng\n\n## Out of scope\n\n````\n   ```\n";
+    let (code, lines) = spec_lines_of(&[("lng.md", longer)]);
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, ["spec: docs/spec/lng.md:9: fence not closed"], "{lines:?}");
+}
+
+// AC-2: a closing marker followed only by spaces or tabs closes the fence; any other rest closes nothing.
+#[test]
+fn closing_fence_with_trailing_blanks() {
+    for (n, (open, close)) in [
+        ("```", "``` "),
+        ("```", "```  \t"),
+        ("   ```", "   ``` "),
+        ("~~~", "~~~\t"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = format!(
+            "---\nid: TB{n}\n---\n\n# Tb\n\n## TB{n}-1 — A\n\nWhen asked, it works.\n{open}\n## TB{n}-2 — y\n{close}\n\n## Out of scope\n"
+        );
+        let (code, lines) = spec_lines_of(&[("tb.md", &text)]);
+        assert!(
+            lines.iter().all(|l| l.contains(": clean,")),
+            "{close:?}: {code} {lines:?}"
+        );
+    }
+
+    for close in ["```x", "``` x"] {
+        let text = format!("---\nid: TBX\n---\n\n# Tbx\n\n## Out of scope\n\n```\n{close}\n");
+        let (code, lines) = spec_lines_of(&[("tbx.md", &text)]);
+        assert_eq!(code, 1, "{close:?}: {lines:?}");
+        assert_eq!(lines, ["spec: docs/spec/tbx.md:9: fence not closed"], "{close:?}: {lines:?}");
+    }
+}
+
+// AC-3: a run after four or more spaces, or after a tab, is no marker: it opens no fence outside one
+// and closes none inside one.
+#[test]
+fn deep_indent_is_no_fence() {
+    for (n, indent) in ["    ", "\t", " \t"].into_iter().enumerate() {
+        let text = format!(
+            "---\nid: DE{n}\n---\n\n# De\n\n## Out of scope\n\n{indent}```\n## Bad\n"
+        );
+        let (code, lines) = spec_lines_of(&[("de.md", &text)]);
+        assert_eq!(code, 1, "{indent:?}: {lines:?}");
+        assert_eq!(lines, ["spec: docs/spec/de.md:10: unknown section Bad"], "{indent:?}: {lines:?}");
+    }
+
+    let inside = "---\nid: INS\n---\n\n# Ins\n\n## Out of scope\n\n```\n    ```\n";
+    let (code, lines) = spec_lines_of(&[("ins.md", inside)]);
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, ["spec: docs/spec/ins.md:9: fence not closed"], "{lines:?}");
 }
 
 // AC-12: the first word of a requirement is `When`, `If`, `While` or `The`; a requirement needs text.

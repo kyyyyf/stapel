@@ -68,6 +68,18 @@ R13: Work in the terminal without Zed stays complete; shown by the existing suit
 - 2026-11-25: Open question: how does Zed render live nested content inside one tool call?
 - 2026-11-25: Open question: do Anthropic's terms allow a tool to start Claude Code sessions through the adapter on a subscription login?
 - 2026-11-25: Open question: which plan item takes this feature, and after which items?
+- 2026-12-21: Answer (STP-70 stand, Zed 1.33.0, `claude-agent-acp` 0.118.1): the inner steps of a `Task`
+  call show live in the panel; the person saw every read, edit, test run and commit of the builders.
+  R8 needs no proxy for visibility; it stays for the instructions and the model of each role.
+- 2026-12-21: Stand result (STP-70, 1.1 differs): the SessionStart hook text reaches the agent but the
+  panel does not show it to the person; R2 stays: the first message of the agent must name the ticket and
+  the next action itself.
+- 2026-12-21: Stand result (STP-70): the PreToolUse deny and ask, PostToolUse and the token hooks work in
+  the panel without a proxy; R4 and R7 are met by the adapter for `stapel ok` and the guard, and R9 for
+  the subagents of the `Task` tool.
+- 2026-12-21: Stand result (STP-70): a thread reopened by Zed with no transcript failed with
+  `Resource not found: {sessionId}` and hung the panel until Zed restarted; a proxy must not reopen a
+  session that has no transcript.
 
 ## Breakdown
 
