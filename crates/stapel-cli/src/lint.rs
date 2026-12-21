@@ -180,7 +180,12 @@ pub(crate) fn cargo_file(path: &str) -> Option<(&str, &str)> {
 
 /// Whether the test a ticket names exists at `head`; `None` when the text names no test, as a
 /// name whose segments are no identifiers. A missing file is a missing test.
-fn exists(root: &Path, head: &str, files: &BTreeSet<String>, name: &str) -> Option<bool> {
+pub(crate) fn exists(
+    root: &Path,
+    head: &str,
+    files: &BTreeSet<String>,
+    name: &str,
+) -> Option<bool> {
     if let Some((path, test)) = name.split_once("::")
         && is_script(path)
         && !path.contains(char::is_whitespace)
@@ -290,7 +295,7 @@ fn nested_test(src: &str, mods: &[&str], test: &str) -> bool {
 }
 
 /// Every path of the tree at `head`.
-fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, String> {
+pub(crate) fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, String> {
     let raw = git(root, &["ls-tree", "-r", "-z", "--name-only", head])?;
     Ok(raw
         .split(|b| *b == 0)

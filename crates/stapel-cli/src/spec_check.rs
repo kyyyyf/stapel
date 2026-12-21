@@ -69,6 +69,31 @@ pub fn dir_at(root: &Path, commit: &str) -> Result<Option<String>, String> {
 /// The listed files of `dir` at the commit, with their bytes, in path order. Links and submodules
 /// are skipped.
 pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let entries = entries_at(root, base, dir)?;
+    let mut files = Vec::new();
+    for (path, sha) in entries {
+        files.push((path, git(root, &["cat-file", "blob", &sha])?));
+    }
+    Ok(files)
+}
+
+/// The files of the commit that one of `globs` matches, with their bytes, in path order.
+fn test_files_at(
+    root: &Path,
+    commit: &str,
+    globs: &[String],
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut files = Vec::new();
+    for (path, sha) in entries_at(root, commit, ".")? {
+        if globs.iter().any(|g| crate::test_kinds::glob_matches(g, &path)) {
+            files.push((path, git(root, &["cat-file", "blob", &sha])?));
+        }
+    }
+    Ok(files)
+}
+
+/// The paths and blob ids of the regular files of `dir` at the commit, in path order.
+fn entries_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, String)>, String> {
     let listing = git(root, &["ls-tree", "-r", "-z", base, "--", dir])?;
     let mut entries: Vec<(String, String)> = Vec::new();
     for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
@@ -86,11 +111,7 @@ pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u
         }
     }
     entries.sort();
-    let mut files = Vec::new();
-    for (path, sha) in entries {
-        files.push((path, git(root, &["cat-file", "blob", &sha])?));
-    }
-    Ok(files)
+    Ok(entries)
 }
 
 /// The open ticket of the run, for the link findings (STP-71): its path as a finding names it and its
@@ -160,12 +181,93 @@ pub fn findings_at(
     dir: &str,
     head: &str,
     base: Option<&str>,
+    open_key: Option<&str>,
 ) -> Result<(Vec<String>, bool), String> {
     let files = files_at(root, head, dir)?;
     if files.is_empty() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
-    judge(root, dir, base, &files, None)
+    let Some(key) = open_key else {
+        return judge(root, dir, base, &files, None);
+    };
+    // The ticket of the check is the open ticket at that commit.
+    let tickets = ".stapel/tickets";
+    let state_closed = |name: &str| -> Option<bool> {
+        let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/state.json")]).ok()?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        value.get("schema_version")?;
+        Some(value.get("closed").is_some_and(|c| !c.is_null()))
+    };
+    let text_of = |name: &str| -> Option<String> {
+        let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/ticket.md")]).ok()?;
+        String::from_utf8(bytes).ok()
+    };
+    if state_closed(key) != Some(false) {
+        return judge(root, dir, base, &files, None);
+    }
+    let Some(ticket_text) = text_of(key) else {
+        return judge(root, dir, base, &files, None);
+    };
+    let mut texts = vec![ticket_text.clone()];
+    let listing = git(root, &["ls-tree", "-z", "--name-only", head, &format!("{tickets}/")])
+        .unwrap_or_default();
+    for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        let entry = String::from_utf8_lossy(entry).into_owned();
+        let Some(name) = entry.rsplit('/').next() else {
+            continue;
+        };
+        if name != key && state_closed(name) == Some(true) {
+            texts.extend(text_of(name));
+        }
+    }
+    let tree_files = crate::lint::tree_files(root, head)?;
+    let mut linked = std::collections::BTreeSet::new();
+    for text in &texts {
+        for row in spec_links::criteria(text).rows {
+            let ReqCell::Ids(ids) = row.req else {
+                continue;
+            };
+            if row
+                .tests
+                .iter()
+                .any(|n| crate::lint::exists(root, head, &tree_files, n) == Some(true))
+            {
+                linked.extend(ids);
+            }
+        }
+    }
+    // The runner data of the commit: `<runner>.toml` of the `[check]` runner at that commit.
+    let config_text = git(root, &["show", &format!("{head}:.stapel/stapel.toml")])
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let runner = config_text
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|t| {
+            t.get("check")?
+                .get("runner")?
+                .as_str()
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "cargo".to_string());
+    let data_path = format!(".stapel/config/test-marks/{runner}.toml");
+    let data_text = git(root, &["show", &format!("{head}:{data_path}")])
+        .ok()
+        .map(|b| String::from_utf8(b).map_err(|e| e.to_string()));
+    let read_files = |globs: &[String]| test_files_at(root, head, globs);
+    let marks = data_text.map(|t| Marks {
+        data_path: &data_path,
+        data: t.and_then(|t| spec_links::parse(&t)),
+        files: &read_files,
+    });
+    let ticket_path = format!("{tickets}/{key}/ticket.md");
+    let links = Links {
+        ticket_path: &ticket_path,
+        ticket_text: &ticket_text,
+        linked: &linked,
+        marks,
+    };
+    judge(root, dir, base, &files, Some(&links))
 }
 
 /// The link findings of the criteria table of the open ticket: only for a tree with a requirement.

@@ -514,7 +514,9 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         Err(e) => return refuse(e),
     };
     if let Some(dir) = spec_dir {
-        match crate::spec_check::findings_at(&root, &dir, checked, base.as_deref()) {
+        // The links are read for an open ticket only (STP-71 AC-11).
+        let open_key = (!bounds.closed).then_some(ticket.key.as_str());
+        match crate::spec_check::findings_at(&root, &dir, checked, base.as_deref(), open_key) {
             Ok((lines, clean)) => {
                 for line in &lines {
                     say!("{line}");
