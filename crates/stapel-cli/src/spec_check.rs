@@ -144,14 +144,32 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Findin
     for line in criteria.no_req_headers {
         out.push(finding(line, "criteria table has no Req column".to_string()));
     }
+    let known = tree.known();
+    let none_lines = spec_links::none_lines(links.ticket_text);
     for row in criteria.rows {
         match row.req {
+            ReqCell::Ids(ids) => {
+                for id in ids {
+                    if known.contains(id.as_str()) {
+                        continue;
+                    }
+                    let message = match tree.removed_key(&id) {
+                        Some(key) => format!("AC-{}: requirement {id} removed in {key}", row.n),
+                        None => format!("AC-{}: unknown requirement {id}", row.n),
+                    };
+                    out.push(finding(row.line, message));
+                }
+            }
+            ReqCell::None if !none_lines.contains(&row.n) => out.push(finding(
+                row.line,
+                format!("AC-{}: Req none needs a dated Decision line", row.n),
+            )),
+            ReqCell::None => {}
             ReqCell::Empty => out.push(finding(row.line, format!("AC-{}: empty Req cell", row.n))),
             ReqCell::Bad(cell) => out.push(finding(
                 row.line,
                 format!("AC-{}: bad Req cell {cell}", row.n),
             )),
-            ReqCell::Ids(_) | ReqCell::None => {}
         }
     }
     out

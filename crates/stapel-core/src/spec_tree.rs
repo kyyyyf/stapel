@@ -52,6 +52,25 @@ pub struct Tree {
     pub unread: Vec<String>,
 }
 
+impl Tree {
+    /// The ids of the requirement headings of the tree.
+    pub fn known(&self) -> std::collections::HashSet<&str> {
+        self.capabilities
+            .iter()
+            .flat_map(|c| c.requirements.iter().map(|r| r.id.as_str()))
+            .collect()
+    }
+
+    /// The `<KEY>` of the Removed line of `id`, if the tree has one.
+    pub fn removed_key(&self, id: &str) -> Option<&str> {
+        self.capabilities
+            .iter()
+            .flat_map(|c| c.removed.iter())
+            .find(|r| r.id == id)
+            .map(|r| r.key.as_str())
+    }
+}
+
 /// Reads the listed files (path and bytes, in path order) of the tree `dir`.
 pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
     let mut tree = Tree::default();
