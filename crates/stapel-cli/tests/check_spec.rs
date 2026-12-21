@@ -354,6 +354,46 @@ fn links_at_the_commit() {
         }
         assert!(repo.runs().is_empty(), "{case}: {:?}", repo.runs());
     }
+
+    // The ticket is open at the commit with a committed open state, but its ticket.md is not committed
+    // (XR3-2): the same two findings.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    junit_marks(dir);
+    write(
+        dir,
+        "marked/m.rs",
+        &format!("// {}: NOPE-1\n#[test]\nfn m() {{}}\n", "Req"),
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(
+        dir,
+        &["rm", "-q", "--cached", ".stapel/tickets/ABC-1/ticket.md"],
+    );
+    git_in(dir, &["commit", "-q", "-m", "no ticket text"]);
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "no text: {out}{err}");
+    for line in [
+        "spec: docs/spec/v.md:7: requirement VER-1 is verified but no test links to it",
+        "spec: marked/m.rs:1: mark names unknown requirement NOPE-1",
+    ] {
+        assert!(out.lines().any(|l| l == line), "no text: {line}: {out}{err}");
+    }
+    assert!(repo.runs().is_empty(), "no text: {:?}", repo.runs());
+
+    // The ticket is closed in the working tree and open at the commit, and its own criterion links the
+    // verified requirement to an existing test (XR3-1): no finding.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    add_criteria(dir, "VER-1");
+    commit(dir, "ABC-1: the own criterion links");
+    close_ticket(dir, "ABC-1");
+    let (code, out, err) = check(dir);
+    assert!(!out.contains("is verified but no test links"), "{out}{err}");
+    assert!(out.lines().any(|l| l == clean), "{out}{err}");
+    assert_ne!(code, 1, "{out}{err}");
 }
 
 // STP-71 AC-1: a tree with no requirement is not a linking tree: a criteria table without `Req`, a mark of
