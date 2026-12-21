@@ -442,7 +442,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 91c9b44 | 2026-12-21T18:44:34Z | cached 7, pass 3 |
+| head | pass | 5d53929 | 2026-12-21T19:25:38Z | cached 10, pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
