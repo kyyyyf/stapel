@@ -346,6 +346,12 @@ for the trace of the next ticket of 6.3.
   checked commit; `exists` and `tree_files` of `lint.rs` are `pub(crate)` so that the check judges a test
   of a closed ticket the same way as the lint. The helper `capability()` of `check_spec.rs` writes
   `Mark: read`, and `valid_tree_passes` asserts the verified finding of `VER-1`.
+- Step 8: `spec_links::criteria` skips the Proof section, code fences, HTML comments and heading lines,
+  and trims the leading blanks of a row; the old fixtures of `spec_links.rs` hold their table under
+  `## Spec` and end with the shared Proof table `PROOF`.
+- Steps 9 and 10: `lint.rs` and `spec_check::findings_at` always pass `Links`; for a ticket of the run
+  that is closed (or a check with no key) its ticket text is empty, so only the rules of its own criteria
+  are dropped.
 
 ## Proof
 
