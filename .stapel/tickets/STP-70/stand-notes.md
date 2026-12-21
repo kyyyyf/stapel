@@ -101,3 +101,10 @@ review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 
   quoted it. Result: `differs` — the hook output reaches the agent, but the panel does not show it to
   the person (in the terminal the hook line is shown as `SessionStart:startup hook success`; not
   compared on screen here).
+
+## 1.8 Close
+
+- 2026-12-21: `stapel close STP-70 --reason …` ran after the person allowed its dialog in the panel; it
+  printed `closed: STP-70` and `ledger: 5 records` (one `catches` record and four deferred `finding`
+  records in `.stapel/process-ledger.jsonl`). Result: `works`. The Review table, written before the
+  close, still says `pending` for 1.8; this note is its record.
