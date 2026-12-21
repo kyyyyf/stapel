@@ -108,3 +108,7 @@ review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 
   printed `closed: STP-70` and `ledger: 5 records` (one `catches` record and four deferred `finding`
   records in `.stapel/process-ledger.jsonl`). Result: `works`. The Review table, written before the
   close, still says `pending` for 1.8; this note is its record.
+- Person's screen report after the close, 2026-12-21, verbatim: "панель показывает хук и выбор ес или
+  ноу" — the panel shows the hook's text and a Yes or No choice. This matches the adapter source: a
+  PreToolUse `ask` becomes an ACP permission request with the options Yes and No and the hook reason as
+  its description. Read by the agent as the form of the dialogs of 1.3 and 1.8.
