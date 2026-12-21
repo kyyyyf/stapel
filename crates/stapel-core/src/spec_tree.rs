@@ -311,10 +311,12 @@ fn read_capability(
     let mut body: Option<Body> = None;
     for (i, line) in lines.iter().enumerate().skip(close + 1) {
         let number = i + 1;
+        let indent = line.bytes().take(3).take_while(|b| *b == b' ').count();
+        let marked = &line[indent..];
         let marker = ['`', '~']
             .into_iter()
-            .find(|m| line.starts_with(*m))
-            .map(|m| (m, line.chars().take_while(|c| *c == m).count()))
+            .find(|m| marked.starts_with(*m))
+            .map(|m| (m, marked.chars().take_while(|c| *c == m).count()))
             .filter(|(_, n)| *n >= 3);
         if let Some((m, n)) = marker {
             match fence {
@@ -322,7 +324,7 @@ fn read_capability(
                     fence_line = Some(number);
                     fence = Some((m, n));
                 }
-                Some((open, len)) if open == m && n >= len && line.len() == n => {
+                Some((open, len)) if open == m && n >= len && marked.len() == n => {
                     fence_line = None;
                     fence = None;
                 }
