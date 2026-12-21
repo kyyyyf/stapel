@@ -25,6 +25,10 @@ fn capability(id: &str) -> String {
     )
 }
 
+/// STP-71 step 8: a Proof section after the Spec section, with a table `| Criterion | Test |` and an AC
+/// row; it is not a criteria table.
+const PROOF: &str = "\n## Proof\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n";
+
 /// The path of the ticket `ABC-1` as a finding names it.
 const TICKET: &str = ".stapel/tickets/ABC-1/ticket.md";
 
@@ -68,7 +72,7 @@ fn lint(dir: &Path) -> (i32, Vec<String>, String) {
 #[test]
 fn missing_req_column() {
     let repo = linking_repo(
-        "# ABC-1\n\n## Proof\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n",
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n",
     );
     let dir = repo.path();
     let (code, lines, all) = lint(dir);
@@ -79,11 +83,58 @@ fn missing_req_column() {
         "{all}"
     );
 
+    // A Spec table with a Req column and a Proof table `| Criterion | Test |` with AC rows: no finding.
+    write(
+        dir,
+        TICKET,
+        &format!("# ABC-1\n\n## Spec\n\n| № | Criterion | Req |\n|---|---|---|\n| AC-1 | one | AAA-1 |\n{PROOF}"),
+    );
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+
+    // A bad cell of the Spec table is reported once, also when the Proof table has a Req column.
+    write(
+        dir,
+        TICKET,
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Req |\n|---|---|---|\n| AC-1 | one | NOPE-1 |\n\n\
+         ## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | NOPE-1 |\n",
+    );
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(
+        lines,
+        [format!("spec: {TICKET}:7: AC-1: unknown requirement NOPE-1")],
+        "{all}"
+    );
+
+    // A table in a code fence of Spec is not read; an indented criterion row is.
+    write(
+        dir,
+        TICKET,
+        "# ABC-1\n\n## Spec\n\n```\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n```\n",
+    );
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+    write(
+        dir,
+        TICKET,
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Req |\n|---|---|---|\n  | AC-1 | one | NOPE-1 |\n",
+    );
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(
+        lines,
+        [format!("spec: {TICKET}:7: AC-1: unknown requirement NOPE-1")],
+        "{all}"
+    );
+
     // A second table with a Req column is judged on its own; the first still has the finding.
     write(
         dir,
         TICKET,
-        "# ABC-1\n\n## Proof\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n\n\
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n\n\
          | № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-2 | two | `x::b` | AAA-1 |\n",
     );
     let (code, lines, all) = lint(dir);
@@ -99,7 +150,7 @@ fn missing_req_column() {
     write(
         dir,
         TICKET,
-        "# ABC-1\n\n## Proof\n\n| № | Criterion | Test |\n|---|---|---|\n\n\
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Test |\n|---|---|---|\n\n\
          | Item | Req |\n|---|---|\n| one | |\n",
     );
     let (code, lines, all) = lint(dir);
@@ -110,7 +161,7 @@ fn missing_req_column() {
     write(
         dir,
         TICKET,
-        "# ABC-1\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | AAA-1 |\n",
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | AAA-1 |\n",
     );
     let (code, lines, all) = lint(dir);
     assert_eq!(code, 0, "{all}");
@@ -139,7 +190,7 @@ fn bad_req_cells() {
         ("A-1,  A-2", vec!["bad Req cell A-1,  A-2"]),
         ("A-1; A-2", vec!["bad Req cell A-1; A-2"]),
     ];
-    let mut text = String::from("# ABC-1\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n");
+    let mut text = String::from("# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n");
     let mut want = Vec::new();
     for (i, (cell, fault)) in cells.iter().enumerate() {
         let n = i + 1;
@@ -155,6 +206,7 @@ fn bad_req_cells() {
         "spec: {TICKET}:{}: AC-{short}: empty Req cell",
         7 + cells.len()
     ));
+    text.push_str(PROOF);
 
     let repo = linking_repo(&text);
     let (code, lines, all) = lint(repo.path());
@@ -241,7 +293,7 @@ fn unknown_and_removed_ids() {
         ("BBB-2", Some("unknown requirement BBB-2")),
         ("BBB-1, AAA-1", None),
     ];
-    let mut text = String::from("# ABC-1\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n");
+    let mut text = String::from("# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n");
     let mut want = Vec::new();
     for (i, (cell, fault)) in cells.iter().enumerate() {
         let n = i + 1;
@@ -250,6 +302,7 @@ fn unknown_and_removed_ids() {
             want.push(format!("spec: {TICKET}:{}: AC-{n}: {fault}", 7 + i));
         }
     }
+    text.push_str(PROOF);
     write(dir, TICKET, &text);
     let (code, lines, all) = lint(dir);
     assert_eq!(code, 1, "{all}");
@@ -264,12 +317,12 @@ fn none_needs_a_decision() {
     /// `AC-1 | none`; the row is at line `row`.
     fn ticket(line: &str, spec: &str) -> String {
         format!(
-            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n{spec}\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n"
+            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n{spec}\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n{PROOF}"
         )
     }
     let repo = linking_repo("# ABC-1\n");
     let dir = repo.path();
-    let row = 15;
+    let row = 13;
     let want = vec![format!(
         "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
     )];
@@ -306,11 +359,11 @@ fn none_needs_a_decision() {
 #[test]
 fn only_the_open_ticket() {
     let bad = "| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | NOPE-1 |\n| AC-2 | two | `x::b` | none |\n";
-    let repo = linking_repo(&format!("# ABC-1\n\n## Proof\n\n{bad}"));
+    let repo = linking_repo(&format!("# ABC-1\n\n## Spec\n\n{bad}{PROOF}"));
     let dir = repo.path();
 
     // The second open ticket has bad cells and is not the ticket of the run.
-    write(dir, ".stapel/tickets/ABC-2/ticket.md", &format!("# ABC-2\n\n## Proof\n\n{bad}"));
+    write(dir, ".stapel/tickets/ABC-2/ticket.md", &format!("# ABC-2\n\n## Spec\n\n{bad}{PROOF}"));
     let state = serde_json::json!({
         "schema_version": 1,
         "key": "ABC-2",
@@ -327,7 +380,7 @@ fn only_the_open_ticket() {
     assert!(!all.contains("ABC-2/ticket.md"), "{all}");
 
     // The open ticket with the bad cells has findings, so the reading is on.
-    write(dir, TICKET, &format!("# ABC-1\n\n## Proof\n\n{bad}"));
+    write(dir, TICKET, &format!("# ABC-1\n\n## Spec\n\n{bad}{PROOF}"));
     let (code, lines, all) = lint(dir);
     assert_eq!(code, 1, "{all}");
     assert_eq!(lines.len(), 2, "{all}");
@@ -382,9 +435,9 @@ fn verified_needs_a_test() {
         }
         state.to_string()
     }
-    const HEAD: &str = "\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n";
+    const HEAD: &str = "\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n";
 
-    let run = format!("# ABC-1\n{HEAD}| AC-1 | one | `x::present` | V-8 |\n");
+    let run = format!("# ABC-1\n{HEAD}| AC-1 | one | `x::present` | V-8 |\n{PROOF}");
     let repo = linking_repo(&run);
     let dir = repo.path();
     write(dir, "docs/spec/aaa.md", &tree());
@@ -419,6 +472,8 @@ fn verified_needs_a_test() {
         .collect();
     assert_eq!(code, 1, "{all}");
     assert_eq!(found, want, "{all}");
+    // The Proof table of the open ticket is not a criteria table.
+    assert!(spec_lines_of(&all, TICKET).is_empty(), "{all}");
 }
 
 /// STP-71 step 6: a capability file `AAA` of requirements `AAA-1` to `AAA-<count>` with no `Mark:`
@@ -662,7 +717,7 @@ fn runner_data() {
 fn findings_of_broken_links() {
     let ticket = "# ABC-1\n\n## Description\n\n\
         - 2026-12-21: AC-5 covers no requirement: only a refusal\n\n\
-        ## Proof\n\n\
+        ## Spec\n\n\
         | № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n\n\
         | № | Criterion | Test | Req |\n|---|---|---|---|\n\
         | AC-2 | two | `x::a` |  |\n\
@@ -670,7 +725,8 @@ fn findings_of_broken_links() {
         | AC-4 | four | `x::a` | AAA-9, AAA-1 |\n\
         | AC-5 | five | `x::a` | none |\n\
         | AC-6 | six | `x::a` | none |\n\
-        | AC-7 | seven | `x::a` | AAA-90 |\n";
+        | AC-7 | seven | `x::a` | AAA-90 |\n\
+        \n## Proof\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n";
     let repo = linking_repo(ticket);
     let dir = repo.path();
     write(dir, "docs/spec/aaa.md", &unmarked_capability(2));
