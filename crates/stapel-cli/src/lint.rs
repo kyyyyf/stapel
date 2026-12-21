@@ -602,10 +602,29 @@ pub fn run(key: Option<&str>) -> ExitCode {
                 }
             }
         }
+        // The runner data of the test marks: `<runner>.toml`, not read when missing.
+        let runner = config
+            .check
+            .as_ref()
+            .map_or("cargo", |c| c.runner.as_str())
+            .to_string();
+        let data_path = format!(".stapel/config/test-marks/{runner}.toml");
+        let data_text = match std::fs::read_to_string(root.join(&data_path)) {
+            Ok(t) => Some(Ok(t)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => Some(Err(e.to_string())),
+        };
+        let read_files = |globs: &[String]| crate::spec_check::working_test_files(&root, globs);
+        let marks = data_text.map(|t| crate::spec_check::Marks {
+            data_path: &data_path,
+            data: t.and_then(|t| stapel_core::spec_links::parse(&t)),
+            files: &read_files,
+        });
         let links = (!closed).then_some(crate::spec_check::Links {
             ticket_path: &ticket_path,
             ticket_text: &text,
             linked: &linked,
+            marks,
         });
         match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
             Ok((lines, clean)) => {

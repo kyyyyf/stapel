@@ -100,6 +100,43 @@ pub struct Links<'a> {
     pub ticket_text: &'a str,
     /// The ids that a linked test exists for: from the closed tickets and the open ticket of the run.
     pub linked: &'a std::collections::BTreeSet<String>,
+    /// The test marks: `None` when the runner data file is missing.
+    pub marks: Option<Marks<'a>>,
+}
+
+/// The runner data of the test marks and the way to read the test files it lists.
+pub struct Marks<'a> {
+    /// The path of the runner data file as a refusal names it.
+    pub data_path: &'a str,
+    /// The data, or the reason it is not good.
+    pub data: Result<spec_links::RunnerData, String>,
+    /// The files that match any of the globs, with their bytes, in path order.
+    pub files: &'a dyn Fn(&[String]) -> Result<Vec<(String, Vec<u8>)>, String>,
+}
+
+/// The listed files of the working tree that match one of `globs`, with their bytes: tracked and
+/// untracked, not ignored, in path order.
+pub fn working_test_files(root: &Path, globs: &[String]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let raw = git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
+    let mut paths: Vec<String> = raw
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .filter(|p| globs.iter().any(|g| crate::test_kinds::glob_matches(g, p)))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    let mut files = Vec::new();
+    for path in paths {
+        let full = root.join(&path);
+        if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(&full) {
+            files.push((path, bytes));
+        }
+    }
+    Ok(files)
 }
 
 /// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
@@ -132,9 +169,48 @@ pub fn findings_at(
 }
 
 /// The link findings of the criteria table of the open ticket: only for a tree with a requirement.
-fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Finding> {
+fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Result<Vec<spec_tree::Finding>, String> {
     if !tree.capabilities.iter().any(|c| !c.requirements.is_empty()) {
-        return Vec::new();
+        return Ok(Vec::new());
+    }
+    let mut linked = links.linked.clone();
+    let mut mark_findings = Vec::new();
+    if let Some(marks) = &links.marks {
+        let data = marks
+            .data
+            .as_ref()
+            .map_err(|e| format!("test marks: {}: {e}", marks.data_path))?;
+        for (path, bytes) in (marks.files)(&data.files)? {
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            for mark in spec_links::marks(&text, data) {
+                let finding = |message: String| spec_tree::Finding {
+                    path: path.clone(),
+                    line: Some(mark.line),
+                    message,
+                };
+                let Ok(ids) = &mark.ids else {
+                    mark_findings.push(finding("bad mark".to_string()));
+                    continue;
+                };
+                let known = tree.known();
+                for id in ids {
+                    if known.contains(id.as_str()) {
+                        continue;
+                    }
+                    mark_findings.push(finding(match tree.removed_key(id) {
+                        Some(key) => format!("mark names requirement {id} removed in {key}"),
+                        None => format!("mark names unknown requirement {id}"),
+                    }));
+                }
+                if mark.test.is_none() {
+                    mark_findings.push(finding("mark stands above no test".to_string()));
+                } else {
+                    linked.extend(ids.iter().cloned());
+                }
+            }
+        }
     }
     let criteria = spec_links::criteria(links.ticket_text);
     let finding = |line: usize, message: String| spec_tree::Finding {
@@ -142,7 +218,7 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Findin
         line: Some(line),
         message,
     };
-    let mut out = Vec::new();
+    let mut out = mark_findings;
     for line in criteria.no_req_headers {
         out.push(finding(line, "criteria table has no Req column".to_string()));
     }
@@ -176,7 +252,7 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Findin
     }
     for cap in &tree.capabilities {
         for req in &cap.requirements {
-            if req.mark == spec_tree::Mark::Verified && !links.linked.contains(&req.id) {
+            if req.mark == spec_tree::Mark::Verified && !linked.contains(&req.id) {
                 out.push(spec_tree::Finding {
                     path: cap.path.clone(),
                     line: Some(req.line),
@@ -185,7 +261,7 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Findin
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn judge(
@@ -213,7 +289,7 @@ fn judge(
         }
     }
     if let Some(links) = links {
-        let found = link_findings(&tree, links);
+        let found = link_findings(&tree, links)?;
         tree.findings.extend(found);
     }
     let lines = spec_tree::lines(&tree.findings);
