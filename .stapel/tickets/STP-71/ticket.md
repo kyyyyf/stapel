@@ -135,13 +135,21 @@ system crates/stapel-cli/tests/index_query.rs
   of this repository reads as a mark when it gets a tree.
 - 2026-12-21: Decision (agent, SR1-8): a line that looks like a mark but is mis-written (`//Req:`,
   `// req:`, `// Req :`) is a mark that is not good, so it gives `bad mark`.
+- 2026-12-21: Decision (agent, XR1-1, XR1-5): a criteria table is a table of the Spec section outside
+  code fences, and a criterion row may be indented; the Proof table, which repeats the criteria with
+  their tests, is not read. Rejected: a Req column in the Proof table too (each bad cell twice).
+- 2026-12-21: Decision (agent, XR1-2): a closed ticket of the run drops only the rules of its own
+  criteria; the tree-wide rules (verified with no test, marks, runner data) still apply, because they
+  judge the tree and the tests, not the ticket.
 
 ## Spec
 
 Terms (Tree, Id, Requirement and Removed line are the Terms of STP-69):
 
-- **Criteria table**: a table of the ticket whose header row has a cell `Criterion` and a separator line
-  under it; its **criterion rows** start with `| AC-<n> |`.
+- **Criteria table**: a table of the ticket's Spec section (from the line `## Spec` to the next line that
+  starts with `## `), outside code fences, whose header row has a cell `Criterion` and a separator line
+  under it; its **criterion rows** start, after leading blanks, with `| AC-<n> |`. The table of the Proof
+  section is not one.
 - **Req cell**: the cell of a criterion row under the header cell `Req`, trimmed: `none`, or one or more
   items joined by `, `, each an Id, optionally inside one pair of backticks.
 - **Known id**: an id of a requirement heading of the checked tree. **Removed id**: an id of a Removed line
@@ -176,17 +184,17 @@ Terms (Tree, Id, Requirement and Removed line are the Terms of STP-69):
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `.stapel/stapel.toml` has no `[spec]`, or the tree is not a linking tree THE `stapel lint` and `stapel check` stdout, stderr and exit code are the same as before, also with a criteria table without a Req column, a mark that names an unknown id and a runner data file that is not TOML. | `spec_links::no_table_no_links` |
+| AC-1 | WHEN `.stapel/stapel.toml` has no `[spec]`, or the tree is not a linking tree THE `stapel lint` and `stapel check` stdout, stderr and exit code are the same as before, also with a criteria table without a Req column, a mark that names an unknown id and a runner data file that is not TOML. | `spec_links::no_table_no_links`, `check_spec::no_tree_no_links` |
 | AC-2 | IF the open ticket has a criteria table with criterion rows and no header cell `Req` THEN `stapel lint` writes the link finding `criteria table has no Req column` at the header line and exits 1. | `spec_links::missing_req_column` |
 | AC-3 | IF a Req cell is empty, or is neither `none` nor items joined by `, ` THEN `stapel lint` writes `AC-<n>: empty Req cell` or `AC-<n>: bad Req cell <cell>` at the row line and exits 1. | `spec_links::bad_req_cells` |
 | AC-4 | IF a Req cell names an id that is not a Known id THEN `stapel lint` writes `AC-<n>: unknown requirement <id>`, or for a Removed id `AC-<n>: requirement <id> removed in <KEY>`, at the row line and exits 1. | `spec_links::unknown_and_removed_ids` |
 | AC-5 | IF a Req cell is `none` and the ticket has no None line for that criterion THEN `stapel lint` writes `AC-<n>: Req none needs a dated Decision line` at the row line and exits 1; WHEN it has one THE row gives no finding. | `spec_links::none_needs_a_decision` |
-| AC-6 | WHEN the ticket is closed, or has no criterion rows THE `stapel lint` writes no link finding for its criteria; the criteria of other open tickets are not read either. | `spec_links::only_the_open_ticket` |
+| AC-6 | WHEN the ticket is closed, or has no criterion rows THE `stapel lint` writes no link finding for its criteria; the criteria of other open tickets are not read either; the findings of AC-7, AC-9 and AC-10 are still written when the ticket of the run is closed. | `spec_links::only_the_open_ticket` |
 | AC-7 | IF a requirement with no `Mark:` line has no linked test THEN `stapel lint` writes `requirement <id> is verified but no test links to it` at its heading and exits 1; a criterion of another open ticket, a criterion whose test does not exist or cannot be judged, and a `none` cell link no test, a criterion of the open ticket of the run links its existing test, and a `read` or `assumption` requirement needs none. | `spec_links::verified_needs_a_test` |
 | AC-8 | WHEN a good mark stands above a test of the runner data THE test links to the ids of the mark, so a requirement linked only by it gives no AC-7 finding; two marks above one test both link it. | `spec_links::mark_links_a_test` |
 | AC-9 | IF a mark is not good, names an unknown or a Removed id, or stands above no test (a blank line, other code, a function with no test attribute, the end of the file) THEN `stapel lint` writes `bad mark`, `mark names unknown requirement <id>`, `mark names requirement <id> removed in <KEY>` or `mark stands above no test` at the mark line and exits 1. | `spec_links::mark_faults` |
 | AC-10 | WHEN the runner data file is missing THE marks are not read; IF it is not TOML, lacks a key, has an unknown key or a bad glob THEN `stapel lint` exits 2 with `stapel: test marks: <path>: <reason>` on stderr and writes no `spec:` line, also when the tree has findings. | `spec_links::runner_data` |
-| AC-11 | WHEN `stapel check` runs on a commit whose tickets, tests, marks or runner data give a link finding THE check writes it with the tree findings, runs no test and exits 1, also when the working tree holds the fix; the ticket of the check is the open ticket at that commit; IF the runner data at that commit is malformed THEN the check exits 2 as AC-10 says and runs no test. | `check_spec::link_finding_fails_the_check` |
+| AC-11 | WHEN `stapel check` runs on a commit whose tickets, tests, marks or runner data give a link finding THE check writes it with the tree findings, runs no test and exits 1, also when the working tree holds the fix; the ticket of the check is the open ticket at that commit; a closed ticket and a mark at that commit link their tests as AC-7 and AC-8 say, and a ticket closed at that commit keeps the findings of AC-7 and AC-9; IF the runner data at that commit is malformed THEN the check exits 2 as AC-10 says and runs no test. | `check_spec::link_finding_fails_the_check`, `check_spec::links_at_the_commit` |
 | AC-12 | WHEN the open ticket, a test file and the tree hold a link fault of each kind THE stdout of `stapel lint` equals the golden file `spec_links.txt`. | `spec_links::findings_of_broken_links` |
 | AC-13 | WHEN `stapel init` runs THE file `.stapel/config/test-marks/cargo.toml` is written when it is missing and kept when it exists; its data marks `#[test]` functions with `//` comments. | `init::test_marks_data` |
 | AC-14 | WHEN `stapel_core::spec_links` reads a ticket text and a test file with runner data THE result gives each criterion row with its number, line, Req items or `none` and named tests, each None line criterion, and each mark with its line, ids and marked test name. | `spec_links_read::reads_links` |
@@ -205,22 +213,25 @@ lint) and `fixtures` (the private-data test); step 7 also `init_process`, `check
 `format!("// {}: A-1", "Req")`), so that no source line of this repository reads as a mark once it has a
 tree (6.2). Coverage tests, which pass before
 their code: `spec_links::no_table_no_links` (after step 2), `spec_links::only_the_open_ticket` (after step
-3) and `spec_links::findings_of_broken_links` (after step 7).
+3), `spec_links::findings_of_broken_links` (after step 7) and `check_spec::no_tree_no_links` (after step
+9).
 
 | Category | Cases | Tests |
 |---|---|---|
 | No table | no `[spec]`; a starter tree with no requirement; each with a 3-column criteria table, a mark `// Req: NOPE-1` above a test and a runner data file that is not TOML: output and exit as before | `spec_links::no_table_no_links` |
-| Column | a criteria table with rows and no `Req`; a second criteria table with `Req`; a table with `Criterion` and no rows (no finding); a `Req` column in another table (not read) | `spec_links::missing_req_column` |
+| Column | a criteria table with rows and no `Req`; a second criteria table with `Req`; a table with `Criterion` and no rows (no finding); a `Req` column in another table (not read); a Spec table with `Req` and a Proof table `\| Criterion \| Test \|` with AC rows (no finding); a table in a code fence of Spec (not read); an indented criterion row (read) | `spec_links::missing_req_column` |
 | Cells | empty; blank; `A-1,A-2`; `A-1 , A-2`; `a-1`; `A-01`; `none, A-1`; ``` `A-1` ``` (good); ``` ``A-1`` ```; `None`; a trailing `, `; a row with fewer cells than the header (`empty Req cell`) | `spec_links::bad_req_cells` |
 | Ids | an unknown id; a Removed id; one known and one unknown in one cell; an id that is only a capability id | `spec_links::unknown_and_removed_ids` |
 | None | no None line; a line with no date; a line naming `AC-10` for `AC-1`; a line with no reason; a None line under Spec, not Description; a good line | `spec_links::none_needs_a_decision` |
-| Which ticket | a closed ticket with bad cells; an open ticket with no Spec yet; a second open ticket with bad cells | `spec_links::only_the_open_ticket` |
+| Which ticket | a closed ticket with bad cells; an open ticket with no Spec yet; a second open ticket with bad cells; the lint of a closed ticket with a verified requirement that no test links and a mark that names an unknown id (both findings) | `spec_links::only_the_open_ticket` |
 | Verified | no link; a link from another open ticket only; a link from a closed ticket whose test is missing; a closed ticket naming `not a test` (cannot be judged); through `none`; a closed ticket link with its test present, and a cell of two tests with one present (no finding); a link of the open ticket of the run with its test present (no finding); `Mark: read` and `Mark: assumption` with no link (no finding) | `spec_links::verified_needs_a_test` |
 | Mark links | `// Req: A-1` above `#[test]` and `fn t()`; with `///` docs and `#[ignore]` between; two marks; a mark in a unit test module of `src/`; a mark with two ids | `spec_links::mark_links_a_test` |
 | Mark faults | `// Req:`; `// Req: a-1`; `// Req: none`; `//Req: A-1`; `//  Req: A-1`; `// req: A-1`; `// Req : A-1`; an unknown id; a Removed id; a blank line between; `let x = 1;` after; a `fn` with no `#[test]`; the last line of the file; `/* Req: A-1 */` and `/// Req: A-1` (not marks) | `spec_links::mark_faults` |
 | Runner data | missing (a mark-only link gives the AC-7 finding); not TOML; no `definitions`; an unknown key; `files = ["/x"]`; not TOML with a tree finding (no `spec:` line); `[check] runner = "junit"` reads `junit.toml` | `spec_links::runner_data` |
-| Check | a bad Req cell committed and fixed only in the working tree: the line, exit 1, no test run; a malformed runner data file committed: exit 2, no test run; a valid tree and links: the summary line and the run as before |
-| Old fixtures | the changed tests of `spec_tree.rs` (step 4) and `check_spec.rs` (step 7): `Mark: read` on their verified requirements and one asserted AC-7 finding each | the changed tests, listed by the builder of the step in its report | `check_spec::link_finding_fails_the_check` |
+| Check | a bad Req cell committed and fixed only in the working tree: the line, exit 1, no test run; a malformed runner data file committed: exit 2, no test run; a valid tree and links: the summary line and the run as before | `check_spec::link_finding_fails_the_check` |
+| Check links | at the checked commit: a verified requirement linked only by a closed ticket whose test exists (no finding); one linked only by a committed mark (no finding); the check of a ticket closed at that commit with an unlinked verified requirement and a mark of an unknown id (both findings, exit 1) | `check_spec::links_at_the_commit` |
+| Check, no tree | a starter tree with no requirement at the checked commit, a criteria table without `Req`, a mark of an unknown id and runner data that is not TOML: the check runs as before | `check_spec::no_tree_no_links` |
+| Old fixtures | the changed tests of `spec_tree.rs` (step 4), `check_spec.rs` (step 7) and `spec_links.rs` (step 8): `Mark: read` on their verified requirements and one asserted AC-7 finding each (steps 4 and 7); the criteria table moved under `## Spec` with a Proof table added (step 8) | the changed tests, listed by the builder of the step in its report |
 | Golden | a fault of each kind of AC-2 to AC-9 in the ticket, two test files and two capability files | `spec_links::findings_of_broken_links` |
 | Init | a new project gets the file; an edited copy is kept on a second run | `init::test_marks_data` |
 | Library | a table with Req and Test cells; a None line; a test file with two marks and a bad mark | `spec_links_read::reads_links` |
@@ -230,7 +241,7 @@ their code: `spec_links::no_table_no_links` (after step 2), `spec_links::only_th
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `spec_links_read::reads_links` |
-| system | example | `spec_links::no_table_no_links`, `spec_links::missing_req_column`, `spec_links::bad_req_cells`, `spec_links::unknown_and_removed_ids`, `spec_links::none_needs_a_decision`, `spec_links::only_the_open_ticket`, `spec_links::verified_needs_a_test`, `spec_links::mark_links_a_test`, `spec_links::mark_faults`, `spec_links::runner_data`, `check_spec::link_finding_fails_the_check`, `init::test_marks_data` |
+| system | example | `spec_links::no_table_no_links`, `spec_links::missing_req_column`, `spec_links::bad_req_cells`, `spec_links::unknown_and_removed_ids`, `spec_links::none_needs_a_decision`, `spec_links::only_the_open_ticket`, `spec_links::verified_needs_a_test`, `spec_links::mark_links_a_test`, `spec_links::mark_faults`, `spec_links::runner_data`, `check_spec::link_finding_fails_the_check`, `check_spec::links_at_the_commit`, `check_spec::no_tree_no_links`, `init::test_marks_data` |
 | system | golden | `spec_links::findings_of_broken_links` |
 
 ### Inputs
@@ -298,18 +309,20 @@ for the trace of the next ticket of 6.3.
   Vec<Mark>` with `Mark { line, ids: Result<Vec<String>, ()>, test: Option<String> }`. Pure functions, no
   file or git access, so the trace of the next ticket reuses them.
 - `crates/stapel-core/src/spec_tree.rs`: `Tree::known()` and `Tree::removed_key(id)` for the id lookups.
-- `crates/stapel-cli/src/spec_check.rs`: `judge` gets a `Links` input: the open ticket's path and text (or
-  none), the texts of the closed tickets, the listed test files with their bytes, and the runner data; it
-  adds the link findings of AC-2 to AC-9 to the tree findings before `spec_tree::lines`. A test named by a
-  closed ticket is judged by a closure the caller passes (`exists` of `lint.rs`, at `HEAD` for the lint
-  and at the checked commit for the check). `runner_data(root or commit)` reads
-  `.stapel/config/test-marks/<runner>.toml` and gives the refusal `stapel: test marks: <path>: <reason>`.
-- `crates/stapel-cli/src/lint.rs`: passes the open ticket of the run (none when it is closed), the closed
-  tickets of `tickets::list`, the working-tree test files and `exists`; a bad runner data file is a refusal
-  (exit 2) before any `spec:` line.
-- `crates/stapel-cli/src/check.rs`: the same at the checked commit: tickets, `state.json` and test files
-  read with `git show` and `git ls-tree`, the open ticket being the ticket of the check when it is open
-  at that commit.
+- `crates/stapel-cli/src/spec_check.rs`: `judge` gets a `Links` input: the open ticket's path and text (an
+  empty text when the ticket of the run is closed), `linked` (the ids that a linked test exists for,
+  computed by the caller from the closed tickets and the open ticket of the run with `exists` of
+  `lint.rs`, at `HEAD` for the lint and at the checked commit for the check), and `Marks` (the runner data
+  path and text and the listed test files with their bytes, or none when the runner data file is
+  missing); it adds the link findings of AC-2 to AC-10 to the tree findings before `spec_tree::lines`; a
+  malformed runner data file gives the refusal `stapel: test marks: <path>: <reason>`.
+- `crates/stapel-cli/src/lint.rs`: takes the runner from `Config.check` and passes the open ticket of the
+  run (an empty text when it is closed), the linked set from the closed tickets of `tickets::list`, and
+  the working-tree test files; a bad runner data file is a refusal (exit 2) before any `spec:` line.
+- `crates/stapel-cli/src/check.rs` through `spec_check::findings_at`: the same at the checked commit, with
+  the runner read from the `[check]` table of `stapel.toml` at that commit (the second runner lookup;
+  R1-1 is deferred); tickets, `state.json` and test files read with `git show` and `git ls-tree`; the
+  open ticket is the ticket of the check when it is open at that commit.
 - `crates/stapel-cli/src/init.rs` and `crates/stapel-cli/assets/config/test-marks/cargo.toml` (new):
   `files = ["**/*.rs"]`, `comment = "//"`, `between = ["//", "#["]`, `attributes = ["#[test]"]`,
   `definitions = ["fn ", "pub fn ", "async fn ", "pub async fn "]`; written with `plan_create`.
@@ -336,7 +349,7 @@ for the trace of the next ticket of 6.3.
 
 | Criterion | Test |
 |---|---|
-| AC-1 | `spec_links::no_table_no_links` |
+| AC-1 | `spec_links::no_table_no_links`, `check_spec::no_tree_no_links` |
 | AC-2 | `spec_links::missing_req_column` |
 | AC-3 | `spec_links::bad_req_cells` |
 | AC-4 | `spec_links::unknown_and_removed_ids` |
@@ -346,7 +359,7 @@ for the trace of the next ticket of 6.3.
 | AC-8 | `spec_links::mark_links_a_test` |
 | AC-9 | `spec_links::mark_faults` |
 | AC-10 | `spec_links::runner_data` |
-| AC-11 | `check_spec::link_finding_fails_the_check` |
+| AC-11 | `check_spec::link_finding_fails_the_check`, `check_spec::links_at_the_commit` |
 | AC-12 | `spec_links::findings_of_broken_links` |
 | AC-13 | `init::test_marks_data` |
 | AC-14 | `spec_links_read::reads_links` |
@@ -384,6 +397,17 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    `crates/stapel-cli/src/spec_check.rs`, `crates/stapel-cli/assets/skill.md` and
    `.claude/skills/stapel/SKILL.md`. After the GREEN, a coverage commit `step 7 coverage:` adds only the
    test function `spec_links::findings_of_broken_links` (AC-12) and its golden file `spec_links.txt`.
+8. Fix of XR1-1 and XR1-5, the criteria table of the Spec section (AC-2; test
+   `spec_links::missing_req_column`): RED in `crates/stapel-cli/tests/spec_links.rs`: the Column cases of
+   the Test plan, and the Old fixtures of `spec_links.rs` whose criteria table stands under `## Proof`
+   move it under `## Spec` and get a Proof table `| Criterion | Test |` with AC rows, so each fails at
+   RED; GREEN in `crates/stapel-core/src/spec_links.rs`.
+9. Fix of XR1-2 and XR1-3, the links of a closed ticket of the run and at the commit (AC-6, AC-11; tests
+   `spec_links::only_the_open_ticket`, `check_spec::links_at_the_commit`): RED in
+   `crates/stapel-cli/tests/spec_links.rs` (the new case of the Which ticket row) and
+   `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/lint.rs` and
+   `crates/stapel-cli/src/spec_check.rs`. After the GREEN, a coverage commit `step 9 coverage:` adds only
+   the test function `check_spec::no_tree_no_links` (AC-1, XR1-10).
 
 ## Review
 
@@ -397,6 +421,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 4 | 6 | 0 | defer 1, patch 10 |
+| code-review | 1 | external, reviewer | 0 | 3 | 11 | 0 | defer 6, no-change 1, patch 7 |
 
 Check runs:
 
