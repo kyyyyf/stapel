@@ -160,3 +160,57 @@ fn bad_req_cells() {
     assert_eq!(code, 1, "{all}");
     assert_eq!(lines, want, "{all}");
 }
+
+// AC-1: with no `[spec]`, or a tree with no requirement, a criteria table without a Req column, a mark
+// that names an unknown id and a runner data file that is not TOML change nothing.
+#[test]
+fn no_table_no_links() {
+    /// The exit code, stdout and stderr of `stapel lint ABC-1` in a repository with the three traps.
+    fn trapped(with_spec: bool) -> (i32, String, String) {
+        let repo = stapel_repo();
+        let dir = repo.path();
+        git_config(dir, "user.email", "test-user.invalid");
+        if !with_spec {
+            let path = dir.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, common::replace_spec_table(&text, None)).unwrap();
+        }
+        write(
+            dir,
+            TICKET,
+            "# ABC-1\n\n## Proof\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n",
+        );
+        let state = serde_json::json!({
+            "schema_version": 1,
+            "key": "ABC-1",
+            "title": "t",
+            "confirmations": [],
+        });
+        write(dir, ".stapel/tickets/ABC-1/state.json", &state.to_string());
+        let mark = format!("// {}: NOPE-1\n", "Req");
+        write(dir, "crates/x/tests/x.rs", &format!("{mark}#[test]\nfn a() {{}}\n"));
+        write(dir, ".stapel/config/test-marks/cargo.toml", "this is = not [ toml\n");
+        commit(dir, "base");
+        let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+
+    let (code, out, err) = trapped(false);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(out, "lint: ABC-1 clean\n", "{err}");
+    assert!(!err.contains("test marks"), "{err}");
+
+    // The starter tree has a map, a glossary and no requirement.
+    let (code, out, err) = trapped(true);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(
+        out,
+        "spec: docs/spec: clean, 0 capabilities, 0 requirements\nlint: ABC-1 clean\n",
+        "{err}"
+    );
+    assert!(!err.contains("test marks"), "{err}");
+}
