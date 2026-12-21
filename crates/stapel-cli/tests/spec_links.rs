@@ -420,3 +420,238 @@ fn verified_needs_a_test() {
     assert_eq!(code, 1, "{all}");
     assert_eq!(found, want, "{all}");
 }
+
+/// STP-71 step 6: a capability file `AAA` of requirements `AAA-1` to `AAA-<count>` with no `Mark:`
+/// line (4 lines each, `AAA-k` at line `7 + 4 * (k - 1)`), and a Removed line `AAA-90`.
+fn unmarked_capability(count: usize) -> String {
+    let mut text = String::from("---\nid: AAA\n---\n\n# AAA title\n\n");
+    for k in 1..=count {
+        text.push_str(&format!("## AAA-{k} — Title\n\nWhen asked, it works.\n\n"));
+    }
+    text.push_str("## Out of scope\n\nNothing.\n\n## Removed\n\n- AAA-90 — Old thing — removed in ABC-9\n");
+    text
+}
+
+/// The `spec:` lines of the output that name `path`.
+fn spec_lines_of(all: &str, path: &str) -> Vec<String> {
+    all.lines()
+        .filter(|l| l.starts_with(&format!("spec: {path}:")))
+        .map(String::from)
+        .collect()
+}
+
+// AC-8: a good mark above a test of the runner data links the test to its ids, so a requirement that
+// only a mark links gives no AC-7 finding; two marks above one test both link it; untracked files are
+// read, ignored files are not, and a path with a space and a non-ASCII character is read.
+#[test]
+fn mark_links_a_test() {
+    let req = |ids: &str| format!("// {}: {ids}\n", "Req");
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(9));
+    write(dir, "crates/x/ignored/.gitignore", "*.rs\n");
+    commit(dir, "tree");
+
+    // AAA-1: above #[test] and fn. AAA-2: docs and #[ignore] between. AAA-3 and AAA-4: two marks.
+    // AAA-5: a unit test module of src/. AAA-6 and AAA-7: a mark with two ids.
+    write(
+        dir,
+        "crates/x/tests/a.rs",
+        &format!(
+            "{}#[test]\nfn t() {{}}\n\n{}/// docs\n#[test]\n#[ignore]\nfn u() {{}}\n\n{}{}#[test]\nfn v() {{}}\n\n{}#[test]\nfn two() {{}}\n",
+            req("AAA-1"),
+            req("AAA-2"),
+            req("AAA-3"),
+            req("AAA-4"),
+            req("AAA-6, AAA-7"),
+        ),
+    );
+    write(
+        dir,
+        "crates/x/src/lib.rs",
+        &format!(
+            "pub fn f() {{}}\n\n#[cfg(test)]\nmod tests {{\n    {}    #[test]\n    fn w() {{}}\n}}\n",
+            req("AAA-5")
+        ),
+    );
+    // An untracked file with a space and a non-ASCII character in its path (AAA-9).
+    write(
+        dir,
+        "crates/x/tests/süß dir/b.rs",
+        &format!("{}#[test]\nfn spaced() {{}}\n", req("AAA-9")),
+    );
+    // An ignored file does not link (AAA-8).
+    write(
+        dir,
+        "crates/x/ignored/c.rs",
+        &format!("{}#[test]\nfn hidden() {{}}\n", req("AAA-8")),
+    );
+
+    let (_, _, all) = lint(dir);
+    let found: Vec<&str> = all.lines().filter(|l| l.starts_with("spec: docs/spec/aaa.md")).collect();
+    assert_eq!(
+        found,
+        ["spec: docs/spec/aaa.md:35: requirement AAA-8 is verified but no test links to it"],
+        "{all}"
+    );
+}
+
+// AC-9: a mark that is not good, a mark with an unknown or a Removed id and a mark above no test are
+// findings at the mark line; a block comment and a doc comment are not marks.
+#[test]
+fn mark_faults() {
+    let mark = |comment: &str, word: &str, sep: &str, ids: &str| format!("{comment} {word}{sep} {ids}");
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(1));
+    // AAA-1 is linked by the good mark below.
+    let path = "crates/x/tests/f.rs";
+
+    // Each case: the lines of the file and the finding of its mark line (the first line).
+    let mut lines: Vec<String> = Vec::new();
+    let mut want: Vec<String> = Vec::new();
+    let mut case = |first: String, rest: &[&str], fault: Option<&str>| {
+        if let Some(fault) = fault {
+            want.push(format!("spec: {path}:{}: {fault}", lines.len() + 1));
+        }
+        lines.push(first);
+        lines.extend(rest.iter().map(|l| l.to_string()));
+        lines.push(String::new());
+    };
+    let test = ["#[test]", "fn t() {}"];
+    case(format!("// {}:", "Req"), &test, Some("bad mark"));
+    case(mark("//", "Req", ":", "a-1"), &test, Some("bad mark"));
+    case(mark("//", "Req", ":", "none"), &test, Some("bad mark"));
+    case(format!("//{}: AAA-1", "Req"), &test, Some("bad mark"));
+    case(format!("//  {}: AAA-1", "Req"), &test, Some("bad mark"));
+    case(mark("//", "req", ":", "AAA-1"), &test, Some("bad mark"));
+    case(mark("//", "Req", " :", "AAA-1"), &test, Some("bad mark"));
+    case(
+        mark("//", "Req", ":", "AAA-9"),
+        &test,
+        Some("mark names unknown requirement AAA-9"),
+    );
+    case(
+        mark("//", "Req", ":", "AAA-90"),
+        &test,
+        Some("mark names requirement AAA-90 removed in ABC-9"),
+    );
+    case(mark("//", "Req", ":", "AAA-1"), &test, None);
+    case(format!("/* {}: AAA-9 */", "Req"), &test, None);
+    case(mark("///", "Req", ":", "AAA-9"), &test, None);
+    case(
+        mark("//", "Req", ":", "AAA-1"),
+        &["", "#[test]", "fn blank() {}"],
+        Some("mark stands above no test"),
+    );
+    case(
+        mark("//", "Req", ":", "AAA-1"),
+        &["let x = 1;"],
+        Some("mark stands above no test"),
+    );
+    case(
+        mark("//", "Req", ":", "AAA-1"),
+        &["fn plain() {}"],
+        Some("mark stands above no test"),
+    );
+    // The last line of the file.
+    want.push(format!("spec: {path}:{}: mark stands above no test", lines.len() + 1));
+    lines.push(mark("//", "Req", ":", "AAA-1"));
+    write(dir, path, &(lines.join("\n") + "\n"));
+
+    let (code, _, all) = lint(dir);
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(spec_lines_of(&all, path), want, "{all}");
+    assert!(!all.contains("is verified but no test links"), "{all}");
+}
+
+// AC-10: a missing runner data file means no marks are read; a file that is not TOML, lacks a key, has
+// an unknown key or a bad glob is a refusal (exit 2) with no `spec:` line; the runner of `[check]` names
+// the file.
+#[test]
+fn runner_data() {
+    const VALID: &str = "files = [\"**/*.rs\"]\ncomment = \"//\"\nbetween = [\"//\", \"#[\"]\nattributes = [\"#[test]\"]\ndefinitions = [\"fn \"]\n";
+    const PATH: &str = ".stapel/config/test-marks/cargo.toml";
+    let mark = format!("// {}: AAA-1\n", "Req");
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(1));
+    write(dir, "crates/x/tests/x.rs", &format!("{mark}#[test]\nfn t() {{}}\n"));
+    let run = |dir: &Path| {
+        let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    // A valid file links the test.
+    write(dir, PATH, VALID);
+    let (code, out, err) = run(dir);
+    assert_eq!(code, 0, "{out}{err}");
+
+    // A missing file: no mark is read, so the requirement has no link.
+    std::fs::remove_file(dir.join(PATH)).unwrap();
+    let (code, out, err) = run(dir);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("requirement AAA-1 is verified but no test links to it"), "{out}");
+    assert!(!err.contains("test marks"), "{err}");
+
+    // A bad file is a refusal, also when the tree has a finding; nothing is judged.
+    let bad: [(&str, String, &str); 5] = [
+        ("not TOML", "this is = not [ toml\n".to_string(), ""),
+        ("no definitions", VALID.replace("definitions = [\"fn \"]\n", ""), "definitions"),
+        ("unknown key", format!("{VALID}extra = 1\n"), "extra"),
+        ("absolute glob", VALID.replace("**/*.rs", "/x"), "/x"),
+        ("not a list", VALID.replace("[\"//\", \"#[\"]", "\"//\""), "between"),
+    ];
+    for finding in [false, true] {
+        if finding {
+            write(
+                dir,
+                TICKET,
+                "# ABC-1\n\n## Proof\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | NOPE-1 |\n",
+            );
+        }
+        for (name, text, word) in &bad {
+            write(dir, PATH, text);
+            let (code, out, err) = run(dir);
+            assert_eq!(code, 2, "{name}: {out}{err}");
+            assert!(
+                err.contains(&format!("stapel: test marks: {PATH}: ")),
+                "{name}: {err}"
+            );
+            assert!(err.contains(word), "{name}: {err}");
+            assert!(!out.contains("spec:"), "{name}: {out}");
+        }
+    }
+    write(dir, TICKET, "# ABC-1\n");
+
+    // With `[check] runner = "junit"` the file is `junit.toml`; `cargo.toml` is not read.
+    let path = dir.join(".stapel/stapel.toml");
+    let config = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        format!("{config}\n[check]\nrunner = \"junit\"\ncommand = \"sh run.sh {{file}}\"\nreport = \"junit.xml\"\n"),
+    )
+    .unwrap();
+    write(dir, PATH, "this is = not [ toml\n");
+    let junit = "files = [\"**/*.test.ts\"]\ncomment = \"//\"\nbetween = [\"//\", \"@\"]\nattributes = [\"@test\"]\ndefinitions = [\"function \"]\n";
+    write(dir, ".stapel/config/test-marks/junit.toml", junit);
+    write(
+        dir,
+        "src/x.test.ts",
+        &format!("{mark}@test\nfunction t() {{}}\n"),
+    );
+    std::fs::remove_file(dir.join("crates/x/tests/x.rs")).unwrap();
+    let (code, out, err) = run(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    write(dir, ".stapel/config/test-marks/junit.toml", "this is = not [ toml\n");
+    let (code, out, err) = run(dir);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.contains("stapel: test marks: .stapel/config/test-marks/junit.toml: "),
+        "{err}"
+    );
+}
