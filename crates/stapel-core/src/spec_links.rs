@@ -98,14 +98,25 @@ fn is_separator(line: &str) -> bool {
 }
 
 /// The criteria tables of a ticket text: a table whose header row has a cell `Criterion` and a
-/// separator line under it.
+/// separator line under it. A line inside a fenced code block or an HTML comment, and a line of the
+/// section `Proof`, is not read.
 pub fn criteria(text: &str) -> Criteria {
     let lines: Vec<&str> = text.lines().collect();
+    let mut readable = Vec::with_capacity(lines.len());
+    let mut in_proof = false;
+    for scanned in ticket::scan(text) {
+        if let Some((2, title)) = &scanned.heading {
+            in_proof = title.trim().eq_ignore_ascii_case("Proof");
+        }
+        readable.push(!in_proof && !scanned.in_block && scanned.heading.is_none());
+    }
+    let readable = |k: usize| readable.get(k).copied().unwrap_or(false);
     let mut out = Criteria::default();
     let mut i = 0;
     while i < lines.len() {
         let header = brief::cells(lines[i]);
-        let is_header = lines[i].trim().starts_with('|')
+        let is_header = readable(i)
+            && lines[i].trim().starts_with('|')
             && header.contains(&"Criterion")
             && lines.get(i + 1).is_some_and(|l| is_separator(l));
         if !is_header {
@@ -116,8 +127,8 @@ pub fn criteria(text: &str) -> Criteria {
         let test_at = header.iter().position(|c| *c == "Test");
         let mut rows = Vec::new();
         let mut j = i + 2;
-        while j < lines.len() && lines[j].trim().starts_with('|') {
-            if let Some(n) = brief::row_number(lines[j]) {
+        while j < lines.len() && readable(j) && lines[j].trim().starts_with('|') {
+            if let Some(n) = brief::row_number(lines[j].trim_start()) {
                 let cells = brief::cells(lines[j]);
                 let req = req_at
                     .map(|k| cells.get(k).map_or(ReqCell::Empty, |c| req_cell(c)))
