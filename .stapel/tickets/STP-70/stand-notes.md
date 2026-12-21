@@ -112,3 +112,9 @@ review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 
   ноу" — the panel shows the hook's text and a Yes or No choice. This matches the adapter source: a
   PreToolUse `ask` becomes an ACP permission request with the options Yes and No and the hook reason as
   its description. Read by the agent as the form of the dialogs of 1.3 and 1.8.
+- Recheck of 1.2 after the close, 2026-12-21: `cargo --version` refused again with the same reason. The
+  person sent back, verbatim: "Хук сработал, cargo не запустился. Я получил такой отказ: stapel: cargo
+  runs only through `stapel cargo`, which waits for the machine-wide ca" — the agent's own reply text,
+  cut after "ca". Whether the panel or the copy cut it: not known.
+- Side observation: the guard also refused a Bash heredoc that only wrote this note, because the note
+  text held a cargo call; the guard reads the whole command text, not only the program run.
