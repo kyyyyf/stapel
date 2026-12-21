@@ -1,6 +1,7 @@
 //! The spec tree of a project (STP-69): the files of the tree and the lines of `stapel lint`.
 
 use stapel_core::config::Config;
+use stapel_core::spec_links::{self, ReqCell};
 use stapel_core::spec_tree;
 use stapel_core::steps::git;
 use std::path::Path;
@@ -92,14 +93,26 @@ pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u
     Ok(files)
 }
 
+/// The open ticket of the run, for the link findings (STP-71): its path as a finding names it and its
+/// text.
+pub struct Links<'a> {
+    pub ticket_path: &'a str,
+    pub ticket_text: &'a str,
+}
+
 /// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
 /// for the summary line of a clean tree. The ids of the tree at `base` must still be there.
-pub fn findings(root: &Path, dir: &str, base: Option<&str>) -> Result<(Vec<String>, bool), String> {
+pub fn findings(
+    root: &Path,
+    dir: &str,
+    base: Option<&str>,
+    links: Option<&Links>,
+) -> Result<(Vec<String>, bool), String> {
     if !root.join(dir).is_dir() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
     let files = working_tree(root, dir)?;
-    judge(root, dir, base, &files)
+    judge(root, dir, base, &files, links)
 }
 
 /// The same as `findings` for the tree at the commit `head` (STP-69 step 11).
@@ -113,7 +126,35 @@ pub fn findings_at(
     if files.is_empty() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
-    judge(root, dir, base, &files)
+    judge(root, dir, base, &files, None)
+}
+
+/// The link findings of the criteria table of the open ticket: only for a tree with a requirement.
+fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Vec<spec_tree::Finding> {
+    if !tree.capabilities.iter().any(|c| !c.requirements.is_empty()) {
+        return Vec::new();
+    }
+    let criteria = spec_links::criteria(links.ticket_text);
+    let finding = |line: usize, message: String| spec_tree::Finding {
+        path: links.ticket_path.to_string(),
+        line: Some(line),
+        message,
+    };
+    let mut out = Vec::new();
+    for line in criteria.no_req_headers {
+        out.push(finding(line, "criteria table has no Req column".to_string()));
+    }
+    for row in criteria.rows {
+        match row.req {
+            ReqCell::Empty => out.push(finding(row.line, format!("AC-{}: empty Req cell", row.n))),
+            ReqCell::Bad(cell) => out.push(finding(
+                row.line,
+                format!("AC-{}: bad Req cell {cell}", row.n),
+            )),
+            ReqCell::Ids(_) | ReqCell::None => {}
+        }
+    }
+    out
 }
 
 fn judge(
@@ -121,6 +162,7 @@ fn judge(
     dir: &str,
     base: Option<&str>,
     files: &[(String, Vec<u8>)],
+    links: Option<&Links>,
 ) -> Result<(Vec<String>, bool), String> {
     let has = |name: &str| files.iter().any(|(p, _)| *p == format!("{dir}/{name}"));
     let mut tree = spec_tree::read(&files, dir);
@@ -138,6 +180,10 @@ fn judge(
             let gone = spec_tree::disappeared(&base_tree, &tree);
             tree.findings.extend(gone);
         }
+    }
+    if let Some(links) = links {
+        let found = link_findings(&tree, links);
+        tree.findings.extend(found);
     }
     let lines = spec_tree::lines(&tree.findings);
     if lines.is_empty() {

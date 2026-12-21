@@ -566,7 +566,20 @@ pub fn run(key: Option<&str>) -> ExitCode {
     }
     let mut spec_faults = false;
     if let Some(dir) = config.spec_dir() {
-        match crate::spec_check::findings(&root, &dir, base.as_deref()) {
+        // The criteria links are read for an open ticket only (STP-71).
+        let ticket_path = format!(
+            "{}/ticket.md",
+            ticket
+                .dir
+                .strip_prefix(&root)
+                .unwrap_or(&ticket.dir)
+                .display()
+        );
+        let links = (!closed).then_some(crate::spec_check::Links {
+            ticket_path: &ticket_path,
+            ticket_text: &text,
+        });
+        match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
             Ok((lines, clean)) => {
                 for line in &lines {
                     say!("{line}");
