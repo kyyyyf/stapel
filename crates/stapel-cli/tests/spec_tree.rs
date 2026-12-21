@@ -419,8 +419,8 @@ fn fenced_code() {
     assert_eq!(lines, want, "{lines:?}");
 }
 
-// AC-11: only a marker of the same character, at least as long as the opening one and with nothing
-// after it, closes a fence.
+// AC-11, AC-2: only a marker of the same character, at least as long as the opening one and with only
+// spaces or tabs after it, closes a fence.
 #[test]
 fn longer_fence() {
     let closed = "---\nid: LON\n---\n\n# Lon\n\n## LON-1 — A\n\nWhen asked, it works.\n````\n```\n## LON-2 — x\n```rust\n## LON-3 — y\n~~~~\n````\n\n## Out of scope\n";
@@ -465,6 +465,36 @@ fn indented_fence() {
     let (code, lines) = spec_lines_of(&[("lng.md", longer)]);
     assert_eq!(code, 1, "{lines:?}");
     assert_eq!(lines, ["spec: docs/spec/lng.md:9: fence not closed"], "{lines:?}");
+}
+
+// AC-2: a closing marker followed only by spaces or tabs closes the fence; any other rest closes nothing.
+#[test]
+fn closing_fence_with_trailing_blanks() {
+    for (n, (open, close)) in [
+        ("```", "``` "),
+        ("```", "```  \t"),
+        ("   ```", "   ``` "),
+        ("~~~", "~~~\t"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = format!(
+            "---\nid: TB{n}\n---\n\n# Tb\n\n## TB{n}-1 — A\n\nWhen asked, it works.\n{open}\n## TB{n}-2 — y\n{close}\n\n## Out of scope\n"
+        );
+        let (code, lines) = spec_lines_of(&[("tb.md", &text)]);
+        assert!(
+            lines.iter().all(|l| l.contains(": clean,")),
+            "{close:?}: {code} {lines:?}"
+        );
+    }
+
+    for close in ["```x", "``` x"] {
+        let text = format!("---\nid: TBX\n---\n\n# Tbx\n\n## Out of scope\n\n```\n{close}\n");
+        let (code, lines) = spec_lines_of(&[("tbx.md", &text)]);
+        assert_eq!(code, 1, "{close:?}: {lines:?}");
+        assert_eq!(lines, ["spec: docs/spec/tbx.md:9: fence not closed"], "{close:?}: {lines:?}");
+    }
 }
 
 // AC-3: a run after four or more spaces, or after a tab, is no marker: it opens no fence outside one
