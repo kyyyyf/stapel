@@ -115,6 +115,11 @@ review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 
 - Recheck of 1.2 after the close, 2026-12-21: `cargo --version` refused again with the same reason. The
   person sent back, verbatim: "Хук сработал, cargo не запустился. Я получил такой отказ: stapel: cargo
   runs only through `stapel cargo`, which waits for the machine-wide ca" — the agent's own reply text,
-  cut after "ca". Whether the panel or the copy cut it: not known.
+  cut after "ca". The person: "я не выделил все" — the copy cut it, not the panel.
+- Second recheck, 2026-12-21: the person pasted the panel content. The panel shows the tool call with
+  its command and the full hook error, the wrapper command included: `PreToolUse:Bash hook error:
+  [command -v stapel … stapel hook pre-tool-use]: stapel: cargo runs only through \`stapel cargo\`,
+  which waits for the machine-wide cargo lock`, then the agent's reply. 1.2: `works`; the panel shows
+  the reason in full, with the raw hook command before it.
 - Side observation: the guard also refused a Bash heredoc that only wrote this note, because the note
   text held a cargo call; the guard reads the whole command text, not only the program run.
