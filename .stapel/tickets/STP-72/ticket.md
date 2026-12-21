@@ -425,6 +425,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 9 | 6 | 0 | defer 2, patch 14 |
 | spec-review | 2 | reviewer | 0 | 3 | 5 | 0 | patch 8 |
+| dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
 Check runs: none
 <!-- stapel:review:end -->
