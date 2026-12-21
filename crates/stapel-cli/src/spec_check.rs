@@ -201,17 +201,16 @@ pub fn findings_at(
         String::from_utf8(bytes).ok()
     };
     // A state or a text that cannot be read at the commit gives the same empty text as a closed ticket.
-    let (key, ticket_text) = match open_key.map(|k| (k, state_closed(k))) {
-        Some((k, Some(false))) => match text_of(k) {
-            Some(text) => (k, text),
-            None => ("", String::new()),
-        },
-        _ => ("", String::new()),
+    let key = open_key.unwrap_or("");
+    let ticket_text = match open_key.map(|k| (k, state_closed(k))) {
+        Some((k, Some(false))) => text_of(k),
+        _ => None,
     };
     let mut texts = Vec::new();
-    if !key.is_empty() {
-        texts.push(ticket_text.clone());
+    if let Some(text) = &ticket_text {
+        texts.push(text.clone());
     }
+    let ticket_text = ticket_text.unwrap_or_default();
     let listing = git(root, &["ls-tree", "-z", "--name-only", head, &format!("{tickets}/")])
         .unwrap_or_default();
     for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
