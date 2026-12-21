@@ -187,10 +187,8 @@ pub fn findings_at(
     if files.is_empty() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
-    let Some(key) = open_key else {
-        return judge(root, dir, base, &files, None);
-    };
-    // The ticket of the check is the open ticket at that commit.
+    // The ticket of the check is the open ticket at that commit. A ticket closed at that commit, or a
+    // check with no ticket key, gives no criteria text: the verified and mark rules still apply.
     let tickets = ".stapel/tickets";
     let state_closed = |name: &str| -> Option<bool> {
         let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/state.json")]).ok()?;
@@ -202,13 +200,18 @@ pub fn findings_at(
         let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/ticket.md")]).ok()?;
         String::from_utf8(bytes).ok()
     };
-    if state_closed(key) != Some(false) {
-        return judge(root, dir, base, &files, None);
-    }
-    let Some(ticket_text) = text_of(key) else {
-        return judge(root, dir, base, &files, None);
+    let (key, ticket_text) = match open_key.map(|k| (k, state_closed(k))) {
+        None | Some((_, Some(true))) => ("", String::new()),
+        Some((k, Some(false))) => match text_of(k) {
+            Some(text) => (k, text),
+            None => return judge(root, dir, base, &files, None),
+        },
+        Some((_, None)) => return judge(root, dir, base, &files, None),
     };
-    let mut texts = vec![ticket_text.clone()];
+    let mut texts = Vec::new();
+    if !key.is_empty() {
+        texts.push(ticket_text.clone());
+    }
     let listing = git(root, &["ls-tree", "-z", "--name-only", head, &format!("{tickets}/")])
         .unwrap_or_default();
     for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
@@ -216,7 +219,7 @@ pub fn findings_at(
         let Some(name) = entry.rsplit('/').next() else {
             continue;
         };
-        if name != key && state_closed(name) == Some(true) {
+        if state_closed(name) == Some(true) {
             texts.extend(text_of(name));
         }
     }
