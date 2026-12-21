@@ -433,6 +433,40 @@ fn longer_fence() {
     assert_eq!(lines, ["spec: docs/spec/open.md:9: fence not closed"], "{lines:?}");
 }
 
+// AC-1: a marker line indented by one to three spaces opens and closes a fence as one at column 0
+// does; the lines between give no finding.
+#[test]
+fn indented_fence() {
+    for (n, indent) in [" ", "  ", "   "].into_iter().enumerate() {
+        for run in ["```", "~~~"] {
+            let text = format!(
+                "---\nid: IN{n}\n---\n\n# In\n\n## IN{n}-1 — A\n\nWhen asked, it works.\n{indent}{run}\n## IN{n}-2 — y\n# x\n{indent}{run}\n\n## Out of scope\n"
+            );
+            let (code, lines) = spec_lines_of(&[("in.md", &text)]);
+            assert!(
+                lines.iter().all(|l| l.contains(": clean,")),
+                "{indent:?} {run}: {code} {lines:?}"
+            );
+        }
+    }
+
+    // a column-0 fence closed by an indented marker
+    let closed = "---\nid: CLO\n---\n\n# Clo\n\n## CLO-1 — A\n\nWhen asked, it works.\n```\n## CLO-2 — y\n   ```\n\n## Out of scope\n";
+    let (_, lines) = spec_lines_of(&[("clo.md", closed)]);
+    assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+
+    // a fence opened with two spaces closed at column 0
+    let opened = "---\nid: OPD\n---\n\n# Opd\n\n## OPD-1 — A\n\nWhen asked, it works.\n  ~~~\n## OPD-2 — y\n~~~\n\n## Out of scope\n";
+    let (_, lines) = spec_lines_of(&[("opd.md", opened)]);
+    assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+
+    // four backticks are not closed by three indented ones
+    let longer = "---\nid: LNG\n---\n\n# Lng\n\n## Out of scope\n\n````\n   ```\n";
+    let (code, lines) = spec_lines_of(&[("lng.md", longer)]);
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, ["spec: docs/spec/lng.md:9: fence not closed"], "{lines:?}");
+}
+
 // AC-12: the first word of a requirement is `When`, `If`, `While` or `The`; a requirement needs text.
 #[test]
 fn sentence_faults() {
