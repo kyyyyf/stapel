@@ -199,7 +199,7 @@ Terms (Tree, Id, Requirement and Removed line are the Terms of STP-69):
 | AC-11 | WHEN `stapel check` runs on a commit whose tickets, tests, marks or runner data give a link finding THE check writes it with the tree findings, runs no test and exits 1, also when the working tree holds the fix; the ticket of the check is the open ticket at that commit; a closed ticket and a mark at that commit link their tests as AC-7 and AC-8 say, and a ticket closed at that commit keeps the findings of AC-7 and AC-9; IF the runner data at that commit is malformed THEN the check exits 2 as AC-10 says and runs no test. | `check_spec::link_finding_fails_the_check`, `check_spec::links_at_the_commit` |
 | AC-12 | WHEN the open ticket, a test file and the tree hold a link fault of each kind THE stdout of `stapel lint` equals the golden file `spec_links.txt`. | `spec_links::findings_of_broken_links` |
 | AC-13 | WHEN `stapel init` runs THE file `.stapel/config/test-marks/cargo.toml` is written when it is missing and kept when it exists; its data marks `#[test]` functions with `//` comments. | `init::test_marks_data` |
-| AC-14 | WHEN `stapel_core::spec_links` reads a ticket text and a test file with runner data THE result gives each criterion row with its number, line, Req items or `none` and named tests, each None line criterion, and each mark with its line, ids and marked test name. | `spec_links_read::reads_links` |
+| AC-14 | WHEN the module `spec_links` of `stapel-core` reads a ticket text and a test file with runner data THE result gives each criterion row with its number, line, Req items or `none` and named tests, each None line criterion, and each mark with its line, ids and marked test name. | `spec_links_read::reads_links` |
 
 ## Test plan
 
