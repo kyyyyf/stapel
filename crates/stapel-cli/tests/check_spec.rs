@@ -315,6 +315,43 @@ fn links_at_the_commit() {
     assert!(repo.runs().is_empty(), "{:?}", repo.runs());
 }
 
+// STP-71 AC-1: a tree with no requirement is not a linking tree: a criteria table without `Req`, a mark of
+// an unknown id and runner data that is not TOML give no finding and no refusal; the check runs as before.
+#[test]
+fn no_tree_no_links() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    let path = dir.join(".stapel/tickets/ABC-1/ticket.md");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str("\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN x THEN y | `__tests__/step.test.ts::adds` |\n");
+    std::fs::write(path, text).unwrap();
+    write(
+        dir,
+        "marked/m.rs",
+        &format!("// {}: NOPE-1\n#[test]\nfn m() {{}}\n", "Req"),
+    );
+    write(
+        dir,
+        ".stapel/config/test-marks/junit.toml",
+        "this is not toml =\n",
+    );
+    commit(dir, "no requirement in the tree");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.lines()
+            .any(|l| l == "spec: docs/spec: clean, 0 capabilities, 0 requirements"),
+        "{out}{err}"
+    );
+    assert_eq!(out.lines().filter(|l| l.starts_with("spec:")).count(), 1, "{out}");
+    assert!(
+        out.lines().any(|l| l.starts_with("step 1: pass")),
+        "{out}{err}"
+    );
+    assert!(!repo.runs().is_empty());
+}
+
 // AC-18: the `[spec]` of the checked commit rules, not the one of the working tree.
 #[test]
 fn config_at_the_checked_commit() {
