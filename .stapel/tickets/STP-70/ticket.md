@@ -315,6 +315,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 5 | 6 | 0 | defer 1, no-change 2, patch 8 |
+| code-review | 1 | reviewer | 0 | 0 | 3 | 0 | defer 3 |
 
 Check runs:
 
@@ -325,4 +326,24 @@ Check runs:
 
 ## Summary
 
-TODO
+STP-70 ran from the Spec to the close in the Zed agent panel (Zed 1.33.0, `claude-agent-acp` 0.118.1),
+with a stapel-builder for each of 2 steps, a spec reviewer and a stapel-reviewer. Of the stand items,
+1.2 to 1.7 work as in the terminal; 1.1 differs: the SessionStart text reaches the agent, but the panel
+does not show it to the person; 1.8 is recorded at the close. The draft of 4b has four dated lines: the
+inner steps of a `Task` call show live in the panel, so R8 does not need a proxy for visibility. Code: in
+a capability file, a fence marker indented by one to three spaces opens and closes a fence, and a
+closing marker followed only by spaces or tabs closes it; four spaces or a tab still make no marker.
+
+For the person to decide at the close or in a later ticket:
+
+- SR1-11 (deferred, outside): `crates/stapel-cli/src/plan_kinds.rs` keeps its own column-0 fence rule
+  for ticket Markdown, so the ticket lint and the spec tree now differ on an indented fence.
+- CR1-1 (LOW): a closing run followed by a non-breaking space or a form feed does not close the fence.
+- CR1-2 (LOW): no test pins three spaces then a tab, an indented opener with an info string, or a longer
+  indented closer with trailing blanks.
+- CR1-3 (LOW): the stand results rest on the person's screen reports and `stand-notes.md`; a reviewer
+  cannot check them from the copy.
+- Agent decision of 2026-12-21 in Decisions (SR1-4: a step that a stand failure blocks is finished in
+  the terminal), open to overrule; it was not needed.
+- Process: auto mode blocked `stapel findings import` and `triage` until the person asked by name, twice;
+  the step 1 builder put step 2 code into step 1 and the orchestrator moved it out with fixups.
