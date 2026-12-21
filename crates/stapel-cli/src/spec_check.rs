@@ -200,13 +200,13 @@ pub fn findings_at(
         let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/ticket.md")]).ok()?;
         String::from_utf8(bytes).ok()
     };
+    // A state or a text that cannot be read at the commit gives the same empty text as a closed ticket.
     let (key, ticket_text) = match open_key.map(|k| (k, state_closed(k))) {
-        None | Some((_, Some(true))) => ("", String::new()),
         Some((k, Some(false))) => match text_of(k) {
             Some(text) => (k, text),
-            None => return judge(root, dir, base, &files, None),
+            None => ("", String::new()),
         },
-        Some((_, None)) => return judge(root, dir, base, &files, None),
+        _ => ("", String::new()),
     };
     let mut texts = Vec::new();
     if !key.is_empty() {
