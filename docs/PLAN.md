@@ -399,6 +399,58 @@ Measured per item, against the last closed ticket without it: the person's minut
 system do when …" for five questions on this repository, the share of requirements with a test, the size of
 `page.md`, the returns to the person per ticket, and the tokens of the close.
 
+### Phase 7 — architecture checks and agent decisions (ledger 2026-12-21)
+
+The architecture of a project is today checked only by the judgment of the code reviewers, and a decision
+that the orchestrator takes after the Frame reaches the person as one line of Decisions at the close. The
+study of 2026-12-21 (tools of other vendors; notes kept outside the repository) found that the field checks
+layers and allowed dependencies with deterministic tools of one shape (elements by path, glob or tag;
+allowed and forbidden edges; cycles; a baseline of known violations), that each language has its own
+native tool, that Rust has no mature checker of the layers between crates, and that no product keeps a log
+of the agent's own decisions for the person to overrule later. Phase 7 makes the architecture rules data
+checked by `stapel check` (principle 2) and makes an agent decision cheap to overrule. Taken after phase 6;
+7.1 to 7.4 build on the guards folder (5.1) and the architecture document (6.7).
+
+- 7.1 the architecture rules as data: a file `architecture.toml` in the guards folder (out of the agent's
+  reach, 5.1) with rules that have ids (`ARCH-1`): `elements` (by path glob, crate or package name, or tag),
+  `allow` and `forbid` edges between them, `acyclic`, and forbidden symbols with `reason` and
+  `replacement`; the architecture document of 6.7 and an NFR of 6.6 name the rules by id. One schema for
+  every language; the rule text is never code of the target language.
+- 7.2 the runner data of the architecture check: `.stapel/config/architecture/<runner>.toml` maps the
+  schema to the project's native tool (dependency-cruiser for JS/TS, import-linter or tach for Python,
+  go-arch-lint for Go, Deptrac for PHP, ArchUnit reports for the JVM): the command, the tool version it
+  was written for, and the reader of the exit code and of the JSON or SARIF output. `stapel check` gives
+  each rule `pass`, `fail` or `incomplete`; a missing tool, a version that does not match or output it
+  cannot read is `incomplete`, never `pass`. stapel does not resolve imports itself where a native tool
+  exists; the index (phase 5) only shows the radius of a finding.
+- 7.3 the cargo runner, built in, and the pilot on this repository: the layer check of the workspace from
+  `cargo metadata` against the crate-to-layer table of 7.1 (an edge to the same or a higher layer, a crate
+  missing from the table and a stale exception are failures; whether dev-dependencies count is a field of
+  the table); the forbidden symbols are written to `clippy.toml` (`disallowed-methods`, `-types`,
+  `-macros`) and "only crate X may use crate Y" to the `bans` of `cargo-deny`, each when the project uses
+  that tool; the cycles inside a crate through `cargo modules dependencies --acyclic` when it is installed,
+  else `incomplete`. The pilot table: `stapel-core` and the grammars at the bottom, `stapel-index`,
+  `stapel-lsp` and `stapel-mcp` above them, `stapel-cli` at the top.
+- 7.4 the baseline: the violations of the first run are frozen in the guards folder as a ratchet (5.1);
+  only a new violation fails the check, and a frozen violation that is gone is removed from the baseline
+  with a `history:` line. `stapel architecture propose` reads the current graph and proposes the table of
+  7.1 and the baseline; the person confirms it in one dialog, as `stapel pyramid set` does. A change of the
+  runner's tool version shows the diff of the baseline and waits for the person.
+- 7.5 the review input: the review pack carries the accepted rules and the decisions that touch the places
+  of the ticket; the code reviewers judge only what a machine cannot (where a responsibility lives, naming
+  intent), and report a choice of the code that no criterion, rule or Decisions line covers as a finding of
+  the kind `undocumented-decision`.
+- 7.6 the agent decisions: a Decisions line marked `agent` names the option taken, the options rejected
+  with a reason each, and the requirement or rule it touches; the close page lists them as questions with
+  the agent's choice as the recommended answer, and the person accepts or overrules each; `stapel ledger
+  rules` counts the overrules per kind of decision. A decision that is costly to reverse after more steps
+  (a public interface, stored data, a new dependency) is asked at once even after the Frame; this changes
+  rule 2 and goes through a ledger decision with the person when the item is taken.
+
+Measured per item, against the last closed ticket without it: the architecture findings of code review that
+a rule of 7.1 would have caught, the false failures of the check, the overrules at the close per decision
+kind, and the returns to the person per ticket.
+
 ## 7. Out of scope
 
 Jira sync (a one-way import of a ticket's text was declined on 2026-11-20), semantic search on embeddings,
