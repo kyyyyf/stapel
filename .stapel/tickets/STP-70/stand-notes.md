@@ -71,3 +71,15 @@ review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 
   (Frame, criteria, Decisions, section sizes) and `confirmed:` lines for description, spec, design,
   proof and plan. Allow half: `works`. Whether the panel dialog itself showed the facts before the
   answer: waits for the person.
+
+## 1.6 Token journal (interim)
+
+- 2026-12-21: `tokens.jsonl` holds `measured` records with the roles `orchestrator` (hook `stop`),
+  `reviewer` (the spec reviewer, hook `subagent-stop`) and `builder` (step 1, hook `subagent-stop`),
+  each with the transcript path `<session>/<agent id>` for subagents.
+
+## Build notes (not a stand item)
+
+- 2026-12-21: the step 1 builder put the trim of AC-2 into the step 1 GREEN and a trailing-blank case
+  into the step 1 RED, against the Plan. The orchestrator moved both out with two fixup commits and an
+  autosquash rebase before step 2; `spec_tree` 24 passed after it.
