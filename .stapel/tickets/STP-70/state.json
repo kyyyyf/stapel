@@ -34,7 +34,6 @@
       "depends_on": {
         "spec": "sha256:595dfc4fea50709dc4c727fb16a3b73cfeebb7263f0162aa1fb0f4e2ff23f9fa"
       },
-      "text": "### Facts\n\n- F-1: `stapel_core::spec_tree::read` scans each capability file line by line after its front matter\n  (`crates/stapel-core/src/spec_tree.rs`); a line that starts at column 0 with three or more backticks\n  or tildes is a marker; it opens a fence when none is open, and closes the open fence only when its\n  character is the opening one, its run is at least as long, and the line is the run alone\n  (`line.len() == n`). Every other marker inside a fence is fenced text (STP-69 AC-11, Design \"as\n  built\").\n- F-2: an open fence at the end of the file gives `fence not closed` at its first line; fenced lines are\n  neither headings nor requirement text.\n- F-3: STP-69 cr2-2 and cr2-3 (deferred, `.stapel/process-ledger.jsonl`) name the two gaps: an indented\n  marker is text, so the lines after it are read as headings; a closer with a trailing space does not\n  close, so the rest of the file is fenced.\n- F-4: the adapter `claude-agent-acp` reads the settings sources user, project and local, so the hooks of\n  `.claude/settings.json` run in a session of the agent panel; a PreToolUse `ask` reaches the panel as a\n  permission request with the options Yes and No and the description `Reason: <reason>` (source of\n  0.117.1, read 2026-12-18; Zed updated the adapter to 0.118.1 on 2026-12-21).\n\n### Shape\n\n- `crates/stapel-core/src/spec_tree.rs`: a private function `fence_marker(line: &str) -> Option<(char,\n  usize, &str)>` strips zero to three leading U+0020 spaces, finds a run of three or more backticks or\n  tildes, and returns its character, its length and the rest; four spaces or a tab give `None`. The scan\n  loop calls it in place of the inline marker test; step 1 keeps the closing test `open == m && n >= len\n  && rest.is_empty()`; step 2 changes it to `rest.trim_matches([' ', '\\t']).is_empty()`. Nothing else of\n  the scanner changes.\n- `.stapel/features/acp-proxy.md`: one dated Decisions line for each stand item that differs or fails,\n  and a dated answer to the open question on the inner steps of a `Task` call.\n- The Review section of this ticket: a table of the stand items 1.1 to 1.8 with the columns Item,\n  Result (`works`, `differs`, `fails`) and Evidence (a file, a log line or the person's screen report).\n\n### As built\n\nTODO after the build.",
       "via": "grant"
     },
     {
@@ -47,7 +46,6 @@
         "design": "sha256:5da131cd3aaad9fd73b5b3d57cd9eddadac0e8734b51e97648880231d7c42f54",
         "spec": "sha256:595dfc4fea50709dc4c727fb16a3b73cfeebb7263f0162aa1fb0f4e2ff23f9fa"
       },
-      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `spec_tree::indented_fence` |\n| AC-2 | `spec_tree::closing_fence_with_trailing_blanks` |\n| AC-3 | `spec_tree::deep_indent_is_no_fence` |\n\nPromise items 1 and 2 are proved by the stand table of Review and the dated lines of\n`.stapel/features/acp-proxy.md`.",
       "via": "grant"
     },
     {
@@ -58,6 +56,43 @@
       "normal_form": 1,
       "depends_on": {
         "design": "sha256:5da131cd3aaad9fd73b5b3d57cd9eddadac0e8734b51e97648880231d7c42f54",
+        "spec": "sha256:595dfc4fea50709dc4c727fb16a3b73cfeebb7263f0162aa1fb0f4e2ff23f9fa"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-21T10:46:12Z",
+      "hash": "sha256:4638b9a8d67d1ea78040d602e78ec25900466ae0515a759d8740fa156b6afdc6",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:595dfc4fea50709dc4c727fb16a3b73cfeebb7263f0162aa1fb0f4e2ff23f9fa"
+      },
+      "text": "### Facts\n\n- F-1: `stapel_core::spec_tree::read` scans each capability file line by line after its front matter\n  (`crates/stapel-core/src/spec_tree.rs`); a line that starts at column 0 with three or more backticks\n  or tildes is a marker; it opens a fence when none is open, and closes the open fence only when its\n  character is the opening one, its run is at least as long, and the line is the run alone\n  (`line.len() == n`). Every other marker inside a fence is fenced text (STP-69 AC-11, Design \"as\n  built\").\n- F-2: an open fence at the end of the file gives `fence not closed` at its first line; fenced lines are\n  neither headings nor requirement text.\n- F-3: STP-69 cr2-2 and cr2-3 (deferred, `.stapel/process-ledger.jsonl`) name the two gaps: an indented\n  marker is text, so the lines after it are read as headings; a closer with a trailing space does not\n  close, so the rest of the file is fenced.\n- F-4: the adapter `claude-agent-acp` reads the settings sources user, project and local, so the hooks of\n  `.claude/settings.json` run in a session of the agent panel; a PreToolUse `ask` reaches the panel as a\n  permission request with the options Yes and No and the description `Reason: <reason>` (source of\n  0.117.1, read 2026-12-18; Zed updated the adapter to 0.118.1 on 2026-12-21).\n\n### Shape\n\n- `crates/stapel-core/src/spec_tree.rs`: a private function `fence_marker(line: &str) -> Option<(char,\n  usize, &str)>` strips zero to three leading U+0020 spaces, finds a run of three or more backticks or\n  tildes, and returns its character, its length and the rest; four spaces or a tab give `None`. The scan\n  loop calls it in place of the inline marker test; step 1 keeps the closing test `open == m && n >= len\n  && rest.is_empty()`; step 2 changes it to `rest.trim_matches([' ', '\\t']).is_empty()`. Nothing else of\n  the scanner changes.\n- `.stapel/features/acp-proxy.md`: one dated Decisions line for each stand item that differs or fails,\n  and a dated answer to the open question on the inner steps of a `Task` call.\n- The Review section of this ticket: a table of the stand items 1.1 to 1.8 with the columns Item,\n  Result (`works`, `differs`, `fails`) and Evidence (a file, a log line or the person's screen report).\n\n### As built\n\n- No separate `fence_marker` function: the scan loop computes `indent` (zero to three leading U+0020\n  bytes) and `marked = &line[indent..]` inline, and finds the run in `marked`. A tab or a fourth space\n  leaves the line unmarked.\n- The closing test is `open == m && n >= len && marked[n..]` holding only bytes `b' '` or `b'\\t'`; an\n  opener may still carry any rest (an info string), as in STP-69.\n- The step 1 builder first put the trim of step 2 into the step 1 GREEN and a trailing-blank case into\n  the step 1 RED; the orchestrator moved both out with fixup commits before step 2, so each step's test\n  failed at its RED (check `d4259be`: step 1 and step 2 pass).",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-21T10:46:12Z",
+      "hash": "sha256:ddd5a0abb18031d7646a15101e91bd47540115e3cd86568149b423ab00f2ec4c",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:4638b9a8d67d1ea78040d602e78ec25900466ae0515a759d8740fa156b6afdc6",
+        "spec": "sha256:595dfc4fea50709dc4c727fb16a3b73cfeebb7263f0162aa1fb0f4e2ff23f9fa"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `spec_tree::indented_fence` |\n| AC-2 | `spec_tree::closing_fence_with_trailing_blanks` |\n| AC-3 | `spec_tree::deep_indent_is_no_fence` |\n\nPromise items 1 and 2 are proved by the stand table of Review and the dated lines of\n`.stapel/features/acp-proxy.md`.",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-21T10:46:12Z",
+      "hash": "sha256:8404c3fdd5deb3b44e0ca45cee38c18738bf78d578d7cbdc01e42946ff697eda",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:4638b9a8d67d1ea78040d602e78ec25900466ae0515a759d8740fa156b6afdc6",
         "spec": "sha256:595dfc4fea50709dc4c727fb16a3b73cfeebb7263f0162aa1fb0f4e2ff23f9fa"
       },
       "text": "Route: full, pinned by the person (Decisions 2026-12-18): a stapel-builder for each step and a\nstapel-reviewer for the code review; no tag, so no external reviewer and no drift review. The stand\nnotes are kept in `.stapel/tickets/STP-70/stand-notes.md` and move into Review before code review.\n\n1. Indented markers (AC-1; test `spec_tree::indented_fence`): RED in\n   `crates/stapel-cli/tests/spec_tree.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`, no trim\n   of the rest. After the\n   GREEN, a coverage commit `step 1 coverage:` adds only the test function\n   `spec_tree::deep_indent_is_no_fence` (AC-3).\n2. Trailing blanks (AC-2; test `spec_tree::closing_fence_with_trailing_blanks`): RED in\n   `crates/stapel-cli/tests/spec_tree.rs`, which also updates the comment of `spec_tree::longer_fence`\n   to the AC-2 rule; GREEN in `crates/stapel-core/src/spec_tree.rs`.",
