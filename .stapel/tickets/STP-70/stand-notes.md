@@ -83,3 +83,21 @@ review. Adapter: `claude-agent-acp` 0.118.1 (Zed updated it on 2026-12-21), Zed 
 - 2026-12-21: the step 1 builder put the trim of AC-2 into the step 1 GREEN and a trailing-blank case
   into the step 1 RED, against the Plan. The orchestrator moved both out with two fixup commits and an
   autosquash rebase before step 2; `spec_tree` 24 passed after it.
+
+## Person's screen reports, 2026-12-21
+
+- 1.7, verbatim: "панель все показывала" (the panel showed everything) for the builders of steps 1 and
+  2. Result: `works`.
+- 1.5, verbatim: "да" to "did the panel show hook messages after the commits". Result: `works` (which
+  hook text showed is not reported).
+- 1.3, verbatim: "да" to "did the `stapel ok` dialog show the section facts before the answer".
+  Result: `works` for both halves.
+- 1.1, verbatim: "я не пока не видел. можешь еще раз показать?" (not seen yet); the agent showed the
+  hook quote again.
+- Context, verbatim: "я читаю этот чат в этой agent panel и пишу тоже" — the person reads and writes
+  this session in the Zed agent panel.
+- 1.1 result: the agent got the hook text and acted on it with no prompt (loaded the skill, ran
+  `stapel next`, wrote the Spec). The person did not see the hook text in the panel until the agent
+  quoted it. Result: `differs` — the hook output reaches the agent, but the panel does not show it to
+  the person (in the terminal the hook line is shown as `SessionStart:startup hook success`; not
+  compared on screen here).
