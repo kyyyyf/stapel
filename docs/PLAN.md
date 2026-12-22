@@ -85,7 +85,7 @@ this repository, and the first tree comes before the tools that read it:
 3. 5.11a, the early comparison on one bug.
 4. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
-5. 6.2, the first tree; 6.2a, the scenario of work with it from Zed; 6.8, the kind `bug`.
+5. 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
 6. 5.11, the rest of the comparison on a foreign repository.
 7. 5.12, Python.
 8. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
@@ -103,7 +103,7 @@ machine; when it swaps, `[cargo] slots` goes from 3 to 2.
 
 In question (ledger 2026-12-22): 5.8a, the second security review, and phase 4b, stapel in Zed, with 3c.2 and the
 navigation of 6.3. They get a place by a ledger decision when the spec for the person exists (6.2) and the
-scenario of work with it from Zed is described (6.2a). Phases 4 and 7 stay whatever 5.11 shows.
+scenario of work with it in an editor is described (6.2a). Phases 4 and 7 stay whatever 5.11 shows.
 
 Without a place: 5.6 (`stapel q explore`; taken only when a measure shows that reading files costs many
 tokens) and 5.13. Removed: 5.5a (STP-68 measured that the precise index removes 0 % of the radius, so the
@@ -512,10 +512,14 @@ stapel runs in, not only this one.
   this repository and on a foreign TypeScript repository of 5.10 (ledger 2026-12-22): the person's minutes per area and the share of requirements
   with a test. Taken after 6.4 (ledger 2026-12-21): the first tree needs the test links of 6.3 and the
   confirmation hashes of 6.4.
-- 6.2a the scenario of work with the spec from Zed (ledger 2026-12-22; taken after 6.2, no code): a scenario of
-  `docs/decisions/0005`, written with the person on the first tree: how the person reads the tree, finds a
-  requirement, sees its tests, starts a change and approves a spec in Zed, and what is missing for it today.
-  By it the person decides on phase 4b, 3c.2, the navigation of 6.3 and 5.8a.
+- 6.2a the scenario of work with the spec in an editor (ledger 2026-12-22; taken after 6.2, no code): a scenario
+  of `docs/decisions/0005`, written with the person on the first tree: how the person reads the tree, finds a
+  requirement, sees its tests, starts a change and approves a spec, and what is missing for it today. Two editors
+  are compared, Zed and Winc (https://winc.si), on a copy of the tree: a save with no edit leaves an empty
+  `git diff`; an edit of one requirement in the rendered view changes only its lines, because `stapel` hashes the
+  text of a requirement; `stapel-lsp` shows its findings and buttons. The spec stays plain Markdown and the link to
+  an editor is LSP, so stapel depends on no editor. By the scenario the person decides on phase 4b, 3c.2, the
+  navigation of 6.3 and 5.8a; phase 4b may fall away when the person chooses another editor.
 - 6.3 the links from tickets to the tree: a criterion names the requirement it covers (`Req: EXPORT-3`) or a
   dated Decision that says why none; the lint checks both ways (each requirement has a test through a
   closed ticket's criterion or a mark in the test; each criterion of a new ticket names a requirement);
