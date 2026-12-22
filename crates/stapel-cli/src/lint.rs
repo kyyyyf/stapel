@@ -24,9 +24,12 @@ fn spans(text: &str) -> Vec<&str> {
 
 /// The cells of a table line.
 fn cells(line: &str) -> Vec<&str> {
-    let inner = line.trim().trim_start_matches('|');
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    inner.split('|').collect()
+    stapel_core::ticket::table_cells(line).unwrap_or_default()
+}
+
+/// Whether a line is a table line by the Row rule.
+fn is_row(line: &str) -> bool {
+    stapel_core::ticket::table_cells(line).is_some()
 }
 
 /// Whether a table line is the separator under a header (`|---|:--:|`).
@@ -46,10 +49,10 @@ fn table_names(text: &str) -> BTreeSet<String> {
     let mut block: Vec<&str> = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
     for (i, line) in lines.iter().enumerate() {
-        if line.starts_with('|') {
+        if is_row(line) {
             block.push(line);
         }
-        if line.starts_with('|') && lines.get(i + 1).is_some_and(|l| l.starts_with('|')) {
+        if is_row(line) && lines.get(i + 1).is_some_and(|l| is_row(l)) {
             continue;
         }
         if block.is_empty() {

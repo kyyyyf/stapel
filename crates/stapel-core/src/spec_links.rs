@@ -89,32 +89,18 @@ fn test_names(cell: &str) -> Vec<String> {
         .collect()
 }
 
-/// The cells of a table line, trimmed; a `|` inside a backticked span does not split a cell.
+/// The cells of a table line, trimmed, by the Row rule (`ticket::table_cells`); none for another line.
 fn split_cells(line: &str) -> Vec<&str> {
-    let line = line.trim();
-    let line = line.strip_prefix('|').unwrap_or(line);
-    let line = line.strip_suffix('|').unwrap_or(line);
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut in_code = false;
-    for (at, ch) in line.char_indices() {
-        match ch {
-            '`' => in_code = !in_code,
-            '|' if !in_code => {
-                out.push(line[start..at].trim());
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(line[start..].trim());
-    out
+    ticket::table_cells(line)
+        .unwrap_or_default()
+        .into_iter()
+        .map(str::trim)
+        .collect()
 }
 
 /// Whether the line starts a table line: at most three blanks, then `|`.
 fn is_table_line(line: &str) -> bool {
-    let rest = line.trim_start_matches(' ');
-    line.len() - rest.len() <= 3 && rest.starts_with('|')
+    ticket::table_cells(line).is_some()
 }
 
 fn is_separator(line: &str) -> bool {

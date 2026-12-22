@@ -44,6 +44,56 @@ pub fn scan(text: &str) -> Vec<Scanned> {
     scan_state(text).0
 }
 
+/// The cells of a table line by the Row rule (STP-73), not trimmed: `None` when the line has more than
+/// three leading blanks or does not then start with `|`. A `|` splits the line, except inside a
+/// backticked span (a run of backticks up to the next run of the same length; a run with no closing run
+/// opens none) and when escaped: outside a span a `\` escapes the next character. The first `|` and a
+/// last `|` that splits are borders and give no cell.
+pub fn table_cells(line: &str) -> Option<Vec<&str>> {
+    let rest = line.trim_start_matches(' ');
+    if line.len() - rest.len() > 3 {
+        return None;
+    }
+    let rest = rest.strip_prefix('|')?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 2,
+            b'`' => {
+                let run = bytes[at..].iter().take_while(|b| **b == b'`').count();
+                let mut close = None;
+                let mut k = at + run;
+                while k < bytes.len() {
+                    if bytes[k] == b'`' {
+                        let n = bytes[k..].iter().take_while(|b| **b == b'`').count();
+                        if n == run {
+                            close = Some(k + n);
+                            break;
+                        }
+                        k += n;
+                    } else {
+                        k += 1;
+                    }
+                }
+                at = close.unwrap_or(at + run);
+            }
+            b'|' => {
+                out.push(&rest[start..at]);
+                start = at + 1;
+                at += 1;
+            }
+            _ => at += 1,
+        }
+    }
+    if !rest[start..].trim().is_empty() {
+        out.push(&rest[start..]);
+    }
+    Some(out)
+}
+
 /// Whether `text` ends inside a fence or an HTML comment block that no line closes.
 pub fn ends_open(text: &str) -> bool {
     scan_state(text).1
