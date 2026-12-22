@@ -299,3 +299,36 @@ fn close_refusals() {
         refused(dir, "stapel: .stapel/spec-hashes.jsonl:2: not a hash line; fix or remove the line");
     }
 }
+
+const FAILING: &str = "### Spec delta\n\n#### MODIFIED AAA-1 — First\n\nWhen asked, the tool does one better.\nMark: read\n\n#### New capability CCC — docs/spec/sub/c.md — Third\n\nNothing else.\n\n#### ADDED CCC-1 — Third thing\n\nWhen asked, the tool does a third thing.\nMark: read\n";
+
+/// The ledger of the repository, or nothing.
+fn ledger_text(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join(".stapel/process-ledger.jsonl")).unwrap_or_default()
+}
+
+// AC-18: a failed write puts back each file already written, and a new close can run.
+#[test]
+fn close_write_failure() {
+    let repo = close_repo(FAILING);
+    let dir = repo.path();
+    // `docs/spec/sub` is a regular file, so the folder of the new capability cannot be made.
+    write(dir, "docs/spec/sub", "in the way\n");
+    let before = written(dir);
+    let ledger = ledger_text(dir);
+    let out = close(dir);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("stapel: close: cannot write docs/spec/"), "{err}");
+    assert!(err.trim_end().ends_with("; nothing changed"), "{err}");
+    assert_eq!(written(dir), before);
+    assert_eq!(ledger_text(dir), ledger);
+    assert!(!dir.join(HASHES).exists());
+    assert_eq!(std::fs::read_to_string(dir.join("docs/spec/sub")).unwrap(), "in the way\n");
+
+    // A new close succeeds once the file is removed.
+    std::fs::remove_file(dir.join("docs/spec/sub")).unwrap();
+    close_ok(dir);
+    assert!(dir.join("docs/spec/sub/c.md").exists());
+    assert!(std::fs::read_to_string(dir.join(HASHES)).unwrap().contains("CCC-1"));
+}
