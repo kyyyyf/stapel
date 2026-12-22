@@ -33,6 +33,10 @@ parallel, each in its own branch and worktree made by `stapel new`; agents run c
 `stapel cargo`, which waits for the machine-wide lock; after a close the orchestrator merges the branch
 into main locally and removes the worktree.
 
+A change of `docs/PLAN.md` and its ledger decision are one commit made directly on `main`, never on a ticket
+branch, so that there is one plan; an open ticket gets it when it merges main. The decision names the ticket it
+came from, or the last closed ticket when that one is not on `main` yet.
+
 ## Language
 
 Every artifact is in English: documents, tickets and their sections, journal labels, `stapel.toml`, and every
