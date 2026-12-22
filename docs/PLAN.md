@@ -72,8 +72,8 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3.2d, the tests under the new cargo and the Rust update; 3b-6, one approval per ticket, in two tickets;
-   3b-7, fewer stops of parallel tickets; then 5.8, the security review.
+1. 3.2d, the tests under the new cargo and the Rust update; 3.2e, the CI after its first runs; 3b-6, one
+   approval per ticket, in two tickets; 3b-7, fewer stops of parallel tickets; then 5.8, the security review.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -113,6 +113,14 @@ shows mixed terms).
   shared function of the tests finds the library in the old and in the new folder and never takes one of an
   older build. The last step changes the version in `rust-toolchain.toml`, which STP-74 pinned to 1.93.1; the
   full `stapel check` and the push workflow pass with the new version. Rust is not updated before this ticket.
+
+**Ticket 3.2e, the CI after its first runs** (ledger 2026-12-22; on its own).
+
+- 3.2e the follow-ups of STP-74 (ledger 2026-12-22; taken after 3.2d, whose trial still needs the push workflow on
+  another branch): the check workflow of a ticket branch installs `stapel` from `main` and not from that branch,
+  so a ticket that weakens `stapel check` does not pass its own CI; the push workflow runs only on `main`;
+  `stapel suite` runs every test file and prints each failing test with its message; and the first
+  `stapel init` in a repository with `[suites]` writes the suite workflows, with no second run.
 
 **Ticket 3b-6, one approval per ticket** (ledger 2026-12-22; taken after STP-72, STP-73 and 3.2c, before 5.8,
 so that the security review reads the new rules). Measured in the transcripts of 30 days: 399 answers of the
