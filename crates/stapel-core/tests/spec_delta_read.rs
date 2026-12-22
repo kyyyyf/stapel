@@ -234,6 +234,25 @@ fn reads_and_merges() {
         "---\nid: C\n---\n\n# Gamma\n\n## C-1 — Gamma one\n\nWhen asked, gamma runs.\n\n## Out of scope\n\nNothing here.\n"
     );
 
+    // The writes of the close mark a New capability file as new; a changed old file is not marked.
+    let repo = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(repo.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    for (path, bytes) in tree_files() {
+        let full = repo.path().join(&path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, bytes).unwrap();
+    }
+    let writes = stapel_core::spec_delta::close_writes(&description(), None, repo.path(), Some(DIR), "STP-9")
+        .unwrap()
+        .expect("the text has a delta");
+    assert!(writes.files.iter().any(|(p, _)| p == "docs/spec/a.md"));
+    assert_eq!(writes.created, vec!["docs/spec/c.md".to_string()]);
+
     // The merged tree reads without a finding.
     let mut after = tree_files();
     for (path, text) in &merged {
