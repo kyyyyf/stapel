@@ -592,6 +592,52 @@ fn ok_refuses_a_broken_delta() {
     }
 }
 
+// AC-1: with no Delta in the Description (none at all, a `#### ADDED` heading outside `### Spec delta`, a
+// Delta under Spec), with and without `[spec]`, lint, page, ok, next and close have no part of the Delta.
+#[test]
+fn no_delta_as_before() {
+    let outside = "#### ADDED AAA-2 — Outside\n\nWhen asked, it does more.\nMark: read\n\n#### REMOVED AAA-1\n";
+    let under_spec = "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |\n\n### Spec delta\n\n#### REMOVED AAA-1\n";
+    for spec in [true, false] {
+        for variant in ["none", "outside", "under spec"] {
+            let case = format!("spec {spec}, {variant}");
+            let repo = ok_repo(if variant == "outside" { outside } else { "No change of the spec.\n" });
+            let dir = repo.path();
+            if variant == "under spec" {
+                common::set_section(dir, "ABC-1", "Spec", under_spec);
+            }
+            if !spec {
+                let path = dir.join(".stapel/stapel.toml");
+                let text = std::fs::read_to_string(&path).unwrap();
+                std::fs::write(&path, common::replace_spec_table(&text, None)).unwrap();
+            }
+            let tree_before = std::fs::read_to_string(dir.join("docs/spec/aaa.md")).unwrap();
+
+            let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(!text.contains("delta"), "{case}: {text}");
+            assert!(!text.contains("removed in"), "{case}: {text}");
+            assert!(!String::from_utf8_lossy(&out.stderr).contains("delta"), "{case}");
+
+            let page = page_of(dir);
+            assert!(!page.contains("## Spec delta"), "{case}: {page}");
+
+            stapel(dir).args(["ok", "ABC-1", "description"]).assert().success();
+            assert_eq!(spec_base(dir), Some(serde_json::Value::Null), "{case}");
+            let out = stapel(dir).args(["next", "ABC-1"]).output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(!text.contains("changed since confirmed"), "{case}: {text}");
+            assert!(!text.contains("delta"), "{case}: {text}");
+
+            common::confirm_sections(dir, "ABC-1");
+            let out = stapel(dir).args(["close", "ABC-1", "--reason", "done"]).output().unwrap();
+            assert!(out.status.success(), "{case}: {}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(std::fs::read_to_string(dir.join("docs/spec/aaa.md")).unwrap(), tree_before, "{case}");
+            assert!(!dir.join(".stapel/spec-hashes.jsonl").exists(), "{case}");
+        }
+    }
+}
+
 // AC-19: the ADDED ids of the Delta are Known ids and its REMOVED ids are Removed ids with the key of
 // the open ticket, in a Req cell and in a mark; a Delta with a form finding still counts its ids.
 #[test]
