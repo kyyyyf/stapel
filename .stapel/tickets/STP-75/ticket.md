@@ -31,7 +31,8 @@ by `stapel` itself whether a criterion is weaker.
    or a contract part that is missing or doubled, stops the build until `stapel ok KEY`.
 3. Changed criteria. A change of the Spec section (criteria, terms, guarantees) since the person's last
    confirmation needs an independent review against the contract, from a pack of
-   `stapel review start KEY --stage criteria`. `stapel next` asks for it before code review and before the close. A
+   `stapel review start KEY --stage criteria`. `stapel next` asks for it before code review and before the
+   close. A
    review counts only for the text it read.
 4. Criteria for the person. A removed criterion, and a changed one that the reviewer reports as weaker or
    outside the contract, waits for the person; the build stops until the person answers.
@@ -134,6 +135,16 @@ system crates/stapel-cli/tests/inbox.rs
 - 2026-12-22: Decision (agent): the contract is computed from the confirmed Description text that `state.json`
   already keeps; no new stored hash. Rejected: a second hash beside the section hash.
 - 2026-12-22: Decision (agent): the agent `stapel-spec-reviewer` does the criteria review. Rejected: a new agent.
+- 2026-12-22: Decision (agent, SR1-5): the close with no dialog uses the hook answer `allow` with a replaced
+  command; it was tried with Claude Code 2.1.355 and works in the mode `default`. When it fails in `auto`, the
+  guard
+  asks there as today.
+- 2026-12-22: Decision (agent, SR1-2, SR1-4): only a weaker criterion or a change outside the contract gets HIGH
+  or
+  MEDIUM in the criteria review; a contract part ends only at a known Frame label, so an unknown bold line asks
+  more.
+- 2026-12-22: Decision (agent): a close asks in a project with no `[check]`, because nothing proves the ticket
+  there.
 - 2026-12-22: Assumption (agent): the stored transcript of a question dialog holds the person's answers, but the
   hook documentation does not say that a PostToolUse hook gets them. 3b-6d verifies it first, in its ticket.
 
@@ -141,21 +152,27 @@ system crates/stapel-cli/tests/inbox.rs
 
 Terms (Delta, Base record and Delta finding are those of STP-72; dialog mode is that of STP-36):
 
-- **Contract part**: a paragraph group of the Frame outside code fences and HTML comments. It starts at a line
-  that starts with `**Risk tags`, `**Non-goals`, `**Promise` or `**Not promised` and ends before the next line
-  that starts with `**`, the next heading or the places block. Its name is `risk tags`, `non-goals`, `promise`
-  or `not promised`. The first three are required; `not promised` may be absent.
-- **Contract**: the Contract parts of a Description and its Delta, each with every run of blanks and line ends as
-  one space. **Confirmed**: in the text that the latest confirmation of the section holds.
+- **Frame label**: a line of the Frame outside code fences and HTML comments that starts with `**Problem`,
+  `**Plan item`, `**Risk tags`, `**Non-goals`, `**Promise`, `**Not promised`, `**Prior art` or `**Size`.
+- **Contract part**: the lines from the Frame label of the risk tags, the non-goals, the promise or the not
+  promised up to the next Frame label, heading or places block; other bold text does not end it. Its name is
+  `risk tags`, `non-goals`, `promise` or `not promised`. The first three are required.
+- **Contract**: the Contract parts of a Description, and its whole Delta when it has one, each with every run of
+  blanks and line ends as one space. **Confirmed**: in the text that the latest confirmation of the section
+  holds.
 - **Spec change**: the text of the section Spec differs from the Confirmed one when each run of blanks and line
   ends counts as one space. A **removed criterion** is an `AC-<n>` row of the Confirmed Spec whose id has no row
   in the current one.
 - **Criteria round**: `c-` and the first 12 hex digits of the SHA-256 of the Contract, the Confirmed Spec and the
   current Spec. **Criteria record**: a finding record with the stage `criteria-review`.
+  The reviewer gives `HIGH` or `MEDIUM` only to a change that weakens a criterion or leaves the Contract. A
+  record
+  of an older round stops nothing and is no Open finding.
 - **Rejected change**: a Criteria record of the current Criteria round whose current severity is `HIGH` or
   `MEDIUM`, whose verdict is not `false` and whose current fate is not `no-change`.
-- **Held**: the level is `spec`; every section whose owner is not `generated` has a confirmation, and waits, if
-  it waits, only because a text changed; the Contract equals the Confirmed one, with each required part exactly
+- **Held**: the level is `spec`; every section whose owner is not `generated` has a confirmation with a text
+  and the current normal form, and waits, if it waits, only because a text changed; the Contract equals the
+  Confirmed one, with each required part exactly
   once; there is no removed criterion and no Rejected change.
 - **Settled**: Held, and there is no Spec change or the current Criteria round has a Criteria record.
 - **Open finding**: a finding of any stage except `dependency`, with the promise `inside`, the current severity
@@ -169,11 +186,11 @@ Terms (Delta, Base record and Delta finding are those of STP-72; dialog mode is 
 | AC-4 | WHEN a ticket is Held THE `stapel next` names the action its history gives, `write-summary` and `close` included, never `write-page` or `confirm`, and prints no `provisional:` fact. | `contract::next_goes_on` |
 | AC-5 | IF the level is `spec` and the Contract is not the Confirmed one or a required part is missing or stands twice THEN the guard denies code writes and `stapel next` names `write-page` or `confirm` with a fact `contract: <part> changed since confirmed`, `contract: <part> missing` or `contract: <part> stands twice` for each part, after the confirmation facts of today. | `contract::change_stops_the_build` |
 | AC-6 | IF the level is `spec` and a criterion is removed THEN the guard denies code writes and `stapel next` names `write-page` or `confirm` with the fact `criterion AC-<n> removed since confirmed`; WHEN `stapel ok KEY` confirms the Spec THE build goes on. | `contract::removed_criterion_waits` |
-| AC-7 | WHEN the level is `all`, `close` or absent, or the level is `spec` and a section was never confirmed or its heading is missing or stands twice, THE permit, `stapel next`, `stapel status` and `stapel close` are as at the level `all` or `close` of today. | `contract::other_levels_as_before` |
+| AC-7 | WHEN the level is `all`, `close` or absent THE permit, `stapel next`, `stapel status` and `stapel close` are as before; WHEN the level is `spec` and a section has no confirmation, a confirmation with no text or another normal form, or a heading that is missing or stands twice THE four are as at the level `all`. | `contract::other_levels_as_before` |
 | AC-8 | WHEN a ticket is Held THE inbox lists no confirmation of it, the LSP server shows no `waiting for confirmation` in its `ticket.md`, and a later parallel ticket judges its Spec as confirmed. | `contract::other_readers` |
 | AC-9 | WHEN `stapel review start KEY --stage criteria` runs on a Held ticket with a Spec change THE command writes `.stapel/scratch/review/<KEY>-criteria/pack.md` with the Criteria round, the Contract parts, the Delta, the old and new row of each changed or added criterion, and a line diff of the rest of the Spec, equal to the golden file `criteria_pack.md`; it prints `pack: <path>` and the `reviewer:` line of `stapel-spec-reviewer`. | `criteria_review::writes_the_pack` |
-| AC-10 | IF the level is not `spec`, the ticket is not Held, or there is no Spec change THEN that command exits 2, writes nothing and says `the criteria review needs [process] dialogs = "spec"`, `<KEY> waits for stapel ok <KEY>; the criteria review comes after it` or `the Spec of <KEY> did not change since confirmed`; with `--round` it exits 2 with `--round is not used with --stage criteria`. | `criteria_review::refusals` |
-| AC-11 | WHEN `stapel findings import` reads a Criteria record THE record needs the role `external` and the current Criteria round; IF not THEN it exits 2 with `role: must be external for the stage criteria-review` or `round: must be the current criteria round <round>`, and with no Spec change `round: the Spec did not change since confirmed`. | `criteria_review::import_rules` |
+| AC-10 | IF the level is not `spec`, the ticket is not Held, or there is no Spec change THEN that command exits 2, writes nothing and says `the criteria review needs [process] dialogs = "spec"`, `<KEY> waits for stapel ok <KEY>; the criteria review comes after it` or `the Spec of <KEY> did not change since confirmed`; the first that holds, in this order; with `--round` it exits 2 with `--round is not used with --stage criteria`; a closed ticket is refused as at `--stage spec`. | `criteria_review::refusals` |
+| AC-11 | WHEN `stapel findings import` reads a Criteria record THE record needs the role `external` and the current Criteria round; IF not THEN it exits 2 with the first that holds of `role: must be external for the stage criteria-review`, with no Spec change `round: the Spec did not change since confirmed`, and `round: must be the current criteria round <round>`. | `criteria_review::import_rules` |
 | AC-12 | WHEN every Plan step is done and a Held ticket is not Settled THE `stapel next` names `criteria-review` with `stapel review start <KEY> --stage criteria`, before `run-check`, `code-review`, `write-summary` and `close`; WHEN the round has a record THE next action follows; WHEN the Spec changes again THE action comes back. | `criteria_review::asked_once_per_text` |
 | AC-13 | IF a Rejected change has the fate `open` or `intent_gap` THEN `stapel next` names `ask-human` and the guard denies code writes; WHEN its triage gives `no-change` with a note THE build goes on; IF its fate is `patch`, `bad_plan` or `defer` THEN `stapel next` names `write-section` of the Spec with the fact `criteria finding <id>: <fate>` until the Spec changes or is confirmed. | `criteria_review::rejected_change_waits` |
 | AC-14 | WHEN the main agent runs `stapel close` in a dialog mode on a Settled ticket with no Open finding, in a project with `[check]`, THE guard answers `allow` with the command and its grant, no dialog comes, and the close records `"via":"agent"` in `closed` of `state.json` and in its `decisions.jsonl` record. | `close_agent::closes_without_a_dialog` |
@@ -182,54 +199,68 @@ Terms (Delta, Base record and Delta finding are those of STP-72; dialog mode is 
 | AC-17 | IF the level is `spec` and a Held ticket is not Settled THEN `stapel close` exits 1 with `stapel: close needs the criteria review: run stapel review start <KEY> --stage criteria` and the guard denies it with the same text before a grant; IF the ticket is not Held THEN both refuse with `<ids joined by ", "> wait for stapel ok <KEY>` as today. | `close_agent::refusals` |
 | AC-18 | WHEN `stapel close` closes a ticket at the level `spec` THE file `.stapel/tickets/<KEY>/report.md` equals the golden file `close_report.md`: the Decisions bullets whose text after the date starts with `Decision (agent` or `Assumption (agent`, the diff of the Spec since the Confirmed one, and one line for each finding with the fate `defer`; an empty part says `none`; the close prints `report: <path>`. | `close_report::writes_the_report` |
 | AC-19 | IF the report cannot be written THEN `stapel close` exits 1 with `stapel: close: cannot write <path>: <error>; nothing changed` and the ticket stays open; at the levels `all` and `close` no report is written. | `close_report::failure_and_other_levels` |
-| AC-20 | WHEN `stapel init` writes a new `stapel.toml` THE file has `[process]` with `dialogs = "spec"`; an existing file keeps its level; the skill names the level, the Contract, the criteria review, the close with no dialog, `report.md`, and one dialog of at most four questions before the spec, every other choice an assumption of the agent. | `init_process::names_the_spec_level` |
+| AC-20 | WHEN `stapel init` writes a new `stapel.toml` THE file has `[process]` with `dialogs = "spec"`; an existing file keeps its level. | `init_process::starter_has_the_spec_level` |
 | AC-21 | THE `stapel.toml` of this repository has the level `spec`. | `init_process::this_repository_has_the_spec_level` |
+| AC-22 | THE skill that `stapel init` writes names the level `spec`, the Contract, the criteria review, the close with no dialog, `report.md`, and one dialog of at most four questions before the spec, every other choice an assumption of the agent on the page. | `init_process::skill_names_the_spec_level` |
+| AC-23 | THE agent `stapel-spec-reviewer` that `stapel init` writes has the task of the criteria pack: a Criteria record with the round of the pack and the role `external`; `HIGH` or `MEDIUM` only for a weaker criterion or a change outside the Contract; one LOW record `no departure found` when there is none. | `init_process::spec_reviewer_judges_the_criteria` |
 
 ### Guarantees
 
-- **Promised:** item 1 by AC-1, AC-20 and AC-21; item 2 by AC-2 to AC-5, AC-7 and AC-8; item 3 by AC-9 to AC-12;
-  item 4 by AC-6 and AC-13; item 5 by AC-14 to AC-17; item 6 by AC-18 and AC-19; item 7 by AC-20. Unchanged: the
+- **Promised:** item 1 by AC-1, AC-20 and AC-21; item 2 by AC-2 to AC-5, AC-7 and AC-8; item 3 by AC-9 to AC-12
+  and AC-23;
+  item 4 by AC-6 and AC-13; item 5 by AC-14 to AC-17; item 6 by AC-18 and AC-19; item 7 by AC-22. Unchanged: the
   first `stapel ok KEY`, its page and its grant; the current passing check, the merge review and the delta checks
   of the close; a requirement of the delta that changed in the tree (STP-72: `stapel next` asks for the ok, the
   close refuses).
-- **Not promised:** the Frame's list; an `ask` or `deny` rule of the Claude Code settings for `stapel close`, which
+- **Not promised:** the Frame's list; an `ask` or `deny` rule of the Claude Code settings for `stapel close`,
+  which
   still applies after the hook's `allow`; a criterion whose id was given to another text (a changed criterion for
   the reviewer, not a removed one).
 
 ## Test plan
 
 Test files in `crates/stapel-cli/tests/`: the new files `contract.rs`, `criteria_review.rs` (golden file
-`criteria_pack.md`), `close_agent.rs` and `close_report.rs` (golden file `close_report.md`), and `cli_config.rs` and
+`criteria_pack.md`), `close_agent.rs` and `close_report.rs` (golden file `close_report.md`), and `cli_config.rs`
+and
 `init_process.rs`; in `crates/stapel-core/tests/` the new file `contract_read.rs`. The fixtures are temporary git
-repositories with an open, confirmed ticket whose Frame has the Contract parts, as in `next_provisional.rs`; a close
-through the guard runs the hook with a payload and then the command it returns. Light tests through `stapel cargo`
+repositories with an open, confirmed ticket whose Frame has the Contract parts, as in `next_provisional.rs`; a
+close
+through the guard runs the hook with a payload and then the command it returns. Light tests through `stapel
+cargo`
 with `-j 4` and `--test-threads=4`: the targets of these files, and `next_provisional`, `next`, `close`,
-`close_ledger`, `close_delta`, `hook`, `ok`, `inbox`, `parallel`, `review`, `findings` and `flow` in the steps that
-change their code; before each GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
-Coverage test, which passes before its code: `contract::other_levels_as_before`.
+`close_ledger`, `close_delta`, `hook`, `ok`, `inbox`, `parallel`, `review`, `findings` and `flow` in the steps
+that
+change their code; before each GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data
+test).
+Coverage test, which passes before its code: `contract::other_levels_as_before`. The RED of step 11 also changes
+the
+fixtures of `next_provisional.rs` and `cli_config.rs`, which append a `[process]` table, to replace one that is
+there;
+those tests pass before and after, and the new tests of the step fail.
 
 | Category | Cases | Tests |
 |---|---|---|
 | Level | `spec`, `all`, `close`, absent, `Spec`, an empty word | `cli_config::process_dialogs` |
-| Contract text | each part changed; a rewrapped promise; a changed Size, Problem, Decisions and places block; `**Promise.**` and `**Promise (closed list).**`; `**Not promised.**` added and removed; a part in a code fence; a part twice; a part missing; a Delta changed, added and removed; a list item with bold text inside the promise | `contract_read::parts_and_changes` |
+| Contract text | each part changed; a rewrapped promise; a changed Size, Problem, Decisions and places block; `**Promise.**` and `**Promise (closed list).**`; `**Not promised.**` added and removed; a part in a code fence; a part twice; a part missing; a promise line that starts with other bold text (the part goes on); a Delta changed, added and removed; a list item with bold text inside the promise | `contract_read::parts_and_changes` |
 | Permit | Held with a changed Spec, Design, Proof, Plan and Size of the Frame; route light and route full | `contract::permit_holds` |
-| Next | Held with a changed Plan in the build; at `write-summary`; at `close` | `contract::next_goes_on` |
+| Next | Held with a changed Plan in the build; at `write-summary`; at `close`; route light | `contract::next_goes_on` |
 | Contract change | a promise item added; a risk tag removed; a non-goal removed; the promise missing; the promise twice; the ok after it frees the build | `contract::change_stops_the_build` |
 | Removed criterion | one row deleted; one row renumbered; a row moved to another place (not removed); the ok after it | `contract::removed_criterion_waits` |
-| Other levels | `all`, `close` with a light Plan, absent; `spec` with no confirmation, with one unconfirmed section, with a doubled heading | `contract::other_levels_as_before` |
+| Other levels | `all`, `close` with a light Plan, absent; `spec` with no confirmation, with one unconfirmed section, a doubled heading, a confirmation with no `text`, and another `normal_form` | `contract::other_levels_as_before` |
 | Other readers | the inbox, the diagnostics of the LSP server, and a later parallel ticket with a stop of kind `spec`, each with a Held ticket and with a changed contract | `contract::other_readers` |
 | Pack | one criterion changed, one added, one only rewrapped (not listed), a Term changed, a Delta | `criteria_review::writes_the_pack` |
 | Pack refusals | level `all`; a changed contract; no Spec change; a rewrapped Spec; `--round 1`; a closed ticket | `criteria_review::refusals` |
 | Import | the current round; an old round; the role `reviewer`; no Spec change; a LOW record `no departure found` | `criteria_review::import_rules` |
 | Asked once | a change during the build (not asked before the last step); after the last step; after the record; after a second change; a Spec put back to the Confirmed text (not asked) | `criteria_review::asked_once_per_text` |
-| Rejected change | MEDIUM and HIGH `open`; LOW `open` (goes on); verdict `false` (goes on); `no-change` with a note; `patch` before and after the edit; `defer`; `stapel ok KEY` in place of an edit | `criteria_review::rejected_change_waits` |
+| Rejected change | MEDIUM and HIGH `open`; LOW `open` (goes on); verdict `false` (goes on); `no-change` with a note; `patch` before and after the edit; `defer`; a MEDIUM `open` of an older round (goes on); `stapel ok KEY` in place of an edit | `criteria_review::rejected_change_waits` |
 | Quiet close | the hook answer, the close, the two records; a LOW finding open; a `patch` MEDIUM; a deferred MEDIUM `outside` | `close_agent::closes_without_a_dialog` |
 | Asked close | a deferred MEDIUM `inside`; an open HIGH; seven Open findings; no `[check]`; a subagent; the mode `bypassPermissions` (denied as today) | `close_agent::asks_the_person` |
 | Judged again | a finding imported, and a criterion changed, between the hook and the command; a failing check; a used grant | `close_agent::judged_again` |
 | Close refusals | an unreviewed change; a Rejected change; a changed contract; a person's terminal as well as the guard | `close_agent::refusals` |
 | Report | two agent bullets over several lines and one of the person; an Assumption; a changed criterion; two deferred findings; a ticket with none of them | `close_report::writes_the_report` |
 | Report failure | a folder at the path of `report.md`; the levels `all` and `close` | `close_report::failure_and_other_levels` |
-| Install | a new file; an existing file with `close` and with no table; the sentences of the skill | `init_process::names_the_spec_level` |
+| Install | a new file; an existing file with `close` and with no table | `init_process::starter_has_the_spec_level` |
+| Texts | the sentences of the skill; the sentences of the spec reviewer | `init_process::skill_names_the_spec_level`, `init_process::spec_reviewer_judges_the_criteria` |
 | This repository | the level in `.stapel/stapel.toml` | `init_process::this_repository_has_the_spec_level` |
 
 ### Kinds
@@ -237,7 +268,7 @@ Coverage test, which passes before its code: `contract::other_levels_as_before`.
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `contract_read::parts_and_changes` |
-| system | example | `cli_config::process_dialogs`, `contract::permit_holds`, `contract::next_goes_on`, `contract::change_stops_the_build`, `contract::removed_criterion_waits`, `contract::other_levels_as_before`, `contract::other_readers`, `criteria_review::refusals`, `criteria_review::import_rules`, `criteria_review::asked_once_per_text`, `criteria_review::rejected_change_waits`, `close_agent::closes_without_a_dialog`, `close_agent::asks_the_person`, `close_agent::judged_again`, `close_agent::refusals`, `close_report::failure_and_other_levels`, `init_process::names_the_spec_level`, `init_process::this_repository_has_the_spec_level` |
+| system | example | `cli_config::process_dialogs`, `contract::permit_holds`, `contract::next_goes_on`, `contract::change_stops_the_build`, `contract::removed_criterion_waits`, `contract::other_levels_as_before`, `contract::other_readers`, `criteria_review::refusals`, `criteria_review::import_rules`, `criteria_review::asked_once_per_text`, `criteria_review::rejected_change_waits`, `close_agent::closes_without_a_dialog`, `close_agent::asks_the_person`, `close_agent::judged_again`, `close_agent::refusals`, `close_report::failure_and_other_levels`, `init_process::starter_has_the_spec_level`, `init_process::skill_names_the_spec_level`, `init_process::spec_reviewer_judges_the_criteria`, `init_process::this_repository_has_the_spec_level` |
 | system | golden | `criteria_review::writes_the_pack`, `close_report::writes_the_report` |
 
 ### Inputs
@@ -255,7 +286,7 @@ Coverage test, which passes before its code: `contract::other_levels_as_before`.
 | System | Dimension | Handling | Test |
 |---|---|---|---|
 | claude-code | permission mode; whether the dialog is offered | a close with no dialog runs only in a dialog mode; another mode is denied as today | `close_agent::asks_the_person` |
-| claude-code | the hook's `allow` with a replaced command | the hook documentation says that `allow` skips the prompt; the tests see the hook's answer only, the orchestrator tries it in a session before code review | `close_agent::closes_without_a_dialog` |
+| claude-code | the hook's `allow` with a replaced command | tried on 2026-12-22 with 2.1.355 in the mode `default`: the replaced command ran with no prompt; the tests see the hook's answer only; the orchestrator tries the mode `auto` after step 9 | `close_agent::closes_without_a_dialog` |
 | claude-code | allow rules that skip the dialog | the refusal of today stays for both answers | not promised |
 | claude-code | hook environment against the agent's shell | the refusal of a hook run from Bash stays | `close_agent::judged_again` |
 | claude-code | transcripts; PostToolUseFailure | not read | not promised |
@@ -278,20 +309,23 @@ Coverage test, which passes before its code: `contract::other_levels_as_before`.
 | forges a review record or edits `state.json` on purpose | — | not promised |
 
 **Review Focus:** a Frame with no `**Risk tags` line in an older ticket (it waits as at `all`:
-`contract::change_stops_the_build`); a ticket confirmed before the level was set (Held when its Confirmed text has
+`contract::change_stops_the_build`); a ticket confirmed before the level was set (Held when its Confirmed text
+has
 the parts: `contract::permit_holds`); a level `spec` read by an older installed `stapel` (the file does not load;
 Design, not promised); a merge of main that changes the Frame of the ticket (a contract change:
 `contract::change_stops_the_build`); a Criteria round after a new `stapel ok` (no Spec change is left:
 `criteria_review::asked_once_per_text`).
 
-**Author self-check.** Done on 2026-12-22: each promise item maps to criteria in Guarantees, each criterion to a
+**Author self-check.** Done on 2026-12-22, again after spec review round 1: each promise item maps to criteria
+in Guarantees, each criterion to a
 test in the Test plan, the Proof and the Plan.
 
 ## Design
 
 ### Facts
 
-- F-1: `Confirmation.text` (`crates/stapel-core/src/state.rs`) holds the normal form of the latest confirmation of
+- F-1: `Confirmation.text` (`crates/stapel-core/src/state.rs`) holds the normal form of the latest confirmation
+  of
   each section, so the Confirmed contract and Spec need no new field.
 - F-2: `stage::build_permit` (`crates/stapel-core/src/stage.rs`) gives `Computed`, `Provisional` or `ByHand`; it
   reads `findings.jsonl` through `dir_patch_round`. The guard asks only whether a permit exists.
@@ -303,10 +337,14 @@ test in the Test plan, the Proof and the Plan.
   `crates/stapel-lsp/src/lib.rs`; `inbox::waiting_sections` reads `stage::freshness`.
 - F-6: `guard::Decision` has no form for `allow` with another command; the hook
   (`crates/stapel-cli/src/hook.rs`) writes `updatedInput` only with `ask`.
-- F-7: a finding that a fix step repaired keeps the fate `patch`, so `patch` is not an Open finding.
-- F-8: an installed `stapel` before this ticket refuses a `stapel.toml` with `dialogs = "spec"`, and its guard then
+- F-7: a finding that a fix step repaired keeps the fate `patch`, so `patch` is not an Open finding, nor is
+  `bad_plan`, whose
+  repair is a change of the Plan. The stage `dependency` has its own stops.
+- F-8: an installed `stapel` before this ticket refuses a `stapel.toml` with `dialogs = "spec"`, and its guard
+  then
   allows writes only under `.stapel/`.
-- F-9: tests append `[process]` to the starter `stapel.toml` (`next_provisional.rs`, `cli_config.rs`); a live table
+- F-9: tests append `[process]` to the starter `stapel.toml` (`next_provisional.rs`, `cli_config.rs`); a live
+  table
   in the starter makes theirs a second one.
 
 ### Shape
@@ -322,11 +360,13 @@ test in the Test plan, the Proof and the Plan.
   counts as confirmed.
 - `crates/stapel-cli/src/review.rs`: the stage `criteria`; the pack text in `crates/stapel-core/src/contract.rs`.
 - `crates/stapel-core/src/records.rs`: the stage `criteria-review` with its rules, as the stage `dependency`.
-- `crates/stapel-core/src/triage.rs`: an open HIGH or MEDIUM Criteria record waits for the person in any round.
+- `crates/stapel-core/src/triage.rs`: an open HIGH or MEDIUM Criteria record waits for the person;
+  `crates/stapel-cli/src/next.rs` leaves out the records of older Criteria rounds before it asks.
 - `crates/stapel-core/src/guard.rs`, `crates/stapel-cli/src/hook.rs`: `Decision::AllowAs(command)`; the agent id
   goes to `dialog::ask`. `crates/stapel-core/src/dialog.rs`: the quiet close issues a grant with the action
   `close-agent`; a close with a dialog keeps `close`.
-- `crates/stapel-cli/src/close.rs`: takes the grant of either action, judges the quiet one again, writes the report
+- `crates/stapel-cli/src/close.rs`: takes the grant of either action, judges the quiet one again, writes the
+  report
   with the other files, so a failure puts all back. `crates/stapel-core/src/state.rs`: `Closed.via`.
 - `crates/stapel-core/src/report.rs` (new): the text of `report.md`.
 - Before step 11 the orchestrator installs `stapel` from the branch (F-8), and again from main after the merge,
@@ -359,12 +399,15 @@ a permit that ignores Rejected changes (the build would go on past the person's 
 | AC-17 | `close_agent::refusals` |
 | AC-18 | `close_report::writes_the_report` |
 | AC-19 | `close_report::failure_and_other_levels` |
-| AC-20 | `init_process::names_the_spec_level` |
+| AC-20 | `init_process::starter_has_the_spec_level` |
 | AC-21 | `init_process::this_repository_has_the_spec_level` |
+| AC-22 | `init_process::skill_names_the_spec_level` |
+| AC-23 | `init_process::spec_reviewer_judges_the_criteria` |
 
 ## Plan
 
-Route: full (tags `guard`, `interface`), auto. Each step names its files by path.
+Route: full (tags `guard`, `interface`), auto. Each step names its files by path. Held grows with the
+steps, so that no RED passes: step 2 leaves out the removed criterion (step 4) and the Rejected change (step 7).
 
 1. The level and the contract text (AC-1, AC-2; tests `cli_config::process_dialogs`,
    `contract_read::parts_and_changes`): RED in `crates/stapel-cli/tests/cli_config.rs` and
@@ -373,22 +416,28 @@ Route: full (tags `guard`, `interface`), auto. Each step names its files by path
 2. The permit (AC-3; test `contract::permit_holds`): RED in `crates/stapel-cli/tests/contract.rs`; GREEN in
    `crates/stapel-core/src/contract.rs`, `crates/stapel-core/src/stage.rs` and
    `crates/stapel-cli/src/status.rs`.
-3. The next action (AC-4, AC-5, AC-6; tests `contract::next_goes_on`, `contract::change_stops_the_build`,
-   `contract::removed_criterion_waits`): RED in `crates/stapel-cli/tests/contract.rs`; GREEN in
+3. The next action (AC-4, AC-5; tests `contract::next_goes_on`, `contract::change_stops_the_build`): RED in
+`crates/stapel-cli/tests/contract.rs`; GREEN in
    `crates/stapel-core/src/next.rs` and `crates/stapel-cli/src/next.rs`. After the GREEN, a coverage commit
    `step 3 coverage:` adds only `contract::other_levels_as_before` (AC-7).
-4. The other readers (AC-8; test `contract::other_readers`): RED in `crates/stapel-cli/tests/contract.rs`; GREEN
-   in `crates/stapel-core/src/inbox.rs`, `crates/stapel-core/src/parallel.rs` and
+4. The removed criterion and the other readers (AC-6, AC-8; tests `contract::removed_criterion_waits`,
+   `contract::other_readers`): RED in `crates/stapel-cli/tests/contract.rs`; GREEN in
+   `crates/stapel-core/src/contract.rs`, `crates/stapel-core/src/inbox.rs`, `crates/stapel-core/src/parallel.rs`
+   and
    `crates/stapel-lsp/src/lib.rs`.
 5. The criteria pack (AC-9, AC-10; tests `criteria_review::writes_the_pack`, `criteria_review::refusals`): RED in
-   `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/contract.rs`,
-   `crates/stapel-cli/src/review.rs` and `crates/stapel-cli/assets/agents/spec-reviewer.md`.
-6. The criteria records (AC-11; test `criteria_review::import_rules`): RED in
-   `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/records.rs`.
+   `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/contract.rs` and
+   `crates/stapel-cli/src/review.rs`.
+6. The criteria records (AC-11, AC-23; tests `criteria_review::import_rules`,
+   `init_process::spec_reviewer_judges_the_criteria`): RED in `crates/stapel-cli/tests/criteria_review.rs` and
+   `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-core/src/records.rs`,
+   `crates/stapel-cli/assets/agents/spec-reviewer.md` and, written by `stapel init` of the branch,
+   `.claude/agents/stapel-spec-reviewer.md`.
 7. The review in the next action (AC-12, AC-13; tests `criteria_review::asked_once_per_text`,
    `criteria_review::rejected_change_waits`): RED in `crates/stapel-cli/tests/criteria_review.rs`; GREEN in
    `crates/stapel-core/src/next.rs`, `crates/stapel-core/src/triage.rs` and `crates/stapel-core/src/contract.rs`.
-8. The close refusals (AC-17; test `close_agent::refusals`): RED in `crates/stapel-cli/tests/close_agent.rs`; GREEN
+8. The close refusals (AC-17; test `close_agent::refusals`): RED in `crates/stapel-cli/tests/close_agent.rs`;
+GREEN
    in `crates/stapel-core/src/stage.rs`, `crates/stapel-cli/src/close.rs` and `crates/stapel-core/src/dialog.rs`.
 9. The close with no dialog (AC-14, AC-15, AC-16; tests `close_agent::closes_without_a_dialog`,
    `close_agent::asks_the_person`, `close_agent::judged_again`): RED in `crates/stapel-cli/tests/close_agent.rs`;
@@ -397,8 +446,9 @@ Route: full (tags `guard`, `interface`), auto. Each step names its files by path
 10. The report (AC-18, AC-19; tests `close_report::writes_the_report`,
     `close_report::failure_and_other_levels`): RED in `crates/stapel-cli/tests/close_report.rs`; GREEN in
     `crates/stapel-core/src/report.rs`, `crates/stapel-core/src/lib.rs` and `crates/stapel-cli/src/close.rs`.
-11. The starter, the skill and this repository (AC-20, AC-21; tests `init_process::names_the_spec_level`,
-    `init_process::this_repository_has_the_spec_level`): RED in `crates/stapel-cli/tests/init_process.rs`,
+11. The starter, the skill and this repository (AC-20, AC-21, AC-22; tests
+    `init_process::starter_has_the_spec_level`, `init_process::this_repository_has_the_spec_level`,
+    `init_process::skill_names_the_spec_level`): RED in `crates/stapel-cli/tests/init_process.rs`,
     `crates/stapel-cli/tests/cli_config.rs` and `crates/stapel-cli/tests/next_provisional.rs`; GREEN in
     `crates/stapel-core/src/config.rs`, `crates/stapel-cli/assets/skill.md`, `.claude/skills/stapel/SKILL.md` and
     `.stapel/stapel.toml`.
@@ -406,6 +456,18 @@ Route: full (tags `guard`, `interface`), auto. Each step names its files by path
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | external | 0 | 8 | 6 | 0 | defer 2, patch 12 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
