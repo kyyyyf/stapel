@@ -207,3 +207,95 @@ fn close_writes_the_hashes() {
     let want = format!("{}{two}", line("AAA-10", &hash_of(dir, "docs/spec/aaa.md", "AAA-10"), "ABC-1"));
     assert_eq!(std::fs::read_to_string(dir.join(HASHES)).unwrap(), want);
 }
+
+const REFUSED: &str = "### Spec delta\n\n#### MODIFIED AAA-1 — First\n\nWhen asked, the tool does one better.\nMark: read\n\n#### REMOVED BBB-1\n\n#### ADDED AAA-3 — Third A\n\nWhen asked, the tool does three.\nMark: read\n";
+
+/// `close_repo` whose Description is confirmed with the Base record, so that the close reaches the Delta.
+fn confirmed_repo(delta: &str) -> tempfile::TempDir {
+    let repo = close_repo(delta);
+    let dir = repo.path();
+    let ignore = dir.join(".gitignore");
+    let mut lines = std::fs::read_to_string(&ignore).unwrap_or_default();
+    lines.push_str("\n/.stapel/tickets/*/page.md\n");
+    std::fs::write(&ignore, lines).unwrap();
+    common::set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. One (AC-1).");
+    common::set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Req | Test |\n|---|---|---|---|\n| AC-1 | WHEN a thing happens THE command does it. | AAA-2 | `next::t_one` |",
+    );
+    std::fs::write(dir.join(".stapel/tickets/ABC-1/findings.jsonl"), "{\"v\":1,\"stage\":\"spec-review\"}\n").unwrap();
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    stapel(dir).args(["ok", "ABC-1"]).assert().success();
+    repo
+}
+
+/// Everything the close may write: the tree, the Hashes file and `state.json`.
+fn written(dir: &Path) -> (String, Option<String>, String) {
+    (
+        tree_text(dir),
+        std::fs::read_to_string(dir.join(HASHES)).ok(),
+        std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/state.json")).unwrap(),
+    )
+}
+
+/// The close of `dir` exits 1 with the line `want` as its error and writes nothing.
+fn refused(dir: &Path, want: &str) {
+    let before = written(dir);
+    let out = close(dir);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert_eq!(err.trim_end(), want);
+    assert_eq!(written(dir), before);
+}
+
+// AC-12: a Delta finding, a changed or unrecorded touched requirement and a bad hash line refuse the close.
+#[test]
+fn close_refusals() {
+    // The clean case closes.
+    let repo = confirmed_repo(REFUSED);
+    close_ok(repo.path());
+
+    // A Delta finding: the first one is named.
+    let repo = confirmed_repo(REFUSED);
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-2 — Second\n\nWhen asked, the tool does two.\nMark: read\n\n## Out of scope\n\nNothing.\n");
+    refused(dir, "stapel: close needs a clean spec delta: MODIFIED AAA-1: no such requirement; run stapel lint ABC-1");
+
+    // A Base record that differs from the tree.
+    let repo = confirmed_repo(REFUSED);
+    let dir = repo.path();
+    let aaa = std::fs::read_to_string(dir.join("docs/spec/aaa.md")).unwrap();
+    write(dir, "docs/spec/aaa.md", &aaa.replace("does one.", "does one thing."));
+    refused(dir, "stapel: close: requirement AAA-1 changed since the spec delta was confirmed; run stapel page ABC-1 and stapel ok ABC-1");
+
+    // A touched id that the Base record lacks.
+    let repo = confirmed_repo(REFUSED);
+    let dir = repo.path();
+    let path = dir.join(".stapel/tickets/ABC-1/state.json");
+    let mut state: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for c in state["confirmations"].as_array_mut().unwrap() {
+        if let Some(base) = c.get_mut("spec_base").and_then(|b| b.as_object_mut()) {
+            base.remove("BBB-1");
+        }
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    refused(dir, "stapel: close: requirement BBB-1 changed since the spec delta was confirmed; run stapel page ABC-1 and stapel ok ABC-1");
+
+    // A line of the Hashes file that is no hash line.
+    let good = line("ZZZ-1", "sha256:aa", "XYZ-3");
+    let bad = [
+        format!("{good}{{\"id\":1}}\n"),
+        format!("{good}not json\n"),
+        format!("{good}\n"),
+        format!("{good}{{\"id\":\"ZZZ-2\",\"hash\":\"h\",\"ticket\":\"T-1\",\"x\":\"y\"}}\n"),
+        format!("{good}{good}"),
+    ];
+    for body in bad {
+        let repo = confirmed_repo(REFUSED);
+        let dir = repo.path();
+        write(dir, HASHES, &body);
+        refused(dir, "stapel: .stapel/spec-hashes.jsonl:2: not a hash line; fix or remove the line");
+    }
+}
