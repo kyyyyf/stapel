@@ -801,3 +801,83 @@ fn findings_of_broken_links() {
     .unwrap();
     assert_eq!(text, golden);
 }
+
+/// STP-73 step 1: the lines of the test file `path` and the ids that the lint finds unlinked. Each case
+/// is a mark with id `AAA-<n>`, the lines under it, and whether it links a test.
+fn wider_run(path: &str, cases: &[(&[&str], bool)]) -> (Vec<String>, String) {
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(cases.len()));
+    commit(dir, "tree");
+    let mut lines: Vec<String> = Vec::new();
+    let mut want: Vec<String> = Vec::new();
+    for (n, (rest, links)) in cases.iter().enumerate() {
+        if !links {
+            want.push(format!("spec: {path}:{}: mark stands above no test", lines.len() + 1));
+        }
+        lines.push(format!("// {}: AAA-{}", "Req", n + 1));
+        lines.extend(rest.iter().map(|l| l.to_string()));
+        lines.push(String::new());
+    }
+    write(dir, path, &(lines.join("\n") + "\n"));
+    let (_, _, all) = lint(dir);
+    // The unlinked requirements are exactly those of the cases that must not link.
+    let mut got = spec_lines_of(&all, path);
+    got.sort();
+    want.sort();
+    let unlinked: Vec<String> = all
+        .lines()
+        .filter(|l| l.contains("is verified but no test links to it"))
+        .map(String::from)
+        .collect();
+    let expected: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, links))| !links)
+        .map(|(n, _)| format!("requirement AAA-{} is verified but no test links to it", n + 1))
+        .collect();
+    let all_unlinked_ok = expected.len() == unlinked.len()
+        && expected.iter().all(|e| unlinked.iter().any(|u| u.ends_with(e.as_str())));
+    let summary = if got == want && all_unlinked_ok {
+        Vec::new()
+    } else {
+        vec![format!("want {want:?} and {expected:?}"), format!("got {got:?} and {unlinked:?}")]
+    };
+    (summary, all)
+}
+
+// AC-1: a mark above a function with a test attribute of the wider forms links the test; `#[cfg(test)]`,
+// `#[doc = "a test"]` and `#[tested]` are no test attribute.
+#[test]
+fn wider_test_attributes() {
+    let cases: [(&[&str], bool); 10] = [
+        (&["#[tokio::test]", "async fn a() {}"], true),
+        (&["#[tokio::test(flavor = \"multi_thread\")]", "async fn b() {}"], true),
+        (&["#[rstest]", "fn c() {}"], true),
+        (&["#[sqlx::test]", "async fn d() {}"], true),
+        (&["#[test_case(1)]", "fn e() {}"], true),
+        (&["#[case(1)]", "#[test]", "fn f() {}"], true),
+        (&["#[tokio::test]", "#[should_panic]", "async fn g() {}"], true),
+        (&["#[cfg(test)]", "fn h() {}"], false),
+        (&["#[doc = \"a test\"]", "fn i() {}"], false),
+        (&["#[tested]", "fn j() {}"], false),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/w.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+}
+
+// AC-2: a mark above a test with any visibility and `async` links the test; a `pub(crate) struct` under
+// `#[test]` is no test.
+#[test]
+fn wider_definitions() {
+    let cases: [(&[&str], bool); 6] = [
+        (&["#[test]", "pub(crate) fn a() {}"], true),
+        (&["#[test]", "pub(super) async fn b() {}"], true),
+        (&["#[test]", "pub(in crate::a) fn c() {}"], true),
+        (&["#[test]", "pub async fn d() {}"], true),
+        (&["#[test]", "pub(crate) async fn e() {}"], true),
+        (&["#[test]", "pub(crate) struct T;"], false),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/d.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+}

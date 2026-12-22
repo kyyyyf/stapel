@@ -97,3 +97,68 @@ fn reads_links() {
         "{found:?}"
     );
 }
+
+/// STP-73 step 1: the test of the lines `lines` (the attribute lines, then the definition line) under a
+/// mark, read with the Entries `attributes` and `definitions`.
+fn found(attributes: &[&str], definitions: &[&str], lines: &[&str]) -> Option<String> {
+    let data = stapel_core::spec_links::RunnerData {
+        files: vec!["**/*.rs".to_string()],
+        comment: "//".to_string(),
+        between: vec!["//".to_string(), "#[".to_string()],
+        attributes: attributes.iter().map(|s| s.to_string()).collect(),
+        definitions: definitions.iter().map(|s| s.to_string()).collect(),
+    };
+    let mut source = vec![mark("A-1")];
+    source.extend(lines.iter().map(|l| l.to_string()));
+    let got = marks(&source.join("\n"), &data);
+    assert_eq!(got.len(), 1, "{got:?}");
+    got[0].test.clone()
+}
+
+// AC-4: `*` matches a run of characters that holds no blank, quote or bracket (also none); `(...)` matches
+// a bracket pair with nested brackets and strings; an Entry matches the Attribute text as a whole; a
+// definition Entry matches the start of the line and a name follows.
+#[test]
+fn entry_patterns() {
+    let star = ["#[*test]"];
+    let def = ["fn "];
+    let one = |attrs: &[&str], attr: &str| found(attrs, &def, &[attr, "fn t() {}"]);
+    assert_eq!(one(&star, "#[test]").as_deref(), Some("t"));
+    assert_eq!(one(&star, "#[tokio::test]").as_deref(), Some("t"));
+    assert_eq!(one(&star, "#[rstest]").as_deref(), Some("t"));
+    assert_eq!(one(&star, "#[a test]"), None);
+    assert_eq!(one(&star, "#[a\"test]"), None);
+    assert_eq!(one(&star, "#[a'test]"), None);
+    assert_eq!(one(&star, "#[a(test]"), None);
+    assert_eq!(one(&star, "#[a]test]"), None);
+    assert_eq!(one(&star, "#[cfg(test)]"), None);
+    assert_eq!(one(&star, "#[tested]"), None);
+
+    let paren = ["#[test_case(...)]"];
+    assert_eq!(one(&paren, "#[test_case(1)]").as_deref(), Some("t"));
+    assert_eq!(one(&paren, "#[test_case(f(1, (2)), [3])]").as_deref(), Some("t"));
+    assert_eq!(one(&paren, "#[test_case(\"a)\", 1)]").as_deref(), Some("t"));
+    assert_eq!(one(&paren, "#[test_case()]").as_deref(), Some("t"));
+    assert_eq!(one(&paren, "#[test_case]"), None);
+    assert_eq!(one(&paren, "#[test_case(1]"), None);
+    assert_eq!(one(&paren, "#[test_case(1)] // x"), None);
+
+    // A part of the Attribute text is no match.
+    assert_eq!(one(&["#[test"], "#[test]"), None);
+    assert_eq!(one(&["test]"], "#[test]"), None);
+    assert_eq!(one(&["#[test]"], "#[test]").as_deref(), Some("t"));
+
+    // Definitions: a start with `(...)`, and a name after it.
+    let defs = ["fn ", "pub(...) fn ", "pub(...) async fn "];
+    let two = |line: &str| found(&["#[test]"], &defs, &["#[test]", line]);
+    assert_eq!(two("pub(crate) fn a() {}").as_deref(), Some("a"));
+    assert_eq!(two("pub(in crate::a) async fn b() {}").as_deref(), Some("b"));
+    assert_eq!(two("pub(crate) struct T;"), None);
+    assert_eq!(two("fn () {}"), None);
+    assert_eq!(two("fn "), None);
+
+    // Ten `*` against 5000 characters that do not match end.
+    let ten = ["#[*a*a*a*a*a*a*a*a*a*a*b]"];
+    let long = format!("#[{}]", "a".repeat(5000));
+    assert_eq!(one(&ten, &long), None);
+}
