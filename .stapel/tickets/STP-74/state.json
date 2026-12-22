@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-74",
+  "title": "The CI of the merged code",
+  "base": "df6c5f3bced82ccae770c9db8d0bb20ff738f35a",
+  "base_branch": "main",
+  "confirmations": []
+}
