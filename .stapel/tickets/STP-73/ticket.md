@@ -345,6 +345,7 @@ Findings:
 | step-drift | step-all | drift | 0 | 0 | 4 | 0 | no-change 4 |
 | code-review | 1 | external, reviewer | 0 | 1 | 10 | 0 | no-change 8, patch 3 |
 | code-review | 2 | external, reviewer | 0 | 0 | 3 | 0 | defer 2, no-change 1 |
+| code-review | merge:9f65601d | external, reviewer | 0 | 3 | 2 | 0 | open 5 |
 | dependency | STP-72:cb66a7b0:82801b8d | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
