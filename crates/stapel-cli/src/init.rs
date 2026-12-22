@@ -327,21 +327,27 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         );
         return false;
     };
-    let commit = match crate::build_commit::build_commit() {
-        crate::build_commit::BuildCommit::Clean(commit) => commit,
-        crate::build_commit::BuildCommit::Dirty(value) => {
-            warn!(
-                "warning: this stapel was built from a dirty tree ({value}), so {WORKFLOW} was \
-                 not written; commit and push the change, then reinstall stapel"
-            );
-            return false;
-        }
-        crate::build_commit::BuildCommit::Missing => {
-            // One line, so that the ticket lint finds the quoted text.
-            #[rustfmt::skip]
-            warn!("warning: this stapel has no build commit, so .github/workflows/stapel-check.yml was not written; reinstall stapel from a clean checkout as docs/install.md says");
-            return false;
-        }
+    // STP-74: the Install command names no commit, so the build commit is not needed with it.
+    let install = if let Some(command) = ci_install(config) {
+        quoted_yaml(command)
+    } else {
+        let commit = match crate::build_commit::build_commit() {
+            crate::build_commit::BuildCommit::Clean(commit) => commit,
+            crate::build_commit::BuildCommit::Dirty(value) => {
+                warn!(
+                    "warning: this stapel was built from a dirty tree ({value}), so {WORKFLOW} \
+                     was not written; commit and push the change, then reinstall stapel"
+                );
+                return false;
+            }
+            crate::build_commit::BuildCommit::Missing => {
+                // One line, so that the ticket lint finds the quoted text.
+                #[rustfmt::skip]
+                warn!("warning: this stapel has no build commit, so .github/workflows/stapel-check.yml was not written; reinstall stapel from a clean checkout as docs/install.md says");
+                return false;
+            }
+        };
+        format!("cargo install --git https://github.com/kyyyyf/stapel --rev {commit} --locked stapel-cli")
     };
     let junit = config.check.as_ref().is_some_and(|c| c.runner == "junit");
     let template = if junit {
@@ -349,9 +355,8 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
     } else {
         include_str!("../assets/stapel-check.yml")
     };
-    let text = template
-        .replace("{PREFIX}", prefix)
-        .replace("{COMMIT}", &commit);
+    // The prefix goes first and the install line last, so that a command is never rewritten.
+    let text = template.replace("{PREFIX}", prefix).replace("{INSTALL}", &install);
     use sha2::{Digest, Sha256};
     let hash: String = Sha256::digest(text.as_bytes())
         .iter()
@@ -363,6 +368,16 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         && std::fs::read_to_string(root.join(WORKFLOW)).is_ok_and(|old| old == text);
     plan_create_text(root, WORKFLOW.to_string(), text, plan, kept, unchanged_workflow_version);
     junit && (plan.len() > before || equal)
+}
+
+/// The Install command of `[ci] install`, when the project sets one.
+fn ci_install(config: &Config) -> Option<&str> {
+    config.ci.as_ref()?.install.as_ref()?.as_str()
+}
+
+/// `text` as a single-quoted YAML string, each `'` doubled.
+fn quoted_yaml(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
 }
 
 /// The cron line of `.github/workflows/stapel-schedule.yml` when `[suites.schedule]` has no `cron`.
