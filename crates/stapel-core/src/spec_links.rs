@@ -89,10 +89,37 @@ fn test_names(cell: &str) -> Vec<String> {
         .collect()
 }
 
-fn is_separator(line: &str) -> bool {
+/// The cells of a table line, trimmed; a `|` inside a backticked span does not split a cell.
+fn split_cells(line: &str) -> Vec<&str> {
     let line = line.trim();
-    line.starts_with('|')
-        && brief::cells(line)
+    let line = line.strip_prefix('|').unwrap_or(line);
+    let line = line.strip_suffix('|').unwrap_or(line);
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut in_code = false;
+    for (at, ch) in line.char_indices() {
+        match ch {
+            '`' => in_code = !in_code,
+            '|' if !in_code => {
+                out.push(line[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(line[start..].trim());
+    out
+}
+
+/// Whether the line starts a table line: at most three blanks, then `|`.
+fn is_table_line(line: &str) -> bool {
+    let rest = line.trim_start_matches(' ');
+    line.len() - rest.len() <= 3 && rest.starts_with('|')
+}
+
+fn is_separator(line: &str) -> bool {
+    is_table_line(line)
+        && split_cells(line)
             .iter()
             .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
 }
@@ -114,9 +141,9 @@ pub fn criteria(text: &str) -> Criteria {
     let mut out = Criteria::default();
     let mut i = 0;
     while i < lines.len() {
-        let header = brief::cells(lines[i]);
+        let header = split_cells(lines[i]);
         let is_header = readable(i)
-            && lines[i].trim().starts_with('|')
+            && is_table_line(lines[i])
             && header.contains(&"Criterion")
             && lines.get(i + 1).is_some_and(|l| is_separator(l));
         if !is_header {
@@ -127,9 +154,9 @@ pub fn criteria(text: &str) -> Criteria {
         let test_at = header.iter().position(|c| *c == "Test");
         let mut rows = Vec::new();
         let mut j = i + 2;
-        while j < lines.len() && readable(j) && lines[j].trim().starts_with('|') {
+        while j < lines.len() && readable(j) && is_table_line(lines[j]) {
             if let Some(n) = brief::row_number(lines[j].trim_start()) {
-                let cells = brief::cells(lines[j]);
+                let cells = split_cells(lines[j]);
                 let req = req_at
                     .map(|k| cells.get(k).map_or(ReqCell::Empty, |c| req_cell(c)))
                     .unwrap_or(ReqCell::Empty);
