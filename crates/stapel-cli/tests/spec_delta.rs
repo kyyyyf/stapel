@@ -165,3 +165,100 @@ fn delta_placement() {
     assert_eq!(code, 1, "{found:?}");
     assert_eq!(found, want, "{found:?}");
 }
+
+// AC-4: an ADDED id that is taken, or whose prefix names no capability.
+#[test]
+fn added_ids() {
+    let description = "### Spec delta\n\n#### ADDED AAA-1 — Again\n\nText.\n\n#### ADDED AAA-9 — Back\n\nText.\n\n#### ADDED ZZZ-1 — Lost\n\nText.\n\n#### ADDED BBB-1 — Fresh\n\nText.\n\n#### New capability BBB — docs/spec/bbb.md — B\n";
+    let (repo, text) = delta_repo(description);
+    let aaa = "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n- AAA-9 — Old — removed in ABC-1\n";
+    write(repo.path(), "docs/spec/aaa.md", aaa);
+    write(repo.path(), "docs/spec/README.md", "# Map\n");
+    let (code, found) = delta_findings(repo.path());
+    let want = vec![
+        (
+            line_of(&text, "#### ADDED AAA-1 — Again", 0),
+            format!("ADDED AAA-1: id taken at docs/spec/aaa.md:{}", line_of(aaa, "## AAA-1 — Does a thing", 0)),
+        ),
+        (
+            line_of(&text, "#### ADDED AAA-9 — Back", 0),
+            format!("ADDED AAA-9: id taken at docs/spec/aaa.md:{}", line_of(aaa, "- AAA-9 — Old — removed in ABC-1", 0)),
+        ),
+        (line_of(&text, "#### ADDED ZZZ-1 — Lost", 0), "ADDED ZZZ-1: no capability ZZZ".to_string()),
+    ];
+    assert_eq!(code, 1, "{found:?}");
+    assert_eq!(found, want, "{found:?}");
+}
+
+/// The Delta findings of a New capability block `heading` in a repository that has a map, after `setup`.
+fn new_capability_findings(heading: &str, map: bool, setup: &dyn Fn(&Path)) -> Vec<String> {
+    let description = format!("### Spec delta\n\n{heading}\n\nOut of scope text.\n");
+    let (repo, text) = delta_repo(&description);
+    if map {
+        write(repo.path(), "docs/spec/README.md", "# Map\n");
+    } else {
+        let _ = std::fs::remove_file(repo.path().join("docs/spec/README.md"));
+    }
+    setup(repo.path());
+    let (code, found) = delta_findings(repo.path());
+    let line = line_of(&text, heading, 0);
+    assert!(found.iter().all(|(l, _)| *l == line), "{found:?}");
+    assert_eq!(code, i32::from(!found.is_empty()), "{found:?}");
+    found.into_iter().map(|(_, m)| m).collect()
+}
+
+// AC-5: a New capability block names a free id, a free capability file and a tree with a map.
+#[test]
+fn new_capability() {
+    let nothing = |_: &Path| {};
+    let head = |id: &str, path: &str| format!("#### New capability {id} — {path} — T");
+
+    assert_eq!(
+        new_capability_findings(&head("BBB", "docs/spec/bbb.md"), true, &nothing),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        new_capability_findings(&head("AAA", "docs/spec/bbb.md"), true, &nothing),
+        vec!["new capability AAA: id taken in docs/spec/aaa.md".to_string()]
+    );
+    assert_eq!(
+        new_capability_findings(&head("BBB", "docs/spec/aaa.md"), true, &nothing),
+        vec!["new capability BBB: docs/spec/aaa.md exists".to_string()]
+    );
+    let ignored = |d: &Path| {
+        write(d, ".gitignore", "docs/spec/bbb.md\n");
+        write(d, "docs/spec/bbb.md", "ignored\n");
+    };
+    assert_eq!(
+        new_capability_findings(&head("BBB", "docs/spec/bbb.md"), true, &ignored),
+        vec!["new capability BBB: docs/spec/bbb.md exists".to_string()]
+    );
+    let folder = |d: &Path| std::fs::create_dir_all(d.join("docs/spec/bbb.md")).unwrap();
+    assert_eq!(
+        new_capability_findings(&head("BBB", "docs/spec/bbb.md"), true, &folder),
+        vec!["new capability BBB: docs/spec/bbb.md exists".to_string()]
+    );
+    // `docs/spec/A.md` beside `docs/spec/a.md`: exists on a file system that ignores case.
+    let probe = tempfile::tempdir().unwrap();
+    std::fs::write(probe.path().join("a"), "").unwrap();
+    let insensitive = probe.path().join("A").exists();
+    let beside = |d: &Path| write(d, "docs/spec/a.md", "---\nid: A\n---\n\n# A\n\n## Out of scope\n");
+    let want = if insensitive {
+        vec!["new capability BBB: docs/spec/A.md exists".to_string()]
+    } else {
+        Vec::new()
+    };
+    assert_eq!(new_capability_findings(&head("BBB", "docs/spec/A.md"), true, &beside), want);
+    for path in ["docs/other/a.md", "docs/spec/README.md", "docs/spec/nfr/a.md", "docs/spec/a.txt"] {
+        let message = if path == "docs/spec/README.md" {
+            format!("new capability BBB: {path} exists")
+        } else {
+            format!("new capability BBB: {path} is not a capability file of docs/spec")
+        };
+        assert_eq!(new_capability_findings(&head("BBB", path), true, &nothing), vec![message], "{path}");
+    }
+    assert_eq!(
+        new_capability_findings(&head("BBB", "docs/spec/bbb.md"), false, &nothing),
+        vec!["new capability BBB: no map docs/spec/README.md".to_string()]
+    );
+}
