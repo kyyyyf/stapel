@@ -283,6 +283,17 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   marked imprecise. Taken after 3c.3 and before 5.4 (ledger 2026-12-10), so that the API snapshot of 5.4
   uses precise references; its first step measures on two or three closed tickets how much of the radius
   the precise references remove, and when that share is small the item gives only the references for 5.4.
+- 5.5a the share of precise references (ledger 2026-12-22; taken after STP-72): `stapel index --precise`
+  and `stapel q` print, per language, the share of reference lines that are precise and the share marked
+  `imprecise`, so the cost of the structural index is seen.
+- 5.6 one query for the agent (ledger 2026-12-22; taken after phase 6, before phase 7): `stapel q explore
+  NAME` prints the definitions of NAME, its reference lines and a short window of source around each,
+  grouped by file, within a line limit, in place of `q symbol`, `q refs` and reads of whole files.
+  Measured as 5.3: the tokens and the turns to the first correct change against the last closed ticket
+  without it; the command is removed when it saves nothing.
+- 5.7 the search of symbols by the words of a name (ledger 2026-12-22; taken with the navigation ticket of
+  6.3): `stapel q symbol` also finds names by their words (the parts of `snake_case` and `CamelCase`),
+  ranked and marked as not exact; the same matcher gives the workspace symbols of the LSP navigation.
 
 ### Phase 4 — the feature level
 
