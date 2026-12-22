@@ -133,6 +133,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         &stapel_core::ticket::parse(&text),
         &state,
         &ticket.key,
+        &ticket.dir,
     ) {
         return Err(r);
     }

@@ -101,15 +101,28 @@ pub fn waiting_for<'a>(
 
 /// The refusal of a close while a section waits for its confirmation (STP-36 AC-5): `None`
 /// when every section whose owner is not `generated` is fresh, or when the ticket has no
-/// confirmation at all (dropped before its first `stapel ok`).
+/// confirmation at all (dropped before its first `stapel ok`). At the level `spec` (STP-75 AC-17) a
+/// Held ticket that is Settled has no refusal from here, and one that is not Settled needs the
+/// criteria review; `dir` is the ticket folder with its findings.
 pub fn close_refusal(
     config: &Config,
     sections: &[Section],
     state: &State,
     key: &str,
+    dir: &Path,
 ) -> Option<String> {
     if state.confirmations.is_empty() {
         return None;
+    }
+    let records = crate::triage::ticket_records(dir);
+    match crate::contract::standing(config, sections, state, &records) {
+        crate::contract::Standing::Held { settled: true } => return None,
+        crate::contract::Standing::Held { settled: false } => {
+            return Some(format!(
+                "close needs the criteria review: run stapel review start {key} --stage criteria"
+            ));
+        }
+        crate::contract::Standing::Waits(_) | crate::contract::Standing::NotSpec => {}
     }
     let ids: Vec<&str> = config
         .sections

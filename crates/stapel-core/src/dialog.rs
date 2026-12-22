@@ -205,9 +205,13 @@ fn prepare_ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Result<Decis
         if let Status::Open(state) = &ticket.status {
             let text = std::fs::read_to_string(ticket.dir.join("ticket.md"))
                 .map_err(|e| format!("{}: ticket.md: {e}", ticket.key))?;
-            if let Some(r) =
-                crate::stage::close_refusal(&config, &parse(&text), state, &ticket.key)
-            {
+            if let Some(r) = crate::stage::close_refusal(
+                &config,
+                &parse(&text),
+                state,
+                &ticket.key,
+                &ticket.dir,
+            ) {
                 return Err(r);
             }
         }
