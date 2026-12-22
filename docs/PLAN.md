@@ -333,7 +333,8 @@ stapel runs in, not only this one.
   and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and
   a mark stands above a test also when an attribute between them spans several lines (SR1-11 and XR1-8 of
   STP-71). Widened (ledger 2026-12-22): also the deferred LOW findings of code review round 5 of STP-71,
-  which concern the same readers.
+  which concern the same readers. Widened again (ledger 2026-12-22): the reader of the spec delta (STP-72)
+  follows the fence and comment rules of `ticket.md`, so that a delta in an HTML comment changes no tree.
 - 6.4 the spec delta (the page and the close are built, STP-72; the spec review and the cascade are open): a ticket has the section `## Spec delta` with `ADDED`, `MODIFIED` and `REMOVED`
   requirements; the Frame places a new capability in the tree; `page.md` shows the delta as the first part
   of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
