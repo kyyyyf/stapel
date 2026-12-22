@@ -88,3 +88,20 @@
 {"kind":"triage","ticket":"STP-71","id":"XR4-1","fate":"patch","note":"Design as built is corrected in the ticket edit before the close (steps 7 to 12); the comment of findings_at goes with the deferred single runner lookup","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-71","id":"XR4-2","fate":"defer","note":"an exact exit code for the XR3-1 case; listed at the close","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-71","id":"R4-1","fate":"defer","note":"a non-UTF-8 ticket.md takes the path of the uncommitted ticket.md case; listed at the close","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R1-1","fate":"patch","note":"the person at the close: fixed by step 13, Config::runner_of shared by lint and check","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R2-2","fate":"patch","note":"the person at the close: step 13, a malformed [check] at the commit is a refusal","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R2-3","fate":"patch","note":"the person at the close: step 13, one linked-set function","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR2-7","fate":"patch","note":"the person at the close: step 13, one reader and fewer git calls","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR1-9","fate":"patch","note":"the person at the close: step 13, each test name judged once, files read only for a linking tree","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R1-4","fate":"patch","note":"the person at the close: step 13, test files read only for a linking tree, one git cat-file --batch at the commit","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR1-6","fate":"patch","note":"the person at the close: step 14, wrapped None lines and real dates","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR2-4","fate":"patch","note":"the person at the close: step 14, wrapped None lines and fences in Description","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR2-3","fate":"patch","note":"the person at the close: step 15, HTML comment case and rows indented by four spaces","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R2-4","fate":"patch","note":"the person at the close: step 15, cells split outside backticked spans","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R3-2","fate":"patch","note":"the person at the close: step 16 coverage, a legacy state.json is not closed in the check as in the lint","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R1-3","fate":"patch","note":"the person at the close: step 16 coverage, an unreadable state.json links nothing, promised in External states","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR4-2","fate":"patch","note":"the person at the close: step 16 coverage asserts the exact exit code of the XR3-1 case","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"R4-1","fate":"patch","note":"the person at the close: step 16 coverage, a ticket.md that is not UTF-8","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR2-5","fate":"patch","note":"the person at the close: section 7 of the plan became section 8","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"SR1-11","fate":"defer","note":"the person at the close: plan item 6.3a, taken right after STP-71","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-71","id":"XR1-8","fate":"defer","note":"the person at the close: plan item 6.3a, taken right after STP-71","imported_by":{"by":"agent","user":"kyyyyf"}}
