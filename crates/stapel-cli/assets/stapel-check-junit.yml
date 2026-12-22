@@ -22,7 +22,7 @@ jobs:
       - name: Setup
         run: 'echo "fill in the step Setup of .github/workflows/stapel-check.yml"; exit 1'
       - name: Install stapel
-        run: cargo install --git https://github.com/kyyyyf/stapel --rev {COMMIT} --locked stapel-cli
+        run: {INSTALL}
       - name: Check
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}

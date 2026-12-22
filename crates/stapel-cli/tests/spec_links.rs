@@ -383,6 +383,82 @@ fn none_needs_a_decision() {
     }
 }
 
+// AC-6 (STP-73): the Decision line of a `none` cell in a fenced block or in an HTML comment, by the rules of
+// the sections of `ticket.md`, does not count.
+#[test]
+fn none_line_in_a_block() {
+    fn ticket(line: &str) -> String {
+        format!(
+            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n{PROOF}"
+        )
+    }
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    let good = "- 2026-12-21: Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+    let comment = format!("<!--\nnotes\n{good}\n-->");
+    let long_fence = format!("{four}\n{three}\n{good}\n{four}");
+    let tilde_fence = format!("~~~~\n~~~\n{good}\n~~~~");
+    for line in [comment, long_fence, tilde_fence] {
+        let row = 13 + line.matches('\n').count();
+        let want = vec![format!(
+            "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
+        )];
+        write(dir, TICKET, &ticket(&line));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 1, "{line:?}: {all}");
+        assert_eq!(lines, want, "{line:?}: {all}");
+    }
+    // The same line outside a block counts.
+    write(dir, TICKET, &ticket(good));
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+}
+
+// AC-6 (STP-73): bad dates, a reason on a continuation line, a tab, and a plain `~~~` fence.
+#[test]
+fn none_line_forms() {
+    fn ticket(line: &str) -> String {
+        format!(
+            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n{PROOF}"
+        )
+    }
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    let good = "- 2026-12-21: Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let tail = "Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let tilde = format!("~~~\n{good}\n~~~");
+    let bad = [
+        format!("- 2026-13-01: {tail}"),
+        format!("- 2026-00-01: {tail}"),
+        format!("- 2026-12-32: {tail}"),
+        format!("- 2026-12-00: {tail}"),
+        tilde,
+    ];
+    for line in &bad {
+        let row = 13 + line.matches('\n').count();
+        let want = vec![format!(
+            "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
+        )];
+        write(dir, TICKET, &ticket(line));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 1, "{line:?}: {all}");
+        assert_eq!(lines, want, "{line:?}: {all}");
+    }
+    let good_lines = [
+        "- 2026-12-21: Decision (the person): AC-1 covers no requirement:\n  it checks only a message.".to_string(),
+        "- 2026-12-21: Decision (the person): AC-1 covers no requirement:\n\tit checks only a message.".to_string(),
+    ];
+    for line in &good_lines {
+        write(dir, TICKET, &ticket(line));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 0, "{line:?}: {all}");
+        assert!(lines.is_empty(), "{line:?}: {all}");
+    }
+}
+
 // AC-6: a closed ticket, an open ticket with no criterion rows and a second open ticket give no link
 // finding for `stapel lint ABC-1`.
 #[test]
@@ -800,4 +876,161 @@ fn findings_of_broken_links() {
     )
     .unwrap();
     assert_eq!(text, golden);
+}
+
+/// STP-73 step 1: the lines of the test file `path` and the ids that the lint finds unlinked. Each case
+/// is a mark with id `AAA-<n>`, the lines under it, and whether it links a test.
+fn wider_run(path: &str, cases: &[(&[&str], bool)]) -> (Vec<String>, String) {
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(cases.len()));
+    commit(dir, "tree");
+    let mut lines: Vec<String> = Vec::new();
+    let mut want: Vec<String> = Vec::new();
+    for (n, (rest, links)) in cases.iter().enumerate() {
+        if !links {
+            want.push(format!("spec: {path}:{}: mark stands above no test", lines.len() + 1));
+        }
+        lines.push(format!("// {}: AAA-{}", "Req", n + 1));
+        lines.extend(rest.iter().map(|l| l.to_string()));
+        lines.push(String::new());
+    }
+    write(dir, path, &(lines.join("\n") + "\n"));
+    let (_, _, all) = lint(dir);
+    // The unlinked requirements are exactly those of the cases that must not link.
+    let mut got = spec_lines_of(&all, path);
+    got.sort();
+    want.sort();
+    let unlinked: Vec<String> = all
+        .lines()
+        .filter(|l| l.contains("is verified but no test links to it"))
+        .map(String::from)
+        .collect();
+    let expected: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, links))| !links)
+        .map(|(n, _)| format!("requirement AAA-{} is verified but no test links to it", n + 1))
+        .collect();
+    let all_unlinked_ok = expected.len() == unlinked.len()
+        && expected.iter().all(|e| unlinked.iter().any(|u| u.ends_with(e.as_str())));
+    let summary = if got == want && all_unlinked_ok {
+        Vec::new()
+    } else {
+        vec![format!("want {want:?} and {expected:?}"), format!("got {got:?} and {unlinked:?}")]
+    };
+    (summary, all)
+}
+
+// AC-1: a mark above a function with a test attribute of the wider forms links the test; `#[cfg(test)]`,
+// `#[doc = "a test"]` and `#[tested]` are no test attribute.
+#[test]
+fn wider_test_attributes() {
+    let cases: [(&[&str], bool); 10] = [
+        (&["#[tokio::test]", "async fn a() {}"], true),
+        (&["#[tokio::test(flavor = \"multi_thread\")]", "async fn b() {}"], true),
+        (&["#[rstest]", "fn c() {}"], true),
+        (&["#[sqlx::test]", "async fn d() {}"], true),
+        (&["#[test_case(1)]", "fn e() {}"], true),
+        (&["#[case(1)]", "#[test]", "fn f() {}"], true),
+        (&["#[tokio::test]", "#[should_panic]", "async fn g() {}"], true),
+        (&["#[cfg(test)]", "fn h() {}"], false),
+        (&["#[doc = \"a test\"]", "fn i() {}"], false),
+        (&["#[tested]", "fn j() {}"], false),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/w.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+}
+
+// AC-1 (CR1-3): a mark above `#[test_case]` without arguments links the test with the data of `stapel init`.
+#[test]
+fn test_case_without_arguments() {
+    let cases: [(&[&str], bool); 2] = [
+        (&["#[test_case]", "fn a() {}"], true),
+        (&["#[test_case]", "async fn b() {}"], true),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/n.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+}
+
+// AC-2: a mark above a test with any visibility and `async` links the test; a `pub(crate) struct` under
+// `#[test]` is no test.
+#[test]
+fn wider_definitions() {
+    let cases: [(&[&str], bool); 6] = [
+        (&["#[test]", "pub(crate) fn a() {}"], true),
+        (&["#[test]", "pub(super) async fn b() {}"], true),
+        (&["#[test]", "pub(in crate::a) fn c() {}"], true),
+        (&["#[test]", "pub async fn d() {}"], true),
+        (&["#[test]", "pub(crate) async fn e() {}"], true),
+        (&["#[test]", "pub(crate) struct T;"], false),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/d.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+}
+
+// AC-3: an attribute between a mark and its test may span several lines, also the test attribute, and
+// also with the data file of STP-71; an attribute that never closes leaves the mark above no test.
+#[test]
+fn attribute_over_lines() {
+    let cases: [(&[&str], bool); 10] = [
+        (&["#[cfg_attr(", "    feature = \"a\",", "    ignore", ")]", "#[test]", "fn a() {}"], true),
+        (&["#[tokio::test(", "    flavor = \"multi_thread\",", "    worker_threads = 2", ")]", "async fn b() {}"], true),
+        (&["#[cfg_attr(feature = \"a)]\",", "    ignore)]", "#[test]", "fn c() {}"], true),
+        (&["#[cfg_attr(", "    // ) ] \" bracket and quote", "    ignore", ")]", "#[test]", "fn d() {}"], true),
+        (&["#[doc = \"a", "b\"]", "#[test]", "fn e() {}"], true),
+        (&["#[test] // slow", "fn f() {}"], true),
+        (&["#[cfg_attr(", "#[test]", "fn g() {}"], false),
+        (&["/// see (", "#[test]", "fn h() {}"], true),
+        (&["#[test_case(", "    1,", "    2", ")]", "fn i() {}"], true),
+        (&["#[test]", "#[cfg_attr(", "    a,", "    b", ")]", "fn j() {}"], true),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/o.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+
+    // The data file of STP-71 reads a multi-line attribute too.
+    const OLD: &str = "files = [\"**/*.rs\"]\ncomment = \"//\"\nbetween = [\"//\", \"#[\"]\nattributes = [\"#[test]\"]\ndefinitions = [\"fn \", \"pub fn \", \"async fn \"]\n";
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(1));
+    write(dir, ".stapel/config/test-marks/cargo.toml", OLD);
+    let mark = format!("// {}: AAA-1\n", "Req");
+    write(
+        dir,
+        "crates/x/tests/old.rs",
+        &format!("{mark}#[cfg_attr(\n    a,\n    b\n)]\n#[test]\nfn t() {{}}\n"),
+    );
+    let (code, _, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(!all.contains("no test"), "{all}");
+}
+
+// STP-73 AC-7: the cells of a criteria row follow the Row rule: an escaped bar and a lone backtick do not
+// split the Criterion cell, a last `\|` is text of the last cell, `\\|` splits.
+#[test]
+fn escaped_bars() {
+    let text = "# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n\
+        | AC-1 | a\\|b ` c | x | AAA-1 |\n\
+        | AC-2 | row | `x::a` | AAA-1 | text \\|\n\
+        | AC-3 | a\\\\|b | AAA-9 | AAA-1 |\n";
+    let text = format!("{text}{PROOF}");
+    let repo = linking_repo(&text);
+    let (code, lines, all) = lint(repo.path());
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(
+        lines,
+        [format!("spec: {TICKET}:9: AC-3: unknown requirement AAA-9")],
+        "{all}"
+    );
+
+    // A line `|` or `|:|` under the header is no separator: the criteria header has no table, so its
+    // row names no unknown requirement.
+    for under in ["|", "|:|"] {
+        let text = format!(
+            "# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n{under}\n| AC-1 | row | `x::a` | AAA-9 |\n{PROOF}"
+        );
+        let repo = linking_repo(&text);
+        let (_, lines, all) = lint(repo.path());
+        assert_eq!(lines, Vec::<String>::new(), "{under}: {all}");
+    }
 }

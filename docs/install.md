@@ -15,3 +15,12 @@ STAPEL_BUILD_COMMIT="$(git rev-parse HEAD)$(test -z "$(git status --porcelain)" 
 - `git status --porcelain` prints a line for any change, untracked files included. The command then adds
   `-dirty`, and `stapel init` writes no workflow from a dirty build, because CI cannot fetch that tree.
 - Commit and push the change before you install, so that the commit is on `github.com/kyyyyf/stapel`.
+
+## Your own install command
+
+A project may set its own install command in `.stapel/stapel.toml`: the table `[ci]` with the key `install`,
+one non-empty line of shell. `stapel init` then puts this line in the step `Install stapel` of every
+workflow it writes (check, push, release and schedule) in place of the pinned `cargo install`. The workflows
+name no commit, so the build commit above is not needed, and `stapel init` writes them also from a binary
+with no build commit or a dirty one. After you add, change or remove `install`, run `stapel init` again to
+rewrite the workflows.

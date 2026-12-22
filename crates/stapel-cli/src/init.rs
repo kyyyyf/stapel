@@ -327,16 +327,16 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         );
         return false;
     };
-    let commit = match crate::build_commit::build_commit() {
-        crate::build_commit::BuildCommit::Clean(commit) => commit,
-        crate::build_commit::BuildCommit::Dirty(value) => {
+    let install = match install_text(config) {
+        Ok(install) => install,
+        Err(crate::build_commit::BuildCommit::Dirty(value)) => {
             warn!(
-                "warning: this stapel was built from a dirty tree ({value}), so {WORKFLOW} was \
-                 not written; commit and push the change, then reinstall stapel"
+                "warning: this stapel was built from a dirty tree ({value}), so {WORKFLOW} \
+                 was not written; commit and push the change, then reinstall stapel"
             );
             return false;
         }
-        crate::build_commit::BuildCommit::Missing => {
+        Err(_) => {
             // One line, so that the ticket lint finds the quoted text.
             #[rustfmt::skip]
             warn!("warning: this stapel has no build commit, so .github/workflows/stapel-check.yml was not written; reinstall stapel from a clean checkout as docs/install.md says");
@@ -349,15 +349,7 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
     } else {
         include_str!("../assets/stapel-check.yml")
     };
-    let text = template
-        .replace("{PREFIX}", prefix)
-        .replace("{COMMIT}", &commit);
-    use sha2::{Digest, Sha256};
-    let hash: String = Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let text = format!("# stapel: {} sha256:{hash}\n{text}", env!("CARGO_PKG_VERSION"));
+    let text = fill_template(template, prefix, None, &install);
     let before = plan.len();
     let equal = std::fs::symlink_metadata(root.join(WORKFLOW)).is_ok_and(|m| m.is_file())
         && std::fs::read_to_string(root.join(WORKFLOW)).is_ok_and(|old| old == text);
@@ -365,12 +357,53 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
     junit && (plan.len() > before || equal)
 }
 
+/// The Install command of `[ci] install`, when the project sets one.
+fn ci_install(config: &Config) -> Option<&str> {
+    config.ci.as_ref()?.install.as_ref()?.as_str()
+}
+
+/// The text of the step `Install stapel` for the workflows: the quoted Install command (it names no
+/// commit, so the build commit is not needed), else the pinned `cargo install` of a clean build
+/// commit, else the build commit that is not clean (`Dirty` or `Missing`), as the reason.
+fn install_text(config: &Config) -> Result<String, crate::build_commit::BuildCommit> {
+    if let Some(command) = ci_install(config) {
+        return Ok(quoted_yaml(command));
+    }
+    match crate::build_commit::build_commit() {
+        crate::build_commit::BuildCommit::Clean(commit) => Ok(format!(
+            "cargo install --git https://github.com/kyyyyf/stapel --rev {commit} --locked stapel-cli"
+        )),
+        other => Err(other),
+    }
+}
+
+/// `template` with `{PREFIX}`, `{CRON}` (when given) and `{INSTALL}` filled in, the install line
+/// last so that a command is never rewritten, and the marker line with the hash added.
+fn fill_template(template: &str, prefix: &str, cron: Option<&str>, install: &str) -> String {
+    let mut text = template.replace("{PREFIX}", prefix);
+    if let Some(cron) = cron {
+        text = text.replace("{CRON}", cron);
+    }
+    let text = text.replace("{INSTALL}", install);
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("# stapel: {} sha256:{hash}\n{text}", env!("CARGO_PKG_VERSION"))
+}
+
+/// `text` as a single-quoted YAML string, each `'` doubled.
+fn quoted_yaml(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
 /// The cron line of `.github/workflows/stapel-schedule.yml` when `[suites.schedule]` has no `cron`.
 const SCHEDULE_CRON: &str = "0 3 * * 1";
 
 /// Plans `.github/workflows/stapel-<name>.yml` for each valid table `[suites.push]`, `[suites.release]`
 /// and `[suites.schedule]` of the project, by the rules of `stapel-check.yml`. Nothing is planned
-/// without a prefix, a clean build commit or a valid `[suites]`; `plan_workflow` says why.
+/// without a prefix, an Install command or a clean build commit, or a valid `[suites]`; `plan_workflow` says why.
 /// The lines `plan_create_text` prints for them, spelled out so that the ticket lint finds them:
 /// `created: .github/workflows/stapel-push.yml`, `created: .github/workflows/stapel-release.yml`,
 /// `created: .github/workflows/stapel-schedule.yml`.
@@ -378,8 +411,8 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
     let Some(prefix) = key_prefix(&config.tickets.key) else {
         return;
     };
-    let crate::build_commit::BuildCommit::Clean(commit) = crate::build_commit::build_commit()
-    else {
+    // Without `[ci] install` a build commit that is not clean is silent here; `plan_workflow` says why.
+    let Ok(install) = install_text(config) else {
         return;
     };
     if let Err(e) = crate::suites::refuse_bad(root) {
@@ -410,16 +443,7 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
         if !suites.contains_key(name) {
             continue;
         }
-        let text = template
-            .replace("{PREFIX}", prefix)
-            .replace("{COMMIT}", &commit)
-            .replace("{CRON}", cron);
-        use sha2::{Digest, Sha256};
-        let hash: String = Sha256::digest(text.as_bytes())
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let text = format!("# stapel: {} sha256:{hash}\n{text}", env!("CARGO_PKG_VERSION"));
+        let text = fill_template(template, prefix, Some(cron), &install);
         let rel = format!(".github/workflows/stapel-{name}.yml");
         plan_create_text(root, rel, text, plan, kept, unchanged_workflow_version);
     }

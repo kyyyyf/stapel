@@ -613,6 +613,25 @@ fn starter_names_the_editor() {
     assert!(Config::parse(&text).unwrap().editor.is_none());
 }
 
+// STP-74 AC-2: the starter names `[ci]` and `install` in comment lines, and still loads with no
+// Install command.
+#[test]
+fn starter_names_ci() {
+    let repo = git_repo();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(dir, ".stapel/stapel.toml");
+    assert!(text.lines().any(|l| l == "# [ci]"), "{text}");
+    assert!(
+        text.lines().any(|l| l.starts_with("# install = \"")),
+        "{text}"
+    );
+    assert!(Config::parse(&text).unwrap().ci.is_none());
+}
+
 // STP-68 AC-16: the starter names the SCIP indexers, commented, and still loads.
 #[test]
 fn starter_names_precise() {
