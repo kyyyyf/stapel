@@ -417,6 +417,48 @@ fn none_line_in_a_block() {
     assert!(lines.is_empty(), "{all}");
 }
 
+// AC-6 (STP-73): bad dates, a reason on a continuation line, a tab, and a plain `~~~` fence.
+#[test]
+fn none_line_forms() {
+    fn ticket(line: &str) -> String {
+        format!(
+            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n{PROOF}"
+        )
+    }
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    let good = "- 2026-12-21: Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let tail = "Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let tilde = format!("~~~\n{good}\n~~~");
+    let bad = [
+        format!("- 2026-13-01: {tail}"),
+        format!("- 2026-00-01: {tail}"),
+        format!("- 2026-12-32: {tail}"),
+        format!("- 2026-12-00: {tail}"),
+        tilde,
+    ];
+    for line in &bad {
+        let row = 13 + line.matches('\n').count();
+        let want = vec![format!(
+            "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
+        )];
+        write(dir, TICKET, &ticket(line));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 1, "{line:?}: {all}");
+        assert_eq!(lines, want, "{line:?}: {all}");
+    }
+    let good_lines = [
+        "- 2026-12-21: Decision (the person): AC-1 covers no requirement:\n  it checks only a message.".to_string(),
+        "- 2026-12-21: Decision (the person): AC-1 covers no requirement:\n\tit checks only a message.".to_string(),
+    ];
+    for line in &good_lines {
+        write(dir, TICKET, &ticket(line));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 0, "{line:?}: {all}");
+        assert!(lines.is_empty(), "{line:?}: {all}");
+    }
+}
+
 // AC-6: a closed ticket, an open ticket with no criterion rows and a second open ticket give no link
 // finding for `stapel lint ABC-1`.
 #[test]
