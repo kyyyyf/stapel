@@ -1,7 +1,7 @@
 //! `stapel close [KEY] --reason <text>`: a person closes a ticket (STP-2 AC-14).
 
 use crate::repo;
-use stapel_core::dialog::close_facts;
+use stapel_core::dialog::{close_agent_facts, close_facts, judge_close};
 use stapel_core::grant::consume;
 use stapel_core::identity::{in_agent_shell, user_name};
 use stapel_core::state::{Closed, save};
@@ -128,13 +128,21 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     };
     let text = std::fs::read_to_string(ticket.dir.join("ticket.md"))
         .map_err(|e| format!("{}: ticket.md: {e}", ticket.key))?;
-    if let Some(r) = stapel_core::stage::close_refusal(
-        &config,
-        &stapel_core::ticket::parse(&text),
-        &state,
-        &ticket.key,
-        &ticket.dir,
-    ) {
+    let sections = stapel_core::ticket::parse(&text);
+    // The action of a grant comes from the grant itself: a grant of a close with no dialog is judged
+    // again here, before the refusals whose text would hide that the person is needed (STP-75 AC-16).
+    let agent_grant = grant.is_some_and(|token| {
+        stapel_core::grant::present(&root, token, &close_agent_facts(&ticket.key, reason))
+    });
+    if agent_grant && !judge_close(&config, &sections, &state, &ticket.dir).quiet {
+        return Err(format!(
+            "the close of {} needs the person now; run the command again",
+            ticket.key
+        ));
+    }
+    if let Some(r) =
+        stapel_core::stage::close_refusal(&config, &sections, &state, &ticket.key, &ticket.dir)
+    {
         return Err(r);
     }
     if let Some(base) = stapel_core::parallel::merge_main_needed(&root) {
@@ -171,7 +179,12 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     let ledger = stapel_core::close_ledger::close_records(&root, &ticket.dir, &ticket.key)?;
     let writes = delta_writes(&root, &config, &text, &state, &ticket.key)?;
     if let Some(token) = grant {
-        consume(&root, token, &close_facts(&ticket.key, reason))?;
+        let facts = if agent_grant {
+            close_agent_facts(&ticket.key, reason)
+        } else {
+            close_facts(&ticket.key, reason)
+        };
+        consume(&root, token, &facts)?;
     }
     let undo = apply_writes(&root, &writes)?;
     if let Err(e) = stapel_core::journal::append_all(&root.join(stapel_core::records::LEDGER), &ledger) {
@@ -182,6 +195,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         by,
         at: now_rfc3339(),
         reason: reason.to_string(),
+        via: agent_grant.then(|| "agent".to_string()),
     });
     let dropped_flag = state.extra.remove("build").is_some();
     if let Err(e) = save(&ticket.dir.join("state.json"), &state) {
@@ -194,8 +208,9 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         say!("removed: build.allowed (phase 0 hand permit)");
     }
     let c = state.closed.as_ref().expect("just set");
-    stapel_core::journal::record_decision(
-        &ticket.dir,
-        serde_json::json!({ "by": c.by, "action": "close", "reason": c.reason }),
-    )
+    let mut record = serde_json::json!({ "by": c.by, "action": "close", "reason": c.reason });
+    if let Some(via) = &c.via {
+        record["via"] = serde_json::Value::String(via.clone());
+    }
+    stapel_core::journal::record_decision(&ticket.dir, record)
 }

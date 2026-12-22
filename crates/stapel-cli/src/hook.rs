@@ -42,6 +42,20 @@ pub fn pre_tool_use() -> ExitCode {
             say!("{answer}");
             ExitCode::SUCCESS
         }
+        Ok(Decision::AllowAs(command)) => {
+            let mut updated = input.tool_input.clone();
+            updated["command"] = serde_json::Value::String(command);
+            let answer = serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": "stapel: the close needs no dialog",
+                    "updatedInput": updated,
+                }
+            });
+            say!("{answer}");
+            ExitCode::SUCCESS
+        }
         Ok(Decision::AskEdit(reason)) => {
             let answer = serde_json::json!({
                 "hookSpecificOutput": {

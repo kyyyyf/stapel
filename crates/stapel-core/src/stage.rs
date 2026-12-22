@@ -115,15 +115,16 @@ pub fn close_refusal(
         return None;
     }
     let records = crate::triage::ticket_records(dir);
-    match crate::contract::standing(config, sections, state, &records) {
+    let waits = match crate::contract::standing(config, sections, state, &records) {
         crate::contract::Standing::Held { settled: true } => return None,
         crate::contract::Standing::Held { settled: false } => {
             return Some(format!(
                 "close needs the criteria review: run stapel review start {key} --stage criteria"
             ));
         }
-        crate::contract::Standing::Waits(_) | crate::contract::Standing::NotSpec => {}
-    }
+        crate::contract::Standing::Waits(_) => true,
+        crate::contract::Standing::NotSpec => false,
+    };
     let ids: Vec<&str> = config
         .sections
         .iter()
@@ -132,7 +133,10 @@ pub fn close_refusal(
         .map(|s| s.id.as_str())
         .collect();
     if ids.is_empty() {
-        None
+        // A ticket that waits with every section fresh (the Description was confirmed without a
+        // required Contract part): the Description waits.
+        let description = config.section("description").filter(|_| waits)?;
+        Some(format!("{} wait for stapel ok {key}", description.id))
     } else {
         Some(format!("{} wait for stapel ok {key}", ids.join(", ")))
     }

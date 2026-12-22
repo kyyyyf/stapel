@@ -35,6 +35,8 @@ pub enum Decision {
     },
     /// Show the person the permission dialog with `reason`; the tool input stays as it came.
     AskEdit(String),
+    /// Let the call run with no dialog, with `command` instead of the original one (STP-75 AC-14).
+    AllowAs(String),
 }
 
 const TOML_ASK_REASON: &str =
@@ -283,7 +285,12 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
             }
             match plain_invocation(command) {
                 Some(invocation) => {
-                    crate::dialog::ask(&invocation, cwd, input.permission_mode.as_deref())
+                    crate::dialog::ask(
+                        &invocation,
+                        cwd,
+                        input.permission_mode.as_deref(),
+                        input.agent_id.as_deref(),
+                    )
                 }
                 None => Decision::Allow,
             }

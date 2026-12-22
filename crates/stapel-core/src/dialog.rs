@@ -78,14 +78,114 @@ pub fn close_facts(key: &str, reason: &str) -> Facts {
     }
 }
 
-pub fn ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Decision {
-    match prepare_ask(inv, cwd, mode) {
+/// The grant facts of a close with no dialog (STP-75 AC-14): the action `close-agent`.
+pub fn close_agent_facts(key: &str, reason: &str) -> Facts {
+    Facts {
+        action: "close-agent".into(),
+        ..close_facts(key, reason)
+    }
+}
+
+/// The judgment of a close of an open ticket (STP-75 AC-14 to AC-16).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CloseJudgment {
+    /// The ticket is Settled, has no Open finding, and the project has `[check]`: no dialog is needed.
+    pub quiet: bool,
+    /// The Open findings as `<id> (<severity>, <fate>)`, in file order.
+    pub open: Vec<String>,
+}
+
+/// The records of `findings.jsonl` in `dir`, or `None` when the file exists and cannot be read, or has a
+/// line that is no record: the quiet close does not trust such a file.
+fn strict_records(dir: &Path) -> Option<Vec<serde_json::Map<String, serde_json::Value>>> {
+    let entries = crate::journal::read(&dir.join("findings.jsonl")).ok()?;
+    let mut out = Vec::new();
+    for (_, entry) in entries {
+        match entry {
+            crate::journal::Entry::V1(m) | crate::journal::Entry::Legacy(m) => out.push(m),
+            crate::journal::Entry::Problem(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The Open findings of `records`: any stage but `dependency`, promise `inside`, current severity HIGH or
+/// MEDIUM, verdict not `false`, current fate `open`, `intent_gap` or `defer`; as `<id> (<severity>, <fate>)`.
+fn open_findings(records: &[serde_json::Map<String, serde_json::Value>]) -> Vec<String> {
+    let text = |m: &serde_json::Map<String, serde_json::Value>, name: &str| {
+        m.get(name).and_then(serde_json::Value::as_str).map(str::to_string)
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for m in records.iter().filter(|m| !m.contains_key("kind")) {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id.clone());
+        let state = crate::triage::state_of(records, &id);
+        let (Some(finding), Some(severity), Some(fate)) =
+            (&state.finding, state.severity.as_deref(), state.fate.as_deref())
+        else {
+            continue;
+        };
+        if text(finding, "stage").as_deref() != Some("dependency")
+            && text(finding, "promise").as_deref() == Some("inside")
+            && matches!(severity, "HIGH" | "MEDIUM")
+            && state.verdict.as_deref() != Some("false")
+            && matches!(fate, "open" | "intent_gap" | "defer")
+        {
+            out.push(format!("{id} ({severity}, {fate})"));
+        }
+    }
+    out
+}
+
+/// The one judgment of a close: the dialog and `stapel close` both ask it.
+pub fn judge_close(
+    config: &Config,
+    sections: &[crate::ticket::Section],
+    state: &crate::state::State,
+    dir: &Path,
+) -> CloseJudgment {
+    let Some(records) = strict_records(dir) else {
+        return CloseJudgment::default();
+    };
+    let round = crate::contract::current_round(config, sections, state);
+    let current = crate::triage::without_old_criteria(&records, round.as_deref());
+    let open = open_findings(&current);
+    let settled = matches!(
+        crate::contract::standing(config, sections, state, &records),
+        crate::contract::Standing::Held { settled: true }
+    );
+    CloseJudgment {
+        quiet: settled && open.is_empty() && config.check.is_some(),
+        open,
+    }
+}
+
+/// `open findings: <id> (<severity>, <fate>), …`: at most five, then ` and <n> more`.
+fn open_findings_text(open: &[String]) -> String {
+    let mut text = format!("open findings: {}", open[..open.len().min(5)].join(", "));
+    if open.len() > 5 {
+        text.push_str(&format!(" and {} more", open.len() - 5));
+    }
+    text
+}
+
+pub fn ask(inv: &Invocation, cwd: &Path, mode: Option<&str>, agent_id: Option<&str>) -> Decision {
+    match prepare_ask(inv, cwd, mode, agent_id) {
         Ok(decision) => decision,
         Err(reason) => Decision::Deny(reason),
     }
 }
 
-fn prepare_ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Result<Decision, String> {
+fn prepare_ask(
+    inv: &Invocation,
+    cwd: &Path,
+    mode: Option<&str>,
+    agent_id: Option<&str>,
+) -> Result<Decision, String> {
     // `findings import` needs no dialog (STP-23): the command records who imported.
     if inv.action == "findings import" {
         return Ok(Decision::Allow);
@@ -199,27 +299,28 @@ fn prepare_ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Result<Decis
         let (key, reason_text) = close_args(inv)?;
         crate::tickets::match_branch(&root, key.as_deref())?;
         let ticket = resolve(&root, key.as_deref())?;
-        if !matches!(ticket.status, Status::Open(_)) {
+        let Status::Open(state) = &ticket.status else {
             return Err(format!("ticket {} is not open", ticket.key));
+        };
+        let text = std::fs::read_to_string(ticket.dir.join("ticket.md"))
+            .map_err(|e| format!("{}: ticket.md: {e}", ticket.key))?;
+        let sections = parse(&text);
+        if let Some(r) =
+            crate::stage::close_refusal(&config, &sections, state, &ticket.key, &ticket.dir)
+        {
+            return Err(r);
         }
-        if let Status::Open(state) = &ticket.status {
-            let text = std::fs::read_to_string(ticket.dir.join("ticket.md"))
-                .map_err(|e| format!("{}: ticket.md: {e}", ticket.key))?;
-            if let Some(r) = crate::stage::close_refusal(
-                &config,
-                &parse(&text),
-                state,
-                &ticket.key,
-                &ticket.dir,
-            ) {
-                return Err(r);
-            }
-        }
+        let judged = judge_close(&config, &sections, state, &ticket.dir);
         let check = crate::checkstate::current(&root, &config, &ticket.dir);
+        let open = if crate::contract::is_spec_level(&config) && !judged.open.is_empty() {
+            format!("{}; ", open_findings_text(&judged.open))
+        } else {
+            String::new()
+        };
         let reason = format!(
             "stapel: close ticket {} with the reason \"{reason_text}\"; its confirmations stop \
-             permitting code writes; {check}; runs: {}. Answer Yes or No; do not choose \"don't \
-             ask again\".",
+             permitting code writes; {check}; {open}runs: {}. Answer Yes or No; do not choose \
+             \"don't ask again\".",
             ticket.key,
             program(inv).join(" ")
         );
@@ -228,6 +329,10 @@ fn prepare_ask(inv: &Invocation, cwd: &Path, mode: Option<&str>) -> Result<Decis
             quote(&ticket.key),
             quote(&format!("--reason={reason_text}"))
         );
+        if judged.quiet && agent_id.is_none_or(str::is_empty) {
+            let facts = close_agent_facts(&ticket.key, &reason_text);
+            return finish_quiet(inv, &root, facts, tail);
+        }
         (close_facts(&ticket.key, &reason_text), reason, tail)
     };
     finish(inv, &root, facts, reason, tail)
@@ -526,14 +631,8 @@ fn prepare_records(inv: &Invocation, cwd: &Path, root: &Path) -> Result<Decision
     finish(inv, root, facts, reason, tail)
 }
 
-/// Refuses when an allow rule would skip the dialog; else issues the grant and asks.
-fn finish(
-    inv: &Invocation,
-    root: &Path,
-    facts: Facts,
-    reason: String,
-    tail: String,
-) -> Result<Decision, String> {
+/// The command without its grant; refuses when an allow rule would skip the dialog.
+fn command_without_grant(inv: &Invocation, root: &Path, tail: &str) -> Result<String, String> {
     let command_without_grant = format!("{} {tail}", program(inv).join(" "));
     let with_placeholder = format!("{command_without_grant} --grant {}", "0".repeat(32));
     let rule =
@@ -545,11 +644,35 @@ fn finish(
             inv.action
         ));
     }
+    Ok(command_without_grant)
+}
+
+/// Refuses when an allow rule would skip the dialog; else issues the grant and asks.
+fn finish(
+    inv: &Invocation,
+    root: &Path,
+    facts: Facts,
+    reason: String,
+    tail: String,
+) -> Result<Decision, String> {
+    let command_without_grant = command_without_grant(inv, root, &tail)?;
     let token = issue(root, &facts)?;
     Ok(Decision::Ask {
         reason,
         command: format!("{command_without_grant} --grant {token}"),
     })
+}
+
+/// As `finish`, with no dialog: the call runs with the command that carries the grant (STP-75 AC-14).
+fn finish_quiet(
+    inv: &Invocation,
+    root: &Path,
+    facts: Facts,
+    tail: String,
+) -> Result<Decision, String> {
+    let command_without_grant = command_without_grant(inv, root, &tail)?;
+    let token = issue(root, &facts)?;
+    Ok(Decision::AllowAs(format!("{command_without_grant} --grant {token}")))
 }
 
 fn only_positional(inv: &Invocation) -> Result<Vec<String>, String> {
