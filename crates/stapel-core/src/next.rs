@@ -586,7 +586,7 @@ pub fn decide(f: &Facts) -> Decision {
         Action::new("write-frame", None, Some(Target::Path(path)))
     } else if let Some(title) = unwritten {
         Action::new("write-section", Some(title), Some(Target::Path(path)))
-    } else if f.delta_broken && f.stale_spec.is_empty() && waiting.contains(&"description") {
+    } else if f.delta_broken && waiting.contains(&"description") {
         facts.push(format!(
             "description: the spec delta has findings; run stapel lint {}",
             f.key
