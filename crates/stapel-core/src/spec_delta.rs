@@ -607,13 +607,19 @@ fn without_lines(message: &str) -> String {
 
 /// True when the Delta has a finding of the form, of the blocks against the tree, or of the Merged tree.
 pub fn has_findings(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir: &str, key: &str) -> bool {
-    if !delta.faults.is_empty() {
-        return true;
-    }
+    first_finding(delta, files, root, dir, key).is_some()
+}
+
+/// The first finding of the Delta, as a message: a fault of the form or of the blocks in line order, else
+/// the first new finding of the Merged tree as `merged tree: <path>:<line>: <message>`.
+pub fn first_finding(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir: &str, key: &str) -> Option<String> {
     let tree = spec_tree::read(files, dir);
     let exists = |p: &str| std::fs::symlink_metadata(root.join(p)).is_ok();
-    if !faults(delta, &tree, dir, &exists).is_empty() {
-        return true;
+    let mut found = delta.faults.clone();
+    found.extend(faults(delta, &tree, dir, &exists));
+    found.sort_by_key(|f| f.line);
+    if let Some(f) = found.into_iter().next() {
+        return Some(f.message);
     }
     let changed = merge(delta, files, dir, key);
     let mut merged: Vec<(String, Vec<u8>)> = files
@@ -631,7 +637,11 @@ pub fn has_findings(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir
     spec_tree::read(&merged, dir)
         .findings
         .iter()
-        .any(|f| !known.contains(&(f.path.clone(), without_lines(&f.message))))
+        .find(|f| !known.contains(&(f.path.clone(), without_lines(&f.message))))
+        .map(|f| match f.line {
+            Some(n) => format!("merged tree: {}:{n}: {}", f.path, f.message),
+            None => format!("merged tree: {}: {}", f.path, f.message),
+        })
 }
 
 /// What `stapel ok` reads of the Description text of the ticket `key`: `None` when the text has no Delta;
@@ -795,7 +805,13 @@ fn hash_line_id(line: &str) -> Option<String> {
 
 /// The writes of the close of the ticket `key` for a Description text; `None` when the text has no Delta.
 /// A Delta with a finding, or a Hashes file with a line that is no hash line, is an error that names it.
-pub fn close_writes(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Result<Option<Writes>, String> {
+pub fn close_writes(
+    text: &str,
+    base: Option<&serde_json::Value>,
+    root: &Path,
+    dir: Option<&str>,
+    key: &str,
+) -> Result<Option<Writes>, String> {
     let delta = read(text);
     if delta.line.is_none() {
         return Ok(None);
@@ -811,8 +827,28 @@ pub fn close_writes(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Re
         }
     }
     let files = working_files(root, dir)?;
-    if has_findings(&delta, &files, root, dir, key) {
-        return Err(format!("close needs a clean spec delta; run stapel lint {key}"));
+    if let Some(finding) = first_finding(&delta, &files, root, dir, key) {
+        return Err(format!("close needs a clean spec delta: {finding}; run stapel lint {key}"));
+    }
+    if let Some(serde_json::Value::Object(map)) = base {
+        let record: BTreeMap<String, String> = map
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+            .collect();
+        let changed = |id: &str| {
+            !record.contains_key(id) || stale(&delta, &record, &files).iter().any(|s| s == id)
+        };
+        if let Some(b) = delta
+            .blocks
+            .iter()
+            .filter(|b| matches!(b.kind, Kind::Modified | Kind::Removed))
+            .find(|b| changed(&b.id))
+        {
+            return Err(format!(
+                "close: requirement {} changed since the spec delta was confirmed; run stapel page {key} and stapel ok {key}",
+                b.id
+            ));
+        }
     }
     let merged = merge(&delta, &files, dir, key);
     let mut kept: Vec<(String, String)> = Vec::new();
@@ -822,6 +858,7 @@ pub fn close_writes(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Re
         let body = std::fs::read_to_string(&path).map_err(|e| format!("{HASHES}: {e}"))?;
         for (n, line) in body.lines().enumerate() {
             let id = hash_line_id(line)
+                .filter(|id| !kept.iter().any(|(k, _)| k == id))
                 .ok_or_else(|| format!("{HASHES}:{}: not a hash line; fix or remove the line", n + 1))?;
             kept.push((id, line.to_string()));
         }

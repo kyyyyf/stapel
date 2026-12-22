@@ -13,6 +13,7 @@ fn delta_writes(
     root: &std::path::Path,
     config: &stapel_core::config::Config,
     ticket_text: &str,
+    state: &stapel_core::state::State,
     key: &str,
 ) -> Result<stapel_core::spec_delta::Writes, String> {
     let sections = stapel_core::ticket::parse(ticket_text);
@@ -23,7 +24,12 @@ fn delta_writes(
         return Ok(Default::default());
     };
     let body = stapel_core::hash::normal_form(body);
-    let writes = stapel_core::spec_delta::close_writes(&body, root, config.spec_dir().as_deref(), key)?;
+    let base = state
+        .confirmations
+        .iter()
+        .rfind(|c| c.section.eq_ignore_ascii_case("description"))
+        .and_then(|c| c.extra.get("spec_base"));
+    let writes = stapel_core::spec_delta::close_writes(&body, base, root, config.spec_dir().as_deref(), key)?;
     Ok(writes.unwrap_or_default())
 }
 
@@ -165,7 +171,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         ));
     }
     let ledger = stapel_core::close_ledger::close_records(&root, &ticket.dir, &ticket.key)?;
-    let writes = delta_writes(&root, &config, &text, &ticket.key)?;
+    let writes = delta_writes(&root, &config, &text, &state, &ticket.key)?;
     if let Some(token) = grant {
         consume(&root, token, &close_facts(&ticket.key, reason))?;
     }
