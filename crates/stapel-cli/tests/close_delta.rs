@@ -263,6 +263,16 @@ fn close_refusals() {
     write(dir, "docs/spec/aaa.md", "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-2 — Second\n\nWhen asked, the tool does two.\nMark: read\n\n## Out of scope\n\nNothing.\n");
     refused(dir, "stapel: close needs a clean spec delta: MODIFIED AAA-1: no such requirement; run stapel lint ABC-1");
 
+    // A Delta in a project without `[spec]`: its finding of AC-15 is named.
+    let repo = confirmed_repo(REFUSED);
+    let dir = repo.path();
+    let config = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    write(dir, ".stapel/stapel.toml", &common::replace_spec_table(&config, None));
+    refused(
+        dir,
+        "stapel: close needs a clean spec delta: spec delta needs [spec] in .stapel/stapel.toml; run stapel lint ABC-1",
+    );
+
     // A Base record that differs from the tree.
     let repo = confirmed_repo(REFUSED);
     let dir = repo.path();
