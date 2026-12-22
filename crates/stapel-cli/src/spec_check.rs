@@ -208,6 +208,8 @@ fn entries_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, String)
 pub struct Links<'a> {
     pub ticket_path: &'a str,
     pub ticket_text: &'a str,
+    /// The configured title of the description section, where the Delta is read.
+    pub description_title: &'a str,
     /// The ids that a linked test exists for: from the closed tickets and the open ticket of the run.
     pub linked: &'a std::collections::BTreeSet<String>,
     /// The test marks: `None` when the runner data file is missing.
@@ -340,9 +342,15 @@ pub fn findings_at(
         files: &read_files,
     });
     let ticket_path = format!("{tickets}/{key}/ticket.md");
+    // The title of the description section at that commit; the default title when the config has none.
+    let description_title = Config::parse(&config_text)
+        .ok()
+        .and_then(|c| c.section("description").map(|d| d.title.clone()))
+        .unwrap_or_else(|| "Description".to_string());
     let links = Links {
         ticket_path: &ticket_path,
         ticket_text: &ticket_text,
+        description_title: &description_title,
         linked: &linked,
         marks,
     };
@@ -358,7 +366,7 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Result<Vec<spec_tree:
     let mut mark_findings = Vec::new();
     // The open ticket's Delta: its ADDED ids are known and its REMOVED ids are removed by the ticket
     // (STP-72 AC-19). The key is the folder of the ticket path.
-    let (added, removed) = stapel_core::spec_delta::link_ids(links.ticket_text);
+    let (added, removed) = stapel_core::spec_delta::link_ids(links.ticket_text, links.description_title);
     let ticket_key = links
         .ticket_path
         .strip_suffix("/ticket.md")

@@ -126,13 +126,13 @@ fn parse_heading(rest: &str) -> Option<(Kind, String, String, Option<String>)> {
 /// The ADDED ids and the REMOVED ids of the Delta in the Description of a whole ticket text, for the link
 /// rules (STP-72 AC-19); both are empty when the ticket has no Delta. A Delta with a form finding still
 /// counts its ids.
-pub fn link_ids(ticket_text: &str) -> (Vec<String>, Vec<String>) {
+pub fn link_ids(ticket_text: &str, description_title: &str) -> (Vec<String>, Vec<String>) {
     use crate::ticket::{Lookup, find, parse};
     let sections = parse(ticket_text);
-    let Lookup::Found(body) = find(&sections, "Description") else {
+    let Lookup::Found(body) = find(&sections, description_title) else {
         return (Vec::new(), Vec::new());
     };
-    let delta = read(body);
+    let delta = read(&crate::hash::normal_form(body));
     let ids = |kind: Kind| -> Vec<String> {
         delta
             .blocks

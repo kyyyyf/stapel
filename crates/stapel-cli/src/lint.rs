@@ -415,19 +415,24 @@ fn merged_findings(
 /// The Delta findings of an open ticket text as `spec: <path>:<line>: <message>` lines (STP-72). The
 /// Delta is read from the Description section; its lines are counted in `ticket.md`. Without `[spec]` a
 /// Delta is the one finding that the table is missing.
-fn delta_lines(ticket_path: &str, text: &str, spec: Option<(&Path, &str)>) -> Vec<String> {
+fn delta_lines(ticket_path: &str, text: &str, title: &str, spec: Option<(&Path, &str)>) -> Vec<String> {
     let has_spec = spec.is_some();
     use stapel_core::ticket::{Lookup, find, parse};
     let sections = parse(text);
-    let Lookup::Found(body) = find(&sections, "Description") else {
+    let Lookup::Found(body) = find(&sections, title) else {
         return Vec::new();
     };
-    // The body starts on the line after the heading of the section.
+    // The Delta is read from the normal form of the body, as the ok and the close read it; the body
+    // starts on the line after the heading of the section, and the normal form drops its leading blanks.
+    let heading = format!("## {}", title.trim().to_lowercase());
+    let leading = body.lines().take_while(|l| l.trim().is_empty()).count();
     let offset = text
         .lines()
-        .position(|l| l.trim().eq_ignore_ascii_case("## description"))
-        .map_or(0, |i| i + 1);
-    let delta = stapel_core::spec_delta::read(body);
+        .position(|l| l.trim().to_lowercase() == heading)
+        .map_or(0, |i| i + 1)
+        + leading;
+    let body = stapel_core::hash::normal_form(body);
+    let delta = stapel_core::spec_delta::read(&body);
     let at = |line: usize, message: &str| format!("spec: {ticket_path}:{}: {message}", offset + line);
     if !has_spec {
         return match delta.line {
@@ -686,6 +691,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
         }
     }
     let mut spec_faults = false;
+    let description_title = config.section("description").map_or("Description", |d| d.title.as_str());
     if let Some(dir) = config.spec_dir() {
         // The criteria links are read for an open ticket only (STP-71).
         let ticket_path = format!(
@@ -741,6 +747,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
         let links = linking.then_some(crate::spec_check::Links {
             ticket_path: &ticket_path,
             ticket_text: if closed { "" } else { &text },
+            description_title,
             linked: &linked,
             marks,
         });
@@ -749,7 +756,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
                 let delta = if closed {
                     Vec::new()
                 } else {
-                    delta_lines(&ticket_path, &text, Some((&root, &dir)))
+                    delta_lines(&ticket_path, &text, description_title, Some((&root, &dir)))
                 };
                 // The summary line of a clean tree does not stand beside a Delta finding; the Delta
                 // findings are sorted into the tree findings.
@@ -777,7 +784,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
                 .unwrap_or(&ticket.dir)
                 .display()
         );
-        let delta = delta_lines(&ticket_path, &text, None);
+        let delta = delta_lines(&ticket_path, &text, description_title, None);
         for line in &delta {
             say!("{line}");
         }
