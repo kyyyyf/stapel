@@ -503,7 +503,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | f06892e | 2026-12-22T09:17:20Z | pass 12 |
+| head | pass | 5474028 | 2026-12-22T10:33:09Z | cached 12, pass 5 |
 <!-- stapel:review:end -->
 
 ## Summary
