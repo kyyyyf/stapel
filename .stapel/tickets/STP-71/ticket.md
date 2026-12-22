@@ -335,9 +335,9 @@ for the trace of the next ticket of 6.3.
   run (an empty text when it is closed), the linked set from the closed tickets of `tickets::list`, and
   the working-tree test files; a bad runner data file is a refusal (exit 2) before any `spec:` line.
 - `crates/stapel-cli/src/check.rs` through `spec_check::findings_at`: the same at the checked commit, with
-  the runner read from the `[check]` table of `stapel.toml` at that commit (the second runner lookup;
-  R1-1 is deferred); tickets, `state.json` and test files read with `git show` and `git ls-tree`; the
-  open ticket is the ticket of the check when it is open at that commit.
+  the runner read by `Config::runner_of` from the `stapel.toml` at that commit (a malformed `[check]`
+  is a refusal); tickets, `state.json` and test files read with `git show`, `git ls-tree` and one
+  `git cat-file --batch`; the open ticket is the ticket of the check when it is open at that commit.
 - `crates/stapel-cli/src/init.rs` and `crates/stapel-cli/assets/config/test-marks/cargo.toml` (new):
   `files = ["**/*.rs"]`, `comment = "//"`, `between = ["//", "#["]`, `attributes = ["#[test]"]`,
   `definitions = ["fn ", "pub fn ", "async fn ", "pub async fn "]`; written with `plan_create`.
@@ -367,6 +367,18 @@ for the trace of the next ticket of 6.3.
   commit, the ticket text is empty, so only the rules of its own criteria are dropped. `check.rs` passes
   the key of the ticket also when it is closed in the working tree; a ticket open at the checked commit
   is read as the open ticket, and the key stays in its path.
+- Step 13: `Config::runner_of` in `config.rs` reads the runner of a `stapel.toml` text with the `Check`
+  struct of `Config`; `spec_check::linked_set` computes the linked set for the lint and the check and
+  judges each test name once; `spec_check::has_requirement` tells a linking tree, and both commands read
+  tickets, runner data and test files only for one; `blobs_of` reads the test files at the commit with
+  one `git cat-file --batch`. The lint still takes the runner from its loaded `Config`, which parses
+  `[check]` with the same struct.
+- Steps 14 and 15: `none_lines` keeps its own fence reader (``` and `~~~`) and joins the indented
+  continuation lines of a bullet; `is_date` checks month and day; `is_table_line` (at most three leading
+  spaces, a tab does not count) applies to the header and separator lines too; `split_cells` splits
+  outside backticked spans, and `brief::cells` is unchanged.
+- Step 16: `check_spec::states_at_the_commit` pins a state that is not JSON, a legacy state, a
+  `ticket.md` that is not UTF-8, and the XR3-1 case with the exact exit code 0 and a test run.
 
 ## Proof
 
@@ -480,6 +492,7 @@ Findings:
 | code-review | 2 | external, reviewer | 0 | 1 | 11 | 0 | no-change 1, patch 11 |
 | code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | patch 5 |
 | code-review | 4 | external, reviewer | 0 | 0 | 3 | 0 | patch 3 |
+| code-review | 5 | external, reviewer | 0 | 0 | 10 | 0 | defer 9, patch 1 |
 
 Check runs:
 
@@ -501,17 +514,22 @@ was added to `docs/PLAN.md` at the person's request (ledger 2026-12-21).
 
 For the person to decide at the close or in a later ticket:
 
-- SR1-11 (deferred, outside) with XR1-8: wider cargo runner data (`#[tokio::test]`, `#[rstest]`,
-  `pub(crate) fn`) and a multi-line attribute between a mark and its test.
-- One runner lookup and the cost of the link reading: the runner is read twice, in `lint.rs` from
-  `Config` and in `findings_at` from the raw `[check]` table, which falls back to cargo (R1-1, R2-2,
-  R2-3, XR2-7); `git show` per ticket and per test name, the test files listed on every run (XR1-9,
-  R1-4); the comment of `findings_at` still names a check with no key (XR4-1).
-- Reading edges: a wrapped None line is not one and `is_date` accepts `2026-99-99` (XR1-6, XR2-4); no
-  fixture for a table in an HTML comment, a row indented 4 or more spaces is read, a `|` inside a
-  backticked cell shifts the Req column (XR2-3, R2-4).
-- State edges: a `state.json` without `schema_version` makes a closed ticket link nothing (R3-2); an
-  unreadable state of a closed ticket at the commit is skipped with no refusal (R1-3).
-- Test gaps: an exact exit code in the XR3-1 case (XR4-2); a `ticket.md` that is not UTF-8 (R4-1).
-- XR2-5 (outside): `### Phase 7` of the plan and `## 7. Out of scope` share the number 7.
-- Agent decisions of 2026-12-21 in Decisions (SR1 choices, XR1-1, XR1-2), open to overrule.
+At the close the person chose to fix the code and edge LOW findings of rounds 1 to 4 in this ticket (fix
+steps 13 to 16), to take SR1-11 with XR1-8 as plan item 6.3a right after STP-71, and to renumber Out of
+scope as section 8 of the plan (XR2-5).
+
+Deferred to plan item 6.3a, which changes the same readers next (round 5, all LOW):
+
+- SR1-11 (outside) with XR1-8: wider cargo runner data (`#[tokio::test]`, `#[rstest]`, `pub(crate) fn`)
+  and a multi-line attribute between a mark and its test.
+- Fence and comment readers: `none_lines` has its own fence reader, looser than `ticket::scan`, and a
+  None line inside an HTML comment counts (R5-3, XR5-4); one cell reader for the STP-28 lint and the
+  links (XR5-5, outside).
+- State reading: the check judges "closed at the commit" with its own reader, so a `state.json` of
+  another `schema_version` links in the check and not in the lint (XR5-2).
+- Test gaps: single-bound dates, a `~~~` fence, a reason on the continuation line (R5-1); the old
+  `assert_ne!` of the XR3-1 case (R5-2); a non-UTF-8 fixture that tells a lossy read apart (XR5-3).
+- Small code points: `blobs_of` does not wait for its git child on an error, an escaped bar in a cell
+  (R5-4); a second read of the tree in the lint and the dead `Option` key of `findings_at` (R5-5).
+- Agent decisions of 2026-12-21 in Decisions (SR1 choices, XR1-1, XR1-2, the `[check]` refusal), open to
+  overrule.
