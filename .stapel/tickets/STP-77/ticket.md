@@ -247,6 +247,8 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 2 | 5 | 1 | defer 1, no-change 3, patch 4 |
+| dependency | STP-75:7d92132e:c0f932f6 | depends | 0 | 0 | 1 | 0 | no-change 1 |
+| dependency | STP-76:5303397d:c0f932f6 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
 Check runs: none
 <!-- stapel:review:end -->

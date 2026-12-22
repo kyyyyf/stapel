@@ -14,3 +14,7 @@
 {"kind":"triage","ticket":"STP-77","id":"SR1-6","fate":"no-change","note":"the test keeps out the two forms that a copy of an existing test brings; other forms are for the review","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-77","id":"SR1-7","fate":"no-change","note":"stapel counts the level by the file, and the file calls the library of the crate","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-77","id":"SR1-8","fate":"defer","note":"wanted: a later update changes only rust-toolchain.toml and not the test","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"DP75-1","ticket":"STP-77","stage":"dependency","round":"STP-75:7d92132e:c0f932f6","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"DP76-1","ticket":"STP-77","stage":"dependency","round":"STP-76:5303397d:c0f932f6","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-77","id":"DP75-1","fate":"no-change","note":"no dependency found","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-77","id":"DP76-1","fate":"no-change","note":"no dependency found","imported_by":{"by":"agent","user":"kyyyyf"}}
