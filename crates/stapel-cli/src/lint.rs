@@ -356,6 +356,31 @@ fn radius_warnings(root: &Path, base: &str, head: &str, limit: usize, text: &str
     }
 }
 
+/// The Delta findings of an open ticket text as `spec: <path>:<line>: <message>` lines (STP-72). The
+/// Delta is read from the Description section; its lines are counted in `ticket.md`. Without `[spec]` a
+/// Delta is the one finding that the table is missing.
+fn delta_lines(ticket_path: &str, text: &str, has_spec: bool) -> Vec<String> {
+    use stapel_core::ticket::{Lookup, find, parse};
+    let sections = parse(text);
+    let Lookup::Found(body) = find(&sections, "Description") else {
+        return Vec::new();
+    };
+    // The body starts on the line after the heading of the section.
+    let offset = text
+        .lines()
+        .position(|l| l.trim().eq_ignore_ascii_case("## description"))
+        .map_or(0, |i| i + 1);
+    let delta = stapel_core::spec_delta::read(body);
+    let at = |line: usize, message: &str| format!("spec: {ticket_path}:{}: {message}", offset + line);
+    if !has_spec {
+        return match delta.line {
+            Some(line) => vec![at(line, "spec delta needs [spec] in .stapel/stapel.toml")],
+            None => Vec::new(),
+        };
+    }
+    delta.faults.iter().map(|f| at(f.line, &f.message)).collect()
+}
+
 pub fn run(key: Option<&str>) -> ExitCode {
     let (root, config) = match repo::open() {
         Ok(v) => v,
@@ -630,13 +655,38 @@ pub fn run(key: Option<&str>) -> ExitCode {
         });
         match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
             Ok((lines, clean)) => {
-                for line in &lines {
+                let delta = if closed {
+                    Vec::new()
+                } else {
+                    delta_lines(&ticket_path, &text, true)
+                };
+                // The summary line of a clean tree does not stand beside a Delta finding.
+                if delta.is_empty() || !clean {
+                    for line in &lines {
+                        say!("{line}");
+                    }
+                }
+                for line in &delta {
                     say!("{line}");
                 }
-                spec_faults = !clean;
+                spec_faults = !clean || !delta.is_empty();
             }
             Err(e) => return refuse(e),
         }
+    } else if !closed {
+        let ticket_path = format!(
+            "{}/ticket.md",
+            ticket
+                .dir
+                .strip_prefix(&root)
+                .unwrap_or(&ticket.dir)
+                .display()
+        );
+        let delta = delta_lines(&ticket_path, &text, false);
+        for line in &delta {
+            say!("{line}");
+        }
+        spec_faults = !delta.is_empty();
     }
     if missing.is_empty() && unnamed.is_empty() && kinds_faults == 0 && !spec_faults {
         say!("lint: {} clean", ticket.key);
