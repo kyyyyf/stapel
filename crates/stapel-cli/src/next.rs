@@ -432,7 +432,12 @@ fn lines_inner(
         .iter()
         .filter_map(|map| map.get("stage")?.as_str().map(String::from))
         .collect();
-    let blocking = blocking_findings(&records);
+    // A Criteria record of an older round stops nothing (STP-75).
+    let current = stapel_core::triage::without_old_criteria(
+        &records,
+        stapel_core::contract::current_round(&config, &sections, state).as_deref(),
+    );
+    let blocking = blocking_findings(&current);
 
     let packs = pack_round(&root, &ticket.key);
     let review_round = finding_round(&records).max(packs);
@@ -449,6 +454,7 @@ fn lines_inner(
         sections: &sections,
         finding_stages: &finding_stages,
         blocking: &blocking,
+        records: &records,
         review_round,
         patch_finding,
         patch_round,

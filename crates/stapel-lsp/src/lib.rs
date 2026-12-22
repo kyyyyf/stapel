@@ -95,7 +95,14 @@ fn waiting_diagnostics(doc: &TicketDoc, text: &str) -> Result<Option<Computed>, 
     let mut logs = Vec::new();
     // A Held ticket (STP-75) waits for no confirmation: its headings carry no warning.
     let held = matches!(
-        stapel_core::contract::standing(&config, &sections, &state),
+        stapel_core::contract::standing(
+            &config,
+            &sections,
+            &state,
+            &stapel_core::triage::ticket_records(
+                &doc.root.join(format!(".stapel/tickets/{}", doc.key))
+            ),
+        ),
         stapel_core::contract::Standing::Held { .. }
     );
     for def in config.sections.iter().filter(|s| s.owner != "generated") {

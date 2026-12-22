@@ -349,7 +349,8 @@ pub fn build_permit(root: &Path, config: Option<&Config>) -> Option<Permit> {
                 continue;
             };
             let sections = parse(&text);
-            match crate::contract::standing(config, &sections, state) {
+            let records = crate::triage::ticket_records(&ticket.dir);
+            match crate::contract::standing(config, &sections, state, &records) {
                 crate::contract::Standing::Held { .. } => return Some(Permit::Contract(ticket.key)),
                 // A ticket that waits gives no Computed and no Provisional permit.
                 crate::contract::Standing::Waits(_) => continue,

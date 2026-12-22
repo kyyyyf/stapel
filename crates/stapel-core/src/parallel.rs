@@ -271,8 +271,9 @@ fn earlier_spec_fresh(root: &Path, own: &Ticket, earlier: &str) -> bool {
     };
     let sections = crate::ticket::parse(&text);
     // A Held ticket (STP-75) has a confirmed Spec, though its text may have changed since.
+    let records = crate::triage::ticket_records(&ticket.dir);
     matches!(
-        crate::contract::standing(&config, &sections, state),
+        crate::contract::standing(&config, &sections, state, &records),
         crate::contract::Standing::Held { .. }
     ) || crate::stage::is_fresh(&config, &sections, state, "spec")
 }

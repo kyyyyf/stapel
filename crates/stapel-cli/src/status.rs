@@ -28,7 +28,12 @@ pub fn run(key: Option<&str>) -> Result<ExitCode, String> {
                     if state.closed.is_some() {
                         say!("waiting for: none (closed)");
                     } else if matches!(
-                        stapel_core::contract::standing(&config, &sections, state),
+                        stapel_core::contract::standing(
+                            &config,
+                            &sections,
+                            state,
+                            &stapel_core::triage::ticket_records(&ticket.dir),
+                        ),
                         stapel_core::contract::Standing::Held { .. }
                     ) {
                         say!("waiting for: none");

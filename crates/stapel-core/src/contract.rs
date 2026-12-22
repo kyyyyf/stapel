@@ -302,8 +302,24 @@ pub fn removed_criteria(confirmed: &str, current: &str) -> Vec<u64> {
         .collect()
 }
 
-/// The standing of a ticket. Held leaves out the Rejected changes until the step that reads them.
-pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standing {
+/// The current Criteria round of a ticket: `None` when the Spec did not change since confirmed.
+pub fn current_round(config: &Config, sections: &[Section], state: &State) -> Option<String> {
+    let (old, new) = spec_change(config, sections, state)?;
+    let description = match config.section("description").map(|d| find(sections, &d.title)) {
+        Some(Lookup::Found(body)) => body,
+        _ => "",
+    };
+    Some(criteria_round(description, old, new))
+}
+
+/// The standing of a ticket; `records` are the finding records of its `findings.jsonl`. A Rejected change
+/// of the current Criteria round stops Held, and a Criteria record of that round settles it.
+pub fn standing(
+    config: &Config,
+    sections: &[Section],
+    state: &State,
+    records: &[serde_json::Map<String, serde_json::Value>],
+) -> Standing {
     if !is_spec_level(config) {
         return Standing::NotSpec;
     }
@@ -336,10 +352,22 @@ pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standin
                 .map(|n| format!("criterion AC-{n} removed since confirmed")),
         );
     }
+    let round = current_round(config, sections, state);
+    if facts.is_empty()
+        && let Some(round) = &round
+    {
+        facts.extend(
+            crate::triage::rejected_changes(records, round)
+                .iter()
+                .map(|(id, fate)| format!("criteria finding {id}: {fate}")),
+        );
+    }
     if !facts.is_empty() {
         return Standing::Waits(facts);
     }
     Standing::Held {
-        settled: spec_change(config, sections, state).is_none(),
+        settled: round
+            .as_deref()
+            .is_none_or(|round| crate::triage::has_criteria_record(records, round)),
     }
 }

@@ -99,6 +99,7 @@ impl State {
         };
         self.fate.as_deref() == Some("intent_gap")
             || text(finding, "promise") == Some("outside")
+            || text(finding, "stage") == Some("criteria-review")
             || (finding
                 .get("round")
                 .and_then(whole_round)
@@ -148,6 +149,79 @@ pub fn blocking_findings(records: &[Map<String, Value>]) -> Vec<Blocking> {
         });
     }
     out
+}
+
+/// The readable records of the `findings.jsonl` of a ticket folder; none when the file is missing or
+/// cannot be read.
+pub fn ticket_records(dir: &Path) -> Vec<Map<String, Value>> {
+    journal::read(&dir.join("findings.jsonl"))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(_, e)| match e {
+            Entry::V1(m) | Entry::Legacy(m) => Some(m),
+            Entry::Problem(_) => None,
+        })
+        .collect()
+}
+
+/// A finding record (no `kind`) of the stage `criteria-review`.
+fn is_criteria_finding(m: &Map<String, Value>) -> bool {
+    !m.contains_key("kind") && text(m, "stage") == Some("criteria-review")
+}
+
+/// Whether a Criteria record of the Criteria round `round` exists.
+pub fn has_criteria_record(records: &[Map<String, Value>], round: &str) -> bool {
+    records
+        .iter()
+        .any(|m| is_criteria_finding(m) && text(m, "round") == Some(round))
+}
+
+/// The Rejected changes of the Criteria round `round` as `(id, fate)`, in file order of their ids: a
+/// Criteria record of that round whose current severity is `HIGH` or `MEDIUM`, whose verdict is not
+/// `false` and whose current fate is not `no-change`.
+pub fn rejected_changes(records: &[Map<String, Value>], round: &str) -> Vec<(String, String)> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for m in records
+        .iter()
+        .filter(|m| is_criteria_finding(m) && text(m, "round") == Some(round))
+    {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let state = state_of(records, id);
+        let Some(fate) = state.fate.as_deref() else {
+            continue;
+        };
+        if matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+            && state.verdict.as_deref() != Some("false")
+            && fate != "no-change"
+        {
+            out.push((id.to_string(), fate.to_string()));
+        }
+    }
+    out
+}
+
+/// `records` without the Criteria records of any other round than `round` and without the triage
+/// records of their ids: a record of an older round stops nothing. With no round, every Criteria record
+/// goes.
+pub fn without_old_criteria(
+    records: &[Map<String, Value>],
+    round: Option<&str>,
+) -> Vec<Map<String, Value>> {
+    let old: Vec<&str> = records
+        .iter()
+        .filter(|m| is_criteria_finding(m) && round.is_none_or(|r| text(m, "round") != Some(r)))
+        .filter_map(|m| text(m, "id"))
+        .collect();
+    records
+        .iter()
+        .filter(|m| text(m, "id").is_none_or(|id| !old.contains(&id)))
+        .cloned()
+        .collect()
 }
 
 /// The first rule a triage line breaks before the ticket's file is looked at.

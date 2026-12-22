@@ -127,6 +127,8 @@ pub struct Facts<'a> {
     pub finding_stages: &'a [String],
     /// The blocking findings of `findings.jsonl` (STP-23).
     pub blocking: &'a [Blocking],
+    /// The finding records of `findings.jsonl`, all of them (STP-75): `standing` reads the Criteria records.
+    pub records: &'a [serde_json::Map<String, serde_json::Value>],
     /// The code-review round of the ticket (STP-24): 0 when none ran.
     pub review_round: u64,
     /// Whether a patch finding of round 1 exists (STP-24).
@@ -226,6 +228,7 @@ fn history_action(
     h: &History,
     plan: Option<&str>,
     wait: &[String],
+    unsettled: bool,
     facts: &mut Vec<String>,
 ) -> Action {
     let path = ticket_path(f.key);
@@ -358,7 +361,7 @@ fn history_action(
             }
             step_action("build-step", label, facts)
         }
-        None => after_the_steps(f, h, wait, facts),
+        None => after_the_steps(f, h, wait, unsettled, facts),
     }
 }
 
@@ -367,6 +370,7 @@ fn after_the_steps(
     f: &Facts,
     h: &History,
     wait: &[String],
+    unsettled: bool,
     facts: &mut Vec<String>,
 ) -> Action {
     if !h.dirty.is_empty() {
@@ -383,6 +387,17 @@ fn after_the_steps(
             "merge-main",
             None,
             Some(Target::Command(format!("git merge {base}"))),
+        );
+    }
+    // The criteria review (STP-75 AC-12): a Held ticket whose Spec text has no Criteria record yet.
+    if unsettled {
+        return Action::new(
+            "criteria-review",
+            None,
+            Some(Target::Command(format!(
+                "stapel review start {} --stage criteria",
+                f.key
+            ))),
         );
     }
     // The review point (STP-35 AC-15): a current pass at the level of `[check] level` or higher.
@@ -554,8 +569,18 @@ pub fn decide(f: &Facts) -> Decision {
     }
     // The level `spec` (STP-75 AC-4, AC-5): a Held ticket waits for no confirmation and shows no
     // provisional fact; a ticket whose Contract changed waits, with a fact for each part.
-    let standing = crate::contract::standing(f.config, f.sections, f.state);
+    let standing = crate::contract::standing(f.config, f.sections, f.state, f.records);
     let held = matches!(standing, crate::contract::Standing::Held { .. });
+    let unsettled = matches!(standing, crate::contract::Standing::Held { settled: false });
+    // A Rejected change whose fate is no question for the person: the Spec is to be written (AC-13).
+    let criteria_facts: Vec<String> = match &standing {
+        crate::contract::Standing::Waits(waits) => waits
+            .iter()
+            .filter(|w| w.starts_with("criteria finding "))
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
     if held {
         // Only the requirements of the Delta that changed in the tree stay, as at the level `all`.
         confirm_facts.retain(|fact| {
@@ -630,6 +655,14 @@ pub fn decide(f: &Facts) -> Decision {
                 f.key
             ))),
         )
+    } else if !criteria_facts.is_empty() {
+        facts.extend(criteria_facts);
+        let title = f.config.section("spec").map_or("Spec", |d| d.title.as_str());
+        Action::new(
+            "write-section",
+            Some(title.to_string()),
+            Some(Target::Path(path)),
+        )
     } else if unconfirmed {
         facts.extend(confirm_facts);
         if f.page_fresh {
@@ -647,7 +680,7 @@ pub fn decide(f: &Facts) -> Decision {
         }
     } else if let Some(h) = f.history {
         let wait: &[String] = if provisional { &confirm_facts } else { &[] };
-        let action = history_action(f, h, plan, wait, &mut facts);
+        let action = history_action(f, h, plan, wait, unsettled, &mut facts);
         // At the close point the action asks for the confirmation: no provisional fact (AC-4).
         let builds = !matches!(action.name, "write-page" | "confirm");
         notes.extend(

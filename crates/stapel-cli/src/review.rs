@@ -163,7 +163,12 @@ fn start_criteria(key: Option<&str>) -> Result<(), Fail> {
     let text = stapel_core::ticket::read(&ticket.dir.join("ticket.md")).map_err(Fail::failed)?;
     let sections = stapel_core::ticket::parse(&text);
     if !matches!(
-        contract::standing(&config, &sections, state),
+        contract::standing(
+            &config,
+            &sections,
+            state,
+            &stapel_core::triage::ticket_records(&ticket.dir)
+        ),
         Standing::Held { .. }
     ) {
         return Err(Fail::refused(format!(
