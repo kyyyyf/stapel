@@ -459,3 +459,135 @@ fn page_shows_the_delta() {
     );
     assert!(!page.contains("ZZZ-1"), "{page}");
 }
+
+/// `page_repo` with the other sections written, so that `stapel ok ABC-1` confirms them and `stapel next`
+/// reaches the confirmation rules; `aaa.md` holds a second requirement `AAA-3` that no Delta touches.
+fn ok_repo(delta: &str) -> tempfile::TempDir {
+    let description = format!("### Frame\n\nThe problem.\n\n{delta}");
+    let repo = page_repo(&description);
+    let dir = repo.path();
+    set_plan(dir);
+    write(
+        dir,
+        "docs/spec/aaa.md",
+        "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## AAA-3 — Other thing\n\nWhen asked, the tool does another thing.\nMark: read\n\n## Out of scope\n\nNothing.\n",
+    );
+    repo
+}
+
+fn set_plan(dir: &Path) {
+    common::set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. One (AC-1).");
+    common::set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |",
+    );
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/findings.jsonl"),
+        "{\"v\":1,\"stage\":\"spec-review\"}\n",
+    )
+    .unwrap();
+}
+
+/// The `spec_base` of the latest confirmation of the Description, `None` when it has none.
+fn spec_base(dir: &Path) -> Option<serde_json::Value> {
+    let state = common::state_json(dir, "ABC-1");
+    let last = state["confirmations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|c| c["section"] == "description")?
+        .clone();
+    Some(last.get("spec_base").cloned().unwrap_or(serde_json::Value::Null))
+}
+
+/// The hash of the requirement `id` in the file `rel` of the working tree.
+fn hash_of(dir: &Path, rel: &str, id: &str) -> String {
+    let text = std::fs::read_to_string(dir.join(rel)).unwrap();
+    let req = stapel_core::spec_delta::requirement_text(&text, id).unwrap();
+    stapel_core::spec_delta::requirement_hash(&req)
+}
+
+const DELTA_BASE: &str = "### Spec delta\n\n#### MODIFIED AAA-1 — Does a thing\n\nWhen asked, the tool does a changed thing.\nMark: read\n\n#### REMOVED BBB-1\n";
+
+// AC-8: the confirmation of the Description records the hash of each touched requirement.
+#[test]
+fn ok_records_the_base() {
+    let repo = ok_repo(DELTA_BASE);
+    let dir = repo.path();
+    stapel(dir).args(["ok", "ABC-1", "description"]).assert().success();
+    let want = serde_json::json!({
+        "AAA-1": hash_of(dir, "docs/spec/aaa.md", "AAA-1"),
+        "BBB-1": hash_of(dir, "docs/spec/bbb.md", "BBB-1"),
+    });
+    assert_eq!(spec_base(dir), Some(want));
+
+    // ADDED only: an empty object, written by the ok of the whole ticket too.
+    let added = "### Spec delta\n\n#### ADDED AAA-2 — Second thing\n\nWhen asked, the tool does a second thing.\nMark: read\n";
+    let repo = ok_repo(added);
+    let dir = repo.path();
+    stapel(dir).args(["ok", "ABC-1"]).assert().success();
+    assert_eq!(spec_base(dir), Some(serde_json::json!({})));
+}
+
+// AC-9: a touched requirement that reads differently makes the Description wait again.
+#[test]
+fn changed_base_waits() {
+    let repo = ok_repo(DELTA_BASE);
+    let dir = repo.path();
+    let aaa = "docs/spec/aaa.md";
+    stapel(dir).args(["ok", "ABC-1"]).assert().success();
+    let next = |dir: &Path| -> String {
+        let out = stapel(dir).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let fact = |id: &str| format!("blocked: description: requirement {id} changed since confirmed");
+    assert!(!next(dir).contains("changed since confirmed"), "{}", next(dir));
+
+    // Another requirement of the same file: no wait.
+    let file = std::fs::read_to_string(dir.join(aaa)).unwrap();
+    write(dir, aaa, &file.replace("does another thing", "does yet another thing"));
+    assert!(!next(dir).contains("changed since confirmed"), "{}", next(dir));
+
+    // A MODIFIED requirement edited: write-page, then confirm, then the ok records the new hash.
+    write(dir, aaa, &file.replace("When asked, the tool does a thing.", "When asked, the tool does a new thing."));
+    let text = next(dir);
+    assert!(text.lines().any(|l| l == fact("AAA-1")), "{text}");
+    assert_eq!(text.lines().last().unwrap(), "next: write-page — stapel page ABC-1");
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    let text = next(dir);
+    assert!(text.lines().any(|l| l == fact("AAA-1")), "{text}");
+    assert_eq!(text.lines().last().unwrap(), "next: confirm — stapel ok ABC-1");
+    stapel(dir).args(["ok", "ABC-1"]).assert().success();
+    assert_eq!(
+        spec_base(dir).unwrap()["AAA-1"],
+        serde_json::Value::String(hash_of(dir, aaa, "AAA-1"))
+    );
+    assert!(!next(dir).contains("changed since confirmed"), "{}", next(dir));
+
+    // A REMOVED requirement deleted by hand.
+    write(dir, "docs/spec/bbb.md", "---\nid: BBB\n---\n\n# BBB title\n\n## Out of scope\n\nNothing.\n");
+    let text = next(dir);
+    assert!(text.lines().any(|l| l == fact("BBB-1")), "{text}");
+}
+
+// AC-16: a Delta with a finding is refused by `stapel ok`, and nothing is recorded.
+#[test]
+fn ok_refuses_a_broken_delta() {
+    let broken = "### Spec delta\n\n#### MODIFIED ZZZ-1 — t\n\nWhen asked, it does more.\n";
+    let repo = ok_repo(broken);
+    let dir = repo.path();
+    let before = common::read(dir, ".stapel/tickets/ABC-1/state.json");
+    let forms: [&[&str]; 3] = [&["ok", "ABC-1", "description"], &["ok", "description"], &["ok", "ABC-1"]];
+    for args in forms {
+        let out = stapel(dir).args(args).output().unwrap();
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("stapel: the spec delta of ABC-1 has findings; run stapel lint ABC-1"),
+            "{args:?}: {err}"
+        );
+        assert_eq!(common::read(dir, ".stapel/tickets/ABC-1/state.json"), before, "{args:?}");
+    }
+}
