@@ -250,23 +250,23 @@ STP-71 give no finding unless a test means one (DEP-2).
 |---|---|---|
 | No delta | no `[spec]` and no Delta; `[spec]` and no Delta; a `#### ADDED` heading outside `### Spec delta`; a Delta under Spec, not Description: output, exit and files as before for lint, page, ok, next and close | `spec_delta::no_delta_as_before` |
 | Form | `#### ADDED A-1` with no title; `#### ADDED A-1 - t` (hyphen); `#### Added A-1 — t`; `#### REMOVED A-1 — t`; `#### MODIFIED a-1 — t`; `#### New capability A — docs/spec/a.md` (no title); one id in an ADDED and a REMOVED block; two New capability blocks with one path, and with one id; a `#### ` line in a code fence of a block text (part of the text, no finding); a text line `#### x` outside a fence (`bad delta block`) | `spec_delta::block_form` |
-| Placement | two `### Spec delta`; `### Spec Delta`; `###  Spec delta`; `### spec delta`; a Delta after `### Decisions` (read); a Delta with no block; a Delta without `[spec]` | `spec_delta::delta_placement` |
+| Placement | two `### Spec delta`; `### Spec Delta`; `###  Spec delta`; `### spec delta`; `### Spec delta ` with a trailing blank (no finding); a description section of another title (read); a Delta after `### Decisions` (read); a Delta with no block; a Delta without `[spec]` | `spec_delta::delta_placement` |
 | Touched | MODIFIED and REMOVED of an unknown id; of a Removed id (`removed in <removing KEY>`); of a capability id only | `spec_delta::touched_ids` |
 | Added | an id that is a heading; a Removed id (exact `id taken at <path>:<line>` of the Removed line); prefix of no capability; prefix of a New capability block of the Delta (no finding) | `spec_delta::added_ids` |
-| New capability | a taken capability id; a path that exists; an ignored file at the path; a folder at the path; `<repo>/docs/spec/A.md` beside `<repo>/docs/spec/a.md` on a case-insensitive file system (exists); `<repo>/docs/other/a.md`; `<repo>/docs/spec/README.md`; `<repo>/docs/spec/nfr/a.md`; `<repo>/docs/spec/a.txt`; a tree with no map | `spec_delta::new_capability` |
+| New capability | a taken capability id; `<repo>/docs/spec/x/../aaa.md`, `<repo>/docs/spec/./b.md` and an absolute path (not a capability file); a path that exists; an ignored file at the path; a folder at the path; `<repo>/docs/spec/A.md` beside `<repo>/docs/spec/a.md` on a case-insensitive file system (exists); `<repo>/docs/other/a.md`; `<repo>/docs/spec/README.md`; `<repo>/docs/spec/nfr/a.md`; `<repo>/docs/spec/a.txt`; a tree with no map | `spec_delta::new_capability` |
 | Merged tree | an ADDED text of four sentences; an ADDED text that starts with `Then`; an ADDED with no text; a MODIFIED with a bad `Mark:` line; a tree that already has a duplicate id finding and a MODIFIED one line longer above it (not repeated) | `spec_delta::merged_tree_faults` |
 | Page | a Delta with one block of each kind over two capabilities and a New capability; a Delta with backticks in a text (longer fence); a MODIFIED that changes only the title; the Frame and Decisions parts without the Delta lines, also with the Delta after Decisions; a Delta with a finding (the one line) | `spec_delta::page_shows_the_delta` |
 | Base | a Delta with MODIFIED and REMOVED: both hashes; ADDED only: an empty object | `spec_delta::ok_records_the_base` |
 | Ok refusal | `stapel ok KEY` and `stapel ok description` with a Delta finding: exit 1, `state.json` as before; `stapel next` before and after `stapel page`: `write-section`, never `confirm` | `spec_delta::ok_refuses_a_broken_delta` |
-| Stale base | a MODIFIED requirement edited after the ok; a REMOVED requirement deleted by hand; another requirement of the same file edited (no wait); the ok again records the new hash | `spec_delta::changed_base_waits` |
+| Stale base | a MODIFIED requirement edited after the ok; a REMOVED requirement deleted by hand (`write-section` before and after `stapel page`); another requirement of the same file edited (no wait); the ok again records the new hash | `spec_delta::changed_base_waits` |
 | Merge | each requirement block kind; two ADDED in one capability (Delta order); ADDED to a capability with `## Removed`; ADDED to a capability with no requirement; REMOVED in a capability with and without `## Removed`; a requirement text with a fenced `# x` line | `close_delta::close_merges_the_delta` |
 | New file | a New capability at `<repo>/docs/spec/sub/c.md` (folder made); a map with `None yet.`; a map with lines; a map with no `## Capabilities`; a file put at the path after the lint (refused: `stapel: close: <path> exists`, nothing written) | `close_delta::close_adds_a_capability` |
 | Hashes | no file; a Delta of REMOVED only and no file (no file made); `A-10` before `A-2` (byte order); a file with lines of other ids; a line of a MODIFIED id (replaced); a line of a REMOVED id (dropped); lines out of order (sorted) | `close_delta::close_writes_the_hashes` |
-| Refusals | a Delta finding; a Base record differing from the tree; a touched id not in the Base record; a Hashes file line `{"id":1}`; a line that is not JSON; a blank line; an extra field; a duplicate id: each exit 1, nothing written | `close_delta::close_refusals` |
+| Refusals | a Delta finding; a Delta without `[spec]` (its AC-15 finding in the message); a Base record differing from the tree; a touched id not in the Base record; a Hashes file line `{"id":1}`; a line that is not JSON; a blank line; an extra field; a duplicate id: each exit 1, nothing written | `close_delta::close_refusals` |
 | Write failure | a Delta that modifies `<repo>/docs/spec/a.md` and adds a New capability `<repo>/docs/spec/sub/c.md` where `<repo>/docs/spec/sub` is a regular file (the folder cannot be made, also for root): exit 1, `a.md` as before, no Hashes file, `state.json` and the ledger as before; a second close after `sub` is removed succeeds | `close_delta::close_write_failure` |
 | Delta ids | a Req cell and a mark that name an ADDED id (no finding); a Req cell and a mark that name a REMOVED id (`removed in <KEY>` of the open ticket); an ADDED id with no `Mark:` line and no test (no verified finding before the close); a Delta with a form finding (its ids still count); `stapel check` at a commit whose open ticket has such a Delta (no link finding) | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 | Golden | a fault of each kind of AC-2 to AC-6 and AC-15 in one Delta | `spec_delta::findings_of_broken_deltas` |
-| Library | a Description with five blocks; a tree of two files; a stale base; the merge result | `spec_delta_read::reads_and_merges` |
+| Library | a Description with five blocks; a tree of two files; a stale base; the merge result; a New capability file marked new | `spec_delta_read::reads_and_merges` |
 
 ### Kinds
 
@@ -468,6 +468,20 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
    extends the test: with a Delta finding and a fresh page, `stapel next` names `write-section` of the
    Description, not `confirm`; GREEN in `crates/stapel-core/src/next.rs` and
    `crates/stapel-cli/src/next.rs`.
+13. Fix XR1-1, a New capability path with `..` (AC-5; test `spec_delta::new_capability`): RED extends
+   the test with a path of an empty, `.` or `..` component and an absolute path; GREEN in
+   `crates/stapel-core/src/spec_delta.rs`.
+14. Fix XR1-2, a new file is always linked (AC-17; test `spec_delta_read::reads_and_merges`): RED
+   extends the test: `close_writes` marks a New capability file as new; GREEN in
+   `crates/stapel-core/src/spec_delta.rs` and `crates/stapel-cli/src/close.rs`.
+15. Fix XR1-3, a stale base with a broken Delta (AC-16; test `spec_delta::changed_base_waits`): RED
+   extends the test: after a REMOVED requirement is deleted by hand, `stapel next` names
+   `write-section` before and after `stapel page`; GREEN in `crates/stapel-core/src/next.rs`.
+16. Fix XR1-4, the close without `[spec]` (AC-12; test `close_delta::close_refusals`): RED extends the
+   test with a Delta in a project without `[spec]`; GREEN in `crates/stapel-core/src/spec_delta.rs`.
+17. Fix XR1-5, one reading of the Delta (AC-15, AC-19; test `spec_delta::delta_placement`): RED extends
+   the test with a trailing blank and a renamed description section; GREEN in
+   `crates/stapel-cli/src/lint.rs` and `crates/stapel-core/src/spec_delta.rs`.
 
 ## Review
 
@@ -482,6 +496,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 9 | 6 | 0 | defer 2, patch 14 |
 | spec-review | 2 | reviewer | 0 | 3 | 5 | 0 | patch 8 |
+| code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | no-change 1, open 18, patch 5 |
 | dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
 Check runs:
