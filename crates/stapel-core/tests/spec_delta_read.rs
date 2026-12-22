@@ -253,6 +253,14 @@ fn reads_and_merges() {
     assert!(writes.files.iter().any(|(p, _)| p == "docs/spec/a.md"));
     assert_eq!(writes.created, vec!["docs/spec/c.md".to_string()]);
 
+    // A new file is linked: it is made when none is there and never replaces a file at the path.
+    let made = stapel_core::spec_delta::create_new(repo.path(), "docs/spec/new/d.md", b"fresh\n");
+    assert_eq!(made, Ok(()));
+    assert_eq!(std::fs::read(repo.path().join("docs/spec/new/d.md")).unwrap(), b"fresh\n");
+    let refused = stapel_core::spec_delta::create_new(repo.path(), "docs/spec/new/d.md", b"other\n");
+    assert_eq!(refused, Err("close: docs/spec/new/d.md exists".to_string()));
+    assert_eq!(std::fs::read(repo.path().join("docs/spec/new/d.md")).unwrap(), b"fresh\n");
+
     // The merged tree reads without a finding.
     let mut after = tree_files();
     for (path, text) in &merged {
