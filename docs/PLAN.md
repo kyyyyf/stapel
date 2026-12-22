@@ -80,15 +80,17 @@ this repository, and the first tree comes before the tools that read it:
    machine is updated and a full `stapel check` runs.
 2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; then 5.8, the security review.
 3. 5.4, the dialog for a new dependency.
-4. 5.9, any Rust project; 5.10, TypeScript to the end.
+4. 5.9, any Rust project; 5.14, the ready binaries; 5.10, TypeScript to the end.
 5. 6.2, the first tree; 6.8, the kind `bug`.
 6. 5.11, the comparison on a foreign repository.
 7. 5.12, Python.
 8. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
 9. Phase 4, the feature level.
 10. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
-11. 5.8a, the second security review.
-12. Phase 4b, stapel in Zed, with 3c.2 and the navigation of 6.3.
+
+In question (ledger 2026-12-22): 5.8a, the second security review, and phase 4b, stapel in Zed, with 3c.2 and the
+navigation of 6.3. They get a place by a ledger decision when the spec for the person exists (6.2) and a
+convenient scenario of work with it from Zed is described. Phases 4 and 7 stay whatever 5.11 shows.
 
 Without a place: 5.6 (`stapel q explore`; taken only when a measure shows that reading files costs many
 tokens) and 5.13. Removed: 5.5a (STP-68 measured that the precise index removes 0 % of the radius, so the
@@ -347,7 +349,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   repository too. The result is a list of findings with a severity; HIGH and MEDIUM ones are fixed with a
   test that fails first, and when they outgrow the ticket the fixes become tickets of their own by a ledger
   decision.
-- 5.8a the second security review (ledger 2026-12-22; taken after phase 7, before phase 4b): the same review
+- 5.8a the second security review (ledger 2026-12-22; in question, without a place): the same review
   of what changed since 5.8, such as the dialog of 5.4 and the buttons of 3c.2.
 - 5.5 precise references through a SCIP indexer where one exists, run at commit boundaries, with a line
   that says which commit it is current for; the structural index answers for the files changed since,
@@ -374,6 +376,13 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   after 5.10, when a Python repository is waiting.
 - 5.13 several languages in one repository (ledger 2026-12-22; without a place): more than one runner in
   `[check]`; taken when such a repository appears.
+- 5.14 the ready binaries (ledger 2026-12-22; taken after 5.9, before 5.10): a project that is not a Rust one
+  needs no cargo and no Rust toolchain, on the developer's machine and in its CI. A release carries, for macOS
+  and Linux, the `stapel` binary and the grammar libraries of the same version with their SHA-256; `stapel`
+  gets the grammars from the release and refuses one whose hash differs; `stapel grammar build` stays for the
+  development of stapel. The CI workflows of `stapel init` download the release in place of `cargo install`.
+  Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
+  project here, and on the Python project in 5.12. The person publishes the release.
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).
@@ -403,7 +412,7 @@ spec deltas.
 
 ### Phase 4b — stapel in Zed through ACP (ledger 2026-11-26)
 
-Taken after everything else (ledger 2026-12-22). The draft is `.stapel/features/acp-proxy.md`; its
+In question, without a place (ledger 2026-12-22): see section 5. The draft is `.stapel/features/acp-proxy.md`; its
 requirements and tickets are elaborated with `stapel-elaborate` before the first ticket.
 
 - 4b.1 `stapel acp`: the agent that Zed starts, between Zed and Claude Code (`claude-code-acp`) on the
