@@ -311,7 +311,11 @@ Findings:
 | dependency | STP-73:6c4ac9b3:c36af906 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-73:82801b8d:d07ceba3 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | fail | 00f6411 | 2026-12-22T15:04:30Z | unverified 5 |
 <!-- stapel:review:end -->
 
 ## Summary
