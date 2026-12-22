@@ -803,6 +803,13 @@ pub fn close_writes(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Re
     let Some(dir) = dir else {
         return Err(format!("close needs a clean spec delta; run stapel lint {key}"));
     };
+    for b in delta.blocks.iter().filter(|b| b.kind == Kind::NewCapability) {
+        if let Some(path) = b.path.as_deref() {
+            if std::fs::symlink_metadata(root.join(path)).is_ok() {
+                return Err(format!("close: {path} exists"));
+            }
+        }
+    }
     let files = working_files(root, dir)?;
     if has_findings(&delta, &files, root, dir, key) {
         return Err(format!("close needs a clean spec delta; run stapel lint {key}"));
