@@ -175,8 +175,9 @@ system crates/stapel-cli/tests/index_query.rs
   Description confirmation has one (`spec_base`); a confirmation without it (an older `stapel ok`) is
   not refused; `<first Delta finding>` is the message without its `ticket.md` location.
 - 2026-12-22: Decision (agent, build of step 6): a REMOVED requirement deleted by hand breaks the Delta
-  (AC-3), and `stapel next` named `confirm`, whose ok refuses (AC-16); step 12 makes it name
-  `write-page`, as AC-9 says.
+  (AC-3); `stapel next` names `write-page` as AC-9 says, but once the page is written it names
+  `confirm`, whose ok refuses (AC-16). Step 12: while the Delta has a finding, `stapel next` names
+  `write-section` of the Description with the fact of AC-16 (this changes AC-16).
 
 ## Spec
 
@@ -224,7 +225,7 @@ Terms (Tree, Id, Capability id, Requirement, Removed line and Map are the Terms 
 | AC-13 | WHEN the open ticket has a Delta with a fault of each kind of AC-2 to AC-5 and AC-15, and then a Delta with a fault of AC-6 THE stdouts of the two `stapel lint` runs, joined by a line `---`, equal the golden file `spec_delta.txt`. | `spec_delta::findings_of_broken_deltas` |
 | AC-14 | WHEN `stapel_core::spec_delta` reads a Description text and the files of a tree THE result gives each block with its kind, id, title, path, text and line, the faults of AC-2 to AC-5 and AC-15, the hash of a requirement text, the stale ids of AC-9, and the Merged tree as path and text of each changed file. | `spec_delta_read::reads_and_merges` |
 | AC-15 | IF the Description has a second `### Spec delta` THEN `stapel lint` writes `second spec delta` at it; IF it has a level-3 heading that equals `Spec delta` when case and blanks are ignored and is not `### Spec delta` THEN `bad spec delta heading: <heading>`; IF the Delta has no block THEN `spec delta has no block`; IF the Delta is in a project without `[spec]` THEN `spec delta needs [spec] in .stapel/stapel.toml`, both at the line `### Spec delta`; each exits 1. | `spec_delta::delta_placement` |
-| AC-16 | IF the Delta has a finding THEN `stapel ok` of the ticket or of the section `description` exits 1 with `stapel: the spec delta of <KEY> has findings; run stapel lint <KEY>` and records no confirmation. | `spec_delta::ok_refuses_a_broken_delta` |
+| AC-16 | IF the Delta has a finding THEN `stapel ok` of the ticket or of the section `description` exits 1 with `stapel: the spec delta of <KEY> has findings; run stapel lint <KEY>` and records no confirmation; while the Description waits, `stapel next` gives the fact `description: the spec delta has findings; run stapel lint <KEY>` and names `write-section` of the Description, also when the page is fresh. | `spec_delta::ok_refuses_a_broken_delta` |
 | AC-17 | WHEN the close of AC-10 merges a New capability THE file is made, with its folders, as `---`, `id: <ID>`, `---`, a blank line, `# <title>`, its ADDED requirements, `## Out of scope` and its text, by a link of its temporary file that fails when the path exists; its line `` - `<path in the tree folder>` — <title> `` ends `## Capabilities` of the map, replaces a line `None yet.`, and the section is made at the end of the map when missing; the files equal the golden file `close_capability.txt`; IF a file is at a New capability path before the first write THEN `stapel: close: <path> exists` and nothing is written. | `close_delta::close_adds_a_capability` |
 | AC-18 | WHEN the close writes THE each tree file and the Hashes file goes to a temporary file in its folder and is renamed over its path (a New capability as AC-17 says), the tree files first, the Hashes file next, then the ledger is appended and `state.json` saved as before; IF a write of the tree or the Hashes file fails THEN the close puts back each file it already wrote (the old text, or removes a new file), exits 1 with `stapel: close: cannot write <path>: <error>; nothing changed`, and a new `stapel close` can run. | `close_delta::close_write_failure` |
 | AC-19 | WHEN the open ticket has a Delta THE link rules of STP-71 in `stapel lint`, and in `stapel check` at the checked commit, take each ADDED id as a Known id and each REMOVED id as a Removed id with the key of the ticket: a Req cell or a mark that names an ADDED id gives no finding; one that names a REMOVED id gives `AC-<n>: requirement <id> removed in <KEY>` or `mark names requirement <id> removed in <KEY>`; the verified rule judges the current tree. | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
@@ -256,7 +257,7 @@ STP-71 give no finding unless a test means one (DEP-2).
 | Merged tree | an ADDED text of four sentences; an ADDED text that starts with `Then`; an ADDED with no text; a MODIFIED with a bad `Mark:` line; a tree that already has a duplicate id finding and a MODIFIED one line longer above it (not repeated) | `spec_delta::merged_tree_faults` |
 | Page | a Delta with one block of each kind over two capabilities and a New capability; a Delta with backticks in a text (longer fence); a MODIFIED that changes only the title; the Frame and Decisions parts without the Delta lines, also with the Delta after Decisions; a Delta with a finding (the one line) | `spec_delta::page_shows_the_delta` |
 | Base | a Delta with MODIFIED and REMOVED: both hashes; ADDED only: an empty object | `spec_delta::ok_records_the_base` |
-| Ok refusal | `stapel ok KEY` and `stapel ok description` with a Delta finding: exit 1, `state.json` as before | `spec_delta::ok_refuses_a_broken_delta` |
+| Ok refusal | `stapel ok KEY` and `stapel ok description` with a Delta finding: exit 1, `state.json` as before; `stapel next` before and after `stapel page`: `write-section`, never `confirm` | `spec_delta::ok_refuses_a_broken_delta` |
 | Stale base | a MODIFIED requirement edited after the ok; a REMOVED requirement deleted by hand; another requirement of the same file edited (no wait); the ok again records the new hash | `spec_delta::changed_base_waits` |
 | Merge | each requirement block kind; two ADDED in one capability (Delta order); ADDED to a capability with `## Removed`; ADDED to a capability with no requirement; REMOVED in a capability with and without `## Removed`; a requirement text with a fenced `# x` line | `close_delta::close_merges_the_delta` |
 | New file | a New capability at `<repo>/docs/spec/sub/c.md` (folder made); a map with `None yet.`; a map with lines; a map with no `## Capabilities`; a file put at the path after the lint (refused: `stapel: close: <path> exists`, nothing written) | `close_delta::close_adds_a_capability` |
@@ -463,9 +464,10 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
    `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs` and
    `crates/stapel-core/src/spec_delta.rs`. After the GREEN, a coverage commit `step 11 coverage:` adds
    only the test function `spec_delta::no_delta_as_before` (AC-1).
-12. The wait of a deleted requirement (AC-9; test `spec_delta::changed_base_waits`): RED extends the
-   test: a REMOVED requirement deleted by hand makes `stapel next` name `write-page`; GREEN in
-   `crates/stapel-core/src/next.rs` or `crates/stapel-cli/src/next.rs`.
+12. The next action of a broken Delta (AC-16; test `spec_delta::ok_refuses_a_broken_delta`): RED
+   extends the test: with a Delta finding and a fresh page, `stapel next` names `write-section` of the
+   Description, not `confirm`; GREEN in `crates/stapel-core/src/next.rs` and
+   `crates/stapel-cli/src/next.rs`.
 
 ## Review
 
