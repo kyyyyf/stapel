@@ -103,20 +103,23 @@ impl State {
 }
 
 pub fn load(path: &Path) -> Loaded {
-    let text = match read_bounded(path) {
-        Ok(text) => text,
-        Err(reason) => return Loaded::Unreadable(reason),
-    };
-    let value: Value = match serde_json::from_str(&text) {
+    match read_bounded(path) {
+        Ok(text) => parse(&text, &path.display().to_string()),
+        Err(reason) => Loaded::Unreadable(reason),
+    }
+}
+
+/// Reads the text of a `state.json`; `name` is how a refusal names the file.
+pub fn parse(text: &str, name: &str) -> Loaded {
+    let value: Value = match serde_json::from_str(text) {
         Ok(v) => v,
-        Err(e) => return Loaded::Unreadable(format!("{} is not valid JSON: {e}", path.display())),
+        Err(e) => return Loaded::Unreadable(format!("{name} is not valid JSON: {e}")),
     };
     match value.get("schema_version") {
         None if value.is_object() => return Loaded::Legacy(value),
         Some(v) if v != SCHEMA_VERSION => {
             return Loaded::Unreadable(format!(
-                "{} has schema_version {v}; this stapel reads {SCHEMA_VERSION}",
-                path.display()
+                "{name} has schema_version {v}; this stapel reads {SCHEMA_VERSION}"
             ));
         }
         _ => {}
@@ -124,8 +127,7 @@ pub fn load(path: &Path) -> Loaded {
     match serde_json::from_value(value) {
         Ok(state) => Loaded::State(state),
         Err(e) => Loaded::Unreadable(format!(
-            "{} does not match schema_version {SCHEMA_VERSION}: {e}",
-            path.display()
+            "{name} does not match schema_version {SCHEMA_VERSION}: {e}"
         )),
     }
 }

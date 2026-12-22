@@ -273,3 +273,118 @@ fn reads_and_merges() {
     let tree = spec_tree::read(&after, DIR);
     assert!(tree.findings.is_empty(), "{:?}", tree.findings);
 }
+
+// AC-10 (STP-73): a heading in a fenced block or an HTML comment, by the rules of the sections of `ticket.md`,
+// neither starts nor ends the Delta or a Block, and the lines of a comment are no part of a Block text.
+#[test]
+fn headings_in_a_block() {
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+
+    // A commented `### Spec delta` is no Delta.
+    let delta = read("Intro.\n\n<!--\n### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n-->\n\nOutro.\n");
+    assert_eq!(delta.line, None);
+    assert!(delta.blocks.is_empty(), "{:?}", delta.blocks);
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+
+    // A commented Block between two live Blocks: the two stay, no comment line is in a text.
+    let text = [
+        "### Spec delta",
+        "",
+        "#### ADDED A-3 — Third",
+        "",
+        "Text three.",
+        "",
+        "<!--",
+        "#### REMOVED A-1",
+        "-->",
+        "",
+        "#### ADDED A-4 — Fourth",
+        "",
+        "Text four.",
+        "",
+    ]
+    .join("\n");
+    let delta = read(&text);
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+    let got: Vec<(Kind, &str, &str, usize)> = delta
+        .blocks
+        .iter()
+        .map(|b| (b.kind, b.id.as_str(), b.text.as_str(), b.line))
+        .collect();
+    assert_eq!(
+        got,
+        vec![(Kind::Added, "A-3", "Text three.", 3), (Kind::Added, "A-4", "Text four.", 11)]
+    );
+
+    // A comment of one line in a Block text, and comment lines at its start and end, are left out.
+    let text = "### Spec delta\n\n#### ADDED A-3 — Third\n\n<!-- first -->\n\nLine one.\n<!-- note -->\nLine two.\n\n<!-- last\nmore -->\n";
+    let delta = read(text);
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+    assert_eq!(delta.blocks.len(), 1);
+    assert_eq!(delta.blocks[0].text, "Line one.\nLine two.");
+
+    // A fence of four backticks with a line of three and a heading, and a `~~~` fence with a line of three
+    // backticks and a heading: the heading is text of the Block.
+    let long_fence = format!("{four}\n{three}\n#### REMOVED A-1\n{four}");
+    let tilde_fence = format!("~~~\n{three}\n#### REMOVED A-1\n~~~");
+    for fence in [long_fence, tilde_fence] {
+        let text = format!("### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n\n{fence}\n\nAfter.\n");
+        let delta = read(&text);
+        assert!(delta.faults.is_empty(), "{fence:?}: {:?}", delta.faults);
+        assert_eq!(delta.blocks.len(), 1, "{fence:?}: {:?}", delta.blocks);
+        assert_eq!(
+            delta.blocks[0].text,
+            format!("Text.\n\n{fence}\n\nAfter."),
+            "{fence:?}"
+        );
+    }
+}
+
+// AC-11 (STP-73): the text and the hash of a requirement of a tree file go to its end past a fence of
+// another length or kind, a MODIFIED replaces all of it, and an ADDED lands after the closing fence.
+#[test]
+fn fences_of_a_tree_file() {
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+    let long_fence = format!("{four}\n{three}\n## Inside\n{four}");
+    let tilde_fence = format!("~~~\n{three}\n## Inside\n~~~");
+    for fence in [long_fence, tilde_fence] {
+        let a = format!(
+            "---\nid: A\n---\n\n# Alpha\n\n## A-1 — First\n\nWhen asked, it works.\n\n{fence}\n\nAfter the fence.\n\n## Out of scope\n\nNothing.\n"
+        );
+        let files = vec![file("docs/spec/a.md", &a)];
+        assert!(spec_tree::read(&files, DIR).findings.is_empty(), "{fence:?}");
+
+        // The text and the hash go to the end.
+        let whole = format!("## A-1 — First\n\nWhen asked, it works.\n\n{fence}\n\nAfter the fence.");
+        assert_eq!(requirement_text(&a, "A-1").as_deref(), Some(whole.as_str()), "{fence:?}");
+        assert_eq!(
+            requirement_hash(&requirement_text(&a, "A-1").unwrap()),
+            section_hash(&whole),
+            "{fence:?}"
+        );
+
+        // A MODIFIED replaces all of it.
+        let delta = read("### Spec delta\n\n#### MODIFIED A-1 — New\n\nNew text.\n");
+        assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+        let merged = merge(&delta, &files, DIR, "STP-1");
+        let want = a.replace(&whole, "## A-1 — New\n\nNew text.");
+        assert_eq!(merged, vec![("docs/spec/a.md".to_string(), want)], "{fence:?}");
+
+        // An ADDED after it stands after the closing fence and is a requirement of the tree.
+        let delta = read("### Spec delta\n\n#### ADDED A-2 — Second\n\nWhen asked, it adds.\n");
+        assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+        let merged = merge(&delta, &files, DIR, "STP-1");
+        let want = a.replace(
+            "After the fence.\n",
+            "After the fence.\n\n## A-2 — Second\n\nWhen asked, it adds.\n",
+        );
+        assert_eq!(merged.len(), 1, "{fence:?}");
+        assert_eq!(merged[0].1, want, "{fence:?}");
+        let after = vec![file("docs/spec/a.md", &merged[0].1)];
+        let tree = spec_tree::read(&after, DIR);
+        assert!(tree.findings.is_empty(), "{fence:?}: {:?}", tree.findings);
+        assert!(tree.known().contains("A-1") && tree.known().contains("A-2"), "{fence:?}");
+    }
+}

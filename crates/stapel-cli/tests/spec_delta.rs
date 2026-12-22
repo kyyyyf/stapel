@@ -750,3 +750,26 @@ fn delta_ids_in_links() {
         assert_eq!(out.status.code(), Some(1), "{text}");
     }
 }
+
+// AC-10 (STP-73): a heading of the Delta in an HTML comment writes no finding and links nothing; a live
+// ADDED id named by a Req cell after an escaped bar, beside a None line, writes none either.
+#[test]
+fn commented_delta() {
+    let none_line = "- 2026-12-21: Decision (the person): AC-3 covers no requirement: it checks only a message.";
+    let description = format!(
+        "### Spec delta\n\n#### ADDED AAA-2 — Does more\n\nWhen asked, it does more.\n\n<!--\n#### REMOVED AAA-1\n-->\n\n{none_line}\n"
+    );
+    let (repo, _) = delta_repo(&description);
+    let dir = repo.path();
+    let ticket = format!(
+        "# ABC-1\n\n## Description\n\n{description}\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | removed in a comment | `x::a` | AAA-1 |\n| AC-2 | a \\| b | `x::b` | AAA-2 |\n| AC-3 | none | `x::c` | none |\n"
+    );
+    write(dir, TICKET, &ticket);
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "ticket"]);
+    let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let spec: Vec<&str> = text.lines().filter(|l| l.starts_with("spec:") && !l.starts_with("spec: docs/spec:")).collect();
+    assert!(spec.is_empty(), "{text}");
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}

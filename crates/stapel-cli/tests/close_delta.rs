@@ -342,3 +342,54 @@ fn close_write_failure() {
     assert!(dir.join("docs/spec/sub/c.md").exists());
     assert!(std::fs::read_to_string(dir.join(HASHES)).unwrap().contains("CCC-1"));
 }
+
+// AC-10 (STP-73): a heading in an HTML comment changes no requirement at the close, and no line of the
+// comment is in the tree.
+#[test]
+fn commented_block_changes_nothing() {
+    let delta = "### Spec delta\n\n#### ADDED AAA-3 — Third A\n\nWhen asked, the tool does three.\nMark: read\n\n<!--\n#### REMOVED AAA-1\n-->\n";
+    let repo = close_repo(delta);
+    let dir = repo.path();
+    close_ok(dir);
+    let text = std::fs::read_to_string(dir.join("docs/spec/aaa.md")).unwrap();
+    assert!(text.contains("## AAA-1 — First\n"), "{text}");
+    assert!(text.contains("## AAA-2 — Second\n"), "{text}");
+    assert!(text.contains("## AAA-3 — Third A\n\nWhen asked, the tool does three.\nMark: read\n"), "{text}");
+    assert!(!text.contains("## Removed"), "{text}");
+    assert!(!text.contains("AAA-1 — First — removed"), "{text}");
+    for part in ["<!--", "-->", "REMOVED"] {
+        assert!(!text.contains(part), "{part}: {text}");
+    }
+    let hashes = std::fs::read_to_string(dir.join(HASHES)).unwrap();
+    assert!(hashes.contains("AAA-3") && !hashes.contains("AAA-1"), "{hashes}");
+}
+
+// AC-11 (STP-73): a fenced requirement text goes to its end at the close: the next ADDED stands after the
+// closing fence, a commented `### Notes` between the two blocks is no part of the tree, and each hash
+// covers the whole text.
+#[test]
+fn fenced_text_stays_whole() {
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+    let fenced = format!("\n{four}\n{three}\n## Inside\n{four}\n\nAfter the fence.\nMark: read");
+    let delta = format!(
+        "### Spec delta\n\n#### ADDED AAA-3 — Third A\n\nWhen asked, the tool does three.\n{fenced}\n\n<!--\n### Notes\n\nA note.\n-->\n\n#### ADDED AAA-4 — Fourth A\n\nWhen asked, the tool does four.\nMark: read\n"
+    );
+    let repo = close_repo(&delta);
+    let dir = repo.path();
+    close_ok(dir);
+    let text = std::fs::read_to_string(dir.join("docs/spec/aaa.md")).unwrap();
+    let third = format!("## AAA-3 — Third A\n\nWhen asked, the tool does three.\n{fenced}");
+    let fourth = "## AAA-4 — Fourth A\n\nWhen asked, the tool does four.\nMark: read";
+    assert!(text.contains(&format!("{third}\n\n{fourth}\n")), "{text}");
+    for part in ["<!--", "-->", "### Notes", "A note."] {
+        assert!(!text.contains(part), "{part}: {text}");
+    }
+    let hashes = std::fs::read_to_string(dir.join(HASHES)).unwrap();
+    let want = [
+        line("AAA-3", &stapel_core::hash::section_hash(&third), "ABC-1"),
+        line("AAA-4", &stapel_core::hash::section_hash(fourth), "ABC-1"),
+    ]
+    .concat();
+    assert_eq!(hashes, want);
+}

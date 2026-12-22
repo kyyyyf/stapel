@@ -2404,3 +2404,14 @@ fn starter_binds_claude_code() {
     assert!(line.contains("provider = \"claude-code\""), "{line}");
     assert!(line.contains("model = \"claude-opus-5-5\""), "{line}");
 }
+
+// STP-73 AC-9: the marks data file of this repository is the file that `stapel init` writes.
+#[test]
+fn this_repository_has_the_marks_data() {
+    let rel = ".stapel/config/test-marks/cargo.toml";
+    let repo = git_repo();
+    stapel(repo.path()).args(["init", "--prefix", "ABC"]).assert().success();
+    let ours = std::fs::read(repo_root().join(rel)).unwrap();
+    let fresh = std::fs::read(repo.path().join(rel)).unwrap();
+    assert!(ours == fresh, "{rel} differs from what init writes");
+}

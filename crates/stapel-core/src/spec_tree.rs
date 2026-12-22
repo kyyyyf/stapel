@@ -71,6 +71,45 @@ impl Tree {
     }
 }
 
+/// The fence state of a tree file: a fence opens with three or more backticks or tildes after at most three
+/// blanks and closes with a line of the same character, at least as long, and nothing else after it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Fence {
+    open: Option<(char, usize)>,
+}
+
+impl Fence {
+    /// True while a fence is open.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Feeds the next line; true when the line is a fence line (it opens, closes or stands in a fence
+    /// as a line of another kind).
+    pub fn feed(&mut self, line: &str) -> bool {
+        let indent = line.bytes().take(3).take_while(|b| *b == b' ').count();
+        let marked = &line[indent..];
+        let marker = ['`', '~']
+            .into_iter()
+            .find(|m| marked.starts_with(*m))
+            .map(|m| (m, marked.chars().take_while(|c| *c == m).count()))
+            .filter(|(_, n)| *n >= 3);
+        let Some((m, n)) = marker else {
+            return false;
+        };
+        match self.open {
+            None => self.open = Some((m, n)),
+            Some((open, len))
+                if open == m && n >= len && marked[n..].bytes().all(|b| b == b' ' || b == b'\t') =>
+            {
+                self.open = None;
+            }
+            Some(_) => {}
+        }
+        true
+    }
+}
+
 /// Reads the listed files (path and bytes, in path order) of the tree `dir`.
 pub fn read(files: &[(String, Vec<u8>)], dir: &str) -> Tree {
     let mut tree = Tree::default();
@@ -322,7 +361,7 @@ fn read_capability(
         requirements: Vec::new(),
         removed: Vec::new(),
     };
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence = Fence::default();
     let mut fence_line: Option<usize> = None;
     let mut in_removed = false;
     let mut out_seen = false;
@@ -330,30 +369,16 @@ fn read_capability(
     let mut body: Option<Body> = None;
     for (i, line) in lines.iter().enumerate().skip(close + 1) {
         let number = i + 1;
-        let indent = line.bytes().take(3).take_while(|b| *b == b' ').count();
-        let marked = &line[indent..];
-        let marker = ['`', '~']
-            .into_iter()
-            .find(|m| marked.starts_with(*m))
-            .map(|m| (m, marked.chars().take_while(|c| *c == m).count()))
-            .filter(|(_, n)| *n >= 3);
-        if let Some((m, n)) = marker {
-            match fence {
-                None => {
-                    fence_line = Some(number);
-                    fence = Some((m, n));
-                }
-                Some((open, len)) if open == m && n >= len
-                    && marked[n..].bytes().all(|b| b == b' ' || b == b'\t') =>
-                {
-                    fence_line = None;
-                    fence = None;
-                }
-                Some(_) => {}
+        let was_open = fence.is_open();
+        if fence.feed(line) {
+            if !was_open && fence.is_open() {
+                fence_line = Some(number);
+            } else if was_open && !fence.is_open() {
+                fence_line = None;
             }
             continue;
         }
-        if fence.is_some() {
+        if fence.is_open() {
             continue;
         }
         if is_heading(line) {
