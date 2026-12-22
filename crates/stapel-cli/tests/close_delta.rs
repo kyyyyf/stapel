@@ -104,6 +104,62 @@ fn close_merges_the_delta() {
     assert!(!dir.join(HASHES).exists());
 }
 
+const NEW_CAP: &str = "### Spec delta\n\n#### New capability CCC — docs/spec/sub/c.md — Third\n\nNothing else.\n\n#### ADDED CCC-1 — Third thing\n\nWhen asked, the tool does a third thing.\nMark: read\n";
+
+/// A repository with the delta `NEW_CAP` whose tree has only the map `map`.
+fn capability_repo(map: &str) -> tempfile::TempDir {
+    let repo = close_repo(NEW_CAP);
+    let dir = repo.path();
+    for f in ["aaa.md", "bbb.md", "ddd.md"] {
+        std::fs::remove_file(dir.join("docs/spec").join(f)).unwrap();
+    }
+    write(dir, "docs/spec/README.md", map);
+    repo
+}
+
+fn capability_text(dir: &Path) -> String {
+    ["docs/spec/README.md", "docs/spec/sub/c.md"]
+        .iter()
+        .filter_map(|f| Some(format!("=== {f} ===\n{}", std::fs::read_to_string(dir.join(f)).ok()?)))
+        .collect()
+}
+
+// AC-17: the file of a New capability is made, its map line is added, a file at the path refuses the close.
+#[test]
+fn close_adds_a_capability() {
+    let golden = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/close_capability.txt")).unwrap();
+
+    // `None yet.` is replaced, the folder is made.
+    let repo = capability_repo("# Map\n\n## Capabilities\n\nNone yet.\n");
+    close_ok(repo.path());
+    assert_eq!(capability_text(repo.path()), golden);
+
+    // A map with lines: the line ends the section.
+    let repo = capability_repo("# Map\n\n## Capabilities\n\n- `a.md` — A\n\n## Notes\n\nText.\n");
+    write(repo.path(), "docs/spec/a.md", "---\nid: AAA\n---\n\n# A\n\n## Out of scope\n\nNothing.\n");
+    close_ok(repo.path());
+    let map = std::fs::read_to_string(repo.path().join("docs/spec/README.md")).unwrap();
+    assert_eq!(map, "# Map\n\n## Capabilities\n\n- `a.md` — A\n- `sub/c.md` — Third\n\n## Notes\n\nText.\n");
+
+    // A map with no `## Capabilities`: the section is made at the end.
+    let repo = capability_repo("# Map\n");
+    close_ok(repo.path());
+    let map = std::fs::read_to_string(repo.path().join("docs/spec/README.md")).unwrap();
+    assert_eq!(map, "# Map\n\n## Capabilities\n\n- `sub/c.md` — Third\n");
+
+    // A file at the path: the close is refused and nothing is written.
+    let repo = capability_repo("# Map\n\n## Capabilities\n\nNone yet.\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/sub/c.md", "mine\n");
+    let out = close(dir);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("stapel: close: docs/spec/sub/c.md exists"), "{err}");
+    assert_eq!(std::fs::read_to_string(dir.join("docs/spec/sub/c.md")).unwrap(), "mine\n");
+    assert_eq!(std::fs::read_to_string(dir.join("docs/spec/README.md")).unwrap(), "# Map\n\n## Capabilities\n\nNone yet.\n");
+    assert!(!dir.join(HASHES).exists());
+}
+
 // AC-11: one hash line for each ADDED and MODIFIED id, none for a REMOVED id, the other lines kept, sorted.
 #[test]
 fn close_writes_the_hashes() {
