@@ -137,3 +137,47 @@ fn no_library() {
     let err = library_for(&exe, "other-package").unwrap_err();
     assert!(err.contains("other-package"), "{err}");
 }
+
+#[test]
+fn fake_cargo_copies_the_named_library() {
+    let scratch = tempfile::tempdir().unwrap();
+    let bin = scratch.path().join("bin");
+    let path = stapel_testkit::fake_cargo_path(&bin);
+    assert!(path.starts_with(&format!("{}:", bin.display())), "{path}");
+    let run = |name: &str, args: &[&str], dir: &Path| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\nname = \"x\"\n"),
+        )
+        .unwrap();
+        std::process::Command::new("cargo")
+            .args(args)
+            .current_dir(dir)
+            .env("PATH", &path)
+            .status()
+            .unwrap()
+    };
+    for package in [RUST, TS] {
+        // No `--target-dir`: the copy goes to `target/release`.
+        let dir = scratch.path().join(format!("a-{package}"));
+        assert!(run(package, &["build", "--release"], &dir).success());
+        assert!(dir.join("target/release").join(file_name(package)).is_file());
+        // With `--target-dir`.
+        let dir = scratch.path().join(format!("b-{package}"));
+        let target = scratch.path().join(format!("t-{package}"));
+        let status = run(
+            package,
+            &["build", "--release", "--target-dir", target.to_str().unwrap()],
+            &dir,
+        );
+        assert!(status.success());
+        assert!(target.join("release").join(file_name(package)).is_file());
+        assert!(!dir.join("target").exists());
+    }
+    // Another name: exit 1 and nothing copied.
+    let dir = scratch.path().join("c");
+    let status = run("other-package", &["build", "--release"], &dir);
+    assert_eq!(status.code(), Some(1));
+    assert!(!dir.join("target").exists());
+}
