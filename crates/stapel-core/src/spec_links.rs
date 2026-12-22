@@ -162,6 +162,8 @@ fn is_date(text: &str) -> bool {
         && b.iter()
             .enumerate()
             .all(|(k, c)| if k == 4 || k == 7 { *c == b'-' } else { c.is_ascii_digit() })
+        && matches!(text[5..7].parse::<u32>(), Ok(1..=12))
+        && matches!(text[8..10].parse::<u32>(), Ok(1..=31))
 }
 
 /// The criterion numbers of the None lines of the Description section: a line that starts with
@@ -173,7 +175,44 @@ pub fn none_lines(text: &str) -> Vec<u64> {
     };
     const TAIL: &str = " covers no requirement: ";
     let mut out = Vec::new();
+    // Bullets outside code fences, each with its indented continuation lines joined by one space.
+    let mut bullets: Vec<String> = Vec::new();
+    let mut fence: Option<char> = None;
+    let mut open = false;
     for line in body.lines() {
+        let t = line.trim_start();
+        let mark = if t.starts_with("```") {
+            Some('`')
+        } else if t.starts_with("~~~") {
+            Some('~')
+        } else {
+            None
+        };
+        if let Some(f) = fence {
+            if mark == Some(f) {
+                fence = None;
+            }
+            open = false;
+            continue;
+        }
+        if mark.is_some() {
+            fence = mark;
+            open = false;
+            continue;
+        }
+        if line.starts_with("- ") {
+            bullets.push(line.to_string());
+            open = true;
+        } else if open && line.starts_with(|c: char| c == ' ' || c == '\t') && !t.is_empty() {
+            if let Some(last) = bullets.last_mut() {
+                last.push(' ');
+                last.push_str(t.trim_end());
+            }
+        } else {
+            open = false;
+        }
+    }
+    for line in &bullets {
         let Some(rest) = line.strip_prefix("- ") else {
             continue;
         };
