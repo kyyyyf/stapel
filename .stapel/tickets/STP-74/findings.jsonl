@@ -20,3 +20,5 @@
 {"kind":"triage","ticket":"STP-74","id":"DEP-2","fate":"no-change","note":"no dependency after the Rust version was added","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"id":"DEP-3","ticket":"STP-74","stage":"dependency","round":"STP-73:6315d06b:c36af906","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-74","id":"DEP-3","fate":"no-change","note":"no dependency after the Spec of STP-73 changed","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"DEP-4","ticket":"STP-74","stage":"dependency","round":"STP-73:61728b87:c36af906","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-74","id":"DEP-4","fate":"no-change","note":"no dependency after the Spec of STP-73 changed again","imported_by":{"by":"agent","user":"kyyyyf"}}
