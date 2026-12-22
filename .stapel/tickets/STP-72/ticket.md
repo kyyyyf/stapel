@@ -177,7 +177,8 @@ system crates/stapel-cli/tests/index_query.rs
 - 2026-12-22: Decision (agent, build of step 6): a REMOVED requirement deleted by hand breaks the Delta
   (AC-3); `stapel next` names `write-page` as AC-9 says, but once the page is written it names
   `confirm`, whose ok refuses (AC-16). Step 12: while the Delta has a finding, `stapel next` names
-  `write-section` of the Description with the fact of AC-16 (this changes AC-16).
+  `write-section` of the Description with the fact of AC-16 (this changes AC-16). Fix step 15 (XR1-3)
+  applies it also with a stale base, so that case gives the AC-16 fact, not the AC-9 fact (XR2-1).
 
 ## Spec
 
@@ -218,7 +219,7 @@ Terms (Tree, Id, Capability id, Requirement, Removed line and Map are the Terms 
 | AC-6 | IF the Delta has no finding of AC-2 to AC-5 and AC-15 and the Merged tree has a tree finding that the current tree has not, compared by path and by message with every `:<digits>` removed THEN `stapel lint` writes `merged tree: <path>:<line>: <message>` at the line `### Spec delta` for each and exits 1. | `spec_delta::merged_tree_faults` |
 | AC-7 | WHEN the Description waits for a confirmation and has a clean Delta THE `page.md` has the part `## Spec delta` before `## Frame`: in a `diff` fence, for each touched capability file in Delta order the line `  <path>` and, for each of its blocks, ADDED and New capability lines marked `+ `, a REMOVED requirement text marked `- ` and its Removed line `+ `, a MODIFIED requirement as a line diff with kept lines `  `; the Frame and Decisions parts hold no Delta line; with a Delta finding the part holds only `  the spec delta has findings; run stapel lint <KEY>`. | `spec_delta::page_shows_the_delta` |
 | AC-8 | WHEN `stapel ok` confirms the Description of a ticket with a clean Delta THE confirmation in `state.json` has the Base record with every touched requirement; WHEN the Delta has no MODIFIED or REMOVED block THE record is an empty object. | `spec_delta::ok_records_the_base` |
-| AC-9 | WHEN a requirement of the Base record has another hash in the working tree, or is no longer a requirement heading THE Description waits: `stapel next` gives the fact `description: requirement <id> changed since confirmed` and names `write-page`, `stapel ok` confirms it again, and the new confirmation records the new hash. | `spec_delta::changed_base_waits` |
+| AC-9 | WHEN a requirement of the Base record has another hash in the working tree, or is no longer a requirement heading THE Description waits: `stapel next` gives the fact `description: requirement <id> changed since confirmed` and names `write-page`, `stapel ok` confirms it again, and the new confirmation records the new hash; when the Delta also has a finding (a REMOVED requirement deleted by hand), `stapel next` gives the fact and the action of AC-16 instead. | `spec_delta::changed_base_waits` |
 | AC-10 | WHEN `stapel close` runs on a ticket with a clean Delta whose Base record matches the tree THE capability files hold the Merged tree: ADDED requirements after the last requirement of their capability, or before its first level-2 heading when it has none, in Delta order; MODIFIED replaces the requirement text in place; REMOVED deletes it and adds `- <id> — <title> — removed in <KEY>` to the end of `## Removed`, which is made at the end of the file when missing; the files equal the golden file `close_delta.txt`. | `close_delta::close_merges_the_delta` |
 | AC-11 | WHEN the close of AC-10 runs THE Hashes file has a hash line for each ADDED and MODIFIED id with the hash of its new requirement text and the key, in place of an earlier line of that id, no line of a REMOVED id, every other line with its text as it was, and all lines sorted by the bytes of the id; the file is made when missing and the Delta adds or modifies a requirement. | `close_delta::close_writes_the_hashes` |
 | AC-12 | IF the Delta has a finding, the latest confirmation of the Description has a Base record and a touched requirement differs from it or is not in it, or the Hashes file has a line that is not a hash line THEN `stapel close` exits 1 with `stapel: close needs a clean spec delta: <first Delta finding>; run stapel lint <KEY>`, `stapel: close: requirement <id> changed since the spec delta was confirmed; run stapel page <KEY> and stapel ok <KEY>` or `stapel: .stapel/spec-hashes.jsonl:<n>: not a hash line; fix or remove the line`, and writes nothing. | `close_delta::close_refusals` |
@@ -266,7 +267,7 @@ STP-71 give no finding unless a test means one (DEP-2).
 | Write failure | a Delta that modifies `<repo>/docs/spec/a.md` and adds a New capability `<repo>/docs/spec/sub/c.md` where `<repo>/docs/spec/sub` is a regular file (the folder cannot be made, also for root): exit 1, `a.md` as before, no Hashes file, `state.json` and the ledger as before; a second close after `sub` is removed succeeds | `close_delta::close_write_failure` |
 | Delta ids | a Req cell and a mark that name an ADDED id (no finding); a Req cell and a mark that name a REMOVED id (`removed in <KEY>` of the open ticket); an ADDED id with no `Mark:` line and no test (no verified finding before the close); a Delta with a form finding (its ids still count); `stapel check` at a commit whose open ticket has such a Delta (no link finding) | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 | Golden | a fault of each kind of AC-2 to AC-6 and AC-15 in one Delta | `spec_delta::findings_of_broken_deltas` |
-| Library | a Description with five blocks; a tree of two files; a stale base; the merge result; a New capability file marked new | `spec_delta_read::reads_and_merges` |
+| Library | a Description with five blocks; a tree of two files; a stale base; the merge result; a New capability file marked new; `create_new` with a file at the path (refused, file kept) | `spec_delta_read::reads_and_merges` |
 
 ### Kinds
 
@@ -482,6 +483,10 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
 17. Fix XR1-5, one reading of the Delta (AC-15, AC-19; test `spec_delta::delta_placement`): RED extends
    the test with a trailing blank and a renamed description section; GREEN in
    `crates/stapel-cli/src/lint.rs` and `crates/stapel-core/src/spec_delta.rs`.
+18. Fix XR2-2, a test of the linked new file (AC-17; test `spec_delta_read::reads_and_merges`): RED
+   extends the test: `spec_delta::create_new` with a file at the path refuses with
+   `close: <path> exists` and keeps the file; GREEN moves the new-file write of `put` into it, in
+   `crates/stapel-core/src/spec_delta.rs` and `crates/stapel-cli/src/close.rs`.
 
 ## Review
 
@@ -497,6 +502,7 @@ Findings:
 | spec-review | 1 | reviewer | 1 | 9 | 6 | 0 | defer 2, patch 14 |
 | spec-review | 2 | reviewer | 0 | 3 | 5 | 0 | patch 8 |
 | code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | defer 2, no-change 1, open 16, patch 5 |
+| code-review | 2 | external, reviewer | 0 | 2 | 9 | 0 | open 9, patch 2 |
 | dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
 Check runs:
