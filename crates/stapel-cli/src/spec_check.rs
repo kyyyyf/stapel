@@ -356,6 +356,26 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Result<Vec<spec_tree:
     }
     let mut linked = links.linked.clone();
     let mut mark_findings = Vec::new();
+    // The open ticket's Delta: its ADDED ids are known and its REMOVED ids are removed by the ticket
+    // (STP-72 AC-19). The key is the folder of the ticket path.
+    let (added, removed) = stapel_core::spec_delta::link_ids(links.ticket_text);
+    let ticket_key = links
+        .ticket_path
+        .strip_suffix("/ticket.md")
+        .and_then(|p| p.rsplit('/').next())
+        .unwrap_or("");
+    let tree_known = tree.known();
+    let is_known = |id: &str| {
+        !removed.iter().any(|r| r == id)
+            && (added.iter().any(|a| a == id) || tree_known.contains(id))
+    };
+    let removed_key = |id: &str| -> Option<String> {
+        if removed.iter().any(|r| r == id) {
+            Some(ticket_key.to_string())
+        } else {
+            tree.removed_key(id).map(str::to_string)
+        }
+    };
     if let Some(marks) = &links.marks {
         let data = marks
             .data
@@ -375,12 +395,11 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Result<Vec<spec_tree:
                     mark_findings.push(finding("bad mark".to_string()));
                     continue;
                 };
-                let known = tree.known();
                 for id in ids {
-                    if known.contains(id.as_str()) {
+                    if is_known(id) {
                         continue;
                     }
-                    mark_findings.push(finding(match tree.removed_key(id) {
+                    mark_findings.push(finding(match removed_key(id) {
                         Some(key) => format!("mark names requirement {id} removed in {key}"),
                         None => format!("mark names unknown requirement {id}"),
                     }));
@@ -403,16 +422,15 @@ fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Result<Vec<spec_tree:
     for line in criteria.no_req_headers {
         out.push(finding(line, "criteria table has no Req column".to_string()));
     }
-    let known = tree.known();
     let none_lines = spec_links::none_lines(links.ticket_text);
     for row in criteria.rows {
         match row.req {
             ReqCell::Ids(ids) => {
                 for id in ids {
-                    if known.contains(id.as_str()) {
+                    if is_known(&id) {
                         continue;
                     }
-                    let message = match tree.removed_key(&id) {
+                    let message = match removed_key(&id) {
                         Some(key) => format!("AC-{}: requirement {id} removed in {key}", row.n),
                         None => format!("AC-{}: unknown requirement {id}", row.n),
                     };
