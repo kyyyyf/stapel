@@ -340,3 +340,51 @@ fn headings_in_a_block() {
         );
     }
 }
+
+// AC-11 (STP-73): the text and the hash of a requirement of a tree file go to its end past a fence of
+// another length or kind, a MODIFIED replaces all of it, and an ADDED lands after the closing fence.
+#[test]
+fn fences_of_a_tree_file() {
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+    let long_fence = format!("{four}\n{three}\n## Inside\n{four}");
+    let tilde_fence = format!("~~~\n{three}\n## Inside\n~~~");
+    for fence in [long_fence, tilde_fence] {
+        let a = format!(
+            "---\nid: A\n---\n\n# Alpha\n\n## A-1 — First\n\nWhen asked, it works.\n\n{fence}\n\nAfter the fence.\n\n## Out of scope\n\nNothing.\n"
+        );
+        let files = vec![file("docs/spec/a.md", &a)];
+        assert!(spec_tree::read(&files, DIR).findings.is_empty(), "{fence:?}");
+
+        // The text and the hash go to the end.
+        let whole = format!("## A-1 — First\n\nWhen asked, it works.\n\n{fence}\n\nAfter the fence.");
+        assert_eq!(requirement_text(&a, "A-1").as_deref(), Some(whole.as_str()), "{fence:?}");
+        assert_eq!(
+            requirement_hash(&requirement_text(&a, "A-1").unwrap()),
+            section_hash(&whole),
+            "{fence:?}"
+        );
+
+        // A MODIFIED replaces all of it.
+        let delta = read("### Spec delta\n\n#### MODIFIED A-1 — New\n\nNew text.\n");
+        assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+        let merged = merge(&delta, &files, DIR, "STP-1");
+        let want = a.replace(&whole, "## A-1 — New\n\nNew text.");
+        assert_eq!(merged, vec![("docs/spec/a.md".to_string(), want)], "{fence:?}");
+
+        // An ADDED after it stands after the closing fence and is a requirement of the tree.
+        let delta = read("### Spec delta\n\n#### ADDED A-2 — Second\n\nWhen asked, it adds.\n");
+        assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+        let merged = merge(&delta, &files, DIR, "STP-1");
+        let want = a.replace(
+            "After the fence.\n",
+            "After the fence.\n\n## A-2 — Second\n\nWhen asked, it adds.\n",
+        );
+        assert_eq!(merged.len(), 1, "{fence:?}");
+        assert_eq!(merged[0].1, want, "{fence:?}");
+        let after = vec![file("docs/spec/a.md", &merged[0].1)];
+        let tree = spec_tree::read(&after, DIR);
+        assert!(tree.findings.is_empty(), "{fence:?}: {:?}", tree.findings);
+        assert!(tree.known().contains("A-1") && tree.known().contains("A-2"), "{fence:?}");
+    }
+}
