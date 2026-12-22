@@ -484,7 +484,11 @@ Findings:
 | spec-review | 2 | reviewer | 0 | 3 | 5 | 0 | patch 8 |
 | dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | f06892e | 2026-12-22T09:17:20Z | pass 12 |
 <!-- stapel:review:end -->
 
 ## Summary
