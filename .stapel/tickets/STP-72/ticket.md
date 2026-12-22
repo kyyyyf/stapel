@@ -511,6 +511,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | defer 2, no-change 1, open 16, patch 5 |
 | code-review | 2 | external, reviewer | 0 | 2 | 9 | 0 | open 9, patch 2 |
 | code-review | 3 | external, reviewer | 0 | 0 | 3 | 0 | open 3 |
+| code-review | merge:c9475ec4 | reviewer | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
 Check runs:
