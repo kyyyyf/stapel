@@ -314,7 +314,7 @@ Findings:
 
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
-| spec-review | 1 | reviewer | 0 | 4 | 7 | 0 | open 11 |
+| spec-review | 1 | reviewer | 0 | 4 | 7 | 0 | defer 1, patch 10 |
 
 Check runs: none
 <!-- stapel:review:end -->
