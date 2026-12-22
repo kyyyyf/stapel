@@ -257,6 +257,19 @@ fn new_capability() {
         };
         assert_eq!(new_capability_findings(&head("BBB", path), true, &nothing), vec![message], "{path}");
     }
+    for path in [
+        "docs/spec/x/../aaa2.md",
+        "docs/spec/./b.md",
+        "docs/spec//b.md",
+        "docs/spec/../../outside.md",
+        "/tmp/stapel-outside.md",
+    ] {
+        assert_eq!(
+            new_capability_findings(&head("BBB", path), true, &nothing),
+            vec![format!("new capability BBB: {path} is not a capability file of docs/spec")],
+            "{path}"
+        );
+    }
     assert_eq!(
         new_capability_findings(&head("BBB", "docs/spec/bbb.md"), false, &nothing),
         vec!["new capability BBB: no map docs/spec/README.md".to_string()]
