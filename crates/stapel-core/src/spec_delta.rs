@@ -60,16 +60,11 @@ pub struct Delta {
 
 /// The heading level of each line that is a heading outside code fences.
 fn levels(lines: &[&str]) -> Vec<Option<usize>> {
-    let mut in_fence = false;
+    let mut fence = spec_tree::Fence::default();
     lines
         .iter()
         .map(|line| {
-            let t = line.trim_start();
-            if t.starts_with("```") || t.starts_with("~~~") {
-                in_fence = !in_fence;
-                return None;
-            }
-            if in_fence {
+            if fence.feed(line) || fence.is_open() {
                 return None;
             }
             heading_level(line)
