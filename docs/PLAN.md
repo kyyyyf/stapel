@@ -5,6 +5,8 @@ phases 0 to 2, the pilot and the gate, is in `docs/HISTORY.md`; the product dire
 `docs/decisions/0004`. An item below is added, moved, split, widened or removed only by a dated `decision`
 record in `.stapel/process-ledger.jsonl`, made with the human in the chat and named here; an agent never
 does it on its own.
+A change and its ledger decision are one commit made directly on `main`, never on a ticket branch, so that
+there is one plan (ledger 2026-12-22; it holds after the merge of STP-73).
 
 ## 1. What stapel is
 
@@ -78,7 +80,8 @@ this repository, and the first tree comes before the tools that read it:
 
 1. STP-72 (6.4, first part) and STP-73 (6.3a). After them, outside a ticket, the Rust toolchain of the
    machine is updated and a full `stapel check` runs.
-2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; then 5.8, the security review.
+2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; 3b-7, fewer stops of parallel tickets; then
+   5.8, the security review.
 3. 5.11a, the early comparison on one bug; 5.4, the dialog for a new dependency.
 4. 5.15, the refactoring before the languages; 5.9, any Rust project; 5.14, the ready binaries; 5.10,
    TypeScript to the end.
@@ -219,6 +222,26 @@ The Frame splits the item when it outgrows one ticket.
   the agent fixes it and the next round checks the fix; one inside the promise that is still open at the close
   asks there (3b-6c), and a deferred one outside it stands in the report.
 
+**Ticket 3b-7, fewer stops of parallel tickets** (ledger 2026-12-22; taken after 3b-6, whose contract it uses,
+and before 5.8, which reviews the changed guard). Measured in the findings of 16 tickets: about 70 % of 53
+dependency rounds found nothing, because every change of a Spec text starts a new round; 23 of 27 dependencies
+were of kind `merge`; and a stop blocks the whole later ticket (STP-73: the dependency is in step 5, steps 1
+to 3 share no file with STP-72 and wait too).
+
+- 3b-7a only a dependency of kind `spec` stops the later ticket. One of kind `merge`, and a conflict of the
+  trial merge, is a warning in `stapel next` and in the brief of the step: the later ticket goes on and solves
+  the conflict when it merges main; the check and the merge review after that merge stay required.
+- 3b-7b the stop is of a step, not of the ticket: a dependency names the Plan steps it concerns, `stapel next`
+  gives the next step that is free, and the guard denies only the files of the stopped steps. A dependency that
+  names no step stops the ticket.
+- 3b-7c fewer rounds: a new round only when the contract (3b-6a) or the named files of one of the two tickets
+  changed. With no common file and no common blast radius the program records `no dependency found` itself,
+  with no agent.
+- 3b-7d a second `stapel check` waits in a queue, with a line that names the running one, instead of a refusal.
+
+Measured: the hours a confirmed ticket waits for another one, the rounds per pair, and the steps built again
+after a merge. At most two tickets build at once on this machine (16 GB); a third may be in its spec.
+
 ### Phase 3c — the editor (ledger 2026-11-20)
 
 The person of the pilot asked for it, which is what `docs/decisions/0004` waited for. The measure it works
@@ -346,7 +369,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   second time (3b-6).
 - 5.4a the public API snapshot (ledger 2026-12-22: split from 5.4, taken in phase 7): computed from the index
   and kept in the guards folder; a change of it is a ratchet failure until the person confirms it.
-- 5.8 the security review (ledger 2026-12-22; taken after 3b-6, before 5.11a): a review of the guard
+- 5.8 the security review (ledger 2026-12-22; taken after 3b-7, before 5.11a): a review of the guard
   (forms of a command or a write it does not know), of the hooks (a failure denies the call, it does not
   let it pass), of the commands stapel starts (`git`, `cargo`, the commands of `.stapel/stapel.toml`; names
   of files and branches and ticket text as arguments) and of a foreign repository with a prepared
@@ -399,7 +422,9 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
     in place of the path `crates/<dir>/tests/<file>.rs` in `steps.rs` and `outcomes.rs` and of the branches on
     the runner in ten files; its first two implementations are cargo and junit;
   - 5.15c `check.rs` split into the preparation, the steps, the suite, the guards and the record, and the
-    check record as one type that its writer and its readers share;
+    check record as one type that its writer and its readers share; `config.rs` split by the sections of
+    `stapel.toml`, and each command registered in its own module and not in `main.rs`, because parallel
+    tickets meet in these files (of 31 tickets 14 changed `main.rs`, 13 `config.rs`, 11 `check.rs`);
   - 5.15d one reader of Markdown tables, headings and fences (XR5-4 and XR5-5 of STP-71), one wrapper for git
     and one for child processes, one list of the machine files, the repeated test helpers in `tests/common`,
     and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
