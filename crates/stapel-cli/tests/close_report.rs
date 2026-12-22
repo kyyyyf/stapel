@@ -259,3 +259,27 @@ fn failure_and_other_levels() {
         assert!(!dir.join(REPORT).exists(), "{level:?}: no report");
     }
 }
+
+// AC-19
+#[test]
+fn later_failure_puts_it_back() {
+    // The ledger cannot be written (a folder stands at its path), after the report was written: the old
+    // report is back, or there is none when there was none, and the ticket stays open.
+    for old in [Some("an old report\n"), None] {
+        let repo = ticket_at(Some("spec"), FRAME);
+        let dir = repo.path();
+        add_findings(dir, &[finding("F1", "MEDIUM", "inside", "claim of F1", "defer")]);
+        if let Some(text) = old {
+            std::fs::write(dir.join(REPORT), text).unwrap();
+        }
+        std::fs::create_dir_all(dir.join(LEDGER)).unwrap();
+        let before = common::state_json(dir, "ABC-1");
+        let out = close(dir);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{old:?}: {err}");
+        assert!(err.contains("process-ledger.jsonl"), "{old:?}: {err}");
+        assert_eq!(std::fs::read_to_string(dir.join(REPORT)).ok().as_deref(), old, "{err}");
+        assert!(!dir.join(format!("{REPORT}.close-tmp")).exists(), "{old:?}");
+        assert_eq!(common::state_json(dir, "ABC-1"), before, "{old:?}");
+    }
+}
