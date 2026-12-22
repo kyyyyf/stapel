@@ -24,7 +24,7 @@ fails until the installed files match.
 
 ## The plan
 
-The plan is `docs/PLAN.md` (`docs/decisions/0004`; the earlier phase plan is `docs/HISTORY.md`). Tickets are taken in the order of its items; a ticket's
+The plan is `docs/PLAN.md` (`docs/decisions/0004`; the earlier phase plan is `docs/HISTORY.md`). Tickets are taken in the order of its items; a second parallel build may take a later item that shares no code file with the open tickets and depends on none of them; a ticket's
 Frame names its plan item (`1.3`) and its promise stays inside that item. An item is added, moved, split or widened only by a
 dated `decision` record in `.stapel/process-ledger.jsonl` that names the reason, made with the human in the
 chat; an agent never does it on its own. A ticket gets its `STP-<n>` key from `stapel new` when it is taken;
