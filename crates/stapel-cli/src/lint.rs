@@ -582,8 +582,11 @@ pub fn run(key: Option<&str>) -> ExitCode {
         );
         // A test of a criterion links its ids when the criterion is of a closed ticket or of the open
         // ticket of the run and the test exists at HEAD.
+        // Tickets and test files are read only for a tree with a requirement.
+        let linking = crate::spec_check::working_tree(&root, &dir)
+            .is_ok_and(|f| crate::spec_check::has_requirement(&f, &dir));
         let mut linked = BTreeSet::new();
-        {
+        if linking {
             let mut texts = Vec::new();
             if !closed {
                 texts.push(text.clone());
@@ -595,20 +598,9 @@ pub fn run(key: Option<&str>) -> ExitCode {
                     }
                 }
             }
-            for t in &texts {
-                for row in stapel_core::spec_links::criteria(t).rows {
-                    let stapel_core::spec_links::ReqCell::Ids(ids) = row.req else {
-                        continue;
-                    };
-                    if row
-                        .tests
-                        .iter()
-                        .any(|n| exists(&root, &head, &files, n) == Some(true))
-                    {
-                        linked.extend(ids);
-                    }
-                }
-            }
+            linked = crate::spec_check::linked_set(&texts, &mut |n| {
+                exists(&root, &head, &files, n)
+            });
         }
         // The runner data of the test marks: `<runner>.toml`, not read when missing.
         let runner = config
@@ -618,6 +610,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
             .to_string();
         let data_path = format!(".stapel/config/test-marks/{runner}.toml");
         let data_text = match std::fs::read_to_string(root.join(&data_path)) {
+            _ if !linking => None,
             Ok(t) => Some(Ok(t)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => Some(Err(e.to_string())),
@@ -629,7 +622,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
             files: &read_files,
         });
         // A closed ticket gives no criteria text, so only the verified and mark rules apply.
-        let links = Some(crate::spec_check::Links {
+        let links = linking.then_some(crate::spec_check::Links {
             ticket_path: &ticket_path,
             ticket_text: if closed { "" } else { &text },
             linked: &linked,

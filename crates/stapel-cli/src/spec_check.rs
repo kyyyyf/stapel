@@ -83,13 +83,102 @@ fn test_files_at(
     commit: &str,
     globs: &[String],
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let mut files = Vec::new();
-    for (path, sha) in entries_at(root, commit, ".")? {
-        if globs.iter().any(|g| crate::test_kinds::glob_matches(g, &path)) {
-            files.push((path, git(root, &["cat-file", "blob", &sha])?));
+    let entries: Vec<(String, String)> = entries_at(root, commit, ".")?
+        .into_iter()
+        .filter(|(path, _)| globs.iter().any(|g| crate::test_kinds::glob_matches(g, path)))
+        .collect();
+    let shas: Vec<&str> = entries.iter().map(|(_, sha)| sha.as_str()).collect();
+    let blobs = blobs_of(root, &shas)?;
+    Ok(entries
+        .into_iter()
+        .zip(blobs)
+        .map(|((path, _), bytes)| (path, bytes))
+        .collect())
+}
+
+/// The bytes of the blobs `shas`, in that order, from one `git cat-file --batch`.
+fn blobs_of(root: &Path, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    use std::io::{BufRead, Read, Write};
+    use std::process::{Command, Stdio};
+    if shas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))?;
+    let mut stdin = child.stdin.take().ok_or("git cat-file: no stdin")?;
+    let input: String = shas.iter().map(|s| format!("{s}\n")).collect();
+    // The writer runs apart from the reader, so a full pipe in either direction cannot block both.
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let mut out = std::io::BufReader::new(child.stdout.take().ok_or("git cat-file: no stdout")?);
+    let mut blobs = Vec::new();
+    for sha in shas {
+        let mut header = String::new();
+        out.read_line(&mut header)
+            .map_err(|e| format!("git cat-file: {e}"))?;
+        let parts: Vec<&str> = header.split_whitespace().collect();
+        let size = match parts.as_slice() {
+            [_, "blob", size] => size.parse::<usize>().ok(),
+            _ => None,
+        }
+        .ok_or_else(|| format!("git cat-file blob {sha}: {}", header.trim()))?;
+        let mut bytes = vec![0; size];
+        out.read_exact(&mut bytes)
+            .map_err(|e| format!("git cat-file blob {sha}: {e}"))?;
+        let mut newline = [0u8; 1];
+        out.read_exact(&mut newline)
+            .map_err(|e| format!("git cat-file blob {sha}: {e}"))?;
+        blobs.push(bytes);
+    }
+    drop(out);
+    let _ = writer.join();
+    let _ = child.wait();
+    Ok(blobs)
+}
+
+/// The ids that a linked test exists for: a row of a criteria table in `texts` links its ids when one
+/// of its tests exists. `exists` judges one test name; each name is judged once.
+pub fn linked_set(
+    texts: &[String],
+    exists: &mut dyn FnMut(&str) -> Option<bool>,
+) -> std::collections::BTreeSet<String> {
+    let mut cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut linked = std::collections::BTreeSet::new();
+    for text in texts {
+        for row in spec_links::criteria(text).rows {
+            let ReqCell::Ids(ids) = row.req else {
+                continue;
+            };
+            let mut found = false;
+            for name in &row.tests {
+                let ok = *cache
+                    .entry(name.clone())
+                    .or_insert_with(|| exists(name) == Some(true));
+                if ok {
+                    found = true;
+                    break;
+                }
+            }
+            if found {
+                linked.extend(ids);
+            }
         }
     }
-    Ok(files)
+    linked
+}
+
+/// Whether the tree of `files` under `dir` has a requirement heading: only then are tickets and test
+/// files read for links.
+pub fn has_requirement(files: &[(String, Vec<u8>)], dir: &str) -> bool {
+    spec_tree::read(files, dir)
+        .capabilities
+        .iter()
+        .any(|c| !c.requirements.is_empty())
 }
 
 /// The paths and blob ids of the regular files of `dir` at the commit, in path order.
@@ -187,8 +276,21 @@ pub fn findings_at(
     if files.is_empty() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
-    // The ticket of the check is the open ticket at that commit. A ticket closed at that commit, or a
-    // check with no ticket key, gives no criteria text: the verified and mark rules still apply.
+    // A tree with no requirement has no links: the tickets and the test files are not read.
+    if !has_requirement(&files, dir) {
+        return judge(root, dir, base, &files, None);
+    }
+    // The runner of the `[check]` at that commit; a malformed `[check]` there is a refusal, as `dir_at`
+    // gives for `[spec]`.
+    let config_text = git(root, &["show", &format!("{head}:.stapel/stapel.toml")])
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let runner = Config::runner_of(&config_text).map_err(|e| {
+        format!(".stapel/stapel.toml at {}: {e}", &head[..head.len().min(7)])
+    })?;
+    // The ticket of the check is the open ticket at that commit. A ticket closed at that commit, or
+    // whose state or text cannot be read there, gives no criteria text: the verified and mark rules
+    // still apply.
     let tickets = ".stapel/tickets";
     let state_closed = |name: &str| -> Option<bool> {
         let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/state.json")]).ok()?;
@@ -223,35 +325,10 @@ pub fn findings_at(
         }
     }
     let tree_files = crate::lint::tree_files(root, head)?;
-    let mut linked = std::collections::BTreeSet::new();
-    for text in &texts {
-        for row in spec_links::criteria(text).rows {
-            let ReqCell::Ids(ids) = row.req else {
-                continue;
-            };
-            if row
-                .tests
-                .iter()
-                .any(|n| crate::lint::exists(root, head, &tree_files, n) == Some(true))
-            {
-                linked.extend(ids);
-            }
-        }
-    }
+    let linked = linked_set(&texts, &mut |n| {
+        crate::lint::exists(root, head, &tree_files, n)
+    });
     // The runner data of the commit: `<runner>.toml` of the `[check]` runner at that commit.
-    let config_text = git(root, &["show", &format!("{head}:.stapel/stapel.toml")])
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
-    let runner = config_text
-        .parse::<toml::Table>()
-        .ok()
-        .and_then(|t| {
-            t.get("check")?
-                .get("runner")?
-                .as_str()
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| "cargo".to_string());
     let data_path = format!(".stapel/config/test-marks/{runner}.toml");
     let data_text = git(root, &["show", &format!("{head}:{data_path}")])
         .ok()
