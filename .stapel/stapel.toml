@@ -102,6 +102,13 @@ unkinded = true
 # STP-65: the release suite runs every test and prints the full report.
 [suites.release]
 
+# STP-74: a push to main runs every test, e2e included.
+[suites.push]
+
+# STP-74: CI builds stapel from the checked-out code, so the workflows name no commit.
+[ci]
+install = "cargo install --path crates/stapel-cli --locked"
+
 [pyramid]
 tolerance = 5
 

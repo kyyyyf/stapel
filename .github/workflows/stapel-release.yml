@@ -1,4 +1,4 @@
-# stapel: 0.1.0 sha256:185c274de2f78707049aa1892b2c20e3da2f96865e10e84a3d02aa752f857218
+# stapel: 0.1.0 sha256:ec0b11ed535633824ed880a6fa554f078bb4dd4ef8a4878322866a5ca366429d
 name: stapel release
 on:
   release:
@@ -17,7 +17,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install stapel
-        run: cargo install --git https://github.com/kyyyyf/stapel --rev d30e1798414e7c3e07910fe274274fb39163b8b1 --locked stapel-cli
+        run: 'cargo install --path crates/stapel-cli --locked'
       - name: Build grammars
         run: stapel grammar build
       - name: Suite
