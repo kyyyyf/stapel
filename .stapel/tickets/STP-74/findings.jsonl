@@ -16,3 +16,5 @@
 {"kind":"triage","ticket":"STP-74","id":"SR1-8","fate":"defer","note":"outside: a branch filter of the push workflow; for the person at the close","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"id":"DEP-1","ticket":"STP-74","stage":"dependency","round":"STP-73:82801b8d:d07ceba3","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-74","id":"DEP-1","fate":"no-change","note":"no dependency; the two tickets change different tests of init_process.rs","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"DEP-2","ticket":"STP-74","stage":"dependency","round":"STP-73:6c4ac9b3:c36af906","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-74","id":"DEP-2","fate":"no-change","note":"no dependency after the Rust version was added","imported_by":{"by":"agent","user":"kyyyyf"}}
