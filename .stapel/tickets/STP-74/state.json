@@ -116,5 +116,10 @@
       "text": "Route: full (tag `interface`), auto. Each step names its files by path.\n\n1. The key (AC-1, AC-2; tests `cli_config::ci_install`, `init::starter_names_ci`): RED in\n   `crates/stapel-cli/tests/cli_config.rs` and `crates/stapel-cli/tests/init.rs`; GREEN in\n   `crates/stapel-core/src/config.rs`.\n2. The check workflow (AC-3, AC-5, AC-6, AC-7; tests `init_workflow::install_command`,\n   `init_workflow::install_command_needs_no_commit`, `init_workflow::install_command_is_exact`,\n   `init_workflow::install_command_changes`): RED in `crates/stapel-cli/tests/init_workflow.rs`; GREEN in\n   `crates/stapel-cli/src/init.rs`, `crates/stapel-cli/assets/stapel-check.yml` and\n   `crates/stapel-cli/assets/stapel-check-junit.yml`. The suite workflows stay as they are.\n3. The suite workflows (AC-4; test `init_suites::install_command`): RED in\n   `crates/stapel-cli/tests/init_suites.rs`; GREEN in `crates/stapel-cli/src/init.rs`,\n   `crates/stapel-cli/assets/stapel-push.yml`, `crates/stapel-cli/assets/stapel-release.yml`,\n   `crates/stapel-cli/assets/stapel-schedule.yml` and `docs/install.md`.\n4. This repository (AC-9, AC-10; tests `pilot::push_suite_runs_every_test`,\n   `pilot::release_workflow_runs_the_release_suite`, `init_process::this_repository_has_the_workflow`): RED in\n   `crates/stapel-cli/tests/pilot.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in\n   `.stapel/stapel.toml` and, written by `stapel init` of the branch, `.github/workflows/stapel-check.yml`,\n   `.github/workflows/stapel-push.yml` and `.github/workflows/stapel-release.yml`.\n5. The Rust version (AC-11; test `pilot::toolchain_is_pinned`): RED in `crates/stapel-cli/tests/pilot.rs`; GREEN\n   in `rust-toolchain.toml`. Before the RED, a commit of its own with no behaviour change corrects the script of\n   the test in `crates/stapel-cli/tests/check_history_reason.rs`.\n\nAfter step 5 and before code review the person pushes the branch `ci-trial`. Each fault that the run shows\nbecomes a fix step.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-22T16:34:57Z",
+    "reason": "A push to main runs every test on GitHub with the stapel of the pushed code, and the trial run of the final code is green."
+  }
 }
