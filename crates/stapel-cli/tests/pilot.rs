@@ -296,6 +296,40 @@ fn editor_opens_zed() {
     );
 }
 
+// STP-74 AC-11: the Rust version of this repository is pinned to one exact version.
+#[test]
+fn toolchain_is_pinned() {
+    let path = repo().join("rust-toolchain.toml");
+    let table = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        .parse::<toml::Table>()
+        .unwrap();
+    let toolchain = table
+        .get("toolchain")
+        .and_then(|v| v.as_table())
+        .expect("[toolchain] table");
+    let channel = toolchain
+        .get("channel")
+        .and_then(|v| v.as_str())
+        .expect("toolchain.channel");
+    let parts: Vec<&str> = channel.split('.').collect();
+    assert!(
+        parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())),
+        "channel {channel:?} is not three numbers joined by dots"
+    );
+    let components = toolchain
+        .get("components")
+        .and_then(|v| v.as_array())
+        .expect("toolchain.components");
+    assert!(
+        components.iter().any(|c| c.as_str() == Some("rust-analyzer")),
+        "components {components:?} lack rust-analyzer"
+    );
+}
+
 // STP-68 AC-17: this repository names the Rust SCIP indexer and the catalogue has its section.
 #[test]
 fn precise_rust() {
