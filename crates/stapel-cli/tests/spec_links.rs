@@ -383,6 +383,40 @@ fn none_needs_a_decision() {
     }
 }
 
+// AC-6 (STP-73): the Decision line of a `none` cell in a fenced block or in an HTML comment, by the rules of
+// the sections of `ticket.md`, does not count.
+#[test]
+fn none_line_in_a_block() {
+    fn ticket(line: &str) -> String {
+        format!(
+            "# ABC-1\n\n## Description\n\n{line}\n\n## Spec\n\n\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | one | `x::a` | none |\n{PROOF}"
+        )
+    }
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    let good = "- 2026-12-21: Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+    let comment = format!("<!--\nnotes\n{good}\n-->");
+    let long_fence = format!("{four}\n{three}\n{good}\n{four}");
+    let tilde_fence = format!("~~~~\n~~~\n{good}\n~~~~");
+    for line in [comment, long_fence, tilde_fence] {
+        let row = 13 + line.matches('\n').count();
+        let want = vec![format!(
+            "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
+        )];
+        write(dir, TICKET, &ticket(&line));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 1, "{line:?}: {all}");
+        assert_eq!(lines, want, "{line:?}: {all}");
+    }
+    // The same line outside a block counts.
+    write(dir, TICKET, &ticket(good));
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+}
+
 // AC-6: a closed ticket, an open ticket with no criterion rows and a second open ticket give no link
 // finding for `stapel lint ABC-1`.
 #[test]

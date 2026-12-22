@@ -180,6 +180,21 @@ fn entry_patterns() {
     assert_eq!(other(&["-- (", "#[test]", "fn t() {}"]).as_deref(), Some("t"));
     assert_eq!(other(&["-- no", "fn t() {}"]), None);
 
+    // A line that starts with any prefix of `between` that ends in a bracket is an attribute, in any order.
+    let order = |between: [&str; 2]| {
+        let data = stapel_core::spec_links::RunnerData {
+            files: vec!["**/*.rs".to_string()],
+            comment: "//".to_string(),
+            between: between.iter().map(|s| s.to_string()).collect(),
+            attributes: vec!["#[test]".to_string()],
+            definitions: vec!["fn ".to_string()],
+        };
+        let source = [mark("A-1"), "#[a(".to_string(), "  b".to_string(), ")]".to_string(), "#[test]".to_string(), "fn t() {}".to_string()];
+        marks(&source.join("\n"), &data)[0].test.clone()
+    };
+    assert_eq!(order(["#[", "#"]).as_deref(), Some("t"));
+    assert_eq!(order(["#", "#["]).as_deref(), Some("t"));
+
     // Ten `*` against 5000 characters that do not match end.
     let ten = ["#[*a*a*a*a*a*a*a*a*a*a*b]"];
     let long = format!("#[{}]", "a".repeat(5000));
