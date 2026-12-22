@@ -69,6 +69,32 @@ pub fn dependency_rounds(root: &Path, own: &Ticket) -> Vec<String> {
         .collect()
 }
 
+/// The current Criteria round of `own` (STP-75), the round of the pack of `review start --stage criteria`:
+/// `None` when the level is not `spec` or the Spec did not change since confirmed.
+pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<String> {
+    use crate::contract;
+    use crate::ticket::{Lookup, find};
+    let Status::Open(state) = &own.status else {
+        return None;
+    };
+    let text = std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?;
+    let config = crate::config::Config::parse_at(&text, root).ok()?;
+    if !contract::is_spec_level(&config) {
+        return None;
+    }
+    let ticket_text = crate::ticket::read(&own.dir.join("ticket.md")).ok()?;
+    let sections = crate::ticket::parse(&ticket_text);
+    let (old, new) = contract::spec_change(&config, &sections, state)?;
+    let description = match config
+        .section("description")
+        .map(|d| find(&sections, &d.title))
+    {
+        Some(Lookup::Found(body)) => body,
+        _ => "",
+    };
+    Some(contract::criteria_round(description, old, new))
+}
+
 /// A findings import that passed every check.
 #[derive(Debug)]
 pub struct FindingsPlan {
@@ -108,8 +134,16 @@ pub fn plan_findings(
     let target = ticket.dir.join("findings.jsonl");
     let label = format!(".stapel/tickets/{}/findings.jsonl", ticket.key);
     let rounds = dependency_rounds(root, &ticket);
+    let criteria = criteria_round_now(root, &ticket);
     let findings = check_findings(
-        file, &text, &ticket.key, &target, &label, importer, &rounds,
+        file,
+        &text,
+        &ticket.key,
+        &target,
+        &label,
+        importer,
+        &rounds,
+        criteria.as_deref(),
     )?;
     Ok(FindingsPlan {
         closed: matches!(ticket.status, Status::Closed(_)),
@@ -1015,7 +1049,12 @@ pub fn check_triage_fields(m: &Map<String, Value>) -> Result<(), String> {
 }
 
 /// The first rule a record breaks, as `<field>: <reason>`.
-fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<(), String> {
+fn check_record(
+    m: &Map<String, Value>,
+    key: &str,
+    rounds: &[String],
+    criteria: Option<&str>,
+) -> Result<(), String> {
     if m.contains_key("imported_by") {
         return Err("imported_by: written by stapel, not by the file".into());
     }
@@ -1033,7 +1072,8 @@ fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<
         Some(_) => return Err(format!("ticket: must be {key}")),
     }
     let dependency = m.get("stage").and_then(Value::as_str) == Some("dependency");
-    if !dependency {
+    let criteria_stage = m.get("stage").and_then(Value::as_str) == Some("criteria-review");
+    if !dependency && !criteria_stage {
         listed(m, "stage", &STAGES)?;
     }
     match m.get("round") {
@@ -1062,6 +1102,16 @@ fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<
                         .into(),
                 );
             }
+        }
+    } else if criteria_stage {
+        if m.get("role").and_then(Value::as_str) != Some("external") {
+            return Err("role: must be external for the stage criteria-review".into());
+        }
+        let Some(current) = criteria else {
+            return Err("round: the Spec did not change since confirmed".into());
+        };
+        if m.get("round").and_then(Value::as_str) != Some(current) {
+            return Err(format!("round: must be the current criteria round {current}"));
         }
     } else {
         listed(m, "role", &ROLES)?;
@@ -1116,6 +1166,7 @@ pub fn check_findings(
     target_label: &str,
     importer: &str,
     rounds: &[String],
+    criteria: Option<&str>,
 ) -> Result<Findings, String> {
     let mut lines: Vec<String> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
@@ -1151,7 +1202,7 @@ pub fn check_findings(
                 "{file}:{n}: more than {MAX_RECORDS} records; split the file"
             ));
         }
-        check_record(&map, key, rounds).map_err(|reason| format!("{file}:{n}: {reason}"))?;
+        check_record(&map, key, rounds, criteria).map_err(|reason| format!("{file}:{n}: {reason}"))?;
         let line = with_importer(raw, importer)
             .ok_or_else(|| format!("{file}:{n}: not a JSON object"))?;
         if line.len() + 1 > MAX_LINE {

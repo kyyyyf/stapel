@@ -29,3 +29,12 @@ Return:
 
 `inside` is a defect within the promise; `outside` is a proposal to widen the promise, which the person
 decides. Report every HIGH and MEDIUM finding; LOW ones short. No fixed maximum.
+
+The pack of `--stage criteria` is a different task from the spec review. Its pack.md names a `round:`, the
+Contract (the promise, the non-goals, the risk tags and the Spec delta), and the criteria that changed since
+the person confirmed them. Then you do not use the order, the map or the lines above. You compare each
+changed criterion with the Contract and return records of this form, one JSON line each:
+
+{"id":"CR<n>","ticket":"<KEY>","stage":"criteria-review","round":"<the round of the pack>","role":"external","severity":"HIGH|MEDIUM|LOW","promise":"inside","claim":"<the criterion and how it departs>","catchable_at":"spec","fate":"open","rule":"none"}
+
+The `round` is the round of the pack, letter for letter, and the `role` is `external`. Use `HIGH` or `MEDIUM` only for a criterion that is weaker than the one it replaces or for a change outside the Contract. Otherwise return one LOW record with the claim `no departure found`.

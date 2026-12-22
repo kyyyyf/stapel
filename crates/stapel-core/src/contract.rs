@@ -155,15 +155,19 @@ fn criterion_row(line: &crate::ticket::Scanned) -> Option<(u64, String)> {
     crate::brief::row_number(&text).map(|n| (n, text))
 }
 
-/// The `AC-<n>` rows of a Spec in order of first appearance, each id once, with the text of its first
-/// row; a row inside a code fence or an HTML comment is no criterion.
+/// The `AC-<n>` rows of a Spec in order of first appearance, each id once, with the text of all its rows
+/// in order, one on each line; a row inside a code fence or an HTML comment is no criterion.
 fn criterion_rows(spec: &str) -> Vec<(u64, String)> {
     let mut out: Vec<(u64, String)> = Vec::new();
     for line in scan(spec) {
-        if let Some((n, text)) = criterion_row(&line)
-            && !out.iter().any(|(m, _)| *m == n)
-        {
-            out.push((n, text));
+        if let Some((n, text)) = criterion_row(&line) {
+            match out.iter_mut().find(|(m, _)| *m == n) {
+                Some((_, all)) => {
+                    all.push('\n');
+                    all.push_str(&text);
+                }
+                None => out.push((n, text)),
+            }
         }
     }
     out
