@@ -42,23 +42,15 @@ fn cannot_write(rel: &str, e: &std::io::Error) -> String {
 
 fn put(root: &std::path::Path, rel: &str, text: &str, new: bool) -> Result<(), String> {
     let path = root.join(rel);
+    if new || !path.exists() {
+        // A new file: a link of the temporary file fails when a file came to the path meanwhile.
+        return stapel_core::spec_delta::create_new(root, rel, text.as_bytes());
+    }
     let tmp = root.join(format!("{rel}.close-tmp"));
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| cannot_write(rel, &e))?;
     }
     std::fs::write(&tmp, text).map_err(|e| cannot_write(rel, &e))?;
-    if new || !path.exists() {
-        // A new file: a link of the temporary file fails when a file came to the path meanwhile.
-        let linked = std::fs::hard_link(&tmp, &path);
-        let _ = std::fs::remove_file(&tmp);
-        return linked.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists {
-                format!("close: {rel} exists")
-            } else {
-                cannot_write(rel, &e)
-            }
-        });
-    }
     std::fs::rename(&tmp, &path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         cannot_write(rel, &e)

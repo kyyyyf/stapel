@@ -819,6 +819,27 @@ pub struct Writes {
     pub created: Vec<String>,
 }
 
+/// Makes the new file `rel` under `root` with its folders: the bytes go to a temporary file in the same
+/// folder, which is linked to the path; the link fails when a file is there, so a file is never replaced.
+pub fn create_new(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
+    let cannot = |e: &std::io::Error| format!("close: cannot write {rel}: {e}; nothing changed");
+    let path = root.join(rel);
+    let tmp = root.join(format!("{rel}.close-tmp"));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| cannot(&e))?;
+    }
+    std::fs::write(&tmp, bytes).map_err(|e| cannot(&e))?;
+    let linked = std::fs::hard_link(&tmp, &path);
+    let _ = std::fs::remove_file(&tmp);
+    linked.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("close: {rel} exists")
+        } else {
+            cannot(&e)
+        }
+    })
+}
+
 /// The id of a hash line, or `None` when the line is no hash line.
 fn hash_line_id(line: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
