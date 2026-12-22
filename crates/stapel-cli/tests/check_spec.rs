@@ -425,6 +425,93 @@ fn links_at_the_commit() {
     assert_ne!(code, 1, "{out}{err}");
 }
 
+// STP-71 AC-11 (R3-2, R1-3, XR4-2, R4-1): a ticket whose state cannot be read at the commit, or has no
+// `schema_version`, is not closed there; a `ticket.md` that is not UTF-8 reads as missing; a ticket closed
+// in the working tree and open at the commit links with its own criterion.
+#[test]
+fn states_at_the_commit() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let verified = "spec: docs/spec/v.md:7: requirement VER-1 is verified but no test links to it";
+
+    // XYZ-2 links VER-1 by its criterion, but its state is not JSON, or is legacy (closed, no
+    // `schema_version`): not closed, so the link counts for nothing.
+    for case in ["not JSON", "legacy"] {
+        let repo = spec_repo("");
+        let dir = repo.dir();
+        write(dir, "docs/spec/v.md", &verified_capability());
+        write(
+            dir,
+            ".stapel/tickets/XYZ-2/ticket.md",
+            "# XYZ-2: Other\n\n## Spec\n\n| № | Criterion | Req | Test |\n|---|---|---|---|\n| AC-1 | WHEN x THEN y | VER-1 | `__tests__/step.test.ts::adds` |\n",
+        );
+        if case == "not JSON" {
+            write(dir, ".stapel/tickets/XYZ-2/state.json", "not json\n");
+        } else {
+            close_ticket(dir, "XYZ-2");
+            let path = dir.join(".stapel/tickets/XYZ-2/state.json");
+            let mut state: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            state.as_object_mut().unwrap().remove("schema_version");
+            assert!(state.get("closed").is_some(), "{state}");
+            std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+        }
+        commit(dir, "XYZ-2 cannot be read as closed");
+        let (code, out, err) = check(dir);
+        assert_eq!(code, 1, "{case}: {out}{err}");
+        assert!(
+            out.lines().any(|l| l == verified),
+            "{case}: {out}{err}"
+        );
+        assert!(repo.runs().is_empty(), "{case}: {:?}", repo.runs());
+    }
+
+    // The open ticket's `ticket.md` is not UTF-8: read as missing, the verified and mark findings stay.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    junit_marks(dir);
+    write(
+        dir,
+        "marked/m.rs",
+        &format!("// {}: NOPE-1\n#[test]\nfn m() {{}}\n", "Req"),
+    );
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/ticket.md"),
+        b"# ABC-1: Bad\n\xff\xfe\n",
+    )
+    .unwrap();
+    commit(dir, "a ticket that is not UTF-8");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "not UTF-8: {out}{err}");
+    for line in [
+        verified,
+        "spec: marked/m.rs:1: mark names unknown requirement NOPE-1",
+    ] {
+        assert!(
+            out.lines().any(|l| l == line),
+            "not UTF-8: {line}: {out}{err}"
+        );
+    }
+    assert!(repo.runs().is_empty(), "not UTF-8: {:?}", repo.runs());
+
+    // Closed in the working tree and open at the commit, its criterion links the requirement: no finding,
+    // the check goes on to the test run of step 1 and exits 0.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    add_criteria(dir, "VER-1");
+    commit(dir, "ABC-1: the own criterion links");
+    close_ticket(dir, "ABC-1");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(!out.contains("is verified but no test links"), "{out}{err}");
+    assert!(
+        out.lines().any(|l| l.starts_with("step 1: pass")),
+        "{out}{err}"
+    );
+    assert!(!repo.runs().is_empty());
+}
+
 // STP-71 AC-1: a tree with no requirement is not a linking tree: a criteria table without `Req`, a mark of
 // an unknown id and runner data that is not TOML give no finding and no refusal; the check runs as before.
 #[test]
