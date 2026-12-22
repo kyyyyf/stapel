@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-73",
+  "title": "Wider runner data of the test marks",
+  "base": "ed473d9aba7f83868ff93a8c5005d06ef399b5a4",
+  "base_branch": "main",
+  "confirmations": []
+}
