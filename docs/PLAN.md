@@ -79,18 +79,19 @@ this repository, and the first tree comes before the tools that read it:
 1. STP-72 (6.4, first part) and STP-73 (6.3a). After them, outside a ticket, the Rust toolchain of the
    machine is updated and a full `stapel check` runs.
 2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; then 5.8, the security review.
-3. 5.4, the dialog for a new dependency.
-4. 5.9, any Rust project; 5.14, the ready binaries; 5.10, TypeScript to the end.
-5. 6.2, the first tree; 6.8, the kind `bug`.
-6. 5.11, the comparison on a foreign repository.
+3. 5.11a, the early comparison on one bug; 5.4, the dialog for a new dependency.
+4. 5.15, the refactoring before the languages; 5.9, any Rust project; 5.14, the ready binaries; 5.10,
+   TypeScript to the end.
+5. 6.2, the first tree; 6.2a, the scenario of work with it from Zed; 6.8, the kind `bug`.
+6. 5.11, the rest of the comparison on a foreign repository.
 7. 5.12, Python.
 8. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
 9. Phase 4, the feature level.
 10. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
 
 In question (ledger 2026-12-22): 5.8a, the second security review, and phase 4b, stapel in Zed, with 3c.2 and the
-navigation of 6.3. They get a place by a ledger decision when the spec for the person exists (6.2) and a
-convenient scenario of work with it from Zed is described. Phases 4 and 7 stay whatever 5.11 shows.
+navigation of 6.3. They get a place by a ledger decision when the spec for the person exists (6.2) and the
+scenario of work with it from Zed is described (6.2a). Phases 4 and 7 stay whatever 5.11 shows.
 
 Without a place: 5.6 (`stapel q explore`; taken only when a measure shows that reading files costs many
 tokens) and 5.13. Removed: 5.5a (STP-68 measured that the precise index removes 0 % of the radius, so the
@@ -208,6 +209,10 @@ The Frame splits the item when it outgrows one ticket.
   agent and stands on the page as an assumption.
 - 3b-6f the report: after the close the person gets the agent decisions, the changed criteria and the deferred
   findings; no answer is needed, and a disagreement becomes a new ticket.
+- 3b-6g the ids of the process rules (ledger 2026-12-22): each rule of the skill has a fixed id, and the field
+  `rule` of a finding takes a known id or `none`; the free words go to another field. Today `stapel ledger
+  rules` prints almost 300 rows of free text, most of them with one finding or none, so rule 9 (a rule that
+  caught nothing is removed) cannot be applied.
 - What still asks: a change of the contract, an `intent_gap`, a HIGH finding after round 2, and a write into
   `.stapel/stapel.toml` or the guards folder.
 - A MEDIUM finding does not ask (measured: from round 2 on, 25 of 29 closed tickets had one and 1 had a HIGH):
@@ -337,16 +342,16 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   ticket measures its tokens and turns to the first correct change against the last closed ticket without
   the feature.
 - 5.4 a new dependency only through a dialog, in `Cargo.toml`, `package.json` and `pyproject.toml` (ledger
-  2026-12-22: narrowed to the dialog, taken right after 5.8); a dependency named on the confirmed page asks no
+  2026-12-22: narrowed to the dialog, taken after 5.11a); a dependency named on the confirmed page asks no
   second time (3b-6).
 - 5.4a the public API snapshot (ledger 2026-12-22: split from 5.4, taken in phase 7): computed from the index
   and kept in the guards folder; a change of it is a ratchet failure until the person confirms it.
-- 5.8 the security review (ledger 2026-12-22; taken after 3b-6, before 5.4): a review of the guard
+- 5.8 the security review (ledger 2026-12-22; taken after 3b-6, before 5.11a): a review of the guard
   (forms of a command or a write it does not know), of the hooks (a failure denies the call, it does not
   let it pass), of the commands stapel starts (`git`, `cargo`, the commands of `.stapel/stapel.toml`; names
   of files and branches and ticket text as arguments) and of a foreign repository with a prepared
-  `stapel.toml`. The Frame asks the person for the threat model: a careless agent only, or a foreign
-  repository too. The result is a list of findings with a severity; HIGH and MEDIUM ones are fixed with a
+  `stapel.toml`. The threat model (the person, ledger 2026-12-22): a careless agent and also a foreign
+  repository whose files and settings are hostile. The result is a list of findings with a severity; HIGH and MEDIUM ones are fixed with a
   test that fails first, and when they outgrow the ticket the fixes become tickets of their own by a ledger
   decision.
 - 5.8a the second security review (ledger 2026-12-22; in question, without a place): the same review
@@ -357,12 +362,12 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   uses precise references; its first step measures on two or three closed tickets how much of the radius
   the precise references remove, and when that share is small the item gives only the references for 5.4.
 
-- 5.9 any Rust project (ledger 2026-12-22; taken after 5.4): the step tests of `stapel check` and the test
+- 5.9 any Rust project (ledger 2026-12-22; taken after 5.15): the step tests of `stapel check` and the test
   names of the lint are read today only from `#[test]` functions in `crates/<dir>/tests/*.rs`. The item adds
   a package in the root folder, workspace members in any folder, `#[tokio::test]` and the other test
   attributes of 6.3a, and unit tests in `src/`. Proved on local copies of `tokio-rs/mini-redis` and
   `sharkdp/fd`. The Frame splits it when it outgrows one ticket.
-- 5.10 TypeScript to the end (ledger 2026-12-22; taken after 5.9): the runner data of the test marks for
+- 5.10 TypeScript to the end (ledger 2026-12-22; taken after 5.14): the runner data of the test marks for
   jest and vitest. A mark needs an attribute line today, and `it("…")` and `test("…")` have none; the name of
   such a test is a string. Proved on local copies of `typestack/class-validator` (jest) and `honojs/hono`
   (vitest).
@@ -370,6 +375,10 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   `typestack/class-validator`, each solved by stapel and by a plain agent in copies of their own; the
   measures are those of section 4. The pilot of 2026-11 gave 51 to 88 minutes of the person against 14.
   Nothing is sent to the authors of the project. The reserve is `sharkdp/fd`.
+- 5.11a the early comparison (ledger 2026-12-22; taken after 5.8, before 5.4): one open bug of
+  `typestack/class-validator`, solved by stapel and by a plain agent in copies of their own, with the measures
+  of section 4 and a mutation run on the diff. The junit runner is enough for it, as in the pilot. It shows
+  whether 3b-6 reduced the minutes and the dialogs of the person, and is the base line for 6.2 and 6.8.
 - 5.12 Python (ledger 2026-12-22; taken after 5.11): pytest in `stapel check` through junit, in the test
   names of the lint, in the test marks and in the kinds of tests, and the Python adapter of the index; the
   Frame splits it, probably into two tickets. Proved on a local copy of `simonw/sqlite-utils`. It moves up,
@@ -383,6 +392,19 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   development of stapel. The CI workflows of `stapel init` download the release in place of `cargo install`.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
+- 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.4, before 5.9), behaviour unchanged:
+  - 5.15a the kind `refactor` in its simple form: no RED and GREEN; the proof is that the suite passes before
+    and after with no old test changed in meaning; the code review does the deletion check;
+  - 5.15b one interface of a runner and a language (where the tests are, how they are found, how they are run)
+    in place of the path `crates/<dir>/tests/<file>.rs` in `steps.rs` and `outcomes.rs` and of the branches on
+    the runner in ten files; its first two implementations are cargo and junit;
+  - 5.15c `check.rs` split into the preparation, the steps, the suite, the guards and the record, and the
+    check record as one type that its writer and its readers share;
+  - 5.15d one reader of Markdown tables, headings and fences (XR5-4 and XR5-5 of STP-71), one wrapper for git
+    and one for child processes, one list of the machine files, the repeated test helpers in `tests/common`,
+    and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
+
+  The Frame splits it into tickets; 5.15a and 5.15b come first.
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).
@@ -407,7 +429,7 @@ spec deltas.
   human decides.
 - 4.4 computed readiness: a feature is done when its tickets are closed and each requirement is proved by
   a named test; `stapel next` on a feature names the next ticket and what blocks it.
-- Candidates on the ticket-kind mechanism of 4.2: the kind `refactor` (the promise "behaviour unchanged"; the proof: characterisation tests on the blast radius, the
+- Candidates on the ticket-kind mechanism of 4.2: the full form of the kind `refactor` (its simple form is 5.15a; the promise "behaviour unchanged"; the proof: characterisation tests on the blast radius, the
   API snapshot of 5.4 and the full list of call sites from the index).
 
 ### Phase 4b — stapel in Zed through ACP (ledger 2026-11-26)
@@ -456,6 +478,10 @@ stapel runs in, not only this one.
   this repository and on a foreign TypeScript repository of 5.10 (ledger 2026-12-22): the person's minutes per area and the share of requirements
   with a test. Taken after 6.4 (ledger 2026-12-21): the first tree needs the test links of 6.3 and the
   confirmation hashes of 6.4.
+- 6.2a the scenario of work with the spec from Zed (ledger 2026-12-22; taken after 6.2, no code): a scenario of
+  `docs/decisions/0005`, written with the person on the first tree: how the person reads the tree, finds a
+  requirement, sees its tests, starts a change and approves a spec in Zed, and what is missing for it today.
+  By it the person decides on phase 4b, 3c.2, the navigation of 6.3 and 5.8a.
 - 6.3 the links from tickets to the tree: a criterion names the requirement it covers (`Req: EXPORT-3`) or a
   dated Decision that says why none; the lint checks both ways (each requirement has a test through a
   closed ticket's criterion or a mark in the test; each criterion of a new ticket names a requirement);
