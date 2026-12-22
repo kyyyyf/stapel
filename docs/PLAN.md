@@ -78,7 +78,7 @@ this repository, and the first tree comes before the tools that read it:
 
 1. STP-72 (6.4, first part) and STP-73 (6.3a). After them, outside a ticket, the Rust toolchain of the
    machine is updated and a full `stapel check` runs.
-2. 5.8, the security review.
+2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; then 5.8, the security review.
 3. 5.4, the dialog for a new dependency.
 4. 5.9, any Rust project; 5.10, TypeScript to the end.
 5. 6.2, the first tree; 6.8, the kind `bug`.
@@ -176,6 +176,41 @@ documents, not the orchestrator).
 - 3b-5c `stapel review start` takes the pack base after the last merge of main.
 - 3b-5d `stapel check` names the failing suite tests.
 - 3b-5e the builder runs the fixtures privacy test with the ticket lint before each GREEN.
+
+**Ticket 3.2c, the CI** (small, on its own).
+
+- 3.2c the CI of the merged code (ledger 2026-12-22; taken right after STP-73, before 3b-6): the workflow
+  `stapel-check.yml` runs on ticket branches and merge requests, while tickets are merged locally and only
+  `main` is pushed, and it installs `stapel` of STP-43. A push to `main` runs the push suite (`[suites.push]`),
+  and the workflows install a current `stapel`. It comes first because 3b-6 leaves more to the checks.
+
+**Ticket 3b-6, one approval per ticket** (ledger 2026-12-22; taken after STP-72, STP-73 and 3.2c, before 5.8,
+so that the security review reads the new rules). Measured in the transcripts of 30 days: 399 answers of the
+person in dialogs, of them 204 `stapel ok`, 105 question dialogs, 39 ledger decisions and 38 `stapel close`;
+the nine closed tickets STP-62 to STP-71 took 5.8 `stapel ok` each, because a confirmation covers the text of
+every section. Target: at most two dialogs on an ordinary ticket, the questions and the approval of the spec.
+The Frame splits the item when it outgrows one ticket.
+
+- 3b-6a the contract: the person confirms the promise and the non-goals of the Frame and the spec delta (6.4);
+  without `[spec]`, the promise and the non-goals. `[process] dialogs` gets the level `spec`, for every route:
+  after the confirmation, changes of the criteria, the Test plan, Design, Proof and Plan need no dialog while
+  the hash of the contract is the confirmed one.
+- 3b-6b the changed criteria: an independent reviewer compares each criterion changed after the confirmation
+  with the contract. A change that leaves the contract, and a criterion removed or weakened, goes to the
+  person; every other change is recorded with its diff.
+- 3b-6c the close without a dialog: `stapel close` runs without one when the contract is the confirmed one,
+  the check the close needs passed, and no HIGH or MEDIUM finding inside the promise is open; else it asks.
+- 3b-6d one answer, one time: the answer to a question dialog permits the ledger decision it gives, with no
+  second dialog. The ticket first verifies that a Claude Code hook receives that answer.
+- 3b-6e the questions: one dialog before the spec, at most four questions; every other choice is taken by the
+  agent and stands on the page as an assumption.
+- 3b-6f the report: after the close the person gets the agent decisions, the changed criteria and the deferred
+  findings; no answer is needed, and a disagreement becomes a new ticket.
+- What still asks: a change of the contract, an `intent_gap`, a HIGH finding after round 2, and a write into
+  `.stapel/stapel.toml` or the guards folder.
+- A MEDIUM finding does not ask (measured: from round 2 on, 25 of 29 closed tickets had one and 1 had a HIGH):
+  the agent fixes it and the next round checks the fix; one inside the promise that is still open at the close
+  asks there (3b-6c), and a deferred one outside it stands in the report.
 
 ### Phase 3c — the editor (ledger 2026-11-20)
 
@@ -300,10 +335,11 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   ticket measures its tokens and turns to the first correct change against the last closed ticket without
   the feature.
 - 5.4 a new dependency only through a dialog, in `Cargo.toml`, `package.json` and `pyproject.toml` (ledger
-  2026-12-22: narrowed to the dialog, taken right after 5.8).
+  2026-12-22: narrowed to the dialog, taken right after 5.8); a dependency named on the confirmed page asks no
+  second time (3b-6).
 - 5.4a the public API snapshot (ledger 2026-12-22: split from 5.4, taken in phase 7): computed from the index
   and kept in the guards folder; a change of it is a ratchet failure until the person confirms it.
-- 5.8 the security review (ledger 2026-12-22; taken right after STP-73, before 5.4): a review of the guard
+- 5.8 the security review (ledger 2026-12-22; taken after 3b-6, before 5.4): a review of the guard
   (forms of a command or a write it does not know), of the hooks (a failure denies the call, it does not
   let it pass), of the commands stapel starts (`git`, `cargo`, the commands of `.stapel/stapel.toml`; names
   of files and branches and ticket text as arguments) and of a foreign repository with a prepared
@@ -502,8 +538,8 @@ checked by `stapel check` (principle 2) and makes an agent decision cheap to ove
   intent), and report a choice of the code that no criterion, rule or Decisions line covers as a finding of
   the kind `undocumented-decision`.
 - 7.6 the agent decisions: a Decisions line marked `agent` names the option taken, the options rejected
-  with a reason each, and the requirement or rule it touches; the close page lists them as questions with
-  the agent's choice as the recommended answer, and the person accepts or overrules each; `stapel ledger
+  with a reason each, and the requirement or rule it touches; the report after the close (3b-6) lists them, no
+  answer is needed, and the person may overrule each with a new ticket; `stapel ledger
   rules` counts the overrules per kind of decision. A decision that is costly to reverse after more steps
   (a public interface, stored data, a new dependency) is asked at once even after the Frame; this changes
   rule 2 and goes through a ledger decision with the person when the item is taken.
