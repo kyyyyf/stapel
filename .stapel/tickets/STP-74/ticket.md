@@ -307,6 +307,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 3 | 5 | 0 | defer 1, patch 7 |
+| dependency | STP-73:6315d06b:c36af906 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-73:6c4ac9b3:c36af906 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-73:82801b8d:d07ceba3 | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
