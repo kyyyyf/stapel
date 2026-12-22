@@ -72,13 +72,18 @@ fn levels(lines: &[&str]) -> Vec<Option<usize>> {
             if in_fence {
                 return None;
             }
-            let n = line.chars().take_while(|c| *c == '#').count();
-            (1..=6).contains(&n).then_some(()).and_then(|()| {
-                let rest = &line[n..];
-                (rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t')).then_some(n)
-            })
+            heading_level(line)
         })
         .collect()
+}
+
+/// The heading level of a line that lies in no block.
+fn heading_level(line: &str) -> Option<usize> {
+    let n = line.chars().take_while(|c| *c == '#').count();
+    (1..=6).contains(&n).then_some(()).and_then(|()| {
+        let rest = &line[n..];
+        (rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t')).then_some(n)
+    })
 }
 
 fn is_id(id: &str) -> bool {
@@ -146,8 +151,13 @@ pub fn link_ids(ticket_text: &str, description_title: &str) -> (Vec<String>, Vec
 
 /// Reads the Delta of a Description text.
 pub fn read(description: &str) -> Delta {
-    let lines: Vec<&str> = description.lines().collect();
-    let level = levels(&lines);
+    // Lines and block state come from one source, `ticket::scan`, so line numbers stay right.
+    let scanned = crate::ticket::scan(description);
+    let lines: Vec<&str> = scanned.iter().map(|s| s.line.as_str()).collect();
+    let level: Vec<Option<usize>> = scanned
+        .iter()
+        .map(|s| if s.in_block { None } else { heading_level(&s.line) })
+        .collect();
     let mut delta = Delta::default();
     let mut start: Option<usize> = None;
     for (i, line) in lines.iter().enumerate() {
@@ -188,7 +198,10 @@ pub fn read(description: &str) -> Delta {
         }
         let heading = lines[at];
         let stop = (at + 1..end).find(|i| level[*i].is_some()).unwrap_or(end);
-        let mut body: Vec<&str> = lines[at + 1..stop].to_vec();
+        let mut body: Vec<&str> = (at + 1..stop)
+            .filter(|i| !scanned[*i].comment)
+            .map(|i| lines[i])
+            .collect();
         while body.first().is_some_and(|l| l.trim().is_empty()) {
             body.remove(0);
         }

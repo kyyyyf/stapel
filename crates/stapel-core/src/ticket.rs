@@ -37,6 +37,9 @@ pub struct Scanned {
     /// The line lies inside a fenced code block, or inside an HTML comment block that began on an
     /// earlier line; the fence lines and the first line of a comment are not inside.
     pub inside: bool,
+    /// The line belongs to an HTML comment outside a fence: its first line, the lines inside and its
+    /// last line, also a comment of one line. A fence line is no comment line.
+    pub comment: bool,
 }
 
 /// The lines of `text` with the heading and block rules of `parse`.
@@ -127,6 +130,7 @@ fn scan_state(text: &str) -> (Vec<Scanned>, bool) {
         let line_nl = line.strip_suffix('\r').unwrap_or(line);
         let mut in_block = true;
         let mut inside = false;
+        let mut comment = false;
         let heading = if let Some((ch, len)) = fence {
             inside = !closes_fence(line_nl, ch, len);
             if !inside {
@@ -135,6 +139,7 @@ fn scan_state(text: &str) -> (Vec<Scanned>, bool) {
             None
         } else if in_comment {
             inside = true;
+            comment = true;
             if line_nl.contains("-->") {
                 in_comment = false;
             }
@@ -144,6 +149,7 @@ fn scan_state(text: &str) -> (Vec<Scanned>, bool) {
             None
         } else if let Some(rest) = indented_at_most_3(line_nl).strip_prefix("<!--") {
             in_comment = !rest.contains("-->");
+            comment = true;
             None
         } else {
             in_block = false;
@@ -154,6 +160,7 @@ fn scan_state(text: &str) -> (Vec<Scanned>, bool) {
             heading,
             in_block,
             inside,
+            comment,
         });
     }
     (out, fence.is_some() || in_comment)
