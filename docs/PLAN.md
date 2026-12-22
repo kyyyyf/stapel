@@ -74,8 +74,8 @@ comfort of this repository, and the first tree comes before the tools that read 
 
 1. STP-73 (6.3a). After it, outside a ticket, the Rust toolchain of the machine is updated and a full
    `stapel check` runs.
-2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; 3b-7, fewer stops of parallel tickets; then
-   5.8, the security review.
+2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket, in two tickets; 3b-7, fewer stops of
+   parallel tickets; then 5.8, the security review.
 3. 5.11a, the early comparison on one bug.
 4. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -119,12 +119,13 @@ so that the security review reads the new rules). Measured in the transcripts of
 person in dialogs, of them 204 `stapel ok`, 105 question dialogs, 39 ledger decisions and 38 `stapel close`;
 the nine closed tickets STP-62 to STP-71 took 5.8 `stapel ok` each, because a confirmation covers the text of
 every section. Target: at most two dialogs on an ordinary ticket, the questions and the approval of the spec.
-The Frame splits the item when it outgrows one ticket.
+Split into two tickets (ledger 2026-12-22): STP-75 takes 3b-6a, b, c, e and f; the second one, before 3b-7, takes
+3b-6d and 3b-6g, which do not depend on the contract.
 
-- 3b-6a the contract: the person confirms the promise and the non-goals of the Frame and the spec delta (6.4);
-  without `[spec]`, the promise and the non-goals. `[process] dialogs` gets the level `spec`, for every route:
-  after the confirmation, changes of the criteria, the Test plan, Design, Proof and Plan need no dialog while
-  the hash of the contract is the confirmed one.
+- 3b-6a the contract: the person confirms the promise, the non-goals and the risk tags of the Frame and the spec
+  delta (6.4); without `[spec]`, the first three. The tags set the number of reviewers (ledger 2026-12-22).
+  `[process] dialogs` gets the level `spec`, for every route: after the confirmation, changes of the criteria,
+  the Test plan, Design, Proof and Plan need no dialog while the hash of the contract is the confirmed one.
 - 3b-6b the changed criteria: an independent reviewer compares each criterion changed after the confirmation
   with the contract. A change that leaves the contract, and a criterion removed or weakened, goes to the
   person; every other change is recorded with its diff.
@@ -332,7 +333,8 @@ stapel runs in, not only this one.
   and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and
   a mark stands above a test also when an attribute between them spans several lines (SR1-11 and XR1-8 of
   STP-71). Widened (ledger 2026-12-22): also the deferred LOW findings of code review round 5 of STP-71,
-  which concern the same readers.
+  which concern the same readers. Widened again (ledger 2026-12-22): the reader of the spec delta (STP-72)
+  follows the fence and comment rules of `ticket.md`, so that a delta in an HTML comment changes no tree.
 - 6.4 the spec delta (the page and the close are built, STP-72; the spec review and the cascade are open): a ticket has the section `## Spec delta` with `ADDED`, `MODIFIED` and `REMOVED`
   requirements; the Frame places a new capability in the tree; `page.md` shows the delta as the first part
   of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
