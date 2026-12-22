@@ -358,7 +358,22 @@ fn removed_criterion_waits() {
         TWO_ROWS.lines().nth(2).unwrap()
     );
     // (name, confirmed Spec, current Spec, the ids that are removed, whether the ok follows)
-    let cases: [(&str, String, String, &[&str], bool); 6] = [
+    let row_two = TWO_ROWS.lines().nth(3).unwrap();
+    let cases: [(&str, String, String, &[&str], bool); 8] = [
+        (
+            "a row commented out",
+            TWO_ROWS.into(),
+            TWO_ROWS.replace(row_two, &format!("<!--\n{row_two}\n-->")),
+            &["AC-2"],
+            true,
+        ),
+        (
+            "a row moved into a fence",
+            TWO_ROWS.into(),
+            TWO_ROWS.replace(row_two, &format!("```\n{row_two}\n```")),
+            &["AC-2"],
+            true,
+        ),
         ("one row deleted", TWO_ROWS.into(), SPEC.into(), &["AC-2"], true),
         (
             "one row renumbered",
