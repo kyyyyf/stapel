@@ -1,7 +1,11 @@
 //! STP-75: the Contract of a Description (the risk tags, the non-goals, the promise, the not promised and
 //! the Delta) and the changes between two texts of it.
 
-use crate::ticket::scan;
+use crate::config::Config;
+use crate::hash::NORMAL_FORM;
+use crate::stage::{Reason, freshness, latest};
+use crate::state::State;
+use crate::ticket::{Lookup, Section, find, scan};
 
 /// How a Contract part differs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,4 +118,72 @@ pub fn changes(confirmed: &str, current: &str) -> Vec<Change> {
         });
     }
     out
+}
+
+/// The one judgment of the level `spec` that every reader asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// The level is not `spec`, or a section has no usable confirmation: the rules of the level `all`.
+    NotSpec,
+    /// The level is `spec` and the Contract is not the confirmed one; one fact for each part.
+    Waits(Vec<String>),
+    /// The level is `spec` and the Contract is the confirmed one; `settled` when the Spec needs no review.
+    Held { settled: bool },
+}
+
+/// The fact line of a changed part.
+fn fact(change: &Change) -> String {
+    let what = match change.kind {
+        Kind::Changed => "changed since confirmed",
+        Kind::Missing => "missing",
+        Kind::Twice => "stands twice",
+    };
+    format!("contract: {} {what}", change.part)
+}
+
+fn one_space(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The standing of a ticket. Held leaves out the removed criteria and the Rejected changes until the steps
+/// that read them.
+pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standing {
+    if config.process.as_ref().map(|p| p.dialogs.as_str()) != Some("spec") {
+        return Standing::NotSpec;
+    }
+    for def in config.sections.iter().filter(|s| s.owner != "generated") {
+        let Some(c) = latest(state, &def.id) else {
+            return Standing::NotSpec;
+        };
+        if c.text.is_none() || c.normal_form != NORMAL_FORM {
+            return Standing::NotSpec;
+        }
+        let only_text = freshness(config, sections, c)
+            .iter()
+            .all(|r| matches!(r, Reason::Changed | Reason::DependencyChanged(_)));
+        if !only_text {
+            return Standing::NotSpec;
+        }
+    }
+    let Some(description) = config.section("description") else {
+        return Standing::NotSpec;
+    };
+    let confirmed = latest(state, &description.id).and_then(|c| c.text.as_deref());
+    let (Some(confirmed), Lookup::Found(current)) = (confirmed, find(sections, &description.title)) else {
+        return Standing::NotSpec;
+    };
+    let facts: Vec<String> = changes(confirmed, current).iter().map(fact).collect();
+    if !facts.is_empty() {
+        return Standing::Waits(facts);
+    }
+    let spec_changed = config.section("spec").is_some_and(|spec| {
+        let confirmed = latest(state, &spec.id).and_then(|c| c.text.as_deref());
+        match (confirmed, find(sections, &spec.title)) {
+            (Some(old), Lookup::Found(new)) => one_space(old) != one_space(new),
+            _ => false,
+        }
+    });
+    Standing::Held {
+        settled: !spec_changed,
+    }
 }

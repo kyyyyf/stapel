@@ -154,6 +154,9 @@ pub enum Permit {
     /// a light ticket.
     Provisional(String),
     ByHand(String),
+    /// The level is `spec` and the ticket is Held (STP-75): the build goes on while a required
+    /// section waits.
+    Contract(String),
 }
 
 /// Whether `current` is an appended Plan of the confirmed text `confirmed`: every normal-form line
@@ -346,6 +349,12 @@ pub fn build_permit(root: &Path, config: Option<&Config>) -> Option<Permit> {
                 continue;
             };
             let sections = parse(&text);
+            if matches!(
+                crate::contract::standing(config, &sections, state),
+                crate::contract::Standing::Held { .. }
+            ) {
+                return Some(Permit::Contract(ticket.key));
+            }
             if ticket_permits(config, &sections, state) {
                 return Some(Permit::Computed(ticket.key));
             }

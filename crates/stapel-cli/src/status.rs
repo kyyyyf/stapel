@@ -27,6 +27,11 @@ pub fn run(key: Option<&str>) -> Result<ExitCode, String> {
                     let sections = parse(&text);
                     if state.closed.is_some() {
                         say!("waiting for: none (closed)");
+                    } else if matches!(
+                        stapel_core::contract::standing(&config, &sections, state),
+                        stapel_core::contract::Standing::Held { .. }
+                    ) {
+                        say!("waiting for: none");
                     } else {
                         match waiting_for(&config, &sections, state) {
                             Some(s) => say!("waiting for: {} (owner: {})", s.id, s.owner),
@@ -84,6 +89,7 @@ pub fn run(key: Option<&str>) -> Result<ExitCode, String> {
     match build_permit(&root, Some(&config)) {
         Some(Permit::Computed(k)) => say!("build: allowed (by {k})"),
         Some(Permit::Provisional(k)) => say!("build: provisional {k}"),
+        Some(Permit::Contract(k)) => say!("build: allowed (contract of {k})"),
         Some(Permit::ByHand(k)) => say!("build: allowed by hand (phase 0, {k})"),
         None => say!("build: not allowed"),
     }
