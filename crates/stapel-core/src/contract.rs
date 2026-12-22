@@ -145,18 +145,148 @@ fn one_space(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The numbers of the `AC-<n>` rows of a Spec, in order of first appearance; each run of blanks counts as
-/// one space.
-fn criterion_numbers(spec: &str) -> Vec<u64> {
-    let mut out = Vec::new();
-    for line in spec.lines() {
-        if let Some(n) = crate::brief::row_number(&one_space(line))
-            && !out.contains(&n)
+/// The `AC-<n>` row of a line outside fenced code blocks and HTML comments: its number and its text with
+/// each run of blanks as one space.
+fn criterion_row(line: &crate::ticket::Scanned) -> Option<(u64, String)> {
+    if line.in_block {
+        return None;
+    }
+    let text = one_space(&line.line);
+    crate::brief::row_number(&text).map(|n| (n, text))
+}
+
+/// The `AC-<n>` rows of a Spec in order of first appearance, each id once, with the text of its first
+/// row; a row inside a code fence or an HTML comment is no criterion.
+fn criterion_rows(spec: &str) -> Vec<(u64, String)> {
+    let mut out: Vec<(u64, String)> = Vec::new();
+    for line in scan(spec) {
+        if let Some((n, text)) = criterion_row(&line)
+            && !out.iter().any(|(m, _)| *m == n)
         {
-            out.push(n);
+            out.push((n, text));
         }
     }
     out
+}
+
+/// The numbers of the `AC-<n>` rows of a Spec, in order of first appearance.
+fn criterion_numbers(spec: &str) -> Vec<u64> {
+    criterion_rows(spec).into_iter().map(|(n, _)| n).collect()
+}
+
+/// Whether `[process] dialogs` is `spec`.
+pub fn is_spec_level(config: &Config) -> bool {
+    config.process.as_ref().map(|p| p.dialogs.as_str()) == Some("spec")
+}
+
+/// The Confirmed and the current text of the section Spec, when both exist.
+fn spec_texts<'a>(config: &Config, sections: &'a [Section], state: &'a State) -> Option<(&'a str, &'a str)> {
+    let spec = config.section("spec")?;
+    let confirmed = latest(state, &spec.id).and_then(|c| c.text.as_deref())?;
+    match find(sections, &spec.title) {
+        Lookup::Found(new) => Some((confirmed, new)),
+        _ => None,
+    }
+}
+
+/// The Confirmed and the current Spec when they differ, each run of blanks and line ends counting as one
+/// space (a Spec change).
+pub fn spec_change<'a>(config: &Config, sections: &'a [Section], state: &'a State) -> Option<(&'a str, &'a str)> {
+    spec_texts(config, sections, state).filter(|(old, new)| one_space(old) != one_space(new))
+}
+
+/// The Contract of a Description in one text: the Contract parts in their order, one on each line, then
+/// the Delta.
+pub fn contract_text(description: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for (part, _, _) in PARTS {
+        lines.extend(part_texts(description, part));
+    }
+    lines.extend(delta_text(description));
+    lines.join("\n")
+}
+
+/// The Criteria round: `c-` and the first 12 hex digits of the SHA-256 of the Contract, the Confirmed Spec
+/// and the current Spec, each Spec with every run of blanks and line ends as one space, the three parts
+/// joined by an empty line.
+pub fn criteria_round(description: &str, confirmed_spec: &str, current_spec: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let text = format!(
+        "{}\n\n{}\n\n{}",
+        contract_text(description),
+        one_space(confirmed_spec),
+        one_space(current_spec)
+    );
+    let hex: String = Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    format!("c-{}", &hex[..12])
+}
+
+/// The lines of the Spec that are no criterion row, one line for each block: a blank line, a criterion
+/// row and a line that starts a list item, a table row or a heading end a block, so that a rewrapped
+/// block is the same line.
+fn rest_blocks(spec: &str) -> Vec<String> {
+    let mut blocks: Vec<String> = Vec::new();
+    let mut current: Vec<String> = Vec::new();
+    let flush = |current: &mut Vec<String>, blocks: &mut Vec<String>| {
+        if !current.is_empty() {
+            blocks.push(one_space(&current.join(" ")));
+            current.clear();
+        }
+    };
+    for line in scan(spec) {
+        let start = line.line.trim_start();
+        if criterion_row(&line).is_some() || start.is_empty() {
+            flush(&mut current, &mut blocks);
+            continue;
+        }
+        if ["- ", "* ", "|", "#"].iter().any(|p| start.starts_with(p)) {
+            flush(&mut current, &mut blocks);
+        }
+        current.push(line.line.clone());
+    }
+    flush(&mut current, &mut blocks);
+    blocks
+}
+
+/// The pack of the criteria review from its round line on (the caller puts the ticket line before it):
+/// the Contract parts and the Delta of `description`, the old and new row of each changed or added
+/// criterion, and the line diff of the rest of the Spec.
+pub fn criteria_pack(description: &str, confirmed_spec: &str, current_spec: &str) -> String {
+    let mut blocks = vec![
+        format!("round: {}", criteria_round(description, confirmed_spec, current_spec)),
+        "## Contract".to_string(),
+    ];
+    for (part, _, _) in PARTS {
+        blocks.push(format!("### {part}"));
+        blocks.push(part_texts(description, part).first().cloned().unwrap_or_else(|| "none".into()));
+    }
+    blocks.push("### spec delta".to_string());
+    blocks.push(delta_text(description).unwrap_or_else(|| "none".into()));
+    blocks.push("## Changed criteria".to_string());
+    let old_rows = criterion_rows(confirmed_spec);
+    let mut changed: Vec<String> = Vec::new();
+    for (n, new) in criterion_rows(current_spec) {
+        let old = old_rows.iter().find(|(m, _)| *m == n).map(|(_, text)| text.as_str());
+        if old != Some(new.as_str()) {
+            changed.push(format!("AC-{n} old: {}", old.unwrap_or("none")));
+            changed.push(format!("AC-{n} new: {new}"));
+        }
+    }
+    blocks.push(if changed.is_empty() { "none".to_string() } else { changed.join("\n") });
+    blocks.push("## Rest of the Spec".to_string());
+    let (old, new) = (rest_blocks(confirmed_spec), rest_blocks(current_spec));
+    let old: Vec<&str> = old.iter().map(String::as_str).collect();
+    let new: Vec<&str> = new.iter().map(String::as_str).collect();
+    let mut diff: Vec<String> = Vec::new();
+    for change in similar::TextDiff::from_slices(&old, &new).iter_all_changes() {
+        match change.tag() {
+            similar::ChangeTag::Delete => diff.push(format!("- {}", change.value())),
+            similar::ChangeTag::Insert => diff.push(format!("+ {}", change.value())),
+            similar::ChangeTag::Equal => {}
+        }
+    }
+    blocks.push(if diff.is_empty() { "none".to_string() } else { diff.join("\n") });
+    format!("{}\n", blocks.join("\n\n"))
 }
 
 /// The `n` of each `AC-<n>` row of the `confirmed` Spec whose number has no row in the `current` one.
@@ -170,7 +300,7 @@ pub fn removed_criteria(confirmed: &str, current: &str) -> Vec<u64> {
 
 /// The standing of a ticket. Held leaves out the Rejected changes until the step that reads them.
 pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standing {
-    if config.process.as_ref().map(|p| p.dialogs.as_str()) != Some("spec") {
+    if !is_spec_level(config) {
         return Standing::NotSpec;
     }
     for def in config.sections.iter().filter(|s| s.owner != "generated") {
@@ -195,14 +325,7 @@ pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standin
         return Standing::NotSpec;
     };
     let mut facts: Vec<String> = changes(confirmed, current).iter().map(fact).collect();
-    let spec = config.section("spec").and_then(|spec| {
-        let confirmed = latest(state, &spec.id).and_then(|c| c.text.as_deref())?;
-        match find(sections, &spec.title) {
-            Lookup::Found(new) => Some((confirmed, new)),
-            _ => None,
-        }
-    });
-    if let Some((old, new)) = spec {
+    if let Some((old, new)) = spec_texts(config, sections, state) {
         facts.extend(
             removed_criteria(old, new)
                 .iter()
@@ -212,8 +335,7 @@ pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standin
     if !facts.is_empty() {
         return Standing::Waits(facts);
     }
-    let spec_changed = spec.is_some_and(|(old, new)| one_space(old) != one_space(new));
     Standing::Held {
-        settled: !spec_changed,
+        settled: spec_change(config, sections, state).is_none(),
     }
 }

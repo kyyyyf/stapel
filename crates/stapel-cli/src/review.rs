@@ -21,6 +21,7 @@ use std::process::Command;
 pub enum Stage {
     Code,
     Spec,
+    Criteria,
 }
 
 /// The section `## Pyramid` of the spec pack (STP-61): the numbers come from `plan_kinds::moves` and
@@ -131,6 +132,81 @@ fn start_spec(key: Option<&str>) -> Result<(), Fail> {
     Ok(())
 }
 
+/// `review start --stage criteria` (STP-75): writes only
+/// `.stapel/scratch/review/<KEY>-criteria/pack.md`, for a Held ticket with a Spec change at the level
+/// `spec`; it needs no base commit and no clean tree.
+fn start_criteria(key: Option<&str>) -> Result<(), Fail> {
+    use stapel_core::contract::{self, Standing};
+    let (root, config) = repo::open().map_err(Fail::failed)?;
+    let ticket = resolve(&root, key).map_err(Fail::refused)?;
+    let state = match &ticket.status {
+        Status::Open(state) => state,
+        Status::Closed(_) => {
+            return Err(Fail::refused(format!(
+                "ticket {} is closed; it has no review round",
+                ticket.key
+            )));
+        }
+        Status::Legacy(_) => {
+            return Err(Fail::failed(format!(
+                "ticket {} is in the STP-1 format; it has no review pack",
+                ticket.key
+            )));
+        }
+        Status::Unreadable(reason) => return Err(Fail::failed(reason.clone())),
+    };
+    if !contract::is_spec_level(&config) {
+        return Err(Fail::refused(
+            "the criteria review needs [process] dialogs = \"spec\"",
+        ));
+    }
+    let text = stapel_core::ticket::read(&ticket.dir.join("ticket.md")).map_err(Fail::failed)?;
+    let sections = stapel_core::ticket::parse(&text);
+    if !matches!(
+        contract::standing(&config, &sections, state),
+        Standing::Held { .. }
+    ) {
+        return Err(Fail::refused(format!(
+            "{key} waits for stapel ok {key}; the criteria review comes after it",
+            key = ticket.key
+        )));
+    }
+    let Some((old, new)) = contract::spec_change(&config, &sections, state) else {
+        return Err(Fail::refused(format!(
+            "the Spec of {} did not change since confirmed",
+            ticket.key
+        )));
+    };
+    let description = match config
+        .section("description")
+        .map(|d| stapel_core::ticket::find(&sections, &d.title))
+    {
+        Some(stapel_core::ticket::Lookup::Found(body)) => body,
+        _ => "",
+    };
+    let rel = format!(".stapel/scratch/review/{}-criteria", ticket.key);
+    let folder = root.join(&rel);
+    if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(Fail::refused(format!("{rel} is a symbolic link")));
+    }
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
+    let pack = format!(
+        "ticket: .stapel/tickets/{}/ticket.md\n{}",
+        ticket.key,
+        contract::criteria_pack(description, old, new)
+    );
+    std::fs::write(folder.join("pack.md"), pack)
+        .map_err(|e| Fail::failed(format!("cannot write {rel}/pack.md: {e}")))?;
+    say!("pack: {rel}/pack.md");
+    let model = match config.models.get("reviewer") {
+        Some(binding) => format!("model {}", binding.model),
+        None => "no model".to_string(),
+    };
+    say!("reviewer: stapel-spec-reviewer, {model} (role reviewer)");
+    Ok(())
+}
+
 /// The round of `review start`: a number or the review of the merge of the base branch.
 #[derive(Clone, Copy, Debug)]
 pub enum Round {
@@ -158,8 +234,14 @@ pub fn start(key: Option<&str>, stage: Stage, round: Option<Round>) -> Result<()
     if stage == Stage::Spec && round.is_some() {
         return Err(Fail::refused("--round is not used with --stage spec"));
     }
+    if stage == Stage::Criteria && round.is_some() {
+        return Err(Fail::refused("--round is not used with --stage criteria"));
+    }
     if stage == Stage::Spec {
         return start_spec(key);
+    }
+    if stage == Stage::Criteria {
+        return start_criteria(key);
     }
     let round = round.unwrap_or(Round::Invalid);
     let number = match round {

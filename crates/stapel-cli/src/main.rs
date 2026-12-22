@@ -371,7 +371,7 @@ enum ReviewAction {
             required_if_eq("stage", "code")
         )]
         round: Option<review::Round>,
-        /// `code` (the default) or `spec`.
+        /// `code` (the default), `spec` or `criteria`.
         #[arg(long, value_enum)]
         stage: Option<review::Stage>,
         /// The ticket key; without it the ticket of the current branch.
