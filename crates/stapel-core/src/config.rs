@@ -639,9 +639,9 @@ impl Config {
             }
         }
         if let Some(process) = &self.process {
-            if process.dialogs != "all" && process.dialogs != "close" {
+            if !matches!(process.dialogs.as_str(), "all" | "close" | "spec") {
                 return Err(format!(
-                    "process.dialogs must be all or close: {}",
+                    "process.dialogs must be all, close or spec: {}",
                     process.dialogs
                 ));
             }

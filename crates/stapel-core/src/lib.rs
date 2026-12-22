@@ -6,6 +6,7 @@ pub mod checkstate;
 pub mod close_ledger;
 pub mod config;
 pub mod confirm;
+pub mod contract;
 pub mod depends;
 pub mod dialog;
 pub mod grant;
