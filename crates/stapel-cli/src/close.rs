@@ -40,14 +40,14 @@ fn cannot_write(rel: &str, e: &std::io::Error) -> String {
     format!("close: cannot write {rel}: {e}; nothing changed")
 }
 
-fn put(root: &std::path::Path, rel: &str, text: &str) -> Result<(), String> {
+fn put(root: &std::path::Path, rel: &str, text: &str, new: bool) -> Result<(), String> {
     let path = root.join(rel);
     let tmp = root.join(format!("{rel}.close-tmp"));
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| cannot_write(rel, &e))?;
     }
     std::fs::write(&tmp, text).map_err(|e| cannot_write(rel, &e))?;
-    if !path.exists() {
+    if new || !path.exists() {
         // A new file: a link of the temporary file fails when a file came to the path meanwhile.
         let linked = std::fs::hard_link(&tmp, &path);
         let _ = std::fs::remove_file(&tmp);
@@ -75,7 +75,8 @@ fn apply_writes(root: &std::path::Path, writes: &stapel_core::spec_delta::Writes
     let mut undo: Undo = Vec::new();
     for (rel, text) in all {
         let old = std::fs::read(root.join(rel)).ok();
-        if let Err(e) = put(root, rel, text) {
+        let new = writes.created.iter().any(|c| c == rel);
+        if let Err(e) = put(root, rel, text, new) {
             restore(root, &undo);
             return Err(e);
         }

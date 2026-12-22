@@ -815,6 +815,8 @@ pub const HASHES: &str = ".stapel/spec-hashes.jsonl";
 pub struct Writes {
     pub files: Vec<(String, String)>,
     pub hashes: Option<String>,
+    /// The paths of `files` that a New capability makes: the close always links them, never replaces.
+    pub created: Vec<String>,
 }
 
 /// The id of a hash line, or `None` when the line is no hash line.
@@ -915,5 +917,13 @@ pub fn close_writes(
     }
     kept.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     let hashes = changed.then(|| kept.iter().map(|(_, l)| format!("{l}\n")).collect::<String>());
-    Ok(Some(Writes { files: merged, hashes }))
+    let mut created: Vec<String> = delta
+        .blocks
+        .iter()
+        .filter(|b| b.kind == Kind::NewCapability)
+        .filter_map(|b| b.path.clone())
+        .filter(|p| merged.iter().any(|(m, _)| m == p))
+        .collect();
+    created.sort();
+    Ok(Some(Writes { files: merged, hashes, created }))
 }
