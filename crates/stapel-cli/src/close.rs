@@ -186,7 +186,23 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         };
         consume(&root, token, &facts)?;
     }
-    let undo = apply_writes(&root, &writes)?;
+    let mut undo = apply_writes(&root, &writes)?;
+    // At the level `spec` a close writes the report with the other files (STP-75 AC-18, AC-19), except
+    // when a section has no usable confirmation (`Standing::NotSpec`): AC-7 says that close is as at the
+    // level `all`, so it writes and prints nothing more.
+    let report_rel = format!(".stapel/tickets/{}/{}", ticket.key, stapel_core::report::FILE);
+    let records = stapel_core::triage::ticket_records(&ticket.dir);
+    let report = (stapel_core::contract::standing(&config, &sections, &state, &records)
+        != stapel_core::contract::Standing::NotSpec)
+        .then(|| stapel_core::report::text_of(&ticket.key, &config, &sections, &state, &records));
+    if let Some(report) = &report {
+        let old = std::fs::read(root.join(&report_rel)).ok();
+        if let Err(e) = put(&root, &report_rel, report, false) {
+            restore(&root, &undo);
+            return Err(e);
+        }
+        undo.push((report_rel.clone(), old));
+    }
     if let Err(e) = stapel_core::journal::append_all(&root.join(stapel_core::records::LEDGER), &ledger) {
         restore(&root, &undo);
         return Err(e);
@@ -204,6 +220,9 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     }
     say!("closed: {}", ticket.key);
     say!("ledger: {} records", ledger.len());
+    if report.is_some() {
+        say!("report: {report_rel}");
+    }
     if dropped_flag {
         say!("removed: build.allowed (phase 0 hand permit)");
     }

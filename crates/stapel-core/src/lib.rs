@@ -23,6 +23,7 @@ pub mod page;
 pub mod parallel;
 pub mod privacy;
 pub mod records;
+pub mod report;
 pub mod review;
 pub mod review_block;
 pub mod runner;
