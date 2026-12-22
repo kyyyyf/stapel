@@ -78,6 +78,46 @@ pub fn library_for(exe: &Path, package: &str) -> Result<PathBuf, String> {
     })
 }
 
+/// Writes a fake `cargo` script into `bin` and returns a `PATH` with `bin` first. The script
+/// copies the library of the package named by the first `name = "..."` line of `Cargo.toml` to
+/// `release/` in the folder after `--target-dir` (or in `target`); another name exits 1.
+pub fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let mut cases = String::new();
+    for package in ["stapel-grammar-rust", "stapel-grammar-typescript"] {
+        let lib = grammar_library(package);
+        cases.push_str(&format!(
+            "  {package}) SRC='{}' ;;\n",
+            lib.display()
+        ));
+    }
+    let script = format!(
+        "#!/bin/sh\n\
+         N=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1)\n\
+         case \"$N\" in\n\
+         {cases}  *) exit 1 ;;\n\
+         esac\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp \"$SRC\" \"$T/release/$(basename \"$SRC\")\" || exit 1\n\
+         exit 0\n"
+    );
+    std::fs::create_dir_all(bin).expect("the fake cargo folder is made");
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).expect("the fake cargo is written");
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755))
+        .expect("the fake cargo is executable");
+    format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    )
+}
+
 /// The library of the grammar `package` for the running test executable; panics with the
 /// error of [`library_for`].
 pub fn grammar_library(package: &str) -> PathBuf {
