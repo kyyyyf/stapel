@@ -247,3 +247,108 @@ fn schedule_cron() {
     assert!(body.contains("- cron: \"15 2 * * *\""));
     assert!(!body.contains("0 3 * * 1"));
 }
+
+// STP-74 AC-4, AC-6: with `[ci] install` the push, release and schedule workflows hold the Install
+// command as a single-quoted `run` value, also with no or a dirty build commit; a bad `[suites]` writes
+// none of them and warns; without `[ci]` and a clean build commit nothing is written and nothing warns.
+#[test]
+fn install_command() {
+    use sha2::{Digest, Sha256};
+    const PINNED: &str = "run: cargo install --git https://github.com/kyyyyf/stapel --rev {COMMIT} --locked stapel-cli";
+    let init_with = |dir: &std::path::Path, commit: Option<&str>| {
+        let mut cmd = common::stapel(dir);
+        cmd.env_remove("STAPEL_TEST_BUILD_COMMIT");
+        if let Some(v) = commit {
+            cmd.env("STAPEL_TEST_BUILD_COMMIT", v);
+        }
+        let out = cmd.arg("init").assert().success().get_output().clone();
+        String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap()
+    };
+    let project = |extra: &str| {
+        let repo = common::git_repo();
+        let dir = repo.path();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        run_init(dir);
+        let toml_path = dir.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&toml_path).unwrap();
+        text.push_str(extra);
+        std::fs::write(&toml_path, text).unwrap();
+        repo
+    };
+    let rel = |name: &str| format!(".github/workflows/stapel-{name}.yml");
+    let suites = |cron: &str| {
+        format!(
+            "\n[suites.push]\nlevels = [\"unit\"]\n\
+             \n[suites.release]\nlevels = [\"unit\"]\n\
+             \n[suites.schedule]\nlevels = [\"unit\"]\ncron = \"{cron}\"\n"
+        )
+    };
+    let ci = |command: &str| {
+        format!("\n[ci]\ninstall = {}\n", toml::Value::String(command.to_string()))
+    };
+    let dirty = format!("{SHA}-dirty");
+    let commands = [
+        "sh ci/install-stapel.sh --fast",
+        "export K=${{ secrets.TOKEN }}: 'x' # {PREFIX} {COMMIT} {CRON} {INSTALL} \\",
+    ];
+    for command in commands {
+        for commit in [None, Some(SHA), Some(dirty.as_str())] {
+            let repo = project(&format!("{}{}", suites("15 2 * * *"), ci(command)));
+            let dir = repo.path();
+            let output = init_with(dir, commit);
+            for name in ["push", "release", "schedule"] {
+                assert!(
+                    output.lines().any(|l| l == format!("created: {}", rel(name))),
+                    "{name} {commit:?}: {output}"
+                );
+                let written = common::read(dir, &rel(name));
+                let (marker, body) = written.split_once('\n').expect("marker line");
+                let rest = marker.strip_prefix("# stapel: ").expect("marker form");
+                let (version, hash) = rest.split_once(" sha256:").expect("marker form");
+                assert_eq!(version, env!("CARGO_PKG_VERSION"));
+                let digest: String = Sha256::digest(body.as_bytes())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                assert_eq!(digest, hash, "{name}");
+                let golden = std::fs::read_to_string(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join(format!("tests/golden/stapel_{name}.yml")),
+                )
+                .unwrap()
+                .replace("{PREFIX}", "ABC")
+                .replace("{CRON}", "15 2 * * *");
+                assert!(golden.contains(PINNED), "{name}");
+                let want =
+                    golden.replace(PINNED, &format!("run: '{}'", command.replace('\'', "''")));
+                assert_eq!(body, want, "{name} {commit:?}");
+                if let Some(c) = commit {
+                    assert!(!written.contains(c), "{name}: {written}");
+                }
+            }
+        }
+    }
+
+    // A bad cron with `[ci]` and no build commit: the warning, no suite workflow.
+    let repo = project(&format!("{}{}", suites("not a cron"), ci("sh ci/install-stapel.sh")));
+    let dir = repo.path();
+    let output = init_with(dir, None);
+    assert!(
+        output.lines().any(|l| l.starts_with("warning: no suite workflow was written")),
+        "{output}"
+    );
+    for name in ["push", "release", "schedule"] {
+        assert!(!dir.join(rel(name)).exists(), "{name}: {output}");
+    }
+
+    // No `[ci]` and no clean build commit: no suite workflow and no warning about them.
+    let repo = project(&suites("not a cron"));
+    let dir = repo.path();
+    let output = init_with(dir, None);
+    assert!(!output.contains("no suite workflow was written"), "{output}");
+    assert!(!dir.join(rel("push")).exists(), "{output}");
+}
