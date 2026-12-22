@@ -423,6 +423,7 @@ fn repo_with_a_step() -> tempfile::TempDir {
         .args(["init", "--prefix", "ABC"])
         .assert()
         .success();
+    common::keep_level_all(dir);
     stapel(dir).args(["new", "First"]).assert().success();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "initial"]);

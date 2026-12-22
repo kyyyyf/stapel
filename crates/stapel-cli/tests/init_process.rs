@@ -2225,6 +2225,98 @@ fn names_dialogs_and_setup() {
     }
 }
 
+// STP-75 AC-20: a new `stapel.toml` has `[process]` with `dialogs = "spec"` and a comment that names
+// the levels; an existing file keeps its level, with `close` or with no `[process]` table.
+#[test]
+fn starter_has_the_spec_level() {
+    let fresh = git_repo();
+    stapel(fresh.path())
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(fresh.path(), ".stapel/stapel.toml");
+    let config = stapel_core::config::Config::parse(&text).unwrap();
+    assert_eq!(config.process.map(|p| p.dialogs), Some("spec".to_string()), "{text}");
+    assert_eq!(text.matches("\n[process]\n").count(), 1, "{text}");
+    let table: Vec<&str> = text
+        .lines()
+        .skip_while(|l| *l != "[process]")
+        .take_while(|l| !l.trim().is_empty() && !l.starts_with("# [worktree]"))
+        .collect();
+    assert!(
+        table.iter().any(|l| l.starts_with("dialogs = \"spec\"")),
+        "{table:?}"
+    );
+    // The comment is a trailing one: `init.rs` strips the `# ` of every comment line after `# [check]`.
+    let comment = table
+        .iter()
+        .filter_map(|l| l.split_once('#').map(|(_, c)| c))
+        .collect::<Vec<_>>()
+        .join(" ");
+    for word in ["spec", "close", "all"] {
+        assert!(comment.contains(word), "the comment of [process] lacks {word}: {comment:?}");
+    }
+    assert!(
+        text.lines().any(|l| l.starts_with("# [worktree]")),
+        "[worktree] is no longer a comment: {text}"
+    );
+
+    // An existing file keeps its level: `close`, and no `[process]` table (the level `all`).
+    for level in [Some("close"), None] {
+        let repo = repo_with_config(|t| common::replace_process_table(&t, level));
+        let before = read(repo.path(), ".stapel/stapel.toml");
+        assert_eq!(before.contains("\n[process]\n"), level.is_some(), "{before}");
+        stapel(repo.path()).arg("init").assert().success();
+        let after = read(repo.path(), ".stapel/stapel.toml");
+        assert_eq!(after, before, "init changed the existing file");
+        let config = stapel_core::config::Config::parse(&after).unwrap();
+        assert_eq!(
+            config.process.map(|p| p.dialogs).unwrap_or_else(|| "all".to_string()),
+            level.unwrap_or("all")
+        );
+    }
+}
+
+// STP-75 AC-21: the `stapel.toml` of this repository has the level `spec`.
+#[test]
+fn this_repository_has_the_spec_level() {
+    let text = std::fs::read_to_string(repo_root().join(".stapel/stapel.toml")).unwrap();
+    let config = stapel_core::config::Config::parse(&text).unwrap();
+    assert_eq!(config.process.map(|p| p.dialogs), Some("spec".to_string()));
+}
+
+// STP-75 AC-22: the skill names the level `spec`, the Contract, the criteria review, the close with no
+// dialog, `report.md`, the one dialog of at most four questions and the assumptions of the agent; the
+// sentences of the levels `all` and `close` are marked as theirs.
+#[test]
+fn skill_names_the_spec_level() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, SKILL));
+    for phrase in [
+        "`criteria-review`: run `stapel review start KEY --stage criteria`",
+        "give the pack to `stapel-spec-reviewer`",
+        "A HIGH or MEDIUM record waits for the person (`ask-human`)",
+        "one dialog of at most four questions before the spec",
+        "a dated `Assumption (agent)` or `Decision (agent)` line in Decisions that the page shows",
+        "At the level `spec` there is one `stapel ok KEY`, after the spec review.",
+        "The Contract is the promise, the non-goals, the risk tags and the `### Spec delta`.",
+        "a change of the Contract or a removed criterion stops the build until `stapel ok KEY`",
+        "At the levels `all` and `close`, after the Frame is confirmed the orchestrator asks no question in the chat,",
+        "At the levels `all` and `close`, stapel ok runs at three points",
+        "At the levels `all` and `close`, stapel ok and stapel close run only as one plain command whose permission dialog the person answers.",
+        "At the level `spec` the close runs with no dialog",
+        "The close writes `report.md`; commit it with the close and name its path in the chat.",
+    ] {
+        assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
+    }
+    assert!(
+        !flat.contains(" After the Frame is confirmed the orchestrator asks no question in the chat,"),
+        "the rule 2 sentence of the level all is not marked as theirs"
+    );
+}
+
 /// STP-37 AC-18: the starter names `[check] project` with `{files}`; the skill names the history
 /// line, the round numbers and the ledger records of the close.
 #[test]

@@ -29,6 +29,7 @@ fn close_repo(delta: &str) -> tempfile::TempDir {
     let dir = repo.path();
     git_config(dir, "user.email", "test-user.invalid");
     stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    common::keep_level_all(dir);
     stapel(dir).args(["new", "First"]).assert().success();
     common::set_section(dir, "ABC-1", "Description", &format!("### Frame\n\nThe problem.\n\n{delta}"));
     common::set_section(dir, "ABC-1", "Spec", "The spec.");
