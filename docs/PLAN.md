@@ -73,6 +73,15 @@ phase 3c gives the person a place to read and answer, phase 5 adds the checks an
 the need. Phase 6 comes before phase 4 because phase 4 built first would keep requirements inside feature
 tickets, a second store that phase 6 would then move into the tree.
 
+**The order from 2026-12-22** (ledger; it replaces the order above for the items that are open):
+
+1. STP-72 (6.4, first part) and STP-73 (6.3a).
+2. The rest of phases 3c, 5 and 6, one ticket each: 5.5a; the trace of 6.3; the navigation of 6.3 with 5.7;
+   the second part of 6.4; 6.2; 3c.2; 5.4; 6.5; 6.6; 6.7; 6.8; 6.9; 6.10; 5.6.
+3. Phase 4, the feature level.
+4. Phase 7, the architecture checks and the agent decisions.
+5. Phase 4b, stapel in Zed, after everything else.
+
 ### Phase 3 — one ticket made lighter (done)
 
 - 3.1 the human page as a file (STP-32): `stapel page` writes the Frame, the criteria, the Decisions and
@@ -309,8 +318,8 @@ spec deltas.
 
 ### Phase 4b — stapel in Zed through ACP (ledger 2026-11-26)
 
-Taken after phase 4. The draft is `.stapel/features/acp-proxy.md`; its requirements and tickets are
-elaborated with `stapel-elaborate` before the first ticket.
+Taken after everything else (ledger 2026-12-22). The draft is `.stapel/features/acp-proxy.md`; its
+requirements and tickets are elaborated with `stapel-elaborate` before the first ticket.
 
 - 4b.1 `stapel acp`: the agent that Zed starts, between Zed and Claude Code (`claude-code-acp`) on the
   Agent Client Protocol, on the person's Claude Code login and with no model call of its own; it adds the
@@ -414,8 +423,8 @@ layers and allowed dependencies with deterministic tools of one shape (elements 
 allowed and forbidden edges; cycles; a baseline of known violations), that each language has its own
 native tool, that Rust has no mature checker of the layers between crates, and that no product keeps a log
 of the agent's own decisions for the person to overrule later. Phase 7 makes the architecture rules data
-checked by `stapel check` (principle 2) and makes an agent decision cheap to overrule. Taken after phase 6;
-7.1 to 7.4 build on the guards folder (5.1) and the architecture document (6.7).
+checked by `stapel check` (principle 2) and makes an agent decision cheap to overrule. Taken after phase 4
+(ledger 2026-12-22); 7.1 to 7.4 build on the guards folder (5.1) and the architecture document (6.7).
 
 - 7.1 the architecture rules as data: a file `architecture.toml` in the guards folder (out of the agent's
   reach, 5.1) with rules that have ids (`ARCH-1`): `elements` (by path glob, crate or package name, or tag),
