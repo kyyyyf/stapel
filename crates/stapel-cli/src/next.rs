@@ -439,7 +439,9 @@ fn lines_inner(
     let patch_finding = !patch_findings(&records).is_empty();
     let patch_round = patch_round(&records, packs);
 
+    let stale_spec = stapel_core::confirm::stale_ids(&root, &config, state, &sections);
     let mut facts = Facts {
+        stale_spec: &stale_spec,
         key: &ticket.key,
         config: &config,
         state,

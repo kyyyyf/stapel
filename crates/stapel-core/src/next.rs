@@ -135,6 +135,8 @@ pub struct Facts<'a> {
     pub patch_round: bool,
     /// Whether the page of the waiting sections is fresh (STP-32 AC-9).
     pub page_fresh: bool,
+    /// The touched requirements of the Description Delta that changed since the confirmation (STP-72).
+    pub stale_spec: &'a [String],
     /// The history facts; `None` until the caller has read the history.
     pub history: Option<&'a History>,
 }
@@ -538,6 +540,13 @@ pub fn decide(f: &Facts) -> Decision {
                         reason.describe(c)
                     ));
                 }
+                if def.id == "description" {
+                    confirm_facts.extend(
+                        f.stale_spec
+                            .iter()
+                            .map(|id| format!("description: requirement {id} changed since confirmed")),
+                    );
+                }
             }
         }
     }
@@ -547,7 +556,10 @@ pub fn decide(f: &Facts) -> Decision {
         .iter()
         .filter(|def| match latest(f.state, &def.id) {
             None => true,
-            Some(c) => !freshness(f.config, f.sections, c).is_empty(),
+            Some(c) => {
+                !freshness(f.config, f.sections, c).is_empty()
+                    || (def.id == "description" && !f.stale_spec.is_empty())
+            }
         })
         .map(|def| def.id.as_str())
         .collect();

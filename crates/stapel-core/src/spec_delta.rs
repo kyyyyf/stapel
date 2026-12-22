@@ -606,7 +606,7 @@ fn without_lines(message: &str) -> String {
 }
 
 /// True when the Delta has a finding of the form, of the blocks against the tree, or of the Merged tree.
-fn has_findings(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir: &str, key: &str) -> bool {
+pub fn has_findings(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir: &str, key: &str) -> bool {
     if !delta.faults.is_empty() {
         return true;
     }
@@ -632,6 +632,55 @@ fn has_findings(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir: &s
         .findings
         .iter()
         .any(|f| !known.contains(&(f.path.clone(), without_lines(&f.message))))
+}
+
+/// What `stapel ok` reads of the Description text of the ticket `key`: `None` when the text has no Delta;
+/// else whether the Delta has a finding (also without `[spec]`) and the Base record, the hash of each
+/// touched requirement in the working tree.
+pub fn base_of(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Option<(bool, BTreeMap<String, String>)> {
+    let delta = read(text);
+    delta.line?;
+    let Some(dir) = dir else {
+        return Some((true, BTreeMap::new()));
+    };
+    let Ok(files) = working_files(root, dir) else {
+        return Some((true, BTreeMap::new()));
+    };
+    if has_findings(&delta, &files, root, dir, key) {
+        return Some((true, BTreeMap::new()));
+    }
+    let mut base = BTreeMap::new();
+    for b in &delta.blocks {
+        if !matches!(b.kind, Kind::Modified | Kind::Removed) {
+            continue;
+        }
+        let hash = files
+            .iter()
+            .filter_map(|(_, bytes)| utf8(bytes))
+            .find_map(|t| requirement_text(t, &b.id))
+            .map(|t| requirement_hash(&t));
+        if let Some(hash) = hash {
+            base.insert(b.id.clone(), hash);
+        }
+    }
+    Some((false, base))
+}
+
+/// The touched ids of the Delta of a Description text that differ from the Base record `base` (the
+/// `spec_base` of the latest confirmation) in the working tree; empty without a Delta, a record or `[spec]`.
+pub fn stale_ids(text: &str, base: Option<&serde_json::Value>, root: &Path, dir: Option<&str>) -> Vec<String> {
+    let delta = read(text);
+    let (Some(_), Some(dir), Some(serde_json::Value::Object(map))) = (delta.line, dir, base) else {
+        return Vec::new();
+    };
+    let record: BTreeMap<String, String> = map
+        .iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect();
+    let Ok(files) = working_files(root, dir) else {
+        return Vec::new();
+    };
+    stale(&delta, &record, &files)
 }
 
 /// The marked lines of the Delta part of the page of the ticket `key` for a Description text (STP-72): empty
