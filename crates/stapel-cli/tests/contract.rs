@@ -245,6 +245,191 @@ fn change_stops_the_build() {
             assert!(!text.contains("contract:"), "{name}: {text}");
         }
     }
+
+    // A ticket that waits gets no permit from its fresh sections: the Description was confirmed
+    // without a required part, so nothing is stale, and the guard still denies.
+    let broken: [(&str, String, &str); 2] = [
+        (
+            "no risk tags",
+            FRAME.replace("**Risk tags:** `guard`.\n\n", ""),
+            "contract: risk tags missing",
+        ),
+        (
+            "the promise twice",
+            format!("{FRAME}\n\n**Promise (closed list).** Again."),
+            "contract: promise stands twice",
+        ),
+    ];
+    for (name, body, fact) in broken {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &body);
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        assert!(!write_allowed(dir), "{name}: write denied with every section fresh");
+        let text = next_text(dir);
+        let action = action_line(&text);
+        assert!(
+            action.starts_with("next: write-page") || action.starts_with("next: confirm"),
+            "{name}: {text}"
+        );
+        assert!(
+            text.lines().any(|l| l == format!("blocked: {fact}")),
+            "{name}: no fact {fact} in: {text}"
+        );
+    }
+
+    // A requirement of the Delta that changed in the tree is asked again at the level `spec`, as at
+    // the level `all`; a Delta with a finding sends the Description back to be written.
+    let spec_file = "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\n\
+                     When asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n";
+    let delta = "### Spec delta\n\n#### MODIFIED AAA-1 — Does a thing\n\n\
+                 When asked, the tool does a changed thing.\nMark: read\n\n#### REMOVED BBB-1\n";
+    let repo = spec_ticket(plan);
+    let dir = repo.path();
+    let put = |rel: &str, text: &str| {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    put("docs/spec/aaa.md", spec_file);
+    put(
+        "docs/spec/bbb.md",
+        "---\nid: BBB\n---\n\n# BBB title\n\n## BBB-1 — Old one\n\nWhen asked, the tool does old.\n\
+         Mark: read\n\n## Out of scope\n\nNothing.\n",
+    );
+    put("docs/spec/README.md", "# Map\n");
+    set_section(dir, "ABC-1", "Description", &format!("{FRAME}\n\n{delta}"));
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    let fact = "blocked: description: requirement AAA-1 changed since confirmed";
+    let text = next_text(dir);
+    assert!(!text.contains("requirement"), "unchanged tree: {text}");
+    put("docs/spec/aaa.md", &spec_file.replace("does a thing.", "does a new thing."));
+    for (stage, built) in [("before the steps", false), ("after step 1", true)] {
+        if built {
+            commit(dir, &[], "initial");
+            commit(
+                dir,
+                &[("crates/tiny/tests/t1.rs", "#[test]\nfn t() {\n    assert!(true);\n}\n")],
+                "ABC-1 step 1 RED: test",
+            );
+            commit(dir, &[("crates/tiny/src/lib.rs", "// one\n")], "ABC-1 step 1 GREEN: code");
+        }
+        let text = next_text(dir);
+        assert!(text.lines().any(|l| l == fact), "{stage}: {text}");
+        assert!(action_line(&text).starts_with("next: write-page"), "{stage}: {text}");
+    }
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    let text = next_text(dir);
+    assert!(text.lines().any(|l| l == fact), "{text}");
+    assert!(action_line(&text).starts_with("next: confirm"), "{text}");
+    stapel(dir).args(["ok", "ABC-1"]).assert().success();
+    let text = next_text(dir);
+    assert!(!text.contains("requirement"), "after the ok: {text}");
+    put(
+        "docs/spec/bbb.md",
+        "---\nid: BBB\n---\n\n# BBB title\n\n## Out of scope\n\nNothing.\n",
+    );
+    let text = next_text(dir);
+    assert!(
+        text.lines()
+            .any(|l| l == "blocked: description: the spec delta has findings; run stapel lint ABC-1"),
+        "{text}"
+    );
+    assert!(action_line(&text).starts_with("next: write-section Description"), "{text}");
+}
+
+const TWO_ROWS: &str = "| № | Criterion | Test |\n|---|---|---|\n\
+                        | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |\n\
+                        | AC-2 | WHEN another thing happens THE command does that. | `next::t_two` |";
+
+// AC-6
+#[test]
+fn removed_criterion_waits() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let twice = format!("{TWO_ROWS}\n| AC-2 | WHEN it is asked again THE command does so. | `next::t_three` |");
+    let header = "| № | Criterion | Test |\n|---|---|---|";
+    let swapped = format!(
+        "{header}\n{}\n{}",
+        TWO_ROWS.lines().nth(3).unwrap(),
+        TWO_ROWS.lines().nth(2).unwrap()
+    );
+    // (name, confirmed Spec, current Spec, the ids that are removed, whether the ok follows)
+    let cases: [(&str, String, String, &[&str], bool); 6] = [
+        ("one row deleted", TWO_ROWS.into(), SPEC.into(), &["AC-2"], true),
+        (
+            "one row renumbered",
+            TWO_ROWS.into(),
+            TWO_ROWS.replace("| AC-2 |", "| AC-3 |"),
+            &["AC-2"],
+            true,
+        ),
+        ("a row moved", TWO_ROWS.into(), swapped, &[], false),
+        (
+            "runs of blanks",
+            TWO_ROWS.into(),
+            TWO_ROWS.replace("| AC-2 |", "|   AC-2    |"),
+            &[],
+            false,
+        ),
+        ("an id twice, one row left", twice, TWO_ROWS.into(), &[], false),
+        ("no row left", TWO_ROWS.into(), header.into(), &["AC-1", "AC-2"], false),
+    ];
+    for (name, confirmed, current, removed, then_ok) in cases {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Spec", &confirmed);
+        for s in ["spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        assert!(write_allowed(dir), "{name}: fresh ticket, write allowed");
+        set_section(dir, "ABC-1", "Spec", &current);
+        let text = next_text(dir);
+        if removed.is_empty() {
+            assert!(write_allowed(dir), "{name}: write allowed");
+            assert!(!text.contains("removed since confirmed"), "{name}: {text}");
+            let action = action_line(&text);
+            assert!(
+                !action.starts_with("next: write-page") && !action.starts_with("next: confirm"),
+                "{name}: {text}"
+            );
+            continue;
+        }
+        assert!(!write_allowed(dir), "{name}: write denied");
+        let action = action_line(&text);
+        assert!(
+            action.starts_with("next: write-page") || action.starts_with("next: confirm"),
+            "{name}: {text}"
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        let stale = lines
+            .iter()
+            .rposition(|l| l.contains("confirmation is stale"))
+            .unwrap_or_else(|| panic!("{name}: no confirmation fact in: {text}"));
+        let mut last = stale;
+        for id in removed {
+            let at = lines
+                .iter()
+                .position(|l| *l == format!("blocked: criterion {id} removed since confirmed"))
+                .unwrap_or_else(|| panic!("{name}: no fact for {id} in: {text}"));
+            assert!(last < at, "{name}: removed fact out of order: {text}");
+            last = at;
+        }
+        if then_ok {
+            stapel(dir).args(["ok", "spec"]).assert().success();
+            assert!(write_allowed(dir), "{name}: write allowed after the ok");
+            let text = next_text(dir);
+            assert!(!text.contains("removed since confirmed"), "{name}: {text}");
+            let action = action_line(&text);
+            assert!(
+                !action.starts_with("next: write-page") && !action.starts_with("next: confirm"),
+                "{name}: {text}"
+            );
+        }
+    }
 }
 
 // AC-7
@@ -377,4 +562,166 @@ fn other_levels_as_before() {
         assert!(!seen.1.contains("contract:"), "{name}: {}", seen.1);
         assert!(seen.2.iter().all(|l| !l.contains("contract of")), "{name}: {:?}", seen.2);
     }
+}
+
+/// Turns `dir` into a checkout at the level `spec` with a Description section.
+fn at_spec_level(dir: &Path) {
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"spec\"";
+    assert!(text.contains(entry), "no spec section in: {text}");
+    let mut text = text.replacen(
+        entry,
+        &format!(
+            "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+        ),
+        1,
+    );
+    text = text.replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+    text.push_str("\n[process]\ndialogs = \"spec\"\n");
+    std::fs::write(&toml, text).unwrap();
+}
+
+/// The messages `waiting for confirmation ...` that `stapel lsp` publishes for the `ticket.md` of ABC-1.
+fn lsp_waiting(dir: &Path) -> Vec<String> {
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::{Command, Stdio};
+
+    let ticket = dir.join(".stapel/tickets/ABC-1/ticket.md");
+    let text = std::fs::read_to_string(&ticket).unwrap();
+    let uri = format!("file://{}", ticket.to_str().unwrap().replace(' ', "%20"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_stapel"))
+        .arg("lsp")
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut send = |msg: Value| {
+        let body = msg.to_string();
+        write!(stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
+        stdin.flush().unwrap();
+    };
+    let mut read = || -> Value {
+        let mut len = 0;
+        loop {
+            let mut line = String::new();
+            assert!(stdout.read_line(&mut line).unwrap() > 0, "the server closed its output");
+            let line = line.trim_end();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(v) = line.strip_prefix("Content-Length:") {
+                len = v.trim().parse::<usize>().unwrap();
+            }
+        }
+        let mut buf = vec![0u8; len];
+        stdout.read_exact(&mut buf).unwrap();
+        serde_json::from_slice(&buf).unwrap()
+    };
+    send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"processId": null, "rootUri": null, "capabilities": {}}}));
+    while read().get("id") != Some(&json!(1)) {}
+    send(json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+    send(json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument":
+        {"uri": uri, "languageId": "markdown", "version": 1, "text": text}}}));
+    send(json!({"jsonrpc": "2.0", "id": 2, "method": "textDocument/codeAction", "params": {
+        "textDocument": {"uri": uri},
+        "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+        "context": {"diagnostics": []}}}));
+    let mut found = Vec::new();
+    loop {
+        let msg = read();
+        if msg["method"] == json!("textDocument/publishDiagnostics") {
+            for d in msg["params"]["diagnostics"].as_array().unwrap() {
+                let m = d["message"].as_str().unwrap();
+                if m.starts_with("waiting for confirmation") {
+                    found.push(m.to_string());
+                }
+            }
+        }
+        if msg.get("id") == Some(&json!(2)) && msg.get("method").is_none() {
+            break;
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    found
+}
+
+// AC-8
+#[test]
+fn other_readers() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let two = format!("{plan}\n2. Two (AC-1).");
+    let inbox_text = |dir: &Path| {
+        stapel(dir).arg("inbox").assert().code(0);
+        std::fs::read_to_string(dir.join(".stapel/inbox.md")).unwrap()
+    };
+
+    // The inbox and the diagnostics of the LSP server.
+    // Held: the Plan changed, the Spec changed, the Design changed, outside the Contract.
+    let repo = spec_ticket(plan);
+    let dir = repo.path();
+    // The inbox reads the ticket of the checked-out branch.
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(
+        dir,
+        &["-c", "user.email=test@example.invalid", "commit", "-q", "-m", "base"],
+    );
+    common::git_in(dir, &["checkout", "-q", "-b", "ABC-1"]);
+    set_section(dir, "ABC-1", "Plan", &two);
+    set_section(dir, "ABC-1", "Spec", &SPEC.replace("does it.", "does it, changed."));
+    set_section(dir, "ABC-1", "Design", "The design, changed.");
+    let text = inbox_text(dir);
+    assert!(!text.contains("ABC-1 confirmation"), "held: {text}");
+    let waiting = lsp_waiting(dir);
+    assert!(waiting.is_empty(), "held: {waiting:?}");
+
+    // A changed Contract: both list the waiting sections.
+    set_section(dir, "ABC-1", "Description", &FRAME.replace("One item.", "Two items."));
+    let text = inbox_text(dir);
+    assert!(text.contains("### ABC-1 confirmation"), "changed: {text}");
+    let line = text.lines().find(|l| l.starts_with("waiting: ")).unwrap_or("");
+    assert!(line.contains("description"), "changed: {text}");
+    let waiting = lsp_waiting(dir);
+    assert!(waiting.len() >= 2, "changed: {waiting:?}");
+
+    // A later parallel ticket with a stop of the kind `spec`.
+    let blocked = |held: bool| -> bool {
+        let pair = common::two_ticket_worktrees();
+        for dir in [&pair.a, &pair.b] {
+            at_spec_level(dir);
+        }
+        let a = pair.a.as_path();
+        set_section(a, "ABC-1", "Description", FRAME);
+        set_section(a, "ABC-1", "Spec", SPEC);
+        set_section(a, "ABC-1", "Design", "The design.");
+        set_section(a, "ABC-1", "Proof", "The proof.");
+        set_section(a, "ABC-1", "Plan", plan);
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(a).args(["ok", s]).assert().success();
+        }
+        // The Spec changes either way; only a changed Contract takes the confirmation away.
+        set_section(a, "ABC-1", "Spec", &SPEC.replace("does it.", "does it, changed."));
+        if !held {
+            set_section(a, "ABC-1", "Description", &FRAME.replace("One item.", "Two items."));
+        }
+        let stop = pair.repo.path().join(".git/stapel/stops/ABC-2/ABC-1-dependency.json");
+        std::fs::create_dir_all(stop.parent().unwrap()).unwrap();
+        std::fs::write(
+            &stop,
+            serde_json::json!({"kind": "spec", "files": [], "at": "2026-01-01T10:00:00Z"}).to_string(),
+        )
+        .unwrap();
+        let out = stapel(&pair.b).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains("blocked: ABC-2 waits for ABC-1 (")
+    };
+    assert!(!blocked(true), "held: the Spec of the earlier ticket counts as confirmed");
+    assert!(blocked(false), "changed Contract: the earlier Spec waits");
 }
