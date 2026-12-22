@@ -508,10 +508,10 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 9 | 6 | 0 | defer 2, patch 14 |
 | spec-review | 2 | reviewer | 0 | 3 | 5 | 0 | patch 8 |
-| code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | defer 2, no-change 1, open 16, patch 5 |
-| code-review | 2 | external, reviewer | 0 | 2 | 9 | 0 | open 9, patch 2 |
-| code-review | 3 | external, reviewer | 0 | 0 | 3 | 0 | open 3 |
-| code-review | merge:c9475ec4 | reviewer | 0 | 0 | 1 | 0 | open 1 |
+| code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | defer 17, no-change 2, patch 5 |
+| code-review | 2 | external, reviewer | 0 | 2 | 9 | 0 | defer 9, patch 2 |
+| code-review | 3 | external, reviewer | 0 | 0 | 3 | 0 | defer 3 |
+| code-review | merge:c9475ec4 | reviewer | 0 | 0 | 1 | 0 | defer 1 |
 | dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
 Check runs:
@@ -523,4 +523,21 @@ Check runs:
 
 ## Summary
 
-TODO
+STP-72 adds the spec delta: a `### Spec delta` subsection of the Description with New capability,
+ADDED, MODIFIED and REMOVED blocks; lint findings for its form, its ids, new capability paths and the
+merged tree; the delta as the first part of `page.md`; the Base record of `stapel ok` and the wait of a
+changed requirement; the merge of the close into the tree and `.stapel/spec-hashes.jsonl` through
+temporary files, links and renames with put-back on failure; and the ADDED and REMOVED ids in the link
+rules of STP-71 (AC-19, after the merge of STP-71). 18 Plan steps: 11 planned, 1 added before code
+review (step 12), 6 fix steps after code review (13 to 18).
+
+Agent decisions for the person to overrule (Decisions, 2026-12-21 and 2026-12-22): SR1-1 to SR2-7 of
+the spec review; DEP-1 (delta ids in the link rules, also for a Delta with a finding) and DEP-2
+(fixtures with a Req column and `Mark: read`); `touched_ids` as a coverage test; AC-13 as two lint
+runs; the close checks the Base record only when the confirmation has one; a broken Delta makes
+`stapel next` name `write-section` of the Description, also with a stale base (AC-9, AC-16).
+
+Deferred: SR1-13 and SR1-16 (spec review, outside); XR1-14 (the guard and the build permit do not see a
+stale base) and XR1-15 (the plan items 5.5a, 5.6 and 5.7 of the ledger decision of 2026-12-22 are in
+this branch) by the person; every open LOW of code review by the person, as candidates for ticket 5 of
+6.4 (close write robustness, one reading of the Delta, the Hashes file messages, `next` and links).
