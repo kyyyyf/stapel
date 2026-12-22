@@ -1,0 +1,11 @@
+spec: .stapel/tickets/ABC-1/ticket.md:7: bad delta block: #### x
+spec: .stapel/tickets/ABC-1/ticket.md:9: MODIFIED ZZZ-1: no such requirement
+spec: .stapel/tickets/ABC-1/ticket.md:13: REMOVED AAA-8: removed in ABC-5
+spec: .stapel/tickets/ABC-1/ticket.md:15: ADDED AAA-1: id taken at docs/spec/aaa.md:7
+spec: .stapel/tickets/ABC-1/ticket.md:19: ADDED ZZZ-2: no capability ZZZ
+spec: .stapel/tickets/ABC-1/ticket.md:23: new capability AAA: id taken in docs/spec/aaa.md
+spec: .stapel/tickets/ABC-1/ticket.md:25: AAA-1 is in two delta blocks
+spec: .stapel/tickets/ABC-1/ticket.md:27: AAA-1 is in two delta blocks
+spec: .stapel/tickets/ABC-1/ticket.md:29: bad spec delta heading: ### Spec Delta
+---
+spec: .stapel/tickets/ABC-1/ticket.md:5: merged tree: docs/spec/aaa.md:12: first sentence must start with When, If, While or The

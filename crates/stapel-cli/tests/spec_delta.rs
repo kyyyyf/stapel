@@ -318,3 +318,51 @@ fn merged_tree_faults() {
     let (found, _) = merged_findings(&clean, &bytes);
     assert_eq!(found, vec![], "not UTF-8 file");
 }
+
+// AC-3: a MODIFIED or REMOVED id that is no requirement heading of the tree.
+#[test]
+fn touched_ids() {
+    let description = "### Spec delta\n\n#### MODIFIED ZZZ-1 — t\n\nWhen asked, it does more.\n\n#### REMOVED ZZZ-2\n\n#### MODIFIED AAA-9 — t\n\nWhen asked, it does more.\n\n#### REMOVED AAA-8\n\n#### MODIFIED AAA — t\n\nWhen asked, it does more.\n\n#### MODIFIED BBB-1 — Fresh\n\nWhen asked, it does more.\n\n#### REMOVED AAA-1\n";
+    let (repo, text) = delta_repo(description);
+    let aaa = "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n- AAA-9 — Old — removed in ABC-5\n- AAA-8 — Older — removed in ABC-6\n";
+    write(repo.path(), "docs/spec/aaa.md", aaa);
+    // An untracked tree file is read as the tree reads it.
+    write(
+        repo.path(),
+        "docs/spec/bbb.md",
+        "---\nid: BBB\n---\n\n# BBB title\n\n## BBB-1 — Fresh\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n",
+    );
+    let (code, found) = delta_findings(repo.path());
+    let want = vec![
+        (line_of(&text, "#### MODIFIED ZZZ-1 — t", 0), "MODIFIED ZZZ-1: no such requirement".to_string()),
+        (line_of(&text, "#### REMOVED ZZZ-2", 0), "REMOVED ZZZ-2: no such requirement".to_string()),
+        (line_of(&text, "#### MODIFIED AAA-9 — t", 0), "MODIFIED AAA-9: removed in ABC-5".to_string()),
+        (line_of(&text, "#### REMOVED AAA-8", 0), "REMOVED AAA-8: removed in ABC-6".to_string()),
+        (line_of(&text, "#### MODIFIED AAA — t", 0), "bad delta block: #### MODIFIED AAA — t".to_string()),
+    ];
+    assert_eq!(code, 1, "{found:?}");
+    assert_eq!(found, want, "{found:?}");
+}
+
+// AC-13: the stdout of `stapel lint` for a Delta with a fault of each kind of AC-2 to AC-5 and AC-15, and
+// for a Delta whose merged tree has a fault (AC-6 holds only for a Delta with no other fault).
+#[test]
+fn findings_of_broken_deltas() {
+    let stdout = |description: &str| {
+        let (repo, _) = delta_repo(description);
+        let aaa = "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n- AAA-8 — Older — removed in ABC-5\n";
+        write(repo.path(), "docs/spec/aaa.md", aaa);
+        write(repo.path(), "docs/spec/README.md", "# Map\n");
+        let out = stapel(repo.path()).args(["lint", "ABC-1"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let faults = "### Spec delta\n\n#### x\n\n#### MODIFIED ZZZ-1 — t\n\nWhen asked, it does more.\n\n#### REMOVED AAA-8\n\n#### ADDED AAA-1 — Again\n\nText.\n\n#### ADDED ZZZ-2 — Lost\n\nText.\n\n#### New capability AAA — docs/spec/b.md — B\n\n#### REMOVED AAA-1\n\n#### REMOVED AAA-1\n\n### Spec Delta\n\n#### ADDED AAA-3 — t\n\nText.\n";
+    let merged = "### Spec delta\n\n#### ADDED AAA-2 — t\n\nThen it does more.\n";
+    let text = format!("{}---\n{}", stdout(faults), stdout(merged));
+    let golden = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/spec_delta.txt"),
+    )
+    .unwrap();
+    assert_eq!(text, golden);
+}
