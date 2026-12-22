@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-76",
+  "title": "One answer, one time, and fixed ids of the process rules",
+  "base": "94e67d5e52aec7a2d551a1901370c31cc35cce4f",
+  "base_branch": "main",
+  "confirmations": []
+}
