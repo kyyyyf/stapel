@@ -48,7 +48,7 @@ string with quotes or a char literal with a bracket in an attribute; a test made
 **Prior art.** STP-71 (`spec_links.rs`), STP-51 and STP-56 (`rust_tests::is_test_path`: a path of two or
 more words that ends in `test`), STP-28 (`table_names`), `ticket::scan`.
 
-**Size.** About 200 source and 400 test lines; 5 Plan steps and 1 coverage commit. Route: full, auto (risk tag).
+**Size.** About 200 source and 400 test lines; 5 Plan steps and 2 coverage commits. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 6 indexed, 0 unknown, 0 new, 1 not indexed
