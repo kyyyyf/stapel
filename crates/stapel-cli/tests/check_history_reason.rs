@@ -454,7 +454,7 @@ fn junit_input_with_a_reason() {
             .trim_start_matches("command = \"sh ")
             .trim_end_matches(" {file}\"")
             .to_string();
-        write(dir, "run.sh", &format!("exec sh '{stand_in}' \"$1\"\n"));
+        write(dir, "run.sh", &format!("#!/bin/sh\nexec sh '{stand_in}' \"$1\"\n"));
         std::fs::set_permissions(dir.join("run.sh"), std::fs::Permissions::from_mode(0o755))
             .unwrap();
         let toml: String = toml
@@ -506,7 +506,7 @@ fn junit_input_with_a_reason() {
     });
     step(dir, 2, "two", &|dir| {
         let script = read(dir, "run.sh");
-        write(dir, "run.sh", &format!("# the same call\n{script}"));
+        write(dir, "run.sh", &format!("{script}# the same call\n"));
         commit(dir, &format!("ABC-1: a comment in the script{say}"));
     });
     let out = history(dir);
