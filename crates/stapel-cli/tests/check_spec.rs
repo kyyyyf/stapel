@@ -250,6 +250,35 @@ fn link_finding_fails_the_check() {
         "{out}{err}"
     );
     assert!(!repo.runs().is_empty());
+
+    // A malformed `[check]` in the `stapel.toml` of the checked commit (a linking tree): exit 2 with
+    // the refusal of `[spec]`, no test run, also when the working tree holds the fix.
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/a.md", &capability("A"));
+    add_criteria(dir, "A-1");
+    commit(dir, "a linking tree");
+    let toml_path = dir.join(".stapel/stapel.toml");
+    let good = std::fs::read_to_string(&toml_path).unwrap();
+    assert!(good.contains("runner = \"junit\""), "{good}");
+    write(
+        dir,
+        ".stapel/stapel.toml",
+        &good.replace("runner = \"junit\"", "runner = 5"),
+    );
+    commit(dir, "a malformed runner");
+    write(dir, ".stapel/stapel.toml", &good);
+    let short = git_in(dir, &["rev-parse", "--short=7", "HEAD"]);
+    let short = short.trim();
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with(&format!("stapel: .stapel/stapel.toml at {short}: "))),
+        "{out}{err}"
+    );
+    assert!(!out.contains("spec:"), "{out}{err}");
+    assert!(repo.runs().is_empty(), "{:?}", repo.runs());
 }
 
 // STP-71 AC-11 (XR1-3): the links are read at the checked commit: a closed ticket and a committed mark
