@@ -841,7 +841,9 @@ pub fn close_writes(
         return Ok(None);
     }
     let Some(dir) = dir else {
-        return Err(format!("close needs a clean spec delta; run stapel lint {key}"));
+        return Err(format!(
+            "close needs a clean spec delta: spec delta needs [spec] in .stapel/stapel.toml; run stapel lint {key}"
+        ));
     };
     for b in delta.blocks.iter().filter(|b| b.kind == Kind::NewCapability) {
         if let Some(path) = b.path.as_deref() {
