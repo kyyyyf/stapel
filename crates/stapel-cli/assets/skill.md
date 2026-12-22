@@ -46,7 +46,8 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `ask-human`: a finding waits for the person. First ask the person in the chat, then run
   `stapel findings triage FILE KEY` with the person's answer as the note.
 - `close`: run the command that stapel next prints, with `<text>` replaced by one sentence of why the
-  ticket is done; the person answers its permission dialog.
+  ticket is done; the person answers its permission dialog. With a `### Spec delta`, the close writes
+  the merged tree and `.stapel/spec-hashes.jsonl`; commit them with `state.json` in the close commit.
 - The other actions of stapel next name their own command or file; do what they name.
 
 ## How work is done

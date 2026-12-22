@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:7cd0b021f0211a197b675dcb2db34b55fdfe226a824d93b66b46058686c9542c
+# stapel: 0.1.0 sha256:0be28d9903e24c531a8789924c67a3830d31aae2fdd60e006e0010205e89c145
 ---
 # The stapel process
 
@@ -51,7 +51,8 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `ask-human`: a finding waits for the person. First ask the person in the chat, then run
   `stapel findings triage FILE KEY` with the person's answer as the note.
 - `close`: run the command that stapel next prints, with `<text>` replaced by one sentence of why the
-  ticket is done; the person answers its permission dialog.
+  ticket is done; the person answers its permission dialog. With a `### Spec delta`, the close writes
+  the merged tree and `.stapel/spec-hashes.jsonl`; commit them with `state.json` in the close commit.
 - The other actions of stapel next name their own command or file; do what they name.
 
 ## How work is done

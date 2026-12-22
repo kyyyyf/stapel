@@ -1,0 +1,21 @@
+=== docs/spec/README.md ===
+# Map
+
+## Capabilities
+
+- `sub/c.md` — Third
+=== docs/spec/sub/c.md ===
+---
+id: CCC
+---
+
+# Third
+
+## CCC-1 — Third thing
+
+When asked, the tool does a third thing.
+Mark: read
+
+## Out of scope
+
+Nothing else.

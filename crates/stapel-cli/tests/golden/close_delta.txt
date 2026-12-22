@@ -1,0 +1,101 @@
+=== docs/spec/README.md ===
+# Map
+
+## Capabilities
+
+- `aaa.md` — AAA title
+- `bbb.md` — BBB title
+- `ddd.md` — DDD title
+- `ccc.md` — Third
+=== docs/spec/aaa.md ===
+---
+id: AAA
+---
+
+# AAA title
+
+## AAA-1 — First
+
+When asked, the tool does one better.
+Mark: read
+
+```
+# x
+```
+
+## AAA-3 — Third A
+
+When asked, the tool does three.
+Mark: read
+
+## AAA-4 — Fourth A
+
+When asked, the tool does four.
+Mark: read
+
+## Out of scope
+
+Nothing.
+
+## Removed
+
+- AAA-2 — Second — removed in ABC-1
+=== docs/spec/bbb.md ===
+---
+id: BBB
+---
+
+# BBB title
+
+## BBB-2 — Kept
+
+When asked, the tool keeps.
+Mark: read
+
+## Out of scope
+
+Nothing.
+
+## Removed
+
+- BBB-9 — Older — removed in ABC-5
+- BBB-1 — Old one — removed in ABC-1
+=== docs/spec/ccc.md ===
+---
+id: CCC
+---
+
+# Third
+
+## CCC-1 — Third thing
+
+When asked, the tool does a third thing.
+Mark: read
+
+## Out of scope
+
+Nothing else.
+=== docs/spec/ddd.md ===
+---
+id: DDD
+---
+
+# DDD title
+
+## DDD-1 — One
+
+When asked, the tool does d one.
+Mark: read
+
+## DDD-2 — Two
+
+When asked, the tool does d two.
+Mark: read
+
+## Out of scope
+
+Nothing.
+
+## Removed
+
+- DDD-3 — Gone — removed in ABC-5

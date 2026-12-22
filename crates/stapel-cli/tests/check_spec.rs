@@ -705,3 +705,42 @@ fn disappeared_id_fails_the_check() {
     assert!(!out.contains("clean"), "{out}");
     assert!(repo.runs().is_empty(), "{:?}", repo.runs());
 }
+
+// STP-72 AC-19: at the checked commit the ADDED ids of the open ticket's Delta are Known ids and its
+// REMOVED ids are Removed ids with the key of the ticket, in a Req cell and in a mark.
+#[test]
+fn delta_ids_at_the_commit() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/a.md", &capability("A"));
+    junit_marks(dir);
+    let mark = |id: &str, n: usize| format!("// {}: {id}\n#[test]\nfn m{n}() {{}}\n", "Req");
+    write(
+        dir,
+        "marked/m.rs",
+        &format!("{}{}", mark("A-2", 1), mark("A-1", 2)),
+    );
+    let ticket = ".stapel/tickets/ABC-1/ticket.md";
+    let mut text = std::fs::read_to_string(dir.join(ticket)).unwrap();
+    let delta = "## Description\n\n### Spec delta\n\n#### ADDED A-2 — Does more\n\nWhen asked, it does more.\n\n#### REMOVED A-1\n";
+    assert!(text.contains("## Description\n"), "{text}");
+    text = text.replacen("## Description\n", delta, 1);
+    text.push_str(
+        "\n| № | Criterion | Req | Test |\n|---|---|---|---|\n| AC-1 | added | A-2 | `__tests__/step.test.ts::adds` |\n| AC-2 | removed | A-1 | `__tests__/step.test.ts::adds` |\n",
+    );
+    write(dir, ticket, &text);
+    commit(dir, "a delta");
+    let row = line_of(dir, "| AC-2 |");
+    let (code, out, err) = check(dir);
+    let found: Vec<&str> = out.lines().filter(|l| l.contains("requirement A-")).collect();
+    assert_eq!(
+        found,
+        vec![
+            format!("spec: {ticket}:{row}: AC-2: requirement A-1 removed in ABC-1"),
+            "spec: marked/m.rs:4: mark names requirement A-1 removed in ABC-1".to_string(),
+        ],
+        "{out}{err}"
+    );
+    assert_eq!(code, 1, "{out}{err}");
+}

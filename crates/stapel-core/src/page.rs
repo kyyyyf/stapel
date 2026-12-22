@@ -196,6 +196,12 @@ pub fn page_text(config: &Config, waiting: &[Prepared]) -> String {
         .into_iter()
         .map(|(t, l, tail)| (t.to_string(), l, tail))
         .collect();
+    if let Some(p) = waiting
+        .iter()
+        .find(|p| p.section.eq_ignore_ascii_case("description") && !p.delta.is_empty())
+    {
+        all.insert(0, ("Spec delta".to_string(), p.delta.clone(), None));
+    }
     for p in waiting {
         if p.section.eq_ignore_ascii_case("description") || p.section.eq_ignore_ascii_case("spec") {
             continue;
@@ -509,15 +515,22 @@ fn criteria_part(p: &Prepared) -> Vec<String> {
 /// under it, up to the next heading of level 3 or less; the `### Decisions` line is dropped.
 fn split_description(text: &str) -> (String, String) {
     let (mut frame, mut decisions) = (Vec::new(), Vec::new());
-    let mut in_decisions = false;
+    let (mut in_decisions, mut in_delta, mut seen_delta) = (false, false, false);
     for s in scan(text) {
         match &s.heading {
-            Some((3, title)) if title == "Decisions" => {
-                in_decisions = true;
+            Some((3, title)) if title == "Spec delta" && !seen_delta => {
+                (in_delta, seen_delta, in_decisions) = (true, true, false);
                 continue;
             }
-            Some((level, _)) if *level <= 3 => in_decisions = false,
+            Some((3, title)) if title == "Decisions" => {
+                (in_decisions, in_delta) = (true, false);
+                continue;
+            }
+            Some((level, _)) if *level <= 3 => (in_decisions, in_delta) = (false, false),
             _ => {}
+        }
+        if in_delta {
+            continue;
         }
         if in_decisions {
             decisions.push(s.line);

@@ -19,6 +19,38 @@ pub struct Prepared {
     pub hash: String,
     pub text: String,
     pub depends_on: BTreeMap<String, String>,
+    /// The marked lines of the Delta part of the page; empty unless a Description with a Delta (STP-72).
+    pub delta: Vec<String>,
+    /// The Base record `stapel ok` writes as `spec_base`: `Some` when the Description has a clean Delta.
+    pub spec_base: Option<BTreeMap<String, String>>,
+    /// Whether the Description has a Delta with a finding (STP-72).
+    pub delta_broken: bool,
+}
+
+/// The touched requirements of the Description Delta that read differently than at the latest confirmation
+/// (STP-72 AC-9); empty without a Delta.
+pub fn stale_ids(root: &Path, config: &Config, state: &State, sections: &[crate::ticket::Section]) -> Vec<String> {
+    let Some(def) = config.section("description") else {
+        return Vec::new();
+    };
+    let (Some(c), Lookup::Found(body)) = (latest(state, &def.id), find(sections, &def.title)) else {
+        return Vec::new();
+    };
+    crate::spec_delta::stale_ids(&normal_form(body), c.extra.get("spec_base"), root, config.spec_dir().as_deref())
+}
+
+/// Whether the Description of the ticket `key` has a Delta with a finding (STP-72 AC-16).
+pub fn delta_broken(root: &Path, config: &Config, key: &str, sections: &[crate::ticket::Section]) -> bool {
+    let Some(def) = config.section("description") else {
+        return false;
+    };
+    let Lookup::Found(body) = find(sections, &def.title) else {
+        return false;
+    };
+    matches!(
+        crate::spec_delta::base_of(&normal_form(body), root, config.spec_dir().as_deref(), key),
+        Some((true, _))
+    )
 }
 
 /// Resolves the ticket and section and computes the hashes; every refusal names its reason.
@@ -55,14 +87,32 @@ pub fn prepare(
         let dep_body = body_of(dep).map_err(|e| format!("{} depends on {dep}: {e}", def.id))?;
         depends_on.insert(dep.clone(), section_hash(&dep_body));
     }
+    let text = normal_form(&body);
+    let delta = if def.id.eq_ignore_ascii_case("description") {
+        crate::spec_delta::page_lines(&text, root, config.spec_dir().as_deref(), &ticket_key)
+    } else {
+        Vec::new()
+    };
+    let (delta_broken, spec_base) = if def.id.eq_ignore_ascii_case("description") {
+        match crate::spec_delta::base_of(&text, root, config.spec_dir().as_deref(), &ticket_key) {
+            Some((true, _)) => (true, None),
+            Some((false, base)) => (false, Some(base)),
+            None => (false, None),
+        }
+    } else {
+        (false, None)
+    };
     Ok(Prepared {
+        spec_base,
+        delta_broken,
         key: ticket_key,
         dir,
         state,
         section: def.id.clone(),
         hash: section_hash(&body),
-        text: normal_form(&body),
+        text,
         depends_on,
+        delta,
     })
 }
 
@@ -134,9 +184,11 @@ pub fn prepare_waiting(root: &Path, config: &Config, key: &str) -> Result<Vec<Pr
     crate::tickets::match_branch(root, Some(key))?;
     let (key, dir, state) = open_ticket(resolve(root, Some(key))?)?;
     let sections = parse(&read(&dir.join("ticket.md"))?);
+    let stale = stale_ids(root, config, &state, &sections);
     let mut waiting = Vec::new();
     for id in confirmable_ids(config) {
-        let fresh = latest(&state, id).is_some_and(|c| freshness(config, &sections, c).is_empty());
+        let fresh = latest(&state, id).is_some_and(|c| freshness(config, &sections, c).is_empty())
+            && !(id.eq_ignore_ascii_case("description") && !stale.is_empty());
         if !fresh {
             waiting.push(prepare(root, config, Some(&key), id)?);
         }
