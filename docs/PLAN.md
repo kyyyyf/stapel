@@ -6,7 +6,7 @@ phases 0 to 2, the pilot and the gate, is in `docs/HISTORY.md`; the product dire
 record in `.stapel/process-ledger.jsonl`, made with the human in the chat and named here; an agent never
 does it on its own.
 A change and its ledger decision are one commit made directly on `main`, never on a ticket branch, so that
-there is one plan (ledger 2026-12-22; it holds after the merge of STP-73).
+there is one plan (ledger 2026-12-22; it holds from the day this text is on `main`, right after the close of STP-72).
 
 ## 1. What stapel is
 
@@ -82,15 +82,24 @@ this repository, and the first tree comes before the tools that read it:
    machine is updated and a full `stapel check` runs.
 2. 3.2c, the CI of the merged code; 3b-6, one approval per ticket; 3b-7, fewer stops of parallel tickets; then
    5.8, the security review.
-3. 5.11a, the early comparison on one bug; 5.4, the dialog for a new dependency.
-4. 5.15, the refactoring before the languages; 5.9, any Rust project; 5.14, the ready binaries; 5.10,
-   TypeScript to the end.
+3. 5.11a, the early comparison on one bug.
+4. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
+   5.14, the ready binaries; 5.10, TypeScript to the end.
 5. 6.2, the first tree; 6.2a, the scenario of work with it from Zed; 6.8, the kind `bug`.
 6. 5.11, the rest of the comparison on a foreign repository.
 7. 5.12, Python.
 8. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
 9. Phase 4, the feature level.
 10. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
+
+**Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
+item that shares no code file with the open tickets and depends on none of them; it may take such an item before
+its turn. Lane C writes the spec of the next ticket of A or B and no code, with at most two specs ahead. The
+first pairs: STP-73 with 3.2c, then 3b-6 with 5.14, then 3b-7 and 5.8 with the rest of 5.14, then 5.15 with 5.11a
+(which changes no file of stapel), then 5.9 with 5.4 and 5.10, then 6.2 with 5.12. No second code build runs
+beside 5.15, because it changes most shared files. One ticket at a time is merged into main; the other build
+merges main between two steps, not between a RED and its GREEN. One `stapel check` runs at a time on the
+machine; when it swaps, `[cargo] slots` goes from 3 to 2.
 
 In question (ledger 2026-12-22): 5.8a, the second security review, and phase 4b, stapel in Zed, with 3c.2 and the
 navigation of 6.3. They get a place by a ledger decision when the spec for the person exists (6.2) and the
@@ -365,7 +374,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   ticket measures its tokens and turns to the first correct change against the last closed ticket without
   the feature.
 - 5.4 a new dependency only through a dialog, in `Cargo.toml`, `package.json` and `pyproject.toml` (ledger
-  2026-12-22: narrowed to the dialog, taken after 5.11a); a dependency named on the confirmed page asks no
+  2026-12-22: narrowed to the dialog, taken after 5.15); a dependency named on the confirmed page asks no
   second time (3b-6).
 - 5.4a the public API snapshot (ledger 2026-12-22: split from 5.4, taken in phase 7): computed from the index
   and kept in the guards folder; a change of it is a ratchet failure until the person confirms it.
@@ -398,7 +407,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   `typestack/class-validator`, each solved by stapel and by a plain agent in copies of their own; the
   measures are those of section 4. The pilot of 2026-11 gave 51 to 88 minutes of the person against 14.
   Nothing is sent to the authors of the project. The reserve is `sharkdp/fd`.
-- 5.11a the early comparison (ledger 2026-12-22; taken after 5.8, before 5.4): one open bug of
+- 5.11a the early comparison (ledger 2026-12-22; taken after 5.8, beside 5.15): one open bug of
   `typestack/class-validator`, solved by stapel and by a plain agent in copies of their own, with the measures
   of section 4 and a mutation run on the diff. The junit runner is enough for it, as in the pilot. It shows
   whether 3b-6 reduced the minutes and the dialogs of the person, and is the base line for 6.2 and 6.8.
@@ -415,7 +424,7 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   development of stapel. The CI workflows of `stapel init` download the release in place of `cargo install`.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
-- 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.4, before 5.9), behaviour unchanged:
+- 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged:
   - 5.15a the kind `refactor` in its simple form: no RED and GREEN; the proof is that the suite passes before
     and after with no old test changed in meaning; the code review does the deletion check;
   - 5.15b one interface of a runner and a language (where the tests are, how they are found, how they are run)
