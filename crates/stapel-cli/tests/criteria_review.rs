@@ -366,3 +366,290 @@ fn import_rules() {
     assert_eq!(code, Some(2));
     assert!(err.contains("stage: must be one of spec-review"), "{err}");
 }
+
+/// A Plan of one step.
+const ONE_STEP: &str = "Route: full, auto.\n\n1. One (AC-1).";
+
+/// Commits everything with `subject`; `files` are written first.
+fn commit(dir: &Path, files: &[(&str, &str)], subject: &str) {
+    for (rel, text) in files {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
+}
+
+/// A RED and a GREEN commit of the step `n`.
+fn build_step(dir: &Path, n: u32) {
+    commit(
+        dir,
+        &[(
+            &format!("crates/tiny/tests/t{n}.rs"),
+            "#[test]\nfn t() {\n    assert!(true);\n}\n",
+        )],
+        &format!("ABC-1 step {n} RED: test"),
+    );
+    commit(
+        dir,
+        &[("crates/tiny/src/lib.rs", &format!("// step {n}\n"))],
+        &format!("ABC-1 step {n} GREEN: code"),
+    );
+}
+
+/// `spec_ticket` with the Spec `OLD_SPEC` and the Plan of one step, with step 1 built.
+fn built_ticket() -> tempfile::TempDir {
+    let repo = spec_ticket(FRAME, OLD_SPEC);
+    commit(repo.path(), &[], "initial");
+    build_step(repo.path(), 1);
+    repo
+}
+
+fn next_text(dir: &Path) -> String {
+    let out = stapel(dir).arg("next").assert().code(0).get_output().stdout.clone();
+    String::from_utf8(out).unwrap()
+}
+
+/// The one action line of `stapel next`.
+fn action_line(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("next: ")).collect();
+    assert_eq!(lines.len(), 1, "one action line in: {text}");
+    lines[0].to_string()
+}
+
+/// Whether the guard allows a Write of `src/x.rs`.
+fn write_allowed(dir: &Path) -> bool {
+    let payload = serde_json::json!({
+        "session_id": "test",
+        "hook_event_name": "PreToolUse",
+        "cwd": dir,
+        "tool_name": "Write",
+        "tool_input": { "file_path": dir.join("src/x.rs"), "content": "x" },
+    });
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap();
+    out.status.code() == Some(0)
+}
+
+/// The round line of the criteria pack of the ticket, written by `review start --stage criteria`.
+fn round_of(dir: &Path) -> String {
+    stapel(dir)
+        .args(["review", "start", "ABC-1", "--stage", "criteria"])
+        .assert()
+        .success();
+    common::read(dir, PACK)
+        .lines()
+        .find_map(|l| l.strip_prefix("round: "))
+        .expect("no round line in the pack")
+        .to_string()
+}
+
+/// `stapel findings <verb>` of the records `lines`, from a file outside the repository; then a commit.
+fn put_records(dir: &Path, verb: &str, lines: &[serde_json::Value]) {
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("in.jsonl");
+    let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    std::fs::write(&file, format!("{}\n", text.join("\n"))).unwrap();
+    stapel(dir)
+        .args(["findings", verb])
+        .arg(&file)
+        .arg("ABC-1")
+        .assert()
+        .success();
+    commit(dir, &[], &format!("findings {verb}"));
+}
+
+/// A Criteria record of `round` with the given id, severity and claim.
+fn criteria_record(id: &str, round: &str, severity: &str, claim: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "ticket": "ABC-1", "stage": "criteria-review", "round": round,
+        "role": "external", "severity": severity, "promise": "inside", "claim": claim,
+        "catchable_at": "spec", "fate": "open", "rule": "none"
+    })
+}
+
+// AC-12
+#[test]
+fn asked_once_per_text() {
+    let repo = built_ticket();
+    let dir = repo.path();
+    let ask = "next: criteria-review — stapel review start ABC-1 --stage criteria";
+
+    // A change during the build: not asked before the last step.
+    set_section(dir, "ABC-1", "Plan", &format!("{ONE_STEP}\n2. Two (AC-1)."));
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    commit(dir, &[], "the edits");
+    let text = next_text(dir);
+    assert_eq!(
+        action_line(&text),
+        "next: build-step step 2 — stapel brief ABC-1 2",
+        "{text}"
+    );
+
+    // After the last step.
+    build_step(dir, 2);
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), ask, "{text}");
+
+    // After the record: the next action follows.
+    let first = round_of(dir);
+    put_records(
+        dir,
+        "import",
+        &[criteria_record("CR1-1", &first, "LOW", "no departure found")],
+    );
+    let text = next_text(dir);
+    assert_eq!(
+        action_line(&text),
+        "next: code-review — stapel review start ABC-1 --round 1",
+        "{text}"
+    );
+
+    // After a second change: the action comes back.
+    set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        &NEW_SPEC.replace("does more.", "does much more."),
+    );
+    commit(dir, &[], "the second change");
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), ask, "{text}");
+
+    // A Spec put back to the Confirmed text: not asked.
+    set_section(dir, "ABC-1", "Spec", OLD_SPEC);
+    commit(dir, &[], "the Spec back");
+    let text = next_text(dir);
+    assert_eq!(
+        action_line(&text),
+        "next: code-review — stapel review start ABC-1 --round 1",
+        "{text}"
+    );
+}
+
+// AC-13
+#[test]
+fn rejected_change_waits() {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let spec_path = ".stapel/tickets/ABC-1/ticket.md";
+    let goes_on = "next: code-review — stapel review start ABC-1 --round 1";
+    let asks = format!("next: ask-human — {findings}");
+    let edit = format!("next: write-section Spec — {spec_path}");
+    let triage = |fate: &str, extra: serde_json::Value| {
+        let mut line = serde_json::json!({"id": "CR1-1", "ticket": "ABC-1", "fate": fate});
+        for (k, v) in extra.as_object().unwrap() {
+            line[k] = v.clone();
+        }
+        line
+    };
+    /// A ticket at its last step with a changed Spec and the record `severity` of the current round;
+    /// the round and the repository.
+    fn ready(severity: &str) -> (tempfile::TempDir, String) {
+        let repo = built_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+        commit(dir, &[], "the Spec change");
+        let round = round_of(dir);
+        put_records(dir, "import", &[criteria_record("CR1-1", &round, severity, "weaker")]);
+        (repo, round)
+    }
+
+    // MEDIUM and HIGH `open`: the person is asked and the guard denies code writes.
+    for severity in ["HIGH", "MEDIUM"] {
+        let (repo, round) = ready(severity);
+        let dir = repo.path();
+        let text = next_text(dir);
+        assert_eq!(action_line(&text), asks, "{severity}: {text}");
+        assert!(
+            text.contains(&format!(
+                "blocked: finding CR1-1 ({severity}, inside, criteria-review round {round}): open"
+            )),
+            "{severity}: {text}"
+        );
+        assert!(!write_allowed(dir), "{severity}: write denied");
+    }
+
+    // LOW `open`: the build goes on.
+    let (repo, _) = ready("LOW");
+    let dir = repo.path();
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), goes_on, "LOW: {text}");
+    assert!(write_allowed(dir), "LOW: write allowed");
+
+    // Verdict `false`: the build goes on.
+    let (repo, _) = ready("HIGH");
+    let dir = repo.path();
+    put_records(
+        dir,
+        "triage",
+        &[triage(
+            "open",
+            serde_json::json!({"verdict": "false", "evidence": "the row is not weaker", "note": "checked"}),
+        )],
+    );
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), goes_on, "verdict false: {text}");
+    assert!(write_allowed(dir), "verdict false: write allowed");
+
+    // `no-change` with a note: the build goes on.
+    let (repo, _) = ready("HIGH");
+    let dir = repo.path();
+    put_records(dir, "triage", &[triage("no-change", serde_json::json!({"note": "not weaker"}))]);
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), goes_on, "no-change: {text}");
+    assert!(write_allowed(dir), "no-change: write allowed");
+
+    // `patch`, `bad_plan` and `defer`: the Spec is to be written, the guard denies code writes.
+    for fate in ["patch", "bad_plan", "defer"] {
+        let (repo, _) = ready("HIGH");
+        let dir = repo.path();
+        put_records(dir, "triage", &[triage(fate, serde_json::json!({"note": "fix it"}))]);
+        let text = next_text(dir);
+        assert_eq!(action_line(&text), edit, "{fate}: {text}");
+        assert!(
+            text.contains(&format!("blocked: criteria finding CR1-1: {fate}")),
+            "{fate}: {text}"
+        );
+        assert!(!write_allowed(dir), "{fate}: write denied");
+    }
+
+    // `patch`, then the edit: the round is a new one, the record stops nothing and the review is asked.
+    let (repo, _) = ready("HIGH");
+    let dir = repo.path();
+    put_records(dir, "triage", &[triage("patch", serde_json::json!({"note": "fix it"}))]);
+    set_section(dir, "ABC-1", "Spec", &NEW_SPEC.replace("does more.", "does much more."));
+    commit(dir, &[], "the repair");
+    let text = next_text(dir);
+    assert_eq!(
+        action_line(&text),
+        "next: criteria-review — stapel review start ABC-1 --stage criteria",
+        "after the edit: {text}"
+    );
+    assert!(write_allowed(dir), "after the edit: write allowed");
+
+    // A MEDIUM `open` of an older round: the build goes on to the new review.
+    let (repo, _) = ready("MEDIUM");
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", &NEW_SPEC.replace("does more.", "does much more."));
+    commit(dir, &[], "the second change");
+    let text = next_text(dir);
+    assert_eq!(
+        action_line(&text),
+        "next: criteria-review — stapel review start ABC-1 --stage criteria",
+        "older round: {text}"
+    );
+    assert!(write_allowed(dir), "older round: write allowed");
+
+    // `stapel ok` in place of an edit: the Spec is the confirmed one, nothing waits.
+    let (repo, _) = ready("HIGH");
+    let dir = repo.path();
+    put_records(dir, "triage", &[triage("patch", serde_json::json!({"note": "fix it"}))]);
+    stapel(dir).args(["ok", "spec"]).assert().success();
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), goes_on, "after ok: {text}");
+    assert!(write_allowed(dir), "after ok: write allowed");
+}

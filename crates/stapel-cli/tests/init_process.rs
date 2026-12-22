@@ -1012,6 +1012,7 @@ fn spec_reviewer_judges_the_criteria() {
         "\"role\":\"external\"",
         "`HIGH` or `MEDIUM` only for a criterion that is weaker than the one it replaces or for a change outside the Contract",
         "Otherwise return one LOW record with the claim `no departure found`.",
+        "You compare each changed criterion, each added criterion and the changed Terms and Guarantees (`## Rest of the Spec` of the pack) with the Contract",
     ] {
         assert!(flat.contains(phrase), "spec reviewer text lacks {phrase:?}");
     }
