@@ -69,8 +69,7 @@ touches the workspace; `stapel-lsp` is filled by phase 3c, `stapel-index` and `s
 
 Why this order: the pilot showed that stapel's value lies in the checks at the boundary (the stand, RED
 before GREEN, the project's CI) and its cost in the mechanics of the process. Phase 3b removes the cost,
-phase 3c gives the person a place to read and answer, phase 5 adds the checks and the index, and the feature level of phase 4 waits until a real feature shows
-the need. Phase 6 comes before phase 4 because phase 4 built first would keep requirements inside feature
+phase 3c gives the person a place to read and answer, phase 5 adds the checks and the index, and phase 4 adds the feature level. Phase 6 comes before phase 4 because phase 4 built first would keep requirements inside feature
 tickets, a second store that phase 6 would then move into the tree.
 
 **The order from 2026-12-22** (ledger; it replaces the order above for the items that are open). stapel is
@@ -353,9 +352,9 @@ spec deltas.
 - 4.1 the elaboration skill (STP-34, in progress): the questions, the template and the checklists for
   elaborating a feature, ported from the method studied in decisions 0001 to 0003 under its MIT licence,
   into the skill; the method's name appears only in `NOTICE.md`, which says the skill is adapted from it.
-- Before 4.2: one real feature of several tickets is run with the questions of 4.1 and a plain breakdown
-  file; items 4.2 to 4.4 are taken only if that run shows the orchestrator cannot keep the breakdown and
-  the requirements straight in plain text (a ledger decision with the measure).
+- Items 4.2 to 4.4 are taken without a condition (ledger 2026-12-22; before, they waited for a real feature
+  that shows the need). The need is shown: when 6.9 and 6.10 were removed from this plan, the plain file
+  `.stapel/features/living-spec.md` kept their tickets and nothing reported it.
 - 4.2 the kind `feature`: a ticket with requirements with ids, a Decisions log and a breakdown into tickets
   with dependencies, confirmed by the same dialog and page; child tickets name the requirements they cover.
 - 4.3 staleness from requirements to tickets: a changed requirement makes an unbuilt ticket wait for a new
