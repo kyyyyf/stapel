@@ -33,3 +33,4 @@
 {"v":1,"id":"d-86387adc6c0c","at":"2026-12-22T07:22:46Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:1d1c5aaff6892503ec42d9dc5df04d3e602b93e96012d86000376cf82742ae62","via":"grant"}
 {"v":1,"id":"d-660f1e2444dc","at":"2026-12-22T07:22:46Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:54ac14121901c2278339c1d0766f15016e05560520a81c3ba47115f633787e02","via":"grant"}
 {"v":1,"id":"d-86469726c608","at":"2026-12-22T07:22:46Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:3beaffba9a2630862badecfbc7254a73ff75f68d24ff25b4c4c299de61060969","via":"grant"}
+{"v":1,"id":"d-bf303f51f309","at":"2026-12-22T07:24:15Z","by":"kyyyyf","action":"close","reason":"Criteria and tests link to the requirements of the spec tree, stapel lint and stapel check judge the links at the working tree and the checked commit, and five review rounds left no HIGH or MEDIUM finding open."}
