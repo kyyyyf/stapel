@@ -226,24 +226,35 @@ fn release_workflow_runs_the_release_suite() {
             path.display()
         )
     });
-    let prefix = "cargo install --git https://github.com/kyyyyf/stapel --rev ";
-    let suffix = " --locked stapel-cli";
+    let command = "cargo install --path crates/stapel-cli --locked";
     let install = text
         .lines()
-        .position(|l| {
-            l.find(prefix).is_some_and(|i| {
-                l[i + prefix.len()..].strip_suffix(suffix).is_some_and(|c| {
-                    (c.len() == 40 || c.len() == 64)
-                        && c.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                })
-            })
-        })
-        .unwrap_or_else(|| panic!("no step installs stapel at a pinned commit: {text}"));
+        .position(|l| l.trim() == format!("run: '{command}'"))
+        .unwrap_or_else(|| panic!("no step installs stapel with {command}: {text}"));
     let suite = text
         .lines()
         .position(|l| l.trim_end().ends_with("run: stapel suite release"))
         .unwrap_or_else(|| panic!("no step runs stapel suite release: {text}"));
     assert!(suite > install, "the suite runs before the install: {text}");
+}
+
+#[test]
+fn push_suite_runs_every_test() {
+    let table = stapel_toml();
+    let ci = table
+        .get("ci")
+        .and_then(|v| v.as_table())
+        .unwrap_or_else(|| panic!("no [ci] table: {table:?}"));
+    assert_eq!(
+        ci.get("install").and_then(|v| v.as_str()),
+        Some("cargo install --path crates/stapel-cli --locked")
+    );
+    let push = table
+        .get("suites")
+        .and_then(|v| v.get("push"))
+        .and_then(|v| v.as_table())
+        .unwrap_or_else(|| panic!("no [suites.push] table: {table:?}"));
+    assert!(push.is_empty(), "[suites.push] has keys: {push:?}");
 }
 
 #[test]
