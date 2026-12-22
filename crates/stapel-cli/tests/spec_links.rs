@@ -881,3 +881,39 @@ fn wider_definitions() {
     let (diff, all) = wider_run("crates/x/tests/d.rs", &cases);
     assert!(diff.is_empty(), "{diff:?}\n{all}");
 }
+
+// AC-3: an attribute between a mark and its test may span several lines, also the test attribute, and
+// also with the data file of STP-71; an attribute that never closes leaves the mark above no test.
+#[test]
+fn attribute_over_lines() {
+    let cases: [(&[&str], bool); 10] = [
+        (&["#[cfg_attr(", "    feature = \"a\",", "    ignore", ")]", "#[test]", "fn a() {}"], true),
+        (&["#[tokio::test(", "    flavor = \"multi_thread\",", "    worker_threads = 2", ")]", "async fn b() {}"], true),
+        (&["#[cfg_attr(feature = \"a)]\",", "    ignore)]", "#[test]", "fn c() {}"], true),
+        (&["#[cfg_attr(", "    // ) ] \" bracket and quote", "    ignore", ")]", "#[test]", "fn d() {}"], true),
+        (&["#[doc = \"a", "b\"]", "#[test]", "fn e() {}"], true),
+        (&["#[test] // slow", "fn f() {}"], true),
+        (&["#[cfg_attr(", "#[test]", "fn g() {}"], false),
+        (&["/// see (", "#[test]", "fn h() {}"], true),
+        (&["#[test_case(", "    1,", "    2", ")]", "fn i() {}"], true),
+        (&["#[test]", "#[cfg_attr(", "    a,", "    b", ")]", "fn j() {}"], true),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/o.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+
+    // The data file of STP-71 reads a multi-line attribute too.
+    const OLD: &str = "files = [\"**/*.rs\"]\ncomment = \"//\"\nbetween = [\"//\", \"#[\"]\nattributes = [\"#[test]\"]\ndefinitions = [\"fn \", \"pub fn \", \"async fn \"]\n";
+    let repo = linking_repo("# ABC-1\n");
+    let dir = repo.path();
+    write(dir, "docs/spec/aaa.md", &unmarked_capability(1));
+    write(dir, ".stapel/config/test-marks/cargo.toml", OLD);
+    let mark = format!("// {}: AAA-1\n", "Req");
+    write(
+        dir,
+        "crates/x/tests/old.rs",
+        &format!("{mark}#[cfg_attr(\n    a,\n    b\n)]\n#[test]\nfn t() {{}}\n"),
+    );
+    let (code, _, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(!all.contains("no test"), "{all}");
+}

@@ -141,7 +141,9 @@ fn entry_patterns() {
     assert_eq!(one(&paren, "#[test_case()]").as_deref(), Some("t"));
     assert_eq!(one(&paren, "#[test_case]"), None);
     assert_eq!(one(&paren, "#[test_case(1]"), None);
-    assert_eq!(one(&paren, "#[test_case(1)] // x"), None);
+    assert_eq!(one(&paren, "#[test_case(1)] // x").as_deref(), Some("t"));
+    // The `)` that closes the list is the first one that makes the text Balanced.
+    assert_eq!(one(&paren, "#[test_case(1)(2)]"), None);
 
     // A part of the Attribute text is no match.
     assert_eq!(one(&["#[test"], "#[test]"), None);
@@ -156,6 +158,27 @@ fn entry_patterns() {
     assert_eq!(two("pub(crate) struct T;"), None);
     assert_eq!(two("fn () {}"), None);
     assert_eq!(two("fn "), None);
+
+    // The line comment is the `comment` marker of the runner data.
+    let other = |lines: &[&str]| {
+        let data = stapel_core::spec_links::RunnerData {
+            files: vec!["**/*.rs".to_string()],
+            comment: "--".to_string(),
+            between: vec!["--".to_string(), "#[".to_string()],
+            attributes: vec!["#[test]".to_string(), "-- ok".to_string()],
+            definitions: vec!["fn ".to_string()],
+        };
+        let mut source = vec![format!("-- {}: A-1", ["R", "eq"].concat())];
+        source.extend(lines.iter().map(|l| l.to_string()));
+        marks(&source.join("\n"), &data)[0].test.clone()
+    };
+    assert_eq!(other(&["#[test] -- slow", "fn t() {}"]).as_deref(), Some("t"));
+    assert_eq!(other(&["#[test] // slow", "fn t() {}"]), None);
+    assert_eq!(other(&["#[cfg_attr(", "  a, -- )", "  b", ")]", "#[test]", "fn t() {}"]).as_deref(), Some("t"));
+    // A line of another string of `between` is compared as it is, with no comment dropped and no joining.
+    assert_eq!(other(&["-- ok", "fn t() {}"]).as_deref(), Some("t"));
+    assert_eq!(other(&["-- (", "#[test]", "fn t() {}"]).as_deref(), Some("t"));
+    assert_eq!(other(&["-- no", "fn t() {}"]), None);
 
     // Ten `*` against 5000 characters that do not match end.
     let ten = ["#[*a*a*a*a*a*a*a*a*a*a*b]"];
