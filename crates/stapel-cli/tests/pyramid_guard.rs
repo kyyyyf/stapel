@@ -5,39 +5,7 @@ mod common;
 use common::{read, stapel};
 use std::path::{Path, PathBuf};
 
-/// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
-/// of the manifest it runs in into the target folder of the build; returns the `PATH` that has it first.
-fn fake_cargo_path(bin: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let deps: PathBuf = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    std::fs::create_dir_all(bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\n\
-         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-         T=target\n\
-         while [ $# -gt 0 ]; do\n\
-         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-         \x20 shift\n\
-         done\n\
-         mkdir -p \"$T/release\"\n\
-         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-         exit 0\n",
-        deps = deps.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-}
+use stapel_testkit::fake_cargo_path;
 
 fn git(dir: &Path, args: &[&str]) {
     let out = std::process::Command::new("git")

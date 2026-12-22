@@ -1,4 +1,4 @@
 # The Rust version of this repository, on every machine and in CI (STP-74).
 [toolchain]
-channel = "1.93.1"
+channel = "1.100.1"
 components = ["rust-analyzer"]

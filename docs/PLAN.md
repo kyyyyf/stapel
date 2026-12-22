@@ -43,7 +43,7 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-74 built:
+On top of it the closed tickets up to STP-74, and STP-77, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI and run every test after a push to `main` (3.2, 3.2c, 3b-1, 5.2c);
@@ -72,8 +72,8 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3.2d, the tests under the new cargo and the Rust update; 3.2e, the CI after its first runs; 3b-6, one
-   approval per ticket, in two tickets; 3b-7, fewer stops of parallel tickets; then 5.8, the security review.
+1. 3.2e, the CI after its first runs; 3b-6, one approval per ticket, in two tickets; 3b-7, fewer stops
+   of parallel tickets; then 5.8, the security review.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -87,7 +87,7 @@ comfort of this repository, and the first tree comes before the tools that read 
 **Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
 item that shares no code file with the open tickets and depends on none of them; it may take such an item before
 its turn. Lane C writes the spec of the next ticket of A or B and no code, with at most two specs ahead. The
-first pairs: 3b-6 with 3.2d or 5.14, then 3b-7 and 5.8 with the rest of 5.14, then 5.15 with 5.11a
+first pairs: 3b-6 with 5.14, then 3b-7 and 5.8 with the rest of 5.14, then 5.15 with 5.11a
 (which changes no file of stapel), then 5.9 with 5.4 and 5.10, then 6.2 with 5.12. No second code build runs
 beside 5.15, because it changes most shared files. One ticket at a time is merged into main; the other build
 merges main between two steps, not between a RED and its GREEN. One `stapel check` runs at a time on the
@@ -105,21 +105,14 @@ shows mixed terms).
 
 ### Phase 3b — the mechanics after the pilot
 
-**Ticket 3.2d, a newer Rust** (ledger 2026-12-22; on its own).
-
-- 3.2d the tests under the new cargo, then the Rust update (ledger 2026-12-22; found by the CI trial of STP-74,
-  taken after 3.2c; it may be built beside 3b-6): cargo 1.100 puts the library of each package into a folder of
-  its own, and 27 test files look for the grammar libraries next to the test executable, so 260 tests fail. One
-  shared function of the tests finds the library in the old and in the new folder and never takes one of an
-  older build. The last step changes the version in `rust-toolchain.toml`, which STP-74 pinned to 1.93.1; the
-  full `stapel check` and the push workflow pass with the new version. Rust is not updated before this ticket.
-
 **Ticket 3.2e, the CI after its first runs** (ledger 2026-12-22; on its own).
 
-- 3.2e the follow-ups of STP-74 (ledger 2026-12-22; taken after 3.2d, whose trial still needs the push workflow on
-  another branch): the check workflow of a ticket branch installs `stapel` from `main` and not from that branch,
-  so a ticket that weakens `stapel check` does not pass its own CI; the push workflow runs only on `main`;
-  `stapel suite` runs every test file and prints each failing test with its message; and the first
+- 3.2e the follow-ups of STP-74 (ledger 2026-12-22; taken after 3.2d, which is closed): the check workflow
+  of a ticket branch installs `stapel` from `main` and not from that branch,
+  so a ticket that weakens `stapel check` does not pass its own CI; the check workflow builds the grammars, without
+  which a project with `[pyramid.target]` never passes it (ledger 2026-12-22, STP-78); the push workflow runs only on `main`;
+  `stapel suite` runs every test file and prints each failing test with its message, on GitHub also as an
+  annotation, which a reader without a login can see (ledger 2026-12-22, STP-78); and the first
   `stapel init` in a repository with `[suites]` writes the suite workflows, with no second run.
 
 **Ticket 3b-6, one approval per ticket** (ledger 2026-12-22; taken after STP-72, STP-73 and 3.2c, before 5.8,
