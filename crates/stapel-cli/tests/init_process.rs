@@ -998,6 +998,25 @@ fn agent_texts_hold_their_rules() {
     }
 }
 
+// AC-23: the spec reviewer judges the criteria pack with its own record.
+#[test]
+fn spec_reviewer_judges_the_criteria() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, AGENTS[3]));
+    for phrase in [
+        "The pack of `--stage criteria` is a different task from the spec review.",
+        "\"stage\":\"criteria-review\"",
+        "the round of the pack",
+        "\"role\":\"external\"",
+        "`HIGH` or `MEDIUM` only for a criterion that is weaker than the one it replaces or for a change outside the Contract",
+        "Otherwise return one LOW record with the claim `no departure found`.",
+    ] {
+        assert!(flat.contains(phrase), "spec reviewer text lacks {phrase:?}");
+    }
+}
+
 // AC-20: the skill agrees with the process it describes.
 #[test]
 fn skill_text_is_consistent() {

@@ -110,6 +110,19 @@ fn writes_the_pack() {
         )
     );
     assert_eq!(common::read(dir, PACK), golden("criteria_pack.md"));
+    // An id twice: both rows, in order, are its text.
+    let row_a = "| AC-3 | WHEN a third thing happens THE command does more. | `next::t_three` |";
+    let row_b = "| AC-3 | WHEN a third thing happens THE command does yet more. | `next::t_more` |";
+    set_section(dir, "ABC-1", "Spec", &format!("{OLD_SPEC}\n{row_b}"));
+    stapel(dir)
+        .args(["review", "start", "ABC-1", "--stage", "criteria"])
+        .assert()
+        .success();
+    let pack = common::read(dir, PACK);
+    assert!(
+        pack.contains(&format!("AC-3 old: {row_a}\nAC-3 new: {row_a}\n{row_b}\n")),
+        "the second row of AC-3 is missing: {pack}"
+    );
     assert!(
         !dir.join(".stapel/scratch/review/ABC-1-criteria/tree")
             .exists()
@@ -249,4 +262,107 @@ fn refusals() {
             "{name}: a review folder was written"
         );
     }
+}
+
+// AC-11
+#[test]
+fn import_rules() {
+    /// The round line of the pack that `review start --stage criteria` writes.
+    fn pack_round(dir: &Path) -> String {
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        common::read(dir, PACK)
+            .lines()
+            .find_map(|l| l.strip_prefix("round: "))
+            .expect("no round line in the pack")
+            .to_string()
+    }
+    /// The record of the stage `criteria-review` with the given id, role, round, severity and claim.
+    fn record(id: &str, role: &str, round: &str, severity: &str, claim: &str) -> String {
+        serde_json::json!({
+            "id": id, "ticket": "ABC-1", "stage": "criteria-review", "round": round,
+            "role": role, "severity": severity, "promise": "inside", "claim": claim,
+            "catchable_at": "spec", "fate": "open", "rule": "none"
+        })
+        .to_string()
+    }
+    /// `findings import` of one record: the exit code and the stderr.
+    fn import(dir: &Path, line: &str) -> (Option<i32>, String) {
+        let file = dir.join("criteria-in.jsonl");
+        std::fs::write(&file, format!("{line}\n")).unwrap();
+        let out = stapel(dir)
+            .args(["findings", "import", "criteria-in.jsonl", "ABC-1"])
+            .output()
+            .unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+    let target = ".stapel/tickets/ABC-1/findings.jsonl";
+    let role = "role: must be external for the stage criteria-review";
+    let same = "round: the Spec did not change since confirmed";
+
+    // The current round, a HIGH record with no `waits`: imported.
+    let repo = spec_ticket(FRAME, OLD_SPEC);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let first = pack_round(dir);
+    let (code, err) = import(dir, &record("CR1-1", "external", &first, "HIGH", "weaker"));
+    assert_eq!((code, err.as_str()), (Some(0), ""), "current round");
+    let text = common::read(dir, target);
+    assert!(text.contains("\"id\":\"CR1-1\""), "{text}");
+    assert!(text.contains("\"stage\":\"criteria-review\""), "{text}");
+
+    // A MEDIUM record and a LOW record `no departure found`: imported.
+    let (code, err) = import(dir, &record("CR1-2", "external", &first, "MEDIUM", "outside"));
+    assert_eq!((code, err.as_str()), (Some(0), ""), "MEDIUM");
+    let low = record("CR1-3", "external", &first, "LOW", "no departure found");
+    let (code, err) = import(dir, &low);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "LOW");
+
+    // The role `reviewer`: refused, and the role comes before a wrong round.
+    let before = common::read(dir, target);
+    for (name, round) in [("current round", first.as_str()), ("wrong round", "c-000000000000")] {
+        let (code, err) = import(dir, &record("CR1-4", "reviewer", round, "HIGH", "weaker"));
+        assert_eq!(code, Some(2), "role reviewer, {name}");
+        assert!(err.contains(role), "role reviewer, {name}: {err}");
+    }
+    assert_eq!(common::read(dir, target), before, "a refusal appends nothing");
+
+    // An old round: the Spec changed again, so the round of the pack changed.
+    set_section(
+        dir,
+        "ABC-1",
+        "Spec",
+        &NEW_SPEC.replace("does more.", "does much more."),
+    );
+    let second = pack_round(dir);
+    assert_ne!(first, second);
+    let (code, err) = import(dir, &record("CR2-1", "external", &first, "HIGH", "weaker"));
+    assert_eq!(code, Some(2), "old round");
+    assert!(
+        err.contains(&format!("round: must be the current criteria round {second}")),
+        "old round: {err}"
+    );
+    let (code, err) = import(dir, &record("CR2-2", "external", &second, "HIGH", "weaker"));
+    assert_eq!((code, err.as_str()), (Some(0), ""), "new round");
+
+    // No Spec change: refused for any round; the role still comes first.
+    let repo = spec_ticket(FRAME, OLD_SPEC);
+    let dir = repo.path();
+    let (code, err) = import(dir, &record("CR3-1", "external", "c-000000000000", "LOW", "no departure found"));
+    assert_eq!(code, Some(2), "no Spec change");
+    assert!(err.contains(same), "no Spec change: {err}");
+    let (code, err) = import(dir, &record("CR3-2", "reviewer", "c-000000000000", "LOW", "no departure found"));
+    assert_eq!(code, Some(2), "no Spec change, role reviewer");
+    assert!(err.contains(role), "no Spec change, role reviewer: {err}");
+
+    // The other stages keep their rule: an unknown stage still names the list.
+    let line = record("CR4-1", "external", "1", "LOW", "x").replace("criteria-review", "criteria");
+    let (code, err) = import(dir, &line);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("stage: must be one of spec-review"), "{err}");
 }
