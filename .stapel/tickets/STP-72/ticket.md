@@ -53,7 +53,7 @@ Not promised: two open tickets whose deltas touch one requirement (the second cl
 a crash between two renames of the close; the wait of item 4 in `stapel status`, the inbox and the LSP.
 
 **Prior art.** STP-69 (the tree), STP-71 (the links, merged before the build), STP-32 (the page), STP-17,
-STP-2; OpenSpec (deltas merged at archive); `docs/decisions/0005` scenario B.
+STP-2; OpenSpec (deltas merged at archive); `docs/decisions/0005-the-living-spec.md` scenario B.
 
 **Size.** About 560 source and 1000 test lines; 11 Plan steps. Route: full, auto (risk tags).
 
@@ -244,17 +244,17 @@ STP-71 give no finding unless a test means one (DEP-2).
 | Placement | two `### Spec delta`; `### Spec Delta`; `###  Spec delta`; `### spec delta`; a Delta after `### Decisions` (read); a Delta with no block; a Delta without `[spec]` | `spec_delta::delta_placement` |
 | Touched | MODIFIED and REMOVED of an unknown id; of a Removed id (`removed in <removing KEY>`); of a capability id only | `spec_delta::touched_ids` |
 | Added | an id that is a heading; a Removed id (exact `id taken at <path>:<line>` of the Removed line); prefix of no capability; prefix of a New capability block of the Delta (no finding) | `spec_delta::added_ids` |
-| New capability | a taken capability id; a path that exists; an ignored file at the path; a folder at the path; `docs/spec/A.md` beside `docs/spec/a.md` on a case-insensitive file system (exists); `docs/other/a.md`; `docs/spec/README.md`; `docs/spec/nfr/a.md`; `docs/spec/a.txt`; a tree with no map | `spec_delta::new_capability` |
+| New capability | a taken capability id; a path that exists; an ignored file at the path; a folder at the path; `<repo>/docs/spec/A.md` beside `<repo>/docs/spec/a.md` on a case-insensitive file system (exists); `<repo>/docs/other/a.md`; `<repo>/docs/spec/README.md`; `<repo>/docs/spec/nfr/a.md`; `<repo>/docs/spec/a.txt`; a tree with no map | `spec_delta::new_capability` |
 | Merged tree | an ADDED text of four sentences; an ADDED text that starts with `Then`; an ADDED with no text; a MODIFIED with a bad `Mark:` line; a tree that already has a duplicate id finding and a MODIFIED one line longer above it (not repeated) | `spec_delta::merged_tree_faults` |
 | Page | a Delta with one block of each kind over two capabilities and a New capability; a Delta with backticks in a text (longer fence); a MODIFIED that changes only the title; the Frame and Decisions parts without the Delta lines, also with the Delta after Decisions; a Delta with a finding (the one line) | `spec_delta::page_shows_the_delta` |
 | Base | a Delta with MODIFIED and REMOVED: both hashes; ADDED only: an empty object | `spec_delta::ok_records_the_base` |
 | Ok refusal | `stapel ok KEY` and `stapel ok description` with a Delta finding: exit 1, `state.json` as before | `spec_delta::ok_refuses_a_broken_delta` |
 | Stale base | a MODIFIED requirement edited after the ok; a REMOVED requirement deleted by hand; another requirement of the same file edited (no wait); the ok again records the new hash | `spec_delta::changed_base_waits` |
 | Merge | each requirement block kind; two ADDED in one capability (Delta order); ADDED to a capability with `## Removed`; ADDED to a capability with no requirement; REMOVED in a capability with and without `## Removed`; a requirement text with a fenced `# x` line | `close_delta::close_merges_the_delta` |
-| New file | a New capability at `docs/spec/sub/c.md` (folder made); a map with `None yet.`; a map with lines; a map with no `## Capabilities`; a file put at the path after the lint (refused: `stapel: close: <path> exists`, nothing written) | `close_delta::close_adds_a_capability` |
+| New file | a New capability at `<repo>/docs/spec/sub/c.md` (folder made); a map with `None yet.`; a map with lines; a map with no `## Capabilities`; a file put at the path after the lint (refused: `stapel: close: <path> exists`, nothing written) | `close_delta::close_adds_a_capability` |
 | Hashes | no file; a Delta of REMOVED only and no file (no file made); `A-10` before `A-2` (byte order); a file with lines of other ids; a line of a MODIFIED id (replaced); a line of a REMOVED id (dropped); lines out of order (sorted) | `close_delta::close_writes_the_hashes` |
 | Refusals | a Delta finding; a Base record differing from the tree; a touched id not in the Base record; a Hashes file line `{"id":1}`; a line that is not JSON; a blank line; an extra field; a duplicate id: each exit 1, nothing written | `close_delta::close_refusals` |
-| Write failure | a Delta that modifies `docs/spec/a.md` and adds a New capability `docs/spec/sub/c.md` where `docs/spec/sub` is a regular file (the folder cannot be made, also for root): exit 1, `a.md` as before, no Hashes file, `state.json` and the ledger as before; a second close after `sub` is removed succeeds | `close_delta::close_write_failure` |
+| Write failure | a Delta that modifies `<repo>/docs/spec/a.md` and adds a New capability `<repo>/docs/spec/sub/c.md` where `<repo>/docs/spec/sub` is a regular file (the folder cannot be made, also for root): exit 1, `a.md` as before, no Hashes file, `state.json` and the ledger as before; a second close after `sub` is removed succeeds | `close_delta::close_write_failure` |
 | Delta ids | a Req cell and a mark that name an ADDED id (no finding); a Req cell and a mark that name a REMOVED id (`removed in <KEY>` of the open ticket); an ADDED id with no `Mark:` line and no test (no verified finding before the close); a Delta with a form finding (its ids still count); `stapel check` at a commit whose open ticket has such a Delta (no link finding) | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 | Golden | a fault of each kind of AC-2 to AC-6 and AC-15 in one Delta | `spec_delta::findings_of_broken_deltas` |
 | Library | a Description with five blocks; a tree of two files; a stale base; the merge result | `spec_delta_read::reads_and_merges` |
