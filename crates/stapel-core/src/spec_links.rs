@@ -204,26 +204,12 @@ pub fn none_lines(text: &str) -> Vec<u64> {
     let mut out = Vec::new();
     // Bullets outside code fences, each with its indented continuation lines joined by one space.
     let mut bullets: Vec<String> = Vec::new();
-    let mut fence: Option<char> = None;
     let mut open = false;
-    for line in body.lines() {
+    // The fence and comment rules of the sections of `ticket.md`.
+    for scanned in ticket::scan(&body) {
+        let line = scanned.line.as_str();
         let t = line.trim_start();
-        let mark = if t.starts_with("```") {
-            Some('`')
-        } else if t.starts_with("~~~") {
-            Some('~')
-        } else {
-            None
-        };
-        if let Some(f) = fence {
-            if mark == Some(f) {
-                fence = None;
-            }
-            open = false;
-            continue;
-        }
-        if mark.is_some() {
-            fence = mark;
+        if scanned.in_block {
             open = false;
             continue;
         }
@@ -401,7 +387,8 @@ fn marked_test(after: &[&str], data: &RunnerData) -> Option<String> {
     while k < after.len() {
         let line = after[k].trim();
         k += 1;
-        if let Some(prefix) = data.between.iter().find(|p| line.starts_with(p.as_str())) {
+        let matching = || data.between.iter().filter(|p| line.starts_with(p.as_str()));
+        if let Some(prefix) = matching().find(|p| p.ends_with(['(', '[', '{'])).or_else(|| matching().next()) {
             let text = if prefix.ends_with(['(', '[', '{']) {
                 let (text, used) = attribute_text(&after[k - 1..], &data.comment)?;
                 k += used - 1;
