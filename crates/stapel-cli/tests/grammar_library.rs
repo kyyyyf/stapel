@@ -181,3 +181,41 @@ fn fake_cargo_copies_the_named_library() {
     assert_eq!(status.code(), Some(1));
     assert!(!dir.join("target").exists());
 }
+
+#[test]
+fn one_lookup() {
+    // The searched words are built here, so that this file does not hold them.
+    let words = [
+        format!("current_{}", "exe"),
+        format!("fn fake_cargo{}", "_path"),
+    ];
+    fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                rs_files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(crates).unwrap().flatten() {
+        let tests = entry.path().join("tests");
+        if tests.is_dir() {
+            rs_files(&tests, &mut files);
+        }
+    }
+    assert!(!files.is_empty());
+    let mut bad: Vec<String> = files
+        .iter()
+        .filter(|f| {
+            let text = std::fs::read_to_string(f).unwrap();
+            words.iter().any(|w| text.contains(w.as_str()))
+        })
+        .map(|f| f.display().to_string())
+        .collect();
+    bad.sort();
+    assert!(bad.is_empty(), "lookup of their own in {} files: {bad:#?}", bad.len());
+}
