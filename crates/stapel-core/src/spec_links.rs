@@ -400,18 +400,99 @@ fn marked_test(after: &[&str], data: &RunnerData) -> Option<String> {
     for line in after {
         let line = line.trim();
         if data.between.iter().any(|p| line.starts_with(p.as_str())) {
-            attribute |= data.attributes.iter().any(|a| a == line);
+            let whole = line.chars().count();
+            attribute |= data.attributes.iter().any(|a| entry_ends(a, line).contains(&whole));
             continue;
         }
         if !attribute {
             return None;
         }
-        let prefix = data.definitions.iter().find(|p| line.starts_with(p.as_str()))?;
-        let name: String = line[prefix.len()..]
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        return (!name.is_empty()).then_some(name);
+        let chars: Vec<char> = line.chars().collect();
+        for entry in &data.definitions {
+            for end in entry_ends(entry, line) {
+                let name: String = chars[end..]
+                    .iter()
+                    .take_while(|c| c.is_alphanumeric() || **c == '_')
+                    .collect();
+                if !name.is_empty() {
+                    return Some(name);
+                }
+            }
+        }
+        return None;
     }
     None
+}
+
+/// The end of the balanced bracket pair that starts at `at`, after its closing bracket; brackets in a
+/// string (with `\` escapes) do not count.
+fn paren_end(text: &[char], at: usize) -> Option<usize> {
+    let mut stack: Vec<char> = Vec::new();
+    let mut k = at;
+    while k < text.len() {
+        match text[k] {
+            '"' => {
+                k += 1;
+                while k < text.len() && text[k] != '"' {
+                    k += if text[k] == '\\' { 2 } else { 1 };
+                }
+                if k >= text.len() {
+                    return None;
+                }
+            }
+            '(' => stack.push(')'),
+            '[' => stack.push(']'),
+            '{' => stack.push('}'),
+            c @ (')' | ']' | '}') => {
+                if stack.pop() != Some(c) {
+                    return None;
+                }
+                if stack.is_empty() {
+                    return Some(k + 1);
+                }
+            }
+            _ => {}
+        }
+        k += 1;
+    }
+    None
+}
+
+/// The ends (in characters, ascending) of the matches of the Entry `entry` that start at the start of
+/// `text`. In an Entry `*` is a run of characters that holds no blank, quote or bracket, also an empty
+/// run, and `(...)` is a balanced bracket pair; any other character stands for itself.
+fn entry_ends(entry: &str, text: &str) -> Vec<usize> {
+    let text: Vec<char> = text.chars().collect();
+    let mut at = vec![false; text.len() + 1];
+    at[0] = true;
+    let mut rest = entry;
+    while !rest.is_empty() {
+        let mut next = vec![false; text.len() + 1];
+        if let Some(r) = rest.strip_prefix("(...)") {
+            rest = r;
+            for i in (0..text.len()).filter(|&i| at[i] && text[i] == '(') {
+                if let Some(end) = paren_end(&text, i) {
+                    next[end] = true;
+                }
+            }
+        } else if let Some(r) = rest.strip_prefix('*') {
+            rest = r;
+            let mut open = false;
+            for j in 0..=text.len() {
+                open |= at[j];
+                next[j] = open;
+                if j < text.len() && (text[j].is_whitespace() || "\"'()[]{}".contains(text[j])) {
+                    open = false;
+                }
+            }
+        } else {
+            let c = rest.chars().next().unwrap_or_default();
+            rest = &rest[c.len_utf8()..];
+            for i in (0..text.len()).filter(|&i| at[i] && text[i] == c) {
+                next[i + 1] = true;
+            }
+        }
+        at = next;
+    }
+    (0..=text.len()).filter(|&i| at[i]).collect()
 }
