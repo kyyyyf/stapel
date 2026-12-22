@@ -26,3 +26,4 @@
 {"v":1,"id":"d-6a28956ba007","at":"2026-12-22T10:45:20Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:5b2afe84cd43699acf18ce32e0108e0bf799d3ed1f9154542e0d96659372a727","via":"grant"}
 {"v":1,"id":"d-1ca8da8f1133","at":"2026-12-22T10:45:20Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:1ba1f2f2d4e26ac066e9311d55674b997252564b2ad93c2fc64c8db7e27830e3","via":"grant"}
 {"v":1,"id":"d-73ee2c18f372","at":"2026-12-22T10:45:20Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:2caca3139697adc0aba4a59336d4d7970ef991e2219afe4d630e489e4ea6e78a","via":"grant"}
+{"v":1,"id":"d-999b2c4034b0","at":"2026-12-22T11:51:25Z","by":"kyyyyf","action":"close","reason":"The spec delta is read, linted, shown on the page, recorded by ok and merged by the close, every criterion has a passing test and the check passes with the full suite."}
