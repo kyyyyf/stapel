@@ -773,3 +773,81 @@ pub fn page_lines(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Vec<
         .flat_map(|(path, lines)| std::iter::once(format!("  {path}")).chain(lines))
         .collect()
 }
+
+/// The path of the Hashes file, from the repository root.
+pub const HASHES: &str = ".stapel/spec-hashes.jsonl";
+
+/// What the close of a ticket writes for its Delta: the new text of each changed tree file and, when it
+/// changes, the new text of the Hashes file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Writes {
+    pub files: Vec<(String, String)>,
+    pub hashes: Option<String>,
+}
+
+/// The id of a hash line, or `None` when the line is no hash line.
+fn hash_line_id(line: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let map = value.as_object()?;
+    let ok = map.len() == 3 && ["id", "hash", "ticket"].iter().all(|k| map.get(*k).is_some_and(|v| v.is_string()));
+    ok.then(|| map["id"].as_str().unwrap_or_default().to_string())
+}
+
+/// The writes of the close of the ticket `key` for a Description text; `None` when the text has no Delta.
+/// A Delta with a finding, or a Hashes file with a line that is no hash line, is an error that names it.
+pub fn close_writes(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Result<Option<Writes>, String> {
+    let delta = read(text);
+    if delta.line.is_none() {
+        return Ok(None);
+    }
+    let Some(dir) = dir else {
+        return Err(format!("close needs a clean spec delta; run stapel lint {key}"));
+    };
+    let files = working_files(root, dir)?;
+    if has_findings(&delta, &files, root, dir, key) {
+        return Err(format!("close needs a clean spec delta; run stapel lint {key}"));
+    }
+    let merged = merge(&delta, &files, dir, key);
+    let mut kept: Vec<(String, String)> = Vec::new();
+    let path = root.join(HASHES);
+    let existing = path.exists();
+    if existing {
+        let body = std::fs::read_to_string(&path).map_err(|e| format!("{HASHES}: {e}"))?;
+        for (n, line) in body.lines().enumerate() {
+            let id = hash_line_id(line)
+                .ok_or_else(|| format!("{HASHES}:{}: not a hash line; fix or remove the line", n + 1))?;
+            kept.push((id, line.to_string()));
+        }
+    }
+    let touched: Vec<&Block> = delta
+        .blocks
+        .iter()
+        .filter(|b| matches!(b.kind, Kind::Added | Kind::Modified | Kind::Removed))
+        .collect();
+    let before = kept.len();
+    kept.retain(|(id, _)| !touched.iter().any(|b| &b.id == id));
+    let mut changed = kept.len() != before;
+    for b in touched.iter().filter(|b| matches!(b.kind, Kind::Added | Kind::Modified)) {
+        let found = merged
+            .iter()
+            .find_map(|(_, t)| requirement_text(t, &b.id))
+            .or_else(|| {
+                files
+                    .iter()
+                    .filter_map(|(_, bytes)| utf8(bytes))
+                    .find_map(|t| requirement_text(t, &b.id))
+            });
+        if let Some(req) = found {
+            let line = format!(
+                "{{\"id\":\"{}\",\"hash\":\"{}\",\"ticket\":\"{key}\"}}",
+                b.id,
+                requirement_hash(&req)
+            );
+            kept.push((b.id.clone(), line));
+            changed = true;
+        }
+    }
+    kept.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    let hashes = changed.then(|| kept.iter().map(|(_, l)| format!("{l}\n")).collect::<String>());
+    Ok(Some(Writes { files: merged, hashes }))
+}
