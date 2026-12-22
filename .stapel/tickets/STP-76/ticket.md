@@ -17,7 +17,8 @@ rule that caught nothing is removed) cannot be applied.
 a finding, `.stapel/config/process-rules.toml`), `data` (a new field of the ledger record).
 
 **Non-goals.** A typed chat message as a permit; an answer that permits another command than
-`stapel ledger add --kind decision`; removing or rewording a process rule; rewriting the `rule` of old findings;
+`stapel ledger add --kind decision`; removing a process rule or changing what it asks; rewriting the `rule` of old
+findings;
 a new hook in `.claude/settings.json`.
 
 **Promise (closed list).**
@@ -28,7 +29,8 @@ a new hook in `.claude/settings.json`.
 2. Record. The ledger record holds the agent's note and, added by stapel, the question and the answer word for
    word. One answer permits one record.
 3. Rule ids. `.stapel/config/process-rules.toml`, written by `stapel init`, holds the process rules, each with a
-   fixed id and one sentence, one id for one requirement; the skill names each id beside its rule.
+   fixed id and one sentence, one id for one requirement; the skill names each id beside its rule. Two rules that
+   stand only in agent texts today (no contradictions; radius tests in the Test plan) get a sentence in the skill.
 4. Findings. The `rule` of an imported finding is a known id or `none`; free words go to `rule_note`. A project
    without the file imports as today.
 5. Table. `stapel ledger rules` prints one row for each known id, one for `none` and one for all old free text,
@@ -122,6 +124,8 @@ system crates/stapel-cli/tests/inbox.rs
   answer (its payload for this tool is not documented).
 - 2026-12-22: Decision (agent): an answer in the person's own words does not permit the record: 5 of 231 single
   answers were such, one of them a question back to the agent.
+- 2026-12-22: Decision (agent, SR1-1, SR1-2): what is unclear gives the dialog: a line that is not JSON after the
+  answer, a refused or dismissed dialog after it.
 - 2026-12-22: Decision (agent): `--answer` works at every level of `[process] dialogs`; without it the dialog is
   that of today.
 - 2026-12-22: Decision (agent): old findings keep their text and count in one row. Rejected: a mapping of about 310
@@ -134,30 +138,36 @@ Terms:
 - **Transcript**: the JSONL file `transcript_path` of the hook payload, the session record of the main agent.
 - **Question record**: a `user` line of the Transcript that is no sidechain, whose `toolUseResult` has `questions`
   and `answers` and whose `permissionDecision.source` starts with `user`. Its **id** is its `tool_use_id`.
-- **Person's input**: a Question record or a typed message, as `stapel_core::attention` reads them.
+- **Person's input**: a Question record; a typed message, as `stapel_core::attention` reads it; or a **refusal**: a
+  tool result that is no sidechain, with `permissionDecision.decision` `reject` and a source that starts with `user`,
+  or the result of a question dialog that is no Question record.
 - **Chosen answer**: the text of `answers` for a question when it is the label of one of its options, or, with
   `multiSelect`, labels of its options in their order joined by `, `.
 - **Permitting answer** `<n>`: the Chosen answer of question `<n>`, counted from 1, of a Question record that is the
-  newest Person's input of the Transcript, when no ledger record has its id and number.
+  newest Person's input of the Transcript, with no line after it that is not JSON, when no ledger record has its id
+  and number and the answer object is at most 16 KiB.
 - **Rules file**: `.stapel/config/process-rules.toml`: a list `[[rule]]` with `id` (2 to 40 characters `a` to `z`, `0`
   to `9` and `-`, a letter first, no id twice, not `none`), `text` (one line, not empty) and an optional
   `retired = true`. A **known id** is the `id` of a rule that is not retired.
-- **Free text**: a `rule` of a finding that is not `none`, not empty and no id of the Rules file.
+- **Counted finding**: as `stapel ledger rules` counts today: `inside`, `HIGH` or `MEDIUM`, verdict not `false`, fate
+  not `no-change`; an absent or empty `rule` is `none`. **Free text**: the `rule` of a Counted finding that is not
+  `none` and no id of the Rules file.
+- **Id mark**: the text `[rule: <id>]` in the skill, after the sentence of the rule.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `stapel_core::answer` reads a Transcript THE result is the newest Question record with its id, its questions, options and Chosen answers, or the reason why there is none: `no question dialog in this session`, `the person wrote a message after the question dialog`, `the transcript cannot be read`. | `answer_read::newest_answer` |
+| AC-1 | WHEN `stapel_core::answer` reads a Transcript THE result is the newest Question record with its id, its questions, options and Chosen answers, or the reason why there is none: `no question dialog in this session`, `the person wrote a message after the question dialog`, `the person refused a dialog after the question dialog`, `the transcript cannot be read` (also for a line after the Question record that is not JSON, and when the last 64 MiB hold no Person's input). | `answer_read::newest_answer` |
 | AC-2 | WHEN the main agent runs `stapel ledger add --kind decision --answer <n> --note TEXT [KEY]` in a dialog mode and there is a Permitting answer `<n>` THE guard answers `allow` with the command and its grant, no dialog comes, and the command prints `recorded: decision for <KEY>`. | `answer_permit::records_without_a_dialog` |
 | AC-3 | WHEN AC-2 writes its record THE line has after `note` the object `"answer":{"id":"<id>","n":<n>,"question":"<question>","answer":"<answer>"}`, both texts as in the Transcript. | `answer_permit::record_holds_the_answer` |
-| AC-4 | IF there is no Permitting answer `<n>`, or a subagent runs the command, THEN the guard asks with the reason of today and `; the answer does not permit it: <reason>`; the reason is one of AC-1, `question <n> does not exist`, `question <n> was answered in the person's own words: <answer>`, `question <n> is already recorded` or `a subagent runs it`; the record after such a dialog has no `answer`. | `answer_permit::asks_when_nothing_permits` |
-| AC-5 | IF `--answer` comes with another kind than `decision`, with a value that is no whole number of 1 or more, or in a shell without a grant THEN the command exits 2 with `--answer: only --kind decision has it` or `--answer: must be a whole number of 1 or more`, or exits 1 with `--answer works only in Claude Code; leave it out`, and writes nothing. | `answer_permit::refusals` |
-| AC-6 | IF the note, the key, the kind or the answer differs from what the guard judged THEN the command exits 1 with the grant mismatch of today and writes nothing; WHEN `--answer` is absent THE dialog, its reason and the record are as before. | `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before` |
+| AC-4 | IF there is no Permitting answer `<n>`, or a subagent runs the command, THEN the guard asks with the reason of today and `; the answer does not permit it: <reason>`; the reason is the first that holds of `a subagent runs it`, those of AC-1, `question <n> does not exist`, `question <n> was answered in the person's own words: <answer>`, `question <n> is already recorded` and `the answer is longer than 16 KiB`; the record after such a dialog has no `answer`. | `answer_permit::asks_when_nothing_permits` |
+| AC-5 | IF `--answer` comes with another kind than `decision`, with a value that is not 1 to 99 in digits with no sign and no leading zero, or in a shell without a grant THEN the command exits 2 with `--answer: only --kind decision has it` or `--answer: must be a whole number from 1 to 99`, or exits 1 with `--answer works only in Claude Code; leave it out`, and writes nothing. | `answer_permit::refusals` |
+| AC-6 | IF the note, the key, the kind or the answer differs from what the guard judged THEN the command exits 1 with the grant mismatch of today and writes nothing; IF the ledger got a record of that question after the guard judged THEN it exits 1 with `stapel: question <n> is already recorded; run the command again without --answer`; WHEN `--answer` is absent THE dialog, its reason and the record are as before. | `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before` |
 | AC-7 | WHEN `stapel init` runs in a project without the Rules file THE file is written, and it is valid; WHEN the file is there THE file stays as it is; the file of this repository is the one that `stapel init` writes. | `process_rules::init_writes_the_file`, `init_process::this_repository_has_the_rules_file` |
-| AC-8 | THE skill that `stapel init` writes has each known id of the Rules file as `[<id>]` exactly once, and no `[<id>]` that the file has not. | `process_rules::skill_names_each_id` |
-| AC-9 | WHEN `stapel findings import` reads a finding in a project with the Rules file THE `rule` is a known id, `none` or absent, and `rule_note` is absent or a text of at most 500 characters; IF not THEN it exits 2 with `rule: unknown id <rule>; the ids are in .stapel/config/process-rules.toml`, `rule: <id> is retired` or `rule_note: must be a text of at most 500 characters`, and imports nothing. | `process_rules::import_checks_the_id` |
-| AC-10 | WHEN the project has no Rules file THE import takes any text as `rule`, as before; IF the file is not valid THEN the import and `stapel ledger rules` exit 2 with `.stapel/config/process-rules.toml: <reason>`. | `process_rules::missing_and_bad_file` |
-| AC-11 | WHEN `stapel ledger rules` runs in a project with the Rules file THE rows are the known ids in file order, then the retired ids that have a count, marked `retired`, then `none`, then `(free text)` with the sum of all Free text, equal to the golden file `ledger_rules.txt`. | `ledger_rules::rows_by_id` |
-| AC-12 | WHEN the newest three tickets with findings have no Free text and no count of a known id THE row of that id ends with `quiet`; IF one of the three has Free text THEN no row is `quiet` and the last line is `quiet: not judged, <KEY> has free-text rules`. | `ledger_rules::quiet_needs_ids` |
+| AC-8 | THE skill that `stapel init` writes has the Id mark of each known id of the Rules file exactly once, and no Id mark of a retired id or of an id that the file has not. | `process_rules::skill_names_each_id` |
+| AC-9 | WHEN `stapel findings import` reads a finding in a project with the Rules file THE `rule` is a known id, `none` or absent, and `rule_note` is absent or a text of at most 500 characters; IF not THEN it exits 2 with, after the place `<file>:<line>: ` of today, `rule: unknown id <rule>; the ids are in .stapel/config/process-rules.toml`, `rule: <id> is retired` or `rule_note: must be a text of at most 500 characters`, and imports nothing. | `process_rules::import_checks_the_id` |
+| AC-10 | WHEN the project has no Rules file THE import takes any text as `rule` and does not judge `rule_note`, as before; IF the file is not valid THEN the import and `stapel ledger rules` exit 2 with `.stapel/config/process-rules.toml: <reason>`. | `process_rules::missing_and_bad_file` |
+| AC-11 | WHEN `stapel ledger rules` runs in a project with the Rules file THE rows count the Counted findings: the known ids in file order, then the retired ids that have a count, marked `retired` and never `quiet`, then `none`, then `(free text)` with the sum of all Free text, equal to the golden file `ledger_rules.txt`. | `ledger_rules::rows_by_id` |
+| AC-12 | WHEN the newest three tickets with findings, whatever `--last` shows, have no Free text and no count of a known id THE row of that id ends with `quiet`; IF one of the three has Free text, or there are fewer than three, THEN no row is `quiet` and the last line is `quiet: not judged, <newest such KEY> has free-text rules` or `quiet: not judged, fewer than three tickets with findings`. | `ledger_rules::quiet_needs_ids` |
 | AC-13 | WHEN `stapel ledger rules` runs in a project without the Rules file THE output is as before. | `ledger_rules::counts_per_rule_and_ticket` |
 | AC-14 | THE agents of `stapel init` that write findings ask for `"rule"` as an id of the Rules file or `none` and for `"rule_note"`; the skill says that the orchestrator asks for a decision of the ledger or the plan in a question dialog and records it with `--answer <n>`. | `init_process::texts_name_the_ids_and_the_answer` |
 
@@ -182,19 +192,19 @@ of step 6, a fixture without the Rules file; it passes before and after.
 
 | Category | Cases | Tests |
 |---|---|---|
-| Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut last line; a missing file; an empty file | `answer_read::newest_answer` |
+| Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut line after the record (the dialog) and before it (no matter); a refused permission dialog after the record; a denial by a hook after it (no input); a missing file; an empty file; a file of 20 MiB with the record 1 MiB from its end, read within 2 seconds | `answer_read::newest_answer` |
 | Permit | question 1 of one, question 3 of four; `multiSelect` with one label and with two; a label with a comma; the key given and left out | `answer_permit::records_without_a_dialog` |
 | Record | a question and an answer with quotes, a line end and non-ASCII letters | `answer_permit::record_holds_the_answer` |
-| Asked | each reason of AC-4; a second record from the same answer; two records from two questions of one dialog (both permitted) | `answer_permit::asks_when_nothing_permits` |
-| Option refusals | `--kind finding`; `0`, `-1`, `x`, empty; a terminal without a grant; the mode `bypassPermissions` (denied as today) | `answer_permit::refusals` |
-| Grant | the note changed; the number changed; the grant used twice; the grant file with another answer | `answer_permit::grant_is_bound` |
+| Asked | each reason of AC-4; a second record from the same answer; two records from two questions of one dialog (both permitted); a dismissed dialog after an answered one; two reasons at once (the first of the order); an answer over 16 KiB | `answer_permit::asks_when_nothing_permits` |
+| Option refusals | `--kind finding`; `0`, `01`, `+1`, `-1`, `1e0`, `100`, `x`, empty; a terminal without a grant; the mode `bypassPermissions` (denied as today) | `answer_permit::refusals` |
+| Grant | the note changed; the number changed; the grant used twice; the grant file with another answer; two grants for one question, used one after the other | `answer_permit::grant_is_bound` |
 | No option | the reason, the replaced command and the record of `--kind decision` without `--answer` | `records::ledger_dialog_as_before` |
 | Rules file | written, kept, valid; this repository | `process_rules::init_writes_the_file`, `init_process::this_repository_has_the_rules_file` |
-| Skill ids | each id once; an id in the skill that the file has not | `process_rules::skill_names_each_id` |
+| Skill ids | each mark once; no mark of a retired or unknown id; `[spec]`, `[process]` and other table names (no marks) | `process_rules::skill_names_each_id` |
 | Import | a known id; `none`; no `rule`; free words; a retired id; another case; `rule_note` of 500 and 501 characters, and a number | `process_rules::import_checks_the_id` |
 | Missing and bad file | no file; not TOML; an id twice; an id `none`; an id with a blank; an empty text; an unknown key | `process_rules::missing_and_bad_file` |
 | Rows | known ids with and without counts, a retired id with and without a count, `none`, three free texts in two tickets | `ledger_rules::rows_by_id` |
-| Quiet | three tickets with ids only; Free text in the newest, in the third and in the fourth newest; two tickets | `ledger_rules::quiet_needs_ids` |
+| Quiet | three tickets with ids only; `--last 1`; Free text in the newest, in the third and in the fourth newest; free words in a LOW finding (no Free text); two tickets; a retired id | `ledger_rules::quiet_needs_ids` |
 | Old project | the table without the Rules file | `ledger_rules::counts_per_rule_and_ticket` |
 | Texts | the finding lines of the four agent files; the sentences of the skill | `init_process::texts_name_the_ids_and_the_answer` |
 
@@ -210,8 +220,8 @@ of step 6, a fixture without the Rules file; it passes before and after.
 
 | Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
 |---|---|---|---|---|---|---|
-| `--answer` | whole number | 1 / the number of questions | refused, exit 2 | 0, a sign, a word: exit 2; too large: the dialog | exact number | `answer_permit::refusals` |
-| Transcript line | JSON of Claude Code | — / read line by line | an empty file: no question dialog | a line that is not JSON is skipped | exact texts | `answer_read::newest_answer` |
+| `--answer` | whole number | 1 / 99 | refused, exit 2 | 0, a sign, a leading zero, a word, 100: exit 2; more than the questions: the dialog | exact number | `answer_permit::refusals` |
+| Transcript line | JSON of Claude Code | — / read line by line | an empty file: no question dialog | a line after the Question record that is not JSON: the dialog; older lines do not matter | exact texts | `answer_read::newest_answer` |
 | `rule` | id or `none` | 2 / 40 characters | an absent field: as `none` | an unknown or retired id: exit 2 | exact text, case counts | `process_rules::import_checks_the_id` |
 | `rule_note` | text | 1 / 500 characters | absent | longer, or no text: exit 2 | as written | `process_rules::import_checks_the_id` |
 | Rules file | TOML | one rule / not bounded | no `[[rule]]`: only `none` is allowed | each fault of the row Missing and bad file: exit 2 | exact ids | `process_rules::missing_and_bad_file` |
@@ -242,13 +252,16 @@ of step 6, a fixture without the Rules file; it passes before and after.
 | invents a rule id | the import refuses it | `process_rules::import_checks_the_id` |
 | edits the transcript on purpose | — | not promised |
 
-**Review Focus:** a dialog whose person added notes to an option (`annotations`; the Chosen answer counts, the notes are
+**Review Focus:** a dialog whose person added notes to an option (`annotations`; the Chosen answer counts, the notes
+are
 not recorded; not promised); two questions with one text in one dialog (`answers` has one entry for both; not
-promised); a very long Transcript and the 10 seconds of the hook (read from its end: `answer_read::newest_answer`); an
+promised); two `ledger add` commands that run in the same instant (the check and the append take no lock; not
+promised); an
 open ticket whose reviewers still have the old agent text (the import names the file:
 `process_rules::import_checks_the_id`); a retired id in an old finding (its count stays: `ledger_rules::rows_by_id`).
 
-**Author self-check.** Done on 2026-12-22: each promise item maps to criteria in Guarantees, each criterion to a test
+**Author self-check.** Done on 2026-12-22, again after spec review round 1: each promise item maps to criteria in
+Guarantees, each criterion to a test
 in the Test plan, the Proof and the Plan.
 
 ## Design
@@ -277,24 +290,29 @@ in the Test plan, the Proof and the Plan.
   message is one function that `crates/stapel-core/src/attention.rs` shares.
 - `crates/stapel-core/src/guard.rs`: `HookInput.transcript_path`, given to `dialog::ask`.
 - `crates/stapel-core/src/dialog.rs`: with `--answer` and a Permitting answer, a grant with the action
-  `ledger-answer`, whose facts hold the hash of the answer object, and `allow`; else the dialog with the reason, and the
+  `ledger-answer`, whose facts hold the hash of the answer object, and `allow`; else the dialog with the reason, and
+  the
   replaced command has no `--answer`.
-- `crates/stapel-core/src/grant.rs`: a grant file may carry a payload, the answer object, up to 64 KiB; the facts hold
+- `crates/stapel-core/src/grant.rs`: a grant file may carry a payload, the answer object, up to 16 KiB; the facts hold
   its hash, so a changed payload does not match.
-- `crates/stapel-core/src/records.rs`: `check_ledger` adds the answer object; the used answers are read from the ledger;
-  the `rule` and `rule_note` checks.
+- `crates/stapel-core/src/records.rs`: `check_ledger` adds the answer object; the used answers are read from the
+  ledger, by
+  the guard and again by the command; `plan_findings` reads the Rules file and gives its ids to `check_findings` and
+  `check_record`, which have no root.
 - `crates/stapel-cli/src/ledger.rs`, `crates/stapel-cli/src/main.rs`: the option `--answer`; the table by ids.
 - `crates/stapel-core/src/process_rules.rs` (new): reads and checks the Rules file.
 - `crates/stapel-cli/assets/config/process-rules.toml` (new) with these ids: `frame-one-page`, `frame-non-goal`,
   `frame-closed-promise`, `frame-size-split`, `frame-places`, `questions-coverage-map`, `decisions-dated`, `prior-art`,
   `criterion-one-behaviour`, `criterion-form`, `exact-output-golden`, `inputs-table`, `external-states-table`,
-  `review-focus`, `kinds-table`, `abuse-table`, `requirement-link`, `step-names-tests`, `step-names-files`, `step-size`,
+  `review-focus`, `kinds-table`, `abuse-table`, `requirement-link`, `step-names-tests`, `step-names-files`,
+  `step-size`,
   `sections-agree`, `outside-deferred`, `change-listed`, `criterion-change-confirmed`, `design-as-built`,
   `drift-review`, `browser-stand`, `ticket-lint`, `private-data-test`, `red-green-pair`, `history-line`,
   `deletion-check`, `claims-check`, `verification-gap`, `radius-tests`, `measures-after-close`.
-- The skill gets `[<id>]` after the sentence of each rule. `sections-agree` (the Frame, the Decisions, the criteria and
+- The skill gets the Id mark after the sentence of each rule. `sections-agree` (the Frame, the Decisions, the
+  criteria and
   the tables do not contradict each other) and `radius-tests` (the Test plan runs the tests of the changed paths) stand
-  today only in agent texts; the skill gets one sentence for each, with no new duty.
+  today only in agent texts; the skill gets one sentence for each (promise item 3).
 
 Rejected: ids as numbers of the skill's items (they move when an item is removed); a free text beside a list of
 hints (the state of today); the answer in the replaced command line (long, and the agent sees it as its own words).
@@ -344,7 +362,8 @@ STP-75 is on main and main is merged into the branch.
    written by `stapel init` of the branch, `.stapel/config/process-rules.toml` and `.claude/skills/stapel/SKILL.md`.
 5. The import (AC-9, AC-10; tests `process_rules::import_checks_the_id`, `process_rules::missing_and_bad_file`): RED in
    `crates/stapel-cli/tests/process_rules.rs`; GREEN in `crates/stapel-core/src/process_rules.rs`,
-   `crates/stapel-core/src/records.rs` and `crates/stapel-cli/src/ledger.rs`.
+   `crates/stapel-core/src/records.rs` and `crates/stapel-cli/src/ledger.rs`, where `rules` only refuses a bad file
+   until step 6.
 6. The table (AC-11, AC-12, AC-13; tests `ledger_rules::rows_by_id`, `ledger_rules::quiet_needs_ids`,
    `ledger_rules::counts_per_rule_and_ticket`): RED in `crates/stapel-cli/tests/ledger_rules.rs`; GREEN in
    `crates/stapel-cli/src/ledger.rs`.
@@ -357,6 +376,18 @@ STP-75 is on main and main is merged into the branch.
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | external | 0 | 7 | 4 | 0 | defer 2, patch 9 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
