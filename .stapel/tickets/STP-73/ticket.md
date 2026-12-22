@@ -8,10 +8,9 @@ XR5-5), which concern the same readers.
 
 ### Frame
 
-**Problem.** The cargo data of the test marks knows only the line `#[test]` and four forms of `fn`. In a
-project with async or parameterised tests a mark above such a test gives `mark stands above no test`, and
-its requirement stays without a link. An attribute over several lines between a mark and its test gives the
-same finding. The readers of STP-71 also disagree in edge cases: fences, table cells and
+**Problem.** The cargo data of the test marks knows only `#[test]` and four forms of `fn`. A mark above an
+async or parameterised test gives `mark stands above no test`. An attribute over several lines gives the same
+finding. The readers of STP-71 also disagree in edge cases: fences, table cells and
 `state.json` have two readers each.
 
 **Plan item:** 6.3a.
@@ -19,7 +18,7 @@ same finding. The readers of STP-71 also disagree in edge cases: fences, table c
 **Risk tags:** `interface` (the meaning of the entries of `.stapel/config/test-marks/<runner>.toml`, the
 findings of `stapel lint` and `stapel check`).
 
-**Non-goals.** A Rust parser for the marks (the reader stays driven by the data of the runner); the step
+**Non-goals.** A Rust parser for the marks; the step
 tests of `stapel check` and the counts of `stapel pyramid`; a change of `stapel init` for an existing data
 file; data for another runner; the trace, the hover and the navigation (the rest of 6.3); the ids of a spec
 delta (STP-72).
@@ -40,8 +39,8 @@ delta (STP-72).
    an escaped `\|` do not split a cell, and a row may be indented by at most three blanks.
 7. State. `stapel check` judges a ticket closed at the commit by the rule of the lint: a `state.json` that
    the lint cannot read links nothing.
-8. Without a change of behaviour: the git child of the blob reader is always waited for, the lint reads the
-   tree once, and the test gaps of round 5 are closed.
+8. No change of behaviour: the blob reader always waits for its git child, the lint reads the tree once,
+   and the test gaps of round 5 are closed.
 
 Not promised: an attribute and its function on one line; a block comment between a mark and its test; a raw
 string with quotes or a char literal with a bracket in an attribute; a test made by a macro.
