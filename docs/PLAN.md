@@ -76,11 +76,13 @@ tickets, a second store that phase 6 would then move into the tree.
 **The order from 2026-12-22** (ledger; it replaces the order above for the items that are open):
 
 1. STP-72 (6.4, first part) and STP-73 (6.3a).
-2. The rest of phases 3c, 5 and 6, one ticket each: 5.5a; the trace of 6.3; the navigation of 6.3 with 5.7;
+2. 5.8, the security review.
+3. The rest of phases 3c, 5 and 6, one ticket each: 5.5a; the trace of 6.3; the navigation of 6.3 with 5.7;
    the second part of 6.4; 6.2; 3c.2; 5.4; 6.5; 6.6; 6.7; 6.8; 6.9; 6.10; 5.6.
-3. Phase 4, the feature level.
-4. Phase 7, the architecture checks and the agent decisions.
-5. Phase 4b, stapel in Zed, after everything else.
+4. Phase 4, the feature level.
+5. Phase 7, the architecture checks and the agent decisions.
+6. 5.8a, the second security review.
+7. Phase 4b, stapel in Zed, after everything else.
 
 ### Phase 3 — one ticket made lighter (done)
 
@@ -287,6 +289,16 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   the feature.
 - 5.4 a new dependency only through a dialog, and a public API snapshot computed from the index and kept in
   the guards folder; a change of it is a ratchet failure until the person confirms it.
+- 5.8 the security review (ledger 2026-12-22; taken right after STP-73, before 5.5a): a review of the guard
+  (forms of a command or a write it does not know), of the hooks (a failure denies the call, it does not
+  let it pass), of the commands stapel starts (`git`, `cargo`, the commands of `.stapel/stapel.toml`; names
+  of files and branches and ticket text as arguments) and of a foreign repository with a prepared
+  `stapel.toml`. The Frame asks the person for the threat model: a careless agent only, or a foreign
+  repository too. The result is a list of findings with a severity; HIGH and MEDIUM ones are fixed with a
+  test that fails first, and when they outgrow the ticket the fixes become tickets of their own by a ledger
+  decision.
+- 5.8a the second security review (ledger 2026-12-22; taken after phase 7, before phase 4b): the same review
+  of what changed since 5.8, such as the dialog of 5.4 and the buttons of 3c.2.
 - 5.5 precise references through a SCIP indexer where one exists, run at commit boundaries, with a line
   that says which commit it is current for; the structural index answers for the files changed since,
   marked imprecise. Taken after 3c.3 and before 5.4 (ledger 2026-12-10), so that the API snapshot of 5.4
