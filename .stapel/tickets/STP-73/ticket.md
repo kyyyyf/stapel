@@ -142,11 +142,11 @@ Terms (Mark, Known id and Runner data are those of STP-71):
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN a mark stands above a function with one of the attributes `#[tokio::test]`, `#[tokio::test(flavor = "multi_thread")]`, `#[rstest]`, `#[sqlx::test]`, `#[test_case(1)]` THE `stapel lint` of a project with the data that `stapel init` writes links the test to the ids of the mark; IF the only attribute is `#[cfg(test)]`, `#[doc = "a test"]` or `#[tested]` THEN it writes `mark stands above no test`. | `spec_links::wider_test_attributes` |
+| AC-1 | WHEN a mark stands above a function with one of the attributes `#[tokio::test]`, `#[tokio::test(flavor = "multi_thread")]`, `#[rstest]`, `#[sqlx::test]`, `#[test_case(1)]` THE `stapel lint` of a project with the data that `stapel init` writes links the test to the ids of the mark; IF the only attribute is `#[cfg(test)]`, `#[doc = "a test"]` or `#[tested]` THEN it writes `mark stands above no test`. | `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments` |
 | AC-2 | WHEN the test function under a mark is defined with `pub(crate) fn`, `pub(super) async fn`, `pub(in crate::a) fn` or `pub async fn` THE `stapel lint` of a project with the data that `stapel init` writes links the test to the ids of the mark. | `spec_links::wider_definitions` |
 | AC-3 | WHEN an attribute between a mark and its function spans several lines, whether or not it is the test attribute THE `stapel lint` judges its Attribute text and links the test, also with the data file of STP-71; IF the attribute is not Balanced before the end of the file THEN it writes `mark stands above no test`. | `spec_links::attribute_over_lines` |
 | AC-4 | WHEN `stapel_core::spec_links::marks` reads a file THE test attribute is an Attribute text that an Entry of `attributes` matches as a whole, and the definition is a line whose start an Entry of `definitions` matches, followed by the name. | `spec_links_read::entry_patterns` |
-| AC-5 | WHEN the runner data is the file of STP-71 (entries without `*` and `(...)`) THE marks link the same tests as before: `#[tokio::test]` and `pub(crate) fn` link nothing; WHEN `stapel init` runs with a data file in place THE file stays as it is. | `spec_links_read::old_data_keeps_its_meaning`, `init::test_marks_data` |
+| AC-5 | WHEN the runner data is the file of STP-71 (entries without `*` and `(...)`) THE marks link the same tests as before: `#[tokio::test]` and `pub(crate) fn` link nothing; WHEN `stapel init` runs with a data file in place THE file stays as it is. | `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init`, `init::test_marks_data` |
 | AC-6 | IF the Decision line `AC-<n> covers no requirement: <reason>` lies in a fenced code block or in an HTML comment, by the rules of the sections of `ticket.md`, THEN it does not count and `stapel lint` writes `AC-<n>: Req none needs a dated Decision line`. | `spec_links::none_line_in_a_block` |
 | AC-7 | WHEN `stapel lint` reads a table for the named tests of a ticket or for the links of its criteria THE cells follow the Row rule in both. | `lint::table_cells_by_one_rule`, `spec_links::escaped_bars` |
 | AC-8 | IF the `state.json` of a ticket at the checked commit has another `schema_version`, or does not have the form of a state, THEN `stapel check` reads the ticket neither as closed nor as open: its criteria link nothing. | `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit` |
@@ -162,7 +162,8 @@ pieces, so that no source line of this repository reads as a mark. Light tests t
 also `check`, `check_junit` and `close`; before each GREEN also
 `ticket_drift` (the ticket lint) and `fixtures` (the private-data test). Coverage tests, which pass before
 the code: `spec_links_read::old_data_keeps_its_meaning`,
-`init_process::this_repository_has_the_marks_data` and `spec_links::none_line_forms`.
+`init_process::this_repository_has_the_marks_data`, `spec_links::none_line_forms`,
+`spec_links_read::data_file_of_the_earlier_init` and `spec_links::test_case_without_arguments`.
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -171,6 +172,8 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 | Several lines | `#[cfg_attr(` over three lines, then `#[test]`; `#[tokio::test(` over three lines; a `)` and a `]` in a string of an attribute; a line comment with a bracket and a quote inside an attribute; a string that goes over a line end; `#[test] // slow` (linked); an attribute that never closes (no test); a doc comment with an open bracket (one line); with the data file of STP-71, `#[cfg_attr(` over three lines, then `#[test]` (linked) | `spec_links::attribute_over_lines` |
 | Entries | `*` that matches nothing; `*` that must not match a blank, a quote or a bracket; `(...)` with nested brackets and with a `)` in a string; an Entry that matches only a part of the Attribute text (no test); a definition Entry with `(...)`; a match with no name after it (no test); an Entry with ten `*` against an attribute of 5000 characters that does not match (ends). All attributes stand on one line (step 2 adds more lines) | `spec_links_read::entry_patterns` |
 | Old data | the data text of STP-71 with each attribute of AC-1 and each definition of AC-2 | `spec_links_read::old_data_keeps_its_meaning` |
+| The earlier data file (XR1-1, XR1-3) | the data file that STP-71 shipped, word for word with its comment lines: `#[test]` above each of its four definitions links, also `pub async fn`; `#[tokio::test]` and `pub(crate) fn` link nothing; the same file with an empty `comment`: `#[test]` links | `spec_links_read::data_file_of_the_earlier_init` |
+| `test_case` without arguments (CR1-3) | `#[test_case]` with the data that `stapel init` writes (linked) | `spec_links::test_case_without_arguments` |
 | Existing data file | a hand-written file stays (test of STP-71) | `init::test_marks_data` |
 | None line in a block | an HTML comment over several lines; a fence of four backticks that holds a line of three; a `~~~~` fence that holds a line `~~~` | `spec_links::none_line_in_a_block` |
 | None line forms (R5-1, XR5-4) | month 13, month 00, day 32 and day 00 alone (finding); a reason on the continuation line; a continuation line with a tab; a plain `~~~` fence (finding) | `spec_links::none_line_forms` |
@@ -184,8 +187,8 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 
 | Level | Technique | Tests |
 |---|---|---|
-| library-api | example | `spec_links_read::entry_patterns`, `spec_links_read::old_data_keeps_its_meaning` |
-| system | example | `spec_links::wider_test_attributes`, `spec_links::wider_definitions`, `spec_links::attribute_over_lines`, `spec_links::none_line_in_a_block`, `spec_links::none_line_forms`, `spec_links::escaped_bars`, `lint::table_cells_by_one_rule`, `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit`, `init_process::this_repository_has_the_marks_data`, `init::test_marks_data` |
+| library-api | example | `spec_links_read::entry_patterns`, `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init` |
+| system | example | `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments`, `spec_links::wider_definitions`, `spec_links::attribute_over_lines`, `spec_links::none_line_in_a_block`, `spec_links::none_line_forms`, `spec_links::escaped_bars`, `lint::table_cells_by_one_rule`, `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit`, `init_process::this_repository_has_the_marks_data`, `init::test_marks_data` |
 
 ### Inputs
 
@@ -282,11 +285,11 @@ of an old data file).
 
 | Criterion | Tests |
 |---|---|
-| AC-1 | `spec_links::wider_test_attributes` |
+| AC-1 | `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments` |
 | AC-2 | `spec_links::wider_definitions` |
 | AC-3 | `spec_links::attribute_over_lines` |
 | AC-4 | `spec_links_read::entry_patterns` |
-| AC-5 | `spec_links_read::old_data_keeps_its_meaning`, `init::test_marks_data` |
+| AC-5 | `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init`, `init::test_marks_data` |
 | AC-6 | `spec_links::none_line_in_a_block` |
 | AC-7 | `lint::table_cells_by_one_rule`, `spec_links::escaped_bars` |
 | AC-8 | `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit` |
@@ -317,6 +320,10 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    `check_spec::links_at_the_commit`): RED in `crates/stapel-cli/tests/check_spec.rs`; GREEN in
    `crates/stapel-core/src/state.rs`, `crates/stapel-cli/src/spec_check.rs`,
    `crates/stapel-cli/src/check.rs` and `crates/stapel-cli/src/lint.rs`.
+6. Fix of XR1-1, CR1-3 and XR1-3, tests only (AC-1, AC-5; tests
+   `spec_links_read::data_file_of_the_earlier_init`, `spec_links::test_case_without_arguments`): a coverage
+   commit `step 6 coverage:` adds only these two test functions in
+   `crates/stapel-core/tests/spec_links_read.rs` and `crates/stapel-cli/tests/spec_links.rs`.
 
 ## Review
 
@@ -331,6 +338,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 4 | 7 | 0 | defer 1, patch 10 |
 | step-drift | step-all | drift | 0 | 0 | 4 | 0 | no-change 4 |
+| code-review | 1 | external, reviewer | 0 | 1 | 10 | 0 | no-change 8, patch 3 |
 | dependency | STP-72:cb66a7b0:82801b8d | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
