@@ -1055,6 +1055,12 @@ documents, not the orchestrator).
   ids, the heading form, the required sections, and links to unknown ids. `stapel init` writes a starter
   tree.
 
+### Phase 3b, closed after the plan of 2026-12-22
+
+- 3.2c the CI of the merged code (STP-74): a push to `main` runs the push suite (`[suites.push]`, every test here),
+  and the workflows install a current `stapel` with the command of `[ci] install`; here it is built from the
+  checked-out code. Rust is pinned in `rust-toolchain.toml`.
+
 ### Removed on 2026-12-22 before they were taken
 
 The reasons are in section 5 of `docs/PLAN.md`; the text of 6.9 and 6.10 is in the ledger and in
