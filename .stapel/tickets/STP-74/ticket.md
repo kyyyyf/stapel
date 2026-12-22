@@ -114,19 +114,158 @@ system crates/stapel-cli/tests/inbox.rs
 
 ## Spec
 
-TODO
+Terms:
+
+- **Install command**: the value of `[ci] install` in `.stapel/stapel.toml`.
+- **Pinned install**: the command `cargo install --git https://github.com/kyyyyf/stapel --rev <commit>
+  --locked stapel-cli` with the build commit of the running binary, as today.
+- **Workflows**: `stapel-check.yml` (cargo and junit form), `stapel-push.yml`, `stapel-release.yml` and
+  `stapel-schedule.yml` in `.github/workflows/`, each written under the conditions of today.
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | IF `[ci]` has no `install`, or `install` is not a string, is empty or blank, or holds a control character (a line end included), THEN every command that reads `stapel.toml` exits 1 with `ci.install must be a non-empty command on one line`; another key in `[ci]` exits 1 as an unknown field; `stapel init` then writes nothing. | `cli_config::ci_install` |
+| AC-2 | WHEN `stapel init` creates `stapel.toml` THE file names `[ci]` and `install` in comment lines and loads with no Install command. | `init::starter_names_ci` |
+| AC-3 | WHEN `[ci] install` is set THE `stapel init` writes `stapel-check.yml`, in the cargo and in the junit form, with the Install command as the `run` of the step `Install stapel`; every other line is as with the Pinned install. | `init_workflow::install_command` |
+| AC-4 | WHEN `[ci] install` is set THE `stapel init` writes the push, release and schedule workflows with the Install command in the same way, also with no build commit. | `init_suites::install_command` |
+| AC-5 | WHEN `[ci] install` is set and the binary has no build commit or a dirty one THE `stapel init` writes `stapel-check.yml` and prints no warning about the build commit. | `init_workflow::install_command_needs_no_commit` |
+| AC-6 | WHEN the Install command holds `'`, `"`, `#`, `: `, `\`, `{PREFIX}`, `{COMMIT}` or `{CRON}` THE `run` value in `stapel-check.yml` is a single-quoted YAML string, with each `'` doubled, that reads back as the exact command. | `init_workflow::install_command_is_exact` |
+| AC-7 | WHEN `[ci] install` is added, changed or removed and `stapel init` runs again THE unchanged `stapel-check.yml` is rewritten with `updated:`, and a hand-edited one is kept with the warning of today. | `init_workflow::install_command_changes` |
+| AC-8 | WHEN `[ci]` is absent THE Workflows and the messages of `stapel init` are those of today. | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |
+| AC-9 | THE `stapel.toml` of this repository installs `stapel` from the checked-out code, and its `[suites.push]` selects every test. | `pilot::push_suite_runs_every_test` |
+| AC-10 | THE workflows check, push and release of this repository are the files that `stapel init` writes for its `stapel.toml`. | `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |
+
+## Test plan
+
+Test files: `crates/stapel-cli/tests/cli_config.rs`, `crates/stapel-cli/tests/init.rs`,
+`crates/stapel-cli/tests/init_workflow.rs`, `crates/stapel-cli/tests/init_suites.rs`,
+`crates/stapel-cli/tests/init_process.rs` and `crates/stapel-cli/tests/pilot.rs`. Light tests through
+`stapel cargo` with `-j 4` and `--test-threads=4`: the targets of these files and `hooks_install`; before each
+GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test). The tests of AC-8 exist and
+do not change. The two tests of AC-10 exist, ask for a pinned commit today and change at the RED of step 4.
+
+| Category | Cases | Tests |
+|---|---|---|
+| Value of the key | a command (loads); no key, `5`, `""`, blanks, a line end, a tab; a second key; `stapel init` on each bad one leaves the folder as it was | `cli_config::ci_install` |
+| Starter file | the comment lines; the file loads | `init::starter_names_ci` |
+| Check workflow | cargo form and junit form against their golden files with the install line replaced; the marker hash fits | `init_workflow::install_command` |
+| Suite workflows | push, release and schedule with a `cron` of the project, in the same way; no build commit | `init_suites::install_command` |
+| Build commit | none; dirty | `init_workflow::install_command_needs_no_commit` |
+| Exact text | each character sequence of AC-6 in one command | `init_workflow::install_command_is_exact` |
+| Second run | added, changed, removed (with a build commit), the same (nothing changed); one hand-edited file | `init_workflow::install_command_changes` |
+| No `[ci]` | the tests of today | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |
+| This repository | the settings; the three files against a fresh `stapel init`; the order of install and suite in the release workflow | `pilot::push_suite_runs_every_test`, `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |
+
+The run on GitHub (promise item 5) has no test here: the Review section records the trial branch, its commit,
+the address of the run and the result that the person reports.
+
+### Kinds
+
+| Level | Technique | Tests |
+|---|---|---|
+| system | example | `cli_config::ci_install`, `init::starter_names_ci`, `init_workflow::install_command_needs_no_commit`, `init_workflow::install_command_is_exact`, `init_workflow::install_command_changes`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `pilot::push_suite_runs_every_test`, `pilot::release_workflow_runs_the_release_suite`, `init_process::this_repository_has_the_workflow` |
+| system | golden | `init_workflow::install_command`, `init_suites::install_command`, `init_workflow::writes_the_workflow`, `init_suites::writes_workflows` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| `[ci] install` | string, one line | one character that is not blank / not bounded | exit 1 | not a string, blank, a control character: exit 1 | exact text | `cli_config::ci_install`, `init_workflow::install_command_is_exact` |
+| `[ci]` | table | one key | exit 1 (no `install`) | another key: exit 1 | — | `cli_config::ci_install` |
+| build commit of the binary | text at build time | 40 or 64 digits | not needed with `[ci]` | dirty: not needed with `[ci]` | — | `init_workflow::install_command_needs_no_commit` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| GitHub Actions | the workflow is read as YAML and the command runs in `bash` | the value is a single-quoted string | `init_workflow::install_command_is_exact` |
+| GitHub Actions | `${{ }}` in the command is replaced by GitHub | the text is passed on as it is | not promised |
+| GitHub Actions | the job limit of 60 minutes | measured on the trial branch; a longer run is a change of this ticket | not promised for other projects |
+| git | dirty tree, history shape, shallow clone, SHA-256, detached HEAD, worktrees, submodules, odd paths | `stapel init` reads no git state for the Install command | not promised |
+| cargo | `Cargo.lock` out of date, network errors in the CI install | the step fails and the job is red | not promised |
+| os | Linux in place of macOS: case-sensitive files, `/tmp`, process groups | the trial branch runs every test there | not promised by a local test |
+| claude-code | all dimensions | not read or run | not promised |
+
+**Review Focus:** a Pinned install line of a template that differs from the replaced text, so that the command
+is silently not used (`init_workflow::install_command`, `init_suites::install_command`); the note of the junit
+form with an Install command and no build commit (`init_workflow::install_command_needs_no_commit`); the local
+mode, which writes no workflow with `[ci]` either (`init_workflow::local_mode_writes_no_workflow`, not
+extended); a red check of an older installed `stapel` that ignores `[ci]` (not promised).
+
+**Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-1, AC-2; 2: AC-3 to AC-7;
+3: AC-8; 4: AC-9, AC-10; 5: the record in Review).
 
 ## Design
 
-TODO
+### Facts
+
+- F-1: `plan_workflow` and `plan_suite_workflows` (`crates/stapel-cli/src/init.rs`) both replace `{PREFIX}`
+  and `{COMMIT}` in a template and return early without a clean build commit.
+- F-2: the five templates in `crates/stapel-cli/assets/` hold the same line of the Pinned install.
+- F-3: `Config` (`crates/stapel-core/src/config.rs`) ignores an unknown table, so an older `stapel` reads a
+  file with `[ci]`; `[editor] open` is kept as a raw value and judged in `validate`.
+- F-4: `init_process::this_repository_has_the_workflow` and `pilot::release_workflow_runs_the_release_suite`
+  demand a pinned commit in this repository.
+- F-5: a suite table with no lists selects every test (`crates/stapel-cli/src/suites.rs`, `passes`), and the
+  push workflow runs on every branch that is not a ticket branch, so on `main` and on `ci-trial`.
+
+### Shape
+
+- `crates/stapel-core/src/config.rs`: `CiSettings { install: Option<toml::Value> }` with unknown fields
+  denied, its check in `validate`, a function that gives the command, and the comment of the starter file.
+- `crates/stapel-cli/src/init.rs`: one function gives the text of the install `run` value, the Install command
+  as a YAML string or the Pinned install, or the reason why there is none; one function fills a template and
+  adds the marker line, for both callers. The install text goes in last, so nothing in it is replaced.
+- The templates get `{INSTALL}` in place of the Pinned install; the golden files stay.
+- `.stapel/stapel.toml` of this repository: `[ci] install = "cargo install --path crates/stapel-cli --locked"`
+  and an empty `[suites.push]`.
+- `docs/install.md`: a paragraph on `[ci] install`.
+
+STP-73 adds a test to `crates/stapel-cli/tests/init_process.rs`; this ticket changes another test of that file.
+No other file is common.
+
+Rejected: finding out in `stapel init` that the repository is stapel itself (a special case in the code for one
+project); a `[ci]` key for the time limit (no need is measured).
 
 ## Proof
 
-TODO
+| Criterion | Tests |
+|---|---|
+| AC-1 | `cli_config::ci_install` |
+| AC-2 | `init::starter_names_ci` |
+| AC-3 | `init_workflow::install_command` |
+| AC-4 | `init_suites::install_command` |
+| AC-5 | `init_workflow::install_command_needs_no_commit` |
+| AC-6 | `init_workflow::install_command_is_exact` |
+| AC-7 | `init_workflow::install_command_changes` |
+| AC-8 | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |
+| AC-9 | `pilot::push_suite_runs_every_test` |
+| AC-10 | `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |
 
 ## Plan
 
-TODO
+Route: full (tag `interface`), auto. Each step names its files by path.
+
+1. The key (AC-1, AC-2; tests `cli_config::ci_install`, `init::starter_names_ci`): RED in
+   `crates/stapel-cli/tests/cli_config.rs` and `crates/stapel-cli/tests/init.rs`; GREEN in
+   `crates/stapel-core/src/config.rs`.
+2. The check workflow (AC-3, AC-5, AC-6, AC-7; tests `init_workflow::install_command`,
+   `init_workflow::install_command_needs_no_commit`, `init_workflow::install_command_is_exact`,
+   `init_workflow::install_command_changes`): RED in `crates/stapel-cli/tests/init_workflow.rs`; GREEN in
+   `crates/stapel-cli/src/init.rs`, `crates/stapel-cli/assets/stapel-check.yml` and
+   `crates/stapel-cli/assets/stapel-check-junit.yml`. The suite workflows stay as they are.
+3. The suite workflows (AC-4; test `init_suites::install_command`): RED in
+   `crates/stapel-cli/tests/init_suites.rs`; GREEN in `crates/stapel-cli/src/init.rs`,
+   `crates/stapel-cli/assets/stapel-push.yml`, `crates/stapel-cli/assets/stapel-release.yml`,
+   `crates/stapel-cli/assets/stapel-schedule.yml` and `docs/install.md`.
+4. This repository (AC-9, AC-10; tests `pilot::push_suite_runs_every_test`,
+   `pilot::release_workflow_runs_the_release_suite`, `init_process::this_repository_has_the_workflow`): RED in
+   `crates/stapel-cli/tests/pilot.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in
+   `.stapel/stapel.toml` and, written by `stapel init` of the branch, `.github/workflows/stapel-check.yml`,
+   `.github/workflows/stapel-push.yml` and `.github/workflows/stapel-release.yml`.
+
+After step 4 and before code review the person pushes the branch `ci-trial`. Each fault that the run shows
+becomes a fix step.
 
 ## Review
 
