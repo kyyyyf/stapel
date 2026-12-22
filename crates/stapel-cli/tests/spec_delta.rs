@@ -591,3 +591,54 @@ fn ok_refuses_a_broken_delta() {
         assert_eq!(common::read(dir, ".stapel/tickets/ABC-1/state.json"), before, "{args:?}");
     }
 }
+
+// AC-19: the ADDED ids of the Delta are Known ids and its REMOVED ids are Removed ids with the key of
+// the open ticket, in a Req cell and in a mark; a Delta with a form finding still counts its ids.
+#[test]
+fn delta_ids_in_links() {
+    const DATA: &str = "files = [\"**/*.rs\"]\ncomment = \"//\"\nbetween = [\"//\", \"#[\"]\nattributes = [\"#[test]\"]\ndefinitions = [\"fn \"]\n";
+    let blocks = "### Spec delta\n\n#### ADDED AAA-2 — Does more\n\nWhen asked, it does more.\n\n#### REMOVED AAA-1\n\n";
+    for form_fault in [false, true] {
+        let description = if form_fault {
+            format!("{blocks}#### bogus heading\n\n")
+        } else {
+            blocks.to_string()
+        };
+        let (repo, _) = delta_repo(&description);
+        let dir = repo.path();
+        let ticket = format!(
+            "# ABC-1\n\n## Description\n\n{description}\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n| AC-1 | added | `x::a` | AAA-2 |\n| AC-2 | removed | `x::b` | AAA-1 |\n| AC-3 | unknown | `x::c` | AAA-3 |\n"
+        );
+        write(dir, TICKET, &ticket);
+        write(dir, ".stapel/config/test-marks/cargo.toml", DATA);
+        let mark = |id: &str| format!("// {}: {id}\n#[test]\nfn t_{}() {{}}\n", "Req", id.replace('-', "_"));
+        write(
+            dir,
+            "crates/x/tests/x.rs",
+            &format!("{}{}{}", mark("AAA-2"), mark("AAA-1"), mark("AAA-3")),
+        );
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "links"]);
+        let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let links: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains("requirement A") && !l.contains("delta"))
+            .collect();
+        let row = |n: usize| {
+            ticket
+                .lines()
+                .position(|l| l.starts_with(&format!("| AC-{n} |")))
+                .unwrap()
+                + 1
+        };
+        let want = vec![
+            format!("spec: {TICKET}:{}: AC-2: requirement AAA-1 removed in ABC-1", row(2)),
+            format!("spec: {TICKET}:{}: AC-3: unknown requirement AAA-3", row(3)),
+            "spec: crates/x/tests/x.rs:4: mark names requirement AAA-1 removed in ABC-1".to_string(),
+            "spec: crates/x/tests/x.rs:7: mark names unknown requirement AAA-3".to_string(),
+        ];
+        assert_eq!(links, want, "form_fault {form_fault}: {text}");
+        assert_eq!(out.status.code(), Some(1), "{text}");
+    }
+}
