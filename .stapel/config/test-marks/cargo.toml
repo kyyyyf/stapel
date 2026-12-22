@@ -1,0 +1,10 @@
+# Test marks of a cargo project: where tests live and how a `// Req: <id>` comment finds its test.
+# `files`: globs of the test files. `comment`: the comment marker of a mark.
+# `between`: prefixes of the lines allowed between a mark and its test (comments, doc comments, attributes).
+# `attributes`: the lines that make a definition a test. `definitions`: prefixes of the line that defines a test.
+
+files = ["**/*.rs"]
+comment = "//"
+between = ["//", "#["]
+attributes = ["#[test]"]
+definitions = ["fn ", "pub fn ", "async fn ", "pub async fn "]

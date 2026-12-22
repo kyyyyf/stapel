@@ -1,0 +1,13 @@
+spec: .stapel/tickets/ABC-1/ticket.md:9: criteria table has no Req column
+spec: .stapel/tickets/ABC-1/ticket.md:15: AC-2: empty Req cell
+spec: .stapel/tickets/ABC-1/ticket.md:16: AC-3: bad Req cell AAA-1,AAA-2
+spec: .stapel/tickets/ABC-1/ticket.md:17: AC-4: unknown requirement AAA-9
+spec: .stapel/tickets/ABC-1/ticket.md:19: AC-6: Req none needs a dated Decision line
+spec: .stapel/tickets/ABC-1/ticket.md:20: AC-7: requirement AAA-90 removed in ABC-9
+spec: crates/x/tests/f.rs:1: bad mark
+spec: crates/x/tests/f.rs:5: mark names unknown requirement AAA-9
+spec: crates/x/tests/f.rs:13: mark stands above no test
+spec: crates/x/tests/g.rs:1: mark names requirement AAA-90 removed in ABC-9
+spec: crates/x/tests/g.rs:5: mark stands above no test
+spec: docs/spec/aaa.md:11: requirement AAA-2 is verified but no test links to it
+spec: docs/spec/bbb.md:7: requirement BBB-1 is verified but no test links to it

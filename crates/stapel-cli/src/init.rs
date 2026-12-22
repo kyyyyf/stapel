@@ -185,6 +185,12 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         include_str!("../assets/config/test-kinds/targets.toml").into(),
         &mut plan,
     );
+    plan_create(
+        &root,
+        ".stapel/config/test-marks/cargo.toml",
+        include_str!("../assets/config/test-marks/cargo.toml").into(),
+        &mut plan,
+    );
     if let Some(dir) = config.spec_dir() {
         for (name, text) in [
             ("README.md", include_str!("../assets/spec/README.md")),
