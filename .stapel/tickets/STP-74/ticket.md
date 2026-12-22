@@ -29,19 +29,20 @@ knows its build commit, and in this repository a pin is always older than the co
 3. Without `[ci] install` the text of the workflows and the messages of `stapel init` stay as they are.
 4. This repository: `[ci] install` builds `stapel` from the checked-out code, and `[suites.push]` selects every
    test, e2e included. Its workflows check, push and release are the text of the current `stapel init`, and a
-   test fails when they are not.
+   test fails when they are not. `rust-toolchain.toml` pins the Rust version 1.93.1 for every machine and the CI.
 5. The push workflow passes on GitHub on a trial branch before the close. Old tests that fail only on the
    Linux runner are fixed here when the fault is in the test or in the CI setup.
 
 **Not promised.** That the install command works or is safe: it is the project's own text, `${{ }}` included.
+That the tests pass with a newer cargo (a ticket of its own, before the Rust update).
 A hand-edited workflow is still kept with the warning of today. A defect of `stapel` itself found on Linux, or
 Linux fixes that outgrow this ticket, are proposed to the person as a ticket of their own.
 
-**Size.** About 60 lines of code besides tests; 4 Plan steps and the fixes of the trial run. Route: full (tag
+**Size.** About 60 lines of code besides tests; 5 Plan steps, the last from the trial run. Route: full (tag
 `interface`), auto.
 
 <!-- stapel:places:begin -->
-- places: 6 indexed, 0 unknown, 1 new, 9 not indexed
+- places: 7 indexed, 0 unknown, 1 new, 10 not indexed
 - place: crates/stapel-core/src/config.rs
 - place: crates/stapel-cli/src/init.rs
 - place: crates/stapel-cli/assets/stapel-check.yml
@@ -53,11 +54,13 @@ Linux fixes that outgrow this ticket, are proposed to the person as a ticket of 
 - place: crates/stapel-cli/tests/init_suites.rs
 - place: crates/stapel-cli/tests/init_process.rs
 - place: crates/stapel-cli/tests/pilot.rs
+- place: crates/stapel-cli/tests/check_history_reason.rs
 - place: docs/install.md
 - place: .stapel/stapel.toml
 - place: .github/workflows/stapel-check.yml
 - place: .github/workflows/stapel-release.yml
-- new: .github/workflows/stapel-push.yml
+- place: .github/workflows/stapel-push.yml
+- new: rust-toolchain.toml
 - radius: 58 dependent, 1 unit, 14 test, 88 system
 
 ```
@@ -114,6 +117,11 @@ system crates/stapel-cli/tests/inbox.rs
   of `stapel` or a large amount of work is proposed as a ticket of its own.
 - 2026-12-22, the person: before the close the person pushes the code to the branch `ci-trial` and reports the
   result of the run.
+- 2026-12-22, the person, after the first trial run: this ticket pins Rust 1.93.1 in `rust-toolchain.toml`. The
+  runner had cargo 1.100.1, which puts the grammar libraries into another folder, so 260 tests of 27 files did
+  not find them. Those tests get a ticket of their own, and the Rust update waits for it.
+- 2026-12-22, agent: the script of `check_history_reason::junit_input_with_a_reason` gets `#!/bin/sh` as its
+  first line and its later comment goes to the end: Linux does not start a script without that line.
 
 ## Spec
 
@@ -137,12 +145,14 @@ Terms:
 | AC-8 | WHEN `[ci]` is absent THE Workflows and the messages of `stapel init` are those of today. | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |
 | AC-9 | THE `stapel.toml` of this repository installs `stapel` from the checked-out code, and its `[suites.push]` selects every test. | `pilot::push_suite_runs_every_test` |
 | AC-10 | THE workflows check, push and release of this repository are the files that `stapel init` writes for its `stapel.toml`. | `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |
+| AC-11 | THE `rust-toolchain.toml` in the top folder of this repository names one exact Rust version and the component `rust-analyzer`. | `pilot::toolchain_is_pinned` |
 
 ## Test plan
 
 Test files: `crates/stapel-cli/tests/cli_config.rs`, `crates/stapel-cli/tests/init.rs`,
 `crates/stapel-cli/tests/init_workflow.rs`, `crates/stapel-cli/tests/init_suites.rs`,
-`crates/stapel-cli/tests/init_process.rs` and `crates/stapel-cli/tests/pilot.rs`. Light tests through
+`crates/stapel-cli/tests/init_process.rs`, `crates/stapel-cli/tests/check_history_reason.rs` and
+`crates/stapel-cli/tests/pilot.rs`. Light tests through
 `stapel cargo` with `-j 4` and `--test-threads=4`: the targets of these files and `hooks_install`; before each
 GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test). The tests of AC-8 exist and
 do not change. The two tests of AC-10 exist, ask for a pinned commit today and change at the RED of step 4: they
@@ -160,6 +170,8 @@ because the `stapel.toml` of this repository has no `[ci]` yet.
 | Second run | added, changed, removed with a build commit, removed without one (the file stays, the warning), the same (nothing changed); one hand-edited file | `init_workflow::install_command_changes` |
 | No `[ci]` | the tests of today | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |
 | This repository | the settings; the three files against a fresh `stapel init`; the order of install and suite in the release workflow | `pilot::push_suite_runs_every_test`, `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |
+| Rust version | the channel is three numbers, not a name such as `stable`; the component | `pilot::toolchain_is_pinned` |
+| Linux | the script of the test starts with `#!/bin/sh` also after its change | `check_history_reason::junit_input_with_a_reason` |
 
 The run on GitHub (promise item 5) has no test here: the Review section records the trial branch, its commit,
 the address of the run and the result that the person reports.
@@ -168,7 +180,7 @@ the address of the run and the result that the person reports.
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `cli_config::ci_install`, `init::starter_names_ci`, `init_workflow::install_command_needs_no_commit`, `init_workflow::install_command_is_exact`, `init_workflow::install_command_changes`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `pilot::push_suite_runs_every_test`, `pilot::release_workflow_runs_the_release_suite`, `init_process::this_repository_has_the_workflow` |
+| system | example | `cli_config::ci_install`, `init::starter_names_ci`, `init_workflow::install_command_needs_no_commit`, `init_workflow::install_command_is_exact`, `init_workflow::install_command_changes`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `pilot::push_suite_runs_every_test`, `pilot::toolchain_is_pinned`, `check_history_reason::junit_input_with_a_reason`, `pilot::release_workflow_runs_the_release_suite`, `init_process::this_repository_has_the_workflow` |
 | system | golden | `init_workflow::install_command`, `init_suites::install_command`, `init_workflow::writes_the_workflow`, `init_suites::writes_workflows` |
 
 ### Inputs
@@ -198,7 +210,7 @@ mode, which writes no workflow with `[ci]` either (`init_workflow::local_mode_wr
 extended); a push run longer than the 60 minutes of its job (the trial branch; a fix step); a red check of an older installed `stapel` that ignores `[ci]` (not promised).
 
 **Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-1, AC-2; 2: AC-3 to AC-7;
-3: AC-8; 4: AC-9, AC-10; 5: the record in Review). Done again on 2026-12-22 after spec review round 1.
+3: AC-8; 4: AC-9 to AC-11; 5: the record in Review). Done again on 2026-12-22 after spec review round 1.
 
 ## Design
 
@@ -225,6 +237,7 @@ extended); a push run longer than the 60 minutes of its job (the trial branch; a
 - `.stapel/stapel.toml` of this repository: `[ci] install = "cargo install --path crates/stapel-cli --locked"`
   and an empty `[suites.push]`.
 - `docs/install.md`: a paragraph on `[ci] install`.
+- `rust-toolchain.toml`: channel 1.93.1 and the component `rust-analyzer`, which `stapel index --precise` runs.
 
 STP-73 adds a test to `crates/stapel-cli/tests/init_process.rs`; this ticket changes another test of that file.
 No other file is common.
@@ -246,6 +259,7 @@ project); a `[ci]` key for the time limit (no need is measured).
 | AC-8 | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |
 | AC-9 | `pilot::push_suite_runs_every_test` |
 | AC-10 | `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |
+| AC-11 | `pilot::toolchain_is_pinned` |
 
 ## Plan
 
@@ -268,13 +282,22 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    `crates/stapel-cli/tests/pilot.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in
    `.stapel/stapel.toml` and, written by `stapel init` of the branch, `.github/workflows/stapel-check.yml`,
    `.github/workflows/stapel-push.yml` and `.github/workflows/stapel-release.yml`.
+5. The Rust version (AC-11; test `pilot::toolchain_is_pinned`): RED in `crates/stapel-cli/tests/pilot.rs`; GREEN
+   in `rust-toolchain.toml`. Before the RED, a commit of its own with no behaviour change corrects the script of
+   the test in `crates/stapel-cli/tests/check_history_reason.rs`.
 
-After step 4 and before code review the person pushes the branch `ci-trial`. Each fault that the run shows
+After step 5 and before code review the person pushes the branch `ci-trial`. Each fault that the run shows
 becomes a fix step.
 
 ## Review
 
-TODO
+Trial runs on GitHub (branch `ci-trial`):
+
+| Commit | Rust | Run | Result |
+|---|---|---|---|
+| ed082a72 | 1.100.1 | https://github.com/kyyyyf/stapel/actions/runs/51065636262 | red: stopped at the first failing test files |
+| 7778f994 | 1.100.1 | https://github.com/kyyyyf/stapel/actions/runs/51071257691 | red: 262 failed; 260 do not find the grammar libraries |
+| 664b7511 | 1.93.1 | https://github.com/kyyyyf/stapel/actions/runs/51078470906 | red: only `check_history_reason::junit_input_with_a_reason`; 14.5 minutes |
 
 <!-- stapel:review:begin -->
 Generated by stapel; edits between the markers are overwritten.
