@@ -993,3 +993,22 @@ fn attribute_over_lines() {
     assert_eq!(code, 0, "{all}");
     assert!(!all.contains("no test"), "{all}");
 }
+
+// STP-73 AC-7: the cells of a criteria row follow the Row rule: an escaped bar and a lone backtick do not
+// split the Criterion cell, a last `\|` is text of the last cell, `\\|` splits.
+#[test]
+fn escaped_bars() {
+    let text = "# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n|---|---|---|---|\n\
+        | AC-1 | a\\|b ` c | x | AAA-1 |\n\
+        | AC-2 | row | `x::a` | AAA-1 | text \\|\n\
+        | AC-3 | a\\\\|b | AAA-9 | AAA-1 |\n";
+    let text = format!("{text}{PROOF}");
+    let repo = linking_repo(&text);
+    let (code, lines, all) = lint(repo.path());
+    assert_eq!(code, 1, "{all}");
+    assert_eq!(
+        lines,
+        [format!("spec: {TICKET}:9: AC-3: unknown requirement AAA-9")],
+        "{all}"
+    );
+}
