@@ -167,6 +167,8 @@ system crates/stapel-cli/tests/index_query.rs
   (AC-19); `stapel check` reads only these ids of the Delta.
 - 2026-12-22: Decision (agent, DEP-2): the fixtures of this ticket give no link finding of STP-71 unless
   a test means one: their criteria tables have a Req column and their requirements are marked `read`.
+- 2026-12-22: Decision (agent, build of step 4): `spec_delta::touched_ids` passed before its code,
+  because the faults of step 3 already give AC-3; it moves to the coverage commit of step 4.
 
 ## Spec
 
@@ -230,8 +232,8 @@ a Delta, as in `spec_tree.rs`; `stapel ok` and `stapel close` run with the perso
 targets `spec_delta`, `close_delta`, `spec_tree`, `lint`, `page`, `ok`, `ok_page`, `ok_all`, `close`,
 `close_ledger`, `next`, `flow`, `spec_links` and `check_spec`, in `stapel-core` the target `spec_delta_read`; before each GREEN also
 `ticket_drift` (the ticket lint) and `fixtures` (the private-data test); the commit of the skill line also
-`init_process`. Coverage tests, which pass before their code: `spec_delta::findings_of_broken_deltas`
-(after step 4) and `spec_delta::no_delta_as_before` (after step 11). The fixture tickets have a Req
+`init_process`. Coverage tests, which pass before their code: `spec_delta::touched_ids` and
+`spec_delta::findings_of_broken_deltas` (after step 4) and `spec_delta::no_delta_as_before` (after step 11). The fixture tickets have a Req
 column in their criteria tables and the fixture requirements have `Mark: read`, so the link rules of
 STP-71 give no finding unless a test means one (DEP-2).
 
@@ -400,11 +402,12 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
 3. Added ids and New capability (AC-4, AC-5; tests `spec_delta::added_ids`,
    `spec_delta::new_capability`): RED in `crates/stapel-cli/tests/spec_delta.rs`; GREEN in
    `crates/stapel-cli/src/lint.rs` and `crates/stapel-core/src/spec_delta.rs`.
-4. Touched ids and the merged tree (AC-3, AC-6; tests `spec_delta::touched_ids`,
-   `spec_delta::merged_tree_faults`): RED in
-   `crates/stapel-cli/tests/spec_delta.rs`; GREEN in `crates/stapel-cli/src/lint.rs` and
+4. Touched ids and the merged tree (AC-3, AC-6; tests `spec_delta::merged_tree_faults`,
+   `spec_delta::touched_ids`): RED in `crates/stapel-cli/tests/spec_delta.rs` adds
+   `spec_delta::merged_tree_faults`; GREEN in `crates/stapel-cli/src/lint.rs` and
    `crates/stapel-core/src/spec_delta.rs`. After the GREEN, a coverage commit `step 4 coverage:` adds only
-   the test function `spec_delta::findings_of_broken_deltas` and the golden file
+   the test functions `spec_delta::touched_ids` (AC-3) and
+   `spec_delta::findings_of_broken_deltas` with the golden file
    `crates/stapel-cli/tests/golden/spec_delta.txt` (AC-13).
 5. The page (AC-7; test `spec_delta::page_shows_the_delta`): RED in
    `crates/stapel-cli/tests/spec_delta.rs` with the golden file
