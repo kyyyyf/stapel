@@ -118,7 +118,8 @@ shows mixed terms).
 
 - 3.2e the follow-ups of STP-74 (ledger 2026-12-22; taken after 3.2d, whose trial still needs the push workflow on
   another branch): the check workflow of a ticket branch installs `stapel` from `main` and not from that branch,
-  so a ticket that weakens `stapel check` does not pass its own CI; the push workflow runs only on `main`;
+  so a ticket that weakens `stapel check` does not pass its own CI; the check workflow builds the grammars, without
+  which a project with `[pyramid.target]` never passes it (ledger 2026-12-22, STP-78); the push workflow runs only on `main`;
   `stapel suite` runs every test file and prints each failing test with its message, on GitHub also as an
   annotation, which a reader without a login can see (ledger 2026-12-22, STP-78); and the first
   `stapel init` in a repository with `[suites]` writes the suite workflows, with no second run.
