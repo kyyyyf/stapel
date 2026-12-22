@@ -245,7 +245,8 @@ fn is_capability_path(path: &str, dir: &str) -> bool {
     let Some(rest) = path.strip_prefix(dir).and_then(|r| r.strip_prefix('/')) else {
         return false;
     };
-    rest.ends_with(".md")
+    !path.split('/').any(|c| c.is_empty() || c == "." || c == "..")
+        && rest.ends_with(".md")
         && rest != "README.md"
         && rest != "glossary.md"
         && !rest.starts_with("nfr/")
