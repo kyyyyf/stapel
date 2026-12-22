@@ -356,6 +356,62 @@ fn radius_warnings(root: &Path, base: &str, head: &str, limit: usize, text: &str
     }
 }
 
+/// A tree finding message with every `:<digits>` removed, so that a moved line is the same finding.
+fn without_lines(message: &str) -> String {
+    let mut out = String::new();
+    let mut rest = message;
+    while let Some(at) = rest.find(':') {
+        out.push_str(&rest[..at]);
+        let digits = rest[at + 1..].chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 {
+            rest = &rest[at + 1 + digits..];
+        } else {
+            out.push(':');
+            rest = &rest[at + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The tree findings of the Merged tree that the current tree has not, as `merged tree: <path>:<line>:
+/// <message>`, compared by path and by message without line numbers (STP-72 AC-6).
+fn merged_findings(
+    delta: &stapel_core::spec_delta::Delta,
+    files: &[(String, Vec<u8>)],
+    tree: &stapel_core::spec_tree::Tree,
+    dir: &str,
+    key: &str,
+) -> Vec<String> {
+    let changed = stapel_core::spec_delta::merge(delta, files, dir, key);
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    let mut merged: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .filter(|(p, _)| !changed.iter().any(|(c, _)| c == p))
+        .cloned()
+        .collect();
+    merged.extend(changed.into_iter().map(|(p, t)| (p, t.into_bytes())));
+    merged.sort_by(|a, b| a.0.cmp(&b.0));
+    let known: BTreeSet<(String, String)> = tree
+        .findings
+        .iter()
+        .map(|f| (f.path.clone(), without_lines(&f.message)))
+        .collect();
+    let mut out = Vec::new();
+    for f in stapel_core::spec_tree::read(&merged, dir).findings {
+        if known.contains(&(f.path.clone(), without_lines(&f.message))) {
+            continue;
+        }
+        out.push(match f.line {
+            Some(n) => format!("merged tree: {}:{n}: {}", f.path, f.message),
+            None => format!("merged tree: {}: {}", f.path, f.message),
+        });
+    }
+    out
+}
+
 /// The Delta findings of an open ticket text as `spec: <path>:<line>: <message>` lines (STP-72). The
 /// Delta is read from the Description section; its lines are counted in `ticket.md`. Without `[spec]` a
 /// Delta is the one finding that the table is missing.
@@ -385,6 +441,17 @@ fn delta_lines(ticket_path: &str, text: &str, spec: Option<(&Path, &str)>) -> Ve
             let tree = stapel_core::spec_tree::read(&files, dir);
             let exists = |p: &str| std::fs::symlink_metadata(root.join(p)).is_ok();
             faults.extend(stapel_core::spec_delta::faults(&delta, &tree, dir, &exists));
+            if faults.is_empty() {
+                if let Some(line) = delta.line {
+                    let key = ticket_path
+                        .strip_suffix("/ticket.md")
+                        .and_then(|p| p.rsplit('/').next())
+                        .unwrap_or_default();
+                    for message in merged_findings(&delta, &files, &tree, dir, key) {
+                        faults.push(stapel_core::spec_delta::Fault { line, message });
+                    }
+                }
+            }
             faults.sort_by_key(|f| f.line);
         }
     }
