@@ -158,6 +158,23 @@ fn refusals() {
         "contract",
     );
 
+    // A Description confirmed without a required part, or with the promise twice: the ticket waits
+    // with every section fresh, and the refusal names the Description.
+    let broken = [
+        ("no risk tags", FRAME.replace("**Risk tags:** `guard`.\n\n", "")),
+        ("the promise twice", format!("{FRAME}\n\n**Promise (closed list).** Again.")),
+    ];
+    for (name, body) in broken {
+        let repo = spec_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &body);
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        commit(dir, "the broken Description");
+        refused(dir, "stapel: description wait for stapel ok ABC-1", name);
+    }
+
     // A reviewed change (a LOW record): Held and Settled, past this refusal to the dialog.
     let repo = spec_ticket();
     let dir = repo.path();
@@ -173,4 +190,345 @@ fn refusals() {
         .assert()
         .success();
     assert!(common::state_json(dir, "ABC-1").get("closed").is_some());
+}
+
+const FINDINGS: &str = ".stapel/tickets/ABC-1/findings.jsonl";
+const DECISIONS: &str = ".stapel/tickets/ABC-1/decisions.jsonl";
+const NEEDS_PERSON: &str =
+    "stapel: the close of ABC-1 needs the person now; run the command again";
+
+/// A finding record of the stage `code-review`.
+fn finding(id: &str, severity: &str, promise: &str, fate: &str) -> serde_json::Value {
+    serde_json::json!({
+        "v": 1, "id": id, "ticket": "ABC-1", "stage": "code-review", "round": 1,
+        "role": "reviewer", "severity": severity, "promise": promise,
+        "claim": format!("claim of {id}"), "catchable_at": "code", "fate": fate
+    })
+}
+
+/// Writes `lines` as the `findings.jsonl` of ABC-1.
+fn put_findings(dir: &Path, lines: &[serde_json::Value]) {
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(dir.join(FINDINGS), text).unwrap();
+}
+
+/// Writes a check record of `result` for the HEAD of `dir`, at the level `head`.
+fn check_record(dir: &Path, result: &str) {
+    let head = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let record = serde_json::json!({
+        "v": 1, "kind": "check", "id": "c1", "at": "2026-12-22T10:00:00Z",
+        "ticket": "ABC-1", "head": head, "result": result, "steps": [], "level": "head",
+    });
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/runs.jsonl"),
+        format!("{record}\n"),
+    )
+    .unwrap();
+}
+
+/// A Settled ticket at the level `spec` in a project with `[check]` and a passing check of HEAD.
+fn quiet_ticket() -> tempfile::TempDir {
+    let repo = spec_ticket();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
+    std::fs::write(&toml, text).unwrap();
+    commit(dir, "the check");
+    check_record(dir, "pass");
+    repo
+}
+
+/// The PreToolUse hook on a Bash command in `mode`, from a subagent when `agent` is set.
+fn hook(dir: &Path, command: &str, mode: &str, agent: Option<&str>) -> std::process::Output {
+    let mut payload = serde_json::json!({
+        "tool_name": "Bash",
+        "cwd": dir,
+        "permission_mode": mode,
+        "tool_input": { "command": command, "description": "test" },
+    });
+    if let Some(agent) = agent {
+        payload["agent_id"] = serde_json::json!(agent);
+    }
+    stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap()
+}
+
+/// The `hookSpecificOutput` of a hook answer that is JSON.
+fn answer(out: &std::process::Output) -> serde_json::Value {
+    let text = String::from_utf8_lossy(&out.stdout);
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| {
+        panic!(
+            "no JSON answer ({e}): {text}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    v["hookSpecificOutput"].clone()
+}
+
+const CLOSE: &str = "stapel close --reason merged";
+
+/// The hook answers `allow` for the close; returns the token of the replaced command.
+fn quiet_grant(dir: &Path) -> String {
+    let out = hook(dir, CLOSE, "default", None);
+    let h = answer(&out);
+    assert_eq!(h["permissionDecision"], "allow", "{h}: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(h["updatedInput"]["description"], "test", "{h}");
+    let command = h["updatedInput"]["command"].as_str().unwrap().to_string();
+    assert!(command.starts_with("stapel close ABC-1 --reason=merged --grant "), "{command}");
+    common::token_of(&command)
+}
+
+/// The hook asks for the close; returns the reason and the token.
+fn asked_grant(dir: &Path, agent: Option<&str>) -> (String, String) {
+    let out = hook(dir, CLOSE, "default", agent);
+    let h = answer(&out);
+    assert_eq!(h["permissionDecision"], "ask", "{h}: {}", String::from_utf8_lossy(&out.stderr));
+    let command = h["updatedInput"]["command"].as_str().unwrap().to_string();
+    (
+        h["permissionDecisionReason"].as_str().unwrap().to_string(),
+        common::token_of(&command),
+    )
+}
+
+/// `stapel close` of ABC-1 with `token`.
+fn close_with(dir: &Path, token: &str, reason: &str) -> std::process::Output {
+    stapel(dir)
+        .args(["close", "ABC-1"])
+        .arg(format!("--reason={reason}"))
+        .args(["--grant", token])
+        .output()
+        .unwrap()
+}
+
+/// The records of the decisions of ABC-1 whose action is `close`.
+fn close_decisions(dir: &Path) -> Vec<serde_json::Value> {
+    let path = dir.join(DECISIONS);
+    if !path.exists() {
+        return Vec::new();
+    }
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .filter(|r| r["action"] == "close")
+        .collect()
+}
+
+// AC-14
+#[test]
+fn closes_without_a_dialog() {
+    // The hook answer, the close and the two records.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let state = common::state_json(dir, "ABC-1");
+    assert_eq!(state["closed"]["via"], "agent", "{state}");
+    assert_eq!(state["closed"]["reason"], "merged", "{state}");
+    let decisions = close_decisions(dir);
+    assert_eq!(decisions.len(), 1, "{decisions:?}");
+    assert_eq!(decisions[0]["via"], "agent", "{decisions:?}");
+
+    // A finding that is no Open finding leaves the close quiet: a LOW finding open, a `patch`
+    // MEDIUM, a deferred MEDIUM outside the promise.
+    let cases = [
+        ("a LOW finding open", finding("F1", "LOW", "inside", "open")),
+        ("a patch MEDIUM", finding("F1", "MEDIUM", "inside", "patch")),
+        ("a deferred MEDIUM outside", finding("F1", "MEDIUM", "outside", "defer")),
+    ];
+    for (name, record) in cases {
+        let repo = quiet_ticket();
+        let dir = repo.path();
+        put_findings(dir, &[record]);
+        let token = quiet_grant(dir);
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent", "{name}");
+    }
+}
+
+// AC-15
+#[test]
+fn asks_the_person() {
+    // A deferred MEDIUM inside the promise is an Open finding: the dialog names it, and the close
+    // after the dialog records no `via`.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    put_findings(dir, &[finding("F1", "MEDIUM", "inside", "defer")]);
+    let (reason, token) = asked_grant(dir, None);
+    assert!(reason.contains("open findings: F1 (MEDIUM, defer)"), "{reason}");
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let state = common::state_json(dir, "ABC-1");
+    assert!(state["closed"].get("via").is_none(), "{state}");
+    let decisions = close_decisions(dir);
+    assert_eq!(decisions.len(), 1, "{decisions:?}");
+    assert!(decisions[0].get("via").is_none(), "{decisions:?}");
+
+    // An open HIGH.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    put_findings(dir, &[finding("F1", "HIGH", "inside", "open")]);
+    let (reason, _) = asked_grant(dir, None);
+    assert!(reason.contains("open findings: F1 (HIGH, open)"), "{reason}");
+
+    // Seven Open findings: five named, then the rest counted.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let seven: Vec<_> = (1..=7)
+        .map(|n| finding(&format!("F{n}"), "HIGH", "inside", "open"))
+        .collect();
+    put_findings(dir, &seven);
+    let (reason, _) = asked_grant(dir, None);
+    assert!(
+        reason.contains(
+            "open findings: F1 (HIGH, open), F2 (HIGH, open), F3 (HIGH, open), F4 (HIGH, open), \
+             F5 (HIGH, open) and 2 more"
+        ),
+        "{reason}"
+    );
+    assert!(!reason.contains("F6"), "{reason}");
+
+    // A dialog grant stays a dialog grant: the finding is gone when it is used, and the close
+    // records no `via`.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    put_findings(dir, &[finding("F1", "HIGH", "inside", "open")]);
+    let (_, token) = asked_grant(dir, None);
+    put_findings(dir, &[]);
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(common::state_json(dir, "ABC-1")["closed"].get("via").is_none());
+
+    // No `[check]`: asks, though nothing is open.
+    let repo = spec_ticket();
+    let dir = repo.path();
+    let (reason, token) = asked_grant(dir, None);
+    assert!(!reason.contains("open findings"), "{reason}");
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(common::state_json(dir, "ABC-1")["closed"].get("via").is_none());
+
+    // A subagent gets the dialog of today.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let (reason, _) = asked_grant(dir, Some("agent-1"));
+    assert!(reason.contains("ABC-1"), "{reason}");
+
+    // The mode `bypassPermissions` is denied as today.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let out = hook(dir, CLOSE, "bypassPermissions", None);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("bypassPermissions"));
+    assert!(!grants_dir(dir).exists() || std::fs::read_dir(grants_dir(dir)).unwrap().count() == 0);
+
+    // An allow rule in the settings refuses the quiet close as it refuses the dialog.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".claude")).unwrap();
+    std::fs::write(
+        dir.join(".claude/settings.json"),
+        r#"{"permissions":{"allow":["Bash(stapel close:*)"]}}"#,
+    )
+    .unwrap();
+    let out = hook(dir, CLOSE, "default", None);
+    assert_eq!(out.status.code(), Some(2), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("allow rule"));
+
+    // Only the level `spec` names Open findings in the reason.
+    let repo = common::confirmed_repo_with_ticket();
+    let dir = repo.path();
+    put_findings(dir, &[finding("F1", "HIGH", "inside", "open")]);
+    let (reason, _) = asked_grant(dir, None);
+    assert!(!reason.contains("open findings"), "{reason}");
+
+    // A findings file that cannot be read or has a broken line never leads to `allow`.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    std::fs::write(dir.join(FINDINGS), "this is not json\n").unwrap();
+    let out = hook(dir, CLOSE, "default", None);
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("\"allow\""), "broken line");
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    put_findings(dir, &[finding("F1", "HIGH", "inside", "open")]);
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.join(FINDINGS), std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let out = hook(dir, CLOSE, "default", None);
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("\"allow\""), "unreadable file");
+}
+
+// AC-16
+#[test]
+fn judged_again() {
+    // A finding imported between the hook and the command.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    put_findings(dir, &[finding("F1", "HIGH", "inside", "open")]);
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains(NEEDS_PERSON), "{err}");
+    assert!(!err.contains("stapel: stapel:"), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_none());
+    assert!(close_decisions(dir).is_empty());
+    assert!(!dir.join(".stapel/process-ledger.jsonl").exists());
+
+    // A criterion changed between the hook and the command: the text is not the review refusal.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains(NEEDS_PERSON), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_none());
+    assert!(close_decisions(dir).is_empty());
+
+    // A failing check keeps its own text.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    check_record(dir, "fail");
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("close needs a current passing check"), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_none());
+    assert!(close_decisions(dir).is_empty());
+
+    // An unknown grant, and a grant of another reason, are refused as today.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    for (name, token, reason) in [
+        ("unknown", "0".repeat(32), "merged"),
+        ("another reason", token.clone(), "something else"),
+    ] {
+        let out = close_with(dir, &token, reason);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{name}: {err}");
+        assert!(err.contains("the grant does not match"), "{name}: {err}");
+        assert!(common::state_json(dir, "ABC-1").get("closed").is_none(), "{name}");
+    }
+
+    // A used grant: the second close is refused and the first record stands.
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let first = common::state_json(dir, "ABC-1");
+    let out = close_with(dir, &token, "merged");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("already closed"));
+    assert_eq!(common::state_json(dir, "ABC-1"), first);
+    assert_eq!(close_decisions(dir).len(), 1);
 }
