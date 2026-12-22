@@ -262,3 +262,59 @@ fn new_capability() {
         vec!["new capability BBB: no map docs/spec/README.md".to_string()]
     );
 }
+
+/// The Delta findings (message only) of `description` over the tree of `delta_repo` after `setup`.
+fn merged_findings(description: &str, setup: &dyn Fn(&Path)) -> (Vec<(usize, String)>, usize) {
+    let (repo, text) = delta_repo(description);
+    setup(repo.path());
+    let (_, found) = delta_findings(repo.path());
+    (found, line_of(&text, "### Spec delta", 0))
+}
+
+// AC-6: a tree finding that the merged tree has and the current tree has not.
+#[test]
+fn merged_tree_faults() {
+    let nothing = |_: &Path| {};
+    let delta = |block: &str| format!("### Spec delta\n\n{block}\n");
+
+    // Four sentences, and a first sentence that starts with `The`: the tree has no such fault.
+    let four = delta("#### ADDED AAA-2 — t\n\nThe tool does one. It does two. It does three. It does four.\nMark: read\n");
+    let (found, _) = merged_findings(&four, &nothing);
+    assert_eq!(found, vec![], "four sentences");
+
+    let then = delta("#### ADDED AAA-2 — t\n\nThen it does more.\n");
+    let (found, at) = merged_findings(&then, &nothing);
+    assert_eq!(
+        found,
+        vec![(
+            at,
+            "merged tree: docs/spec/aaa.md:12: first sentence must start with When, If, While or The".to_string()
+        )]
+    );
+
+    let empty = delta("#### ADDED AAA-2 — t\n");
+    let (found, at) = merged_findings(&empty, &nothing);
+    assert_eq!(found, vec![(at, "merged tree: docs/spec/aaa.md:12: requirement has no text".to_string())]);
+
+    let mark = delta("#### MODIFIED AAA-1 — t\n\nWhen asked, it does more.\nMark: maybe\n");
+    let (found, at) = merged_findings(&mark, &nothing);
+    assert_eq!(found, vec![(at, "merged tree: docs/spec/aaa.md:10: bad mark".to_string())]);
+
+    // A duplicate id of the current tree, moved one line down by a longer MODIFIED: not repeated.
+    let twice = |d: &Path| {
+        write(
+            d,
+            "docs/spec/aaa.md",
+            "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## AAA-2 — Two\n\nThe tool does two.\n\n## AAA-2 — Two again\n\nThe tool does two.\n\n## Out of scope\n\nNothing.\n",
+        );
+    };
+    let longer = delta("#### MODIFIED AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nIt does it well.\nMark: read\n");
+    let (found, _) = merged_findings(&longer, &twice);
+    assert_eq!(found, vec![], "a finding of the current tree");
+
+    // A tree file that is not UTF-8 is a finding of the current tree too: not repeated.
+    let bytes = |d: &Path| std::fs::write(d.join("docs/spec/bbb.md"), [0xff, 0xfe, b'\n']).unwrap();
+    let clean = delta("#### ADDED AAA-2 — t\n\nThe tool does one.\nMark: read\n");
+    let (found, _) = merged_findings(&clean, &bytes);
+    assert_eq!(found, vec![], "not UTF-8 file");
+}
