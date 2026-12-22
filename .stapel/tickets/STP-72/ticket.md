@@ -496,7 +496,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 1 | 9 | 6 | 0 | defer 2, patch 14 |
 | spec-review | 2 | reviewer | 0 | 3 | 5 | 0 | patch 8 |
-| code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | no-change 1, open 18, patch 5 |
+| code-review | 1 | drift, external, reviewer | 1 | 5 | 18 | 0 | defer 2, no-change 1, open 16, patch 5 |
 | dependency | STP-71:2140c9ef:b89ae607 | depends | 1 | 1 | 0 | 0 | patch 2 |
 
 Check runs:
