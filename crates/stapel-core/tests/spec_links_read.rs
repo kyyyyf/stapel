@@ -185,3 +185,28 @@ fn entry_patterns() {
     let long = format!("#[{}]", "a".repeat(5000));
     assert_eq!(one(&ten, &long), None);
 }
+
+// AC-5: the data file of STP-71 (no `*`, no `(...)`) keeps its meaning: `#[tokio::test]` and `pub(crate) fn`
+// link nothing; an attribute over several lines and a line comment after an attribute read as in AC-3.
+#[test]
+fn old_data_keeps_its_meaning() {
+    let data = parse(RUNNER).expect("runner data");
+    let test_of = |lines: &[&str]| {
+        let mut source = vec![mark("A-1")];
+        source.extend(lines.iter().map(|l| l.to_string()));
+        let got = marks(&source.join("\n"), &data);
+        assert_eq!(got.len(), 1, "{got:?}");
+        got[0].test.clone()
+    };
+    for attribute in ["#[tokio::test]", "#[tokio::test(flavor = \"x\")]", "#[rstest]", "#[sqlx::test]", "#[test_case(1)]"] {
+        assert_eq!(test_of(&[attribute, "fn t() {}"]), None, "{attribute}");
+    }
+    for definition in ["pub(crate) fn t() {}", "pub(super) fn t() {}", "pub(in a::b) fn t() {}", "pub async fn t() {}"] {
+        assert_eq!(test_of(&["#[test]", definition]), None, "{definition}");
+    }
+    for definition in ["fn t() {}", "pub fn t() {}", "async fn t() {}"] {
+        assert_eq!(test_of(&["#[test]", definition]).as_deref(), Some("t"), "{definition}");
+    }
+    assert_eq!(test_of(&["#[cfg_attr(", "    a,", "    b", ")]", "#[test]", "fn t() {}"]).as_deref(), Some("t"));
+    assert_eq!(test_of(&["#[test] // slow", "fn t() {}"]).as_deref(), Some("t"));
+}
