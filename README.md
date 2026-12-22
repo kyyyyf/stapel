@@ -7,6 +7,6 @@ Stapel is a slipway: the place where a ship is built step by step before it is l
 
 - The plan: [docs/PLAN.md](docs/PLAN.md); what was planned before: [docs/HISTORY.md](docs/HISTORY.md)
 
-Status: phase 3b, the mechanics after the pilot (2026-11-20).
+Status: in work; the open items and their order are in section 5 of the plan (2026-12-22).
 
 License: MIT, see [LICENSE](LICENSE).
