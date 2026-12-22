@@ -361,6 +361,11 @@ stapel runs in, not only this one.
   after the trace: the LSP server gives the navigation of the tree: document symbols (the requirements in
   the outline), workspace symbols (an id found by name), go to definition from an id in a ticket or a
   `Req:` link, and find references (the tickets, criteria and tests of a requirement).
+- 6.3a the wider runner data of the test marks (ledger 2026-12-21; taken right after STP-71, before the
+  trace): the cargo data of `.stapel/config/test-marks/` marks tests with `#[tokio::test]`, `#[rstest]`
+  and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and
+  a mark stands above a test also when an attribute between them spans several lines (SR1-11 and XR1-8 of
+  STP-71).
 - 6.4 the spec delta: a ticket has the section `## Spec delta` with `ADDED`, `MODIFIED` and `REMOVED`
   requirements; the Frame places a new capability in the tree; `page.md` shows the delta as the first part
   of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
@@ -451,7 +456,7 @@ Measured per item, against the last closed ticket without it: the architecture f
 a rule of 7.1 would have caught, the false failures of the check, the overrules at the close per decision
 kind, and the returns to the person per ticket.
 
-## 7. Out of scope
+## 8. Out of scope
 
 Jira sync (a one-way import of a ticket's text was declined on 2026-11-20), semantic search on embeddings,
 multi-user locks, a hosted service, a web UI, agents other than Claude Code, deploy and operations after the
