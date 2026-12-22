@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "key": "STP-77",
+  "title": "The tests under the new cargo and the Rust update",
+  "base": "44f0cb24903b10db9d5b06312a7f418f7be84107",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-22T17:29:59Z",
+      "hash": "sha256:5499ec4ad2b589d6eeed073da89c2f7667d673c020340af7741fb6aa766eccb6",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 3b, item 3.2d, beside STP-75 (ledger 2026-12-22).\n\n### Frame\n\n**Problem.** 28 test files look for the grammar libraries in the folder of the test executable. Cargo 1.100 puts\nthe library of each package into a folder of its own, so about 260 tests fail with it, and Rust stays pinned\nto 1.93.1. 26 of these files hold a copy of the same fake `cargo`, in three forms.\n\n**Plan item:** 3.2d.\n\n**Risk tags:** none. The product code of `stapel` does not change.\n\n**Non-goals.** New warnings of the newer clippy or a new form of rustfmt; the behaviour of `stapel` or of\n`stapel grammar build`; the update of a dependency; the panic of `rust-analyzer scip`; the follow-ups of plan\nitem 3.2e.\n\n**Promise (closed list).**\n\n1. One shared function of the tests finds the library of a grammar package, in the folder layout of cargo 1.93\n   and in that of cargo 1.100. In the new layout it does not take a library that is newer than the running test, and of the others\n   it takes the newest. With no library it fails with a message that names the package and the folder.\n2. One shared fake `cargo` takes the place of the 26 copies. No test file looks for a library on its own.\n3. `rust-toolchain.toml` names Rust 1.100.1. The full `stapel check` passes with it on this machine, with a\n   case-sensitive temporary folder that is not a symlink, as before. The push workflow passes with it on GitHub\n   on a trial branch before the close.\n\n**Not promised.** Another layout of a later cargo; a target folder whose file times cannot be read or were\nchanged by hand or by a copy; the right Library when another variant of it (another lock file, other features)\nwas built after it and the test was linked again later (the remedy is to clean the target folder); a build with `--target` or with a separate build folder of cargo; the update of the `stable` toolchain of\na machine.\n\n**Size.** About 100 new lines, about 700 removed lines of test helpers; 4 Plan steps. Route: full (more than 100\nchanged lines), auto.\n\n<!-- stapel:places:begin -->\n- places: 30 indexed, 0 unknown, 3 new, 3 not indexed\n- new: crates/stapel-testkit/Cargo.toml\n- new: crates/stapel-testkit/src/lib.rs\n- place: crates/stapel-cli/Cargo.toml\n- place: Cargo.lock\n- place: rust-toolchain.toml\n- new: crates/stapel-cli/tests/grammar_library.rs\n- place: crates/stapel-cli/tests/cli.rs\n- place: crates/stapel-cli/tests/pilot.rs\n- place: crates/stapel-cli/tests/check_target_change.rs\n- place: crates/stapel-cli/tests/e2e_cargo.rs\n- place: crates/stapel-cli/tests/grammar_load.rs\n- place: crates/stapel-cli/tests/impact_query.rs\n- place: crates/stapel-cli/tests/import_graph.rs\n- place: crates/stapel-cli/tests/index_query.rs\n- place: crates/stapel-cli/tests/places.rs\n- place: crates/stapel-cli/tests/plan_kinds.rs\n- place: crates/stapel-cli/tests/precise.rs\n- place: crates/stapel-cli/tests/pyramid_flags.rs\n- place: crates/stapel-cli/tests/pyramid_guard.rs\n- place: crates/stapel-cli/tests/pyramid_junit.rs\n- place: crates/stapel-cli/tests/pyramid_propose.rs\n- place: crates/stapel-cli/tests/pyramid_rules.rs\n- place: crates/stapel-cli/tests/pyramid_set.rs\n- place: crates/stapel-cli/tests/pyramid_target.rs\n- place: crates/stapel-cli/tests/pyramid_time.rs\n- place: crates/stapel-cli/tests/pyramid.rs\n- place: crates/stapel-cli/tests/radius_unnamed.rs\n- place: crates/stapel-cli/tests/reach_query.rs\n- place: crates/stapel-cli/tests/refs_query.rs\n- place: crates/stapel-cli/tests/review_radius.rs\n- place: crates/stapel-cli/tests/spec_pack.rs\n- place: crates/stapel-cli/tests/suites.rs\n- place: crates/stapel-cli/tests/tests_query.rs\n- place: crates/stapel-cli/tests/ts_graph.rs\n- place: crates/stapel-cli/tests/ts_index.rs\n- place: crates/stapel-cli/tests/ts_query.rs\n- nothing depends on the places\n<!-- stapel:places:end -->\n\n### Decisions\n\n- 2026-12-22, the person (STP-74): the tests get this ticket before the Rust update; until then Rust is 1.93.1.\n- 2026-12-22, agent: the new version is 1.100.1, the stable version of today and the one of the trial of STP-74.\n- 2026-12-22, agent: the shared functions are in a crate for tests, `stapel-testkit`, and not in\n  `crates/stapel-cli/tests/common/mod.rs`: in a crate they have tests that fail first.\n- 2026-12-22, agent: the copies of the fake `cargo` become one function, because each of them holds the lookup.\n- 2026-12-22, agent: the person pushes the branch to `ci-trial` before the close, as in STP-74.",
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-22T17:29:59Z",
+      "hash": "sha256:c0f932f685dded4ab5e302d55737545b424d76e87e22dd6b5ee755fef93fc8db",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms:\n\n- **Library**: the file `libstapel_grammar_rust` or `libstapel_grammar_typescript` with the ending `.dylib` on\n  macOS and `.so` on Linux.\n- **Package**: the cargo package that makes a Library, `stapel-grammar-rust` or `stapel-grammar-typescript`.\n- **Old layout**: the test executable is in a folder with the name `deps`, and each Library is beside it.\n- **New layout**: the test executable is in `build/<package>/<hash>/out/`, and a Library is in\n  `build/<Package>/<hash>/out/` of the same `build` folder, with another hash. One Package may have several hashes.\n- **Fake cargo**: the function `fake_cargo_path` of the crate `stapel-testkit`; it writes a shell script with the\n  name `cargo` into the folder it is given and returns a `PATH` with that folder first.\n- **Lookup**: the function `library_for` of the crate `stapel-testkit`; it takes the path of a test executable and\n  a Package.\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN the test executable is in the Old layout THE Lookup returns the Library beside it and compares no times, also when a `build` folder with the New layout is in the same target folder. | `grammar_library::old_layout` |\n| AC-2 | WHEN the test executable is in the New layout THE Lookup returns the Library of the asked Package from the folder of that Package, also when an old `deps` folder holds a Library of the same name; a hash folder with no Library is passed over. | `grammar_library::new_layout` |\n| AC-3 | WHEN several hash folders of the Package hold a Library THE Lookup leaves out each one whose modification time is after that of the test executable, and returns the newest of the rest. | `grammar_library::newest_before_the_test` |\n| AC-4 | IF no Library is left, or the executable is in neither layout, THEN THE Lookup returns an error that names the Package and the folder of the search. | `grammar_library::no_library` |\n| AC-5 | THE workspace has the crate `stapel-testkit`; it is not published, and only `dev-dependencies` name it. | `cli::workspace_has_seven_members` |\n| AC-6 | WHEN the script of the Fake cargo runs in a folder where the first `name = \"...\"` line of `Cargo.toml` names a Package THE script copies the Library of that Package under its own file name to `release/` in the folder after `--target-dir`, or in `target` without that option, and exits 0; IF the name is another one THEN it exits 1 and copies nothing. | `grammar_library::fake_cargo_copies_the_named_library` |\n| AC-7 | THE test files of the workspace hold no lookup of their own: none contains `current_exe` or a function `fake_cargo_path`. | `grammar_library::one_lookup` |\n| AC-8 | THE `rust-toolchain.toml` in the top folder of this repository names one exact Rust version, 1.100.1 or later, and the component `rust-analyzer`. | `pilot::toolchain_is_pinned` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-22T17:29:59Z",
+      "hash": "sha256:3b68297ff9ad06d536c6a80b7e3f587e2b1b28567db3a506aedd8062861bb9d1",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:c0f932f685dded4ab5e302d55737545b424d76e87e22dd6b5ee755fef93fc8db"
+      },
+      "text": "### Facts\n\n- F-1: measured with 1.100.1: the test is in `debug/build/stapel-cli/<hash>/out/`, the Library in\n  `debug/build/stapel-grammar-rust/<hash>/out/`. The target folder had five hash folders for each Package after\n  two test builds and one clippy run.\n- F-2: measured on 2026-12-22: with the Libraries linked beside the tests, the whole suite with 1.100.1 has 17\n  failing tests of 10 files. The same 17 tests fail with 1.93.1 under the same temporary folder, which is a\n  symlink and ignores the case of names. So 1.100.1 breaks nothing but the lookup on this machine.\n- F-3: cargo builds a Library before it links a test that depends on it, so the Library of a test is never newer\n  than the test.\n- F-4: `index_query::refuses_a_changed_library` takes any other library beside the test as a wrong one.\n- F-5: `stapel grammar build` runs cargo in a build folder with the manifest of one Package, never with the\n  `Cargo.toml` of a test repository. The fake `cargo` has three forms: nine files always copy the Rust Library, seventeen choose it by the\n  name in `Cargo.toml`.\n\n### Shape\n\n- `crates/stapel-testkit` (`publish = false`; depends on both Packages, so cargo always builds them):\n  `library_for(exe, package) -> Result<PathBuf, String>`; `grammar_library(package) -> PathBuf`, which calls it with\n  the running executable and panics with its error; `fake_cargo_path(bin) -> String`, which writes the script and\n  returns the `PATH` that has it first.\n- `crates/stapel-cli/Cargo.toml` gets it as a dev-dependency.\n- The 28 test files call `stapel_testkit::fake_cargo_path` and `stapel_testkit::grammar_library`; their assertions do\n  not change. `refuses_a_changed_library` takes the TypeScript Library as the wrong one.\n- `rust-toolchain.toml`: the channel.\n\nRejected: the fingerprint files of cargo, which name the exact build but are a private format; the messages of a\nnested `cargo build`, because nested builds crashed the machine (STP-4); a copy of the Libraries by a build script.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-22T17:29:59Z",
+      "hash": "sha256:068325ca272b1e7cf6b469de6ae25f4e373e65666c8ef4769e79782bc457e9bc",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:3b68297ff9ad06d536c6a80b7e3f587e2b1b28567db3a506aedd8062861bb9d1",
+        "spec": "sha256:c0f932f685dded4ab5e302d55737545b424d76e87e22dd6b5ee755fef93fc8db"
+      },
+      "text": "| Criterion | Tests |\n|---|---|\n| AC-1 | `grammar_library::old_layout` |\n| AC-2 | `grammar_library::new_layout` |\n| AC-3 | `grammar_library::newest_before_the_test` |\n| AC-4 | `grammar_library::no_library` |\n| AC-5 | `cli::workspace_has_seven_members` |\n| AC-6 | `grammar_library::fake_cargo_copies_the_named_library` |\n| AC-7 | `grammar_library::one_lookup` |\n| AC-8 | `pilot::toolchain_is_pinned` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-22T17:29:59Z",
+      "hash": "sha256:b866718c4d866cdeb5c275f581949d5e51f131bc1e2e970cf275eef251e41b95",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:3b68297ff9ad06d536c6a80b7e3f587e2b1b28567db3a506aedd8062861bb9d1",
+        "spec": "sha256:c0f932f685dded4ab5e302d55737545b424d76e87e22dd6b5ee755fef93fc8db"
+      },
+      "text": "Route: full, auto. Each step names its files by path.\n\n1. The Lookup (AC-1, AC-2, AC-3, AC-4, AC-5; tests `grammar_library::old_layout`, `grammar_library::new_layout`,\n   `grammar_library::newest_before_the_test`, `grammar_library::no_library`, `cli::workspace_has_seven_members`): RED in\n   `crates/stapel-cli/tests/grammar_library.rs` and `crates/stapel-cli/tests/cli.rs`; GREEN in\n   `crates/stapel-testkit/Cargo.toml`, `crates/stapel-testkit/src/lib.rs`, `crates/stapel-cli/Cargo.toml` and\n   `Cargo.lock`.\n2. The fake `cargo` (AC-6; test `grammar_library::fake_cargo_copies_the_named_library`): RED in\n   `crates/stapel-cli/tests/grammar_library.rs`; GREEN in `crates/stapel-testkit/src/lib.rs`.\n3. The test files (AC-7; test `grammar_library::one_lookup`): RED in\n   `crates/stapel-cli/tests/grammar_library.rs`; GREEN in the 28 files under `crates/stapel-cli/tests/` that the\n   failing test lists. This GREEN changes helpers of tests and no assertion.\n4. The Rust version (AC-8; test `pilot::toolchain_is_pinned`): RED in `crates/stapel-cli/tests/pilot.rs`; GREEN in\n   `rust-toolchain.toml`.\n\nAfter step 4 the full `stapel check` runs with the new version, and the person pushes the branch `ci-trial`. Each\nfault that a run shows becomes a fix step.",
+      "via": "grant"
+    }
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-22T18:15:01Z",
+    "reason": "The tests find the grammar libraries under the old and the new cargo, and the full check and the GitHub run pass with Rust 1.100.1."
+  }
+}

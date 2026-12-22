@@ -7,41 +7,7 @@ mod common;
 use common::{git_in, set_section, stapel, stapel_repo};
 use std::path::{Path, PathBuf};
 
-/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-/// target folder of the build; returns the `PATH` that has it first.
-fn fake_cargo_path(bin: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let deps: PathBuf = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
-    std::fs::create_dir_all(bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\n\
-         T=target\n\
-         while [ $# -gt 0 ]; do\n\
-         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-         \x20 shift\n\
-         done\n\
-         mkdir -p \"$T/release\"\n\
-         N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-         cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
-         exit 0\n",
-        lib = library.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-}
+use stapel_testkit::fake_cargo_path;
 
 fn write(dir: &Path, rel: &str, text: &str) {
     let path = dir.join(rel);
@@ -479,7 +445,6 @@ fn radius_unknown() {
 
 #[test]
 fn unknown_beside_a_radius() {
-    use std::os::unix::fs::PermissionsExt;
     let missing = "no grammar library for rust: run stapel grammar build";
     let fx = Fixture::new();
     // A TypeScript file and the test that imports it go into the base branch with the ticket files.
@@ -489,27 +454,7 @@ fn unknown_beside_a_radius() {
     git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: base files"]);
     git_in(fx._repo.path(), &["merge", "-q", "--ff-only", "ABC-1"]);
     // The typescript library comes from the dev-dependency through a fake cargo of this test.
-    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let bin = fx._scratch.path().join("tsbin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\n\
-         L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-         T=target\n\
-         while [ $# -gt 0 ]; do\n\
-         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-         \x20 shift\n\
-         done\n\
-         mkdir -p \"$T/release\"\n\
-         cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-         exit 0\n",
-        deps = deps.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let path = fake_cargo_path(&fx._scratch.path().join("tsbin"));
     stapel(fx._repo.path())
         .args(["grammar", "build"])
         .env("PATH", &path)

@@ -320,6 +320,11 @@ fn toolchain_is_pinned() {
                 .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())),
         "channel {channel:?} is not three numbers joined by dots"
     );
+    let numbers: Vec<u64> = parts.iter().map(|p| p.parse().unwrap()).collect();
+    assert!(
+        numbers.as_slice() >= [1u64, 100, 1].as_slice(),
+        "channel {channel:?} is older than 1.100.1"
+    );
     let components = toolchain
         .get("components")
         .and_then(|v| v.as_array())
