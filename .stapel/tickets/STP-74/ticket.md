@@ -315,7 +315,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | fail | 00f6411 | 2026-12-22T15:04:30Z | unverified 5 |
+| head | pass | 06d35eb | 2026-12-22T15:23:27Z | pass 5 |
 <!-- stapel:review:end -->
 
 ## Summary
