@@ -1,0 +1,356 @@
+# STP-78 — The CI after its first runs
+
+## Description
+
+Source: `docs/PLAN.md`, phase 3b, item 3.2e (ledger 2026-12-22), the accepted follow-ups of STP-74. Lane C: the
+spec is written while STP-75 and STP-77 build. The build comes after the merge of STP-77.
+
+### Frame
+
+**Problem.** Four faults showed in the first CI runs of STP-74. The check workflow of a ticket branch builds
+`stapel` from that branch, so a ticket that weakens `stapel check` passes its own CI. The push workflow runs the
+full suite on every branch that is not a ticket branch. `stapel suite` stops at the first failing test file and
+prints only names, so the trial needed a temporary workflow to show the faults. The first `stapel init` in a
+repository with `[suites]` writes no suite workflow.
+
+**Plan item:** 3.2e.
+
+**Risk tags:** `interface` (a key of `[ci]`, the text of two workflows, the output of `stapel suite`).
+
+**Non-goals.** A change of the release or schedule workflow; a manual start of the push workflow; the suite run
+and the output of `stapel check`; the junit runner in `stapel suite`; a report file or an artifact of the CI.
+
+**Promise (closed list).**
+
+1. Check install. `[ci]` may have the key `check_install`, a command under the rules of `install`. `stapel init`
+   puts it into the step `Install stapel` of the check workflow only, in the cargo and the junit form. Without the
+   key every workflow keeps its install step.
+2. Push branch. The job of the push workflow runs only for the default branch of the repository on GitHub,
+   whatever its name is; on another branch GitHub skips the job.
+3. Every test file. `stapel suite` runs the test files after a failing one too, and it does not pass when cargo
+   fails and no test is named as failing.
+4. Messages. `stapel suite` prints the captured output of each failing test: its last 50 lines, with the place of
+   the test when its name is used once.
+5. Annotations. On GitHub Actions the first 10 failing tests also become error annotations.
+6. First run. The first `stapel init` in a repository whose `stapel.toml` has `[suites]` writes the suite
+   workflows, as the second run does today.
+7. This repository. Its check workflow installs `stapel` from `main`; its workflows are the text of `stapel init`.
+
+**Not promised.** Protection from a ticket that edits the workflow or `check_install` itself: GitHub takes both
+from the branch. A green check of a ticket that changes the format of `stapel.toml` or needs its own new
+`stapel`: the `stapel` of `main` does not know it. That the check workflow passes: it has no step that builds the
+grammars, which `[suites.ticket]` needs (found here, proposed to the person as an addition to the plan). Messages
+after the time limit. Masking of secrets in a message.
+
+**Prior art.** STP-63 (`stapel suite`, the suite workflows), STP-74 (`[ci] install`, the CI trial), STP-53
+(`own_lines` of `crates/stapel-core/src/runner.rs`, the captured output of one test file).
+
+**Size.** About 200 source and 550 test lines; 8 Plan steps. Route: full, auto (risk tag).
+
+<!-- stapel:places:begin -->
+- places: 13 indexed, 0 unknown, 1 new, 6 not indexed
+- place: crates/stapel-cli/src/init.rs
+- place: crates/stapel-cli/src/suites.rs
+- place: crates/stapel-cli/src/test_kinds.rs
+- place: crates/stapel-cli/src/main.rs
+- new: crates/stapel-cli/src/libtest_output.rs
+- place: crates/stapel-core/src/config.rs
+- place: crates/stapel-cli/assets/stapel-push.yml
+- place: crates/stapel-cli/tests/init_suites.rs
+- place: crates/stapel-cli/tests/init_workflow.rs
+- place: crates/stapel-cli/tests/init_process.rs
+- place: crates/stapel-cli/tests/init.rs
+- place: crates/stapel-cli/tests/cli_config.rs
+- place: crates/stapel-cli/tests/suites.rs
+- place: crates/stapel-cli/tests/e2e_cargo.rs
+- place: crates/stapel-cli/tests/pilot.rs
+- place: crates/stapel-cli/tests/golden/stapel_push.yml
+- place: docs/install.md
+- place: .stapel/stapel.toml
+- place: .github/workflows/stapel-check.yml
+- place: .github/workflows/stapel-push.yml
+- radius: 55 dependent, 1 unit, 14 test, 88 system
+
+```
+unit crates/stapel-cli/src/table_props.rs
+system crates/stapel-cli/tests/answer.rs
+system crates/stapel-cli/tests/attention.rs
+system crates/stapel-cli/tests/brief.rs
+system crates/stapel-cli/tests/brief_places.rs
+system crates/stapel-cli/tests/cargo_lock.rs
+system crates/stapel-cli/tests/check.rs
+system crates/stapel-cli/tests/check_cache.rs
+system crates/stapel-cli/tests/check_failing.rs
+system crates/stapel-cli/tests/check_guards.rs
+system crates/stapel-cli/tests/check_history.rs
+system crates/stapel-cli/tests/check_history_reason.rs
+system crates/stapel-cli/tests/check_junit.rs
+system crates/stapel-cli/tests/check_levels.rs
+system crates/stapel-cli/tests/check_node.rs
+system crates/stapel-cli/tests/check_project.rs
+system crates/stapel-cli/tests/check_spec.rs
+system crates/stapel-cli/tests/check_target_change.rs
+test crates/stapel-cli/tests/check_times.rs
+system crates/stapel-cli/tests/cli.rs
+system crates/stapel-cli/tests/cli_config.rs
+system crates/stapel-cli/tests/close.rs
+test crates/stapel-cli/tests/close_delta.rs
+system crates/stapel-cli/tests/close_ledger.rs
+system crates/stapel-cli/tests/closed_pipe.rs
+system crates/stapel-cli/tests/decisions.rs
+system crates/stapel-cli/tests/depends.rs
+system crates/stapel-cli/tests/e2e_cargo.rs
+system crates/stapel-cli/tests/export.rs
+system crates/stapel-cli/tests/flow.rs
+system crates/stapel-cli/tests/grammar_build.rs
+system crates/stapel-cli/tests/hook.rs
+system crates/stapel-cli/tests/hook_guards.rs
+system crates/stapel-cli/tests/hook_post.rs
+system crates/stapel-cli/tests/hook_session.rs
+system crates/stapel-cli/tests/hook_tokens.rs
+system crates/stapel-cli/tests/hooks_install.rs
+system crates/stapel-cli/tests/impact_query.rs
+system crates/stapel-cli/tests/import_graph.rs
+system crates/stapel-cli/tests/inbox.rs
+```
+- left out: 118 of 158 lines
+<!-- stapel:places:end -->
+
+### Decisions
+
+- 2026-12-22, the person: a new key `[ci] check_install` gives the check workflow its command. Not chosen: a
+  checkout of the base branch in the check workflow of every project.
+- 2026-12-22, the person: the push workflow compares the branch with the default branch of GitHub. Not chosen: the
+  fixed name `main`, and a manual start.
+- 2026-12-22, the person: up to 50 lines for each failing test, and annotations for the first 10. The annotations
+  widen plan item 3.2e (ledger 2026-12-22).
+- 2026-12-22, agent: `install` stays required in `[ci]`, so the rule of STP-74 AC-1 does not change.
+- 2026-12-22, agent: a line of a message is cut at 1000 characters, so that one long line does not fill the log.
+- 2026-12-22, agent: each line of a message starts with `| `, because GitHub reads a line that starts with `::`,
+  also after blanks, as a command.
+- 2026-12-22, agent: a cargo run that fails with no failing test fails the suite. Without the early stop of cargo
+  nothing else would show a test file with its own `main`, or a killed one.
+
+## Spec
+
+Terms:
+
+- **Member**: a test that the suite selects, as today. **Run**: one call of cargo by `stapel suite`.
+- **Check command**: the value of `[ci] check_install` in `.stapel/stapel.toml`.
+- **Message**: the captured output that libtest prints for a failing Member under `---- <name> stdout ----`, up to
+  the heading of the next failing test of the same test file or to the closing list of that file's failing tests.
+  Blank lines at both ends and control characters other than the tab are left out. A line over 1000 characters is
+  cut there and ends with `…`. Of more than 50 lines the last 50 stay.
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN `stapel init` runs for the first time in a repository whose `stapel.toml` has `[suites]` THE `stapel init` writes the workflow of each table push, release and schedule and prints `created:` for it; a second run changes nothing. | `init_suites::first_run`, `init_process::this_repository_has_the_workflow` |
+| AC-2 | IF at the first run `[suites]` is bad THEN `stapel init` writes no suite workflow and warns with the cause in the table; IF the project has its own rule file of the test kinds THEN its names are the known ones. | `init_suites::first_run_reads_the_rules` |
+| AC-3 | WHEN `[suites.push]` is set THE `stapel init` writes a push workflow whose job `suite` has the line `if: github.ref_name == github.event.repository.default_branch`; its trigger still leaves out the ticket branches. | `init_suites::push_runs_on_the_default_branch` |
+| AC-4 | IF `check_install` is not a string, is empty or blank, or holds a control character, U+2028 or U+2029 THEN every command that reads `stapel.toml` exits 1 with `ci.check_install must be a non-empty command on one line` and `stapel init` writes nothing; IF `[ci]` has `check_install` and no `install` THEN the message on `ci.install` of today comes. | `cli_config::ci_check_install` |
+| AC-5 | WHEN `stapel init` creates `stapel.toml` THE file names `check_install` in a comment line under `# [ci]` and loads with no Check command. | `init::starter_names_check_install` |
+| AC-6 | WHEN the Check command is set THE `stapel init` writes `stapel-check.yml`, in the cargo and in the junit form, with that exact command as the single-quoted `run` of the step `Install stapel`; the push, release and schedule workflows keep `install`. | `init_workflow::check_install` |
+| AC-7 | WHEN the Check command is added, changed or removed and `stapel init` runs again THE unchanged `stapel-check.yml` is rewritten with `updated:`, no other workflow changes, and a removed key gives the text with `install`. | `init_workflow::check_install_changes` |
+| AC-8 | WHEN `stapel suite` runs THE cargo call has `--no-fail-fast`, so the results of the test files after a failing one are counted. | `suites::runs_members`, `suites::many_members`, `e2e_cargo::suite_prints_failures` |
+| AC-9 | WHEN a Run printed a result line THE text `error: could not compile` or `--locked was passed` in its output is not taken as a fault of cargo; with no result line the causes of today stay. | `suites::cargo_words_in_a_test`, `suites::run_faults` |
+| AC-10 | IF cargo ends a Run with another status than 0 and no Member failed THEN `stapel suite` prints `cargo exited with status <n>, but no test failed`, or `cargo was stopped by a signal, but no test failed`, after the result lines and exits 1. | `suites::status_without_a_failure` |
+| AC-11 | WHEN a Member fails and has a Message THE `stapel suite` prints, between the lines `list:` and `result:`, `failed: <path>:<line> <name>` and then each line of the Message after a bar and a blank; a name of several Members has no place and one block for each Message; a failing Member with no Message is only in `failing:`. | `suites::failing_messages`, `e2e_cargo::suite_prints_failures` |
+| AC-12 | WHEN lines of a Message are left out THE line `<n> earlier lines left out` stands before its first line. | `suites::message_limits` |
+| AC-13 | WHEN a Message itself holds the output of another test run THE Message is whole, and result lines inside it are not counted. | `suites::nested_output`, `e2e_cargo::suite_prints_failures` |
+| AC-14 | WHEN `GITHUB_ACTIONS` is `true` THE `stapel suite` prints, before `result:`, one line `::error file=<path>,line=<line>,title=<name>::<text>` for each of the first 10 failing names in Member order; the text is the first Message of the name, or `no output`; a name of several Members has no `file` and `line`. | `suites::annotations` |
+| AC-15 | THE annotation line has `%`, CR and LF as `%25`, `%0D` and `%0A`, and in `file` and `title` also `:` and `,` as `%3A` and `%2C`; IF `GITHUB_ACTIONS` is absent or another value THEN no annotation is printed. | `suites::annotations` |
+| AC-16 | THE `stapel.toml` of this repository has the Check command that installs `stapel` from the branch `main` of its GitHub repository, and its workflows check, push and release are what `stapel init` writes. | `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+
+## Test plan
+
+Test files: `crates/stapel-cli/tests/init_suites.rs`, `crates/stapel-cli/tests/init_workflow.rs`,
+`crates/stapel-cli/tests/init_process.rs`, `crates/stapel-cli/tests/init.rs`,
+`crates/stapel-cli/tests/cli_config.rs`, `crates/stapel-cli/tests/suites.rs`,
+`crates/stapel-cli/tests/e2e_cargo.rs` and `crates/stapel-cli/tests/pilot.rs`. Runs go through `stapel cargo` with
+`-j 4` and `--test-threads=4`: the targets of these files and, of the blast radius, `pyramid_flags` (it runs
+`stapel suite`) and `hooks_install`; before each GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the
+private-data test).
+
+Old tests that change at a RED: `init_process::this_repository_has_the_workflow` runs `stapel init` once and not
+twice (step 1); `suites::runs_members` and `suites::many_members` expect `--no-fail-fast` in the calls of
+`stapel suite`, not in those of `stapel check` (step 5). The golden file
+`crates/stapel-cli/tests/golden/stapel_push.yml` changes in the RED of step 2. The helper `suite_stdout` of
+`crates/stapel-cli/tests/suites.rs` removes `GITHUB_ACTIONS` from the environment, so the old tests pass on GitHub.
+
+| Category | Cases | Tests |
+|---|---|---|
+| First run | push, release and schedule with a `cron`; a second run says nothing changed; this repository | `init_suites::first_run`, `init_process::this_repository_has_the_workflow` |
+| First run, the rules | an unknown level (the warning names it, no file); a rule file of the project with a level of its own | `init_suites::first_run_reads_the_rules` |
+| Push workflow | the condition under the job; the trigger | `init_suites::push_runs_on_the_default_branch` |
+| Value of the key | a command; `5`, `""`, blanks, a line end, a tab, U+2028, U+2029; no `install`; `stapel init` on each bad one leaves the folder as it was | `cli_config::ci_check_install` |
+| Starter file | the comment line; the file loads | `init::starter_names_check_install` |
+| Check workflow | both forms against the golden files with the install line replaced; a command with `'`, `#`, `{INSTALL}` and `${{ }}`; no build commit; the suite workflows keep `install` | `init_workflow::check_install` |
+| Second run | added, changed, removed; a hand-edited file is kept | `init_workflow::check_install_changes` |
+| Every file | the arguments of cargo, in one and in two Runs | `suites::runs_members`, `suites::many_members` |
+| Causes | both texts on the standard output and error of a Run with results; the faults of today | `suites::cargo_words_in_a_test`, `suites::run_faults` |
+| Status of cargo | status 101 with every Member passed; a signal; status 101 in the first of two Runs; status 101 with a failed Member (no such line) | `suites::status_without_a_failure` |
+| Messages | two failing files; a name in two files; `should panic`; no output; the release suite | `suites::failing_messages` |
+| Limits | 50 and 51 lines; 1000 and 1001 characters, not ASCII; blank lines at both ends; an escape character and a tab | `suites::message_limits` |
+| Nested output | a Message with every kind of line of libtest, `test <member> ... ok` too | `suites::nested_output` |
+| Annotations | `true`, absent, `false`; 11 failing tests; the escapes; a name in two files; no output | `suites::annotations` |
+| Real cargo | two failing test files and one passing after them; one Message with a nested test run | `e2e_cargo::suite_prints_failures` |
+| This repository | the settings | `pilot::check_installs_from_main` |
+
+After the merge the push of `main` runs the push workflow on GitHub. The skipped job on another branch and the look
+of an annotation have no test here; the Review section records what the person sees when they push.
+
+### Kinds
+
+| Level | Technique | Tests |
+|---|---|---|
+| system | example | `init_suites::first_run_reads_the_rules`, `init_suites::push_runs_on_the_default_branch`, `cli_config::ci_check_install`, `init::starter_names_check_install`, `init_workflow::check_install_changes`, `suites::many_members`, `suites::cargo_words_in_a_test`, `suites::run_faults`, `suites::status_without_a_failure`, `suites::failing_messages`, `suites::message_limits`, `suites::nested_output`, `suites::annotations`, `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+| system | golden | `init_suites::first_run`, `init_workflow::check_install`, `suites::runs_members` |
+| e2e | example | `e2e_cargo::suite_prints_failures` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| `[ci] check_install` | string, one line | one character that is not blank / not bounded | exit 1 | not a string, blank, a control character, U+2028, U+2029: exit 1 | exact text | `cli_config::ci_check_install`, `init_workflow::check_install` |
+| standard output of a Run | text of libtest, UTF-8 or replaced characters | no line / not bounded | the causes of today | a text that only looks like a result, inside a Message: not counted | the last 50 lines, 1000 characters each | `suites::message_limits`, `suites::nested_output`, `suites::run_faults` |
+| status of cargo | exit code or signal | 0 / 255 | — | not 0 with no failure: exit 1 | — | `suites::status_without_a_failure` |
+| `GITHUB_ACTIONS` | environment value | — | no annotation | another value than `true`: no annotation | exact | `suites::annotations` |
+| `.stapel/config/test-kinds/cargo.toml` at the first run | rule file | — | absent: the text that `stapel init` writes | bad: the warning of today | — | `init_suites::first_run`, `init_suites::first_run_reads_the_rules` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| GitHub Actions | the default branch has another name than `main` | the condition reads the name from the event | `init_suites::push_runs_on_the_default_branch` |
+| GitHub Actions | a line of a test that looks like a command (`::error`) | each line starts with a bar | `suites::failing_messages` |
+| GitHub Actions | the old command form `##[...]` inside a line | the text is passed on as it is | not promised |
+| GitHub Actions | the limit of 10 error annotations in one step | the first 10 names | `suites::annotations` |
+| cargo | several packages and test files, one of them fails | `--no-fail-fast` | `e2e_cargo::suite_prints_failures` |
+| cargo | custom targets (`harness = false`), a test process that ends early | the status of cargo | `suites::status_without_a_failure` |
+| cargo | `Cargo.lock` out of date, a compile error, no network | the causes of today | `suites::run_faults` |
+| cargo | `.cargo/config.toml`, wrappers, runners, `CARGO_*`, build scripts | as today | not promised |
+| cargo | output of libtest: `should panic`, ignored, child output | read as today; captured output goes to the Message | `suites::failing_messages`, `suites::nested_output` |
+| cargo | output that a child process writes past the capture of libtest | as today | not promised |
+| git | history shape, shallow clone, SHA-256, detached HEAD, submodules, dirty tree, configuration, commit messages | not read by the changed code | not promised |
+| git | a member path with a comma, a colon or a percent sign | escaped in `file` | `suites::annotations` |
+| claude-code | all dimensions | not read or run | not promised |
+| scip-indexer | all dimensions | not read or run | not promised |
+| os | signals | a Run stopped by a signal | `suites::status_without_a_failure` |
+| os | case-insensitive files, clocks, WSL | as today | not promised |
+
+**Review Focus:** a nested test run that ends the Message too early (`suites::nested_output`); the tests of
+`stapel suite` that run on GitHub themselves, where `GITHUB_ACTIONS` is `true` (the helper removes it); the junit
+form that keeps `install` by mistake (`init_workflow::check_install`); a suite that passes because only the status
+of cargo shows the fault (`suites::status_without_a_failure`); an old installed `stapel` that refuses
+`check_install` as an unknown field (not promised; the Plan names the install before step 8).
+
+**Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-4 to AC-7; 2: AC-3; 3: AC-8 to
+AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-16).
+
+## Design
+
+### Facts
+
+- F-1: at the first run `refuse_bad` of `crates/stapel-cli/src/suites.rs` reads
+  `.stapel/config/test-kinds/cargo.toml` from the disk (`load` of `crates/stapel-cli/src/test_kinds.rs`), but
+  `stapel init` writes its files only after the whole plan is made. So the check fails and no workflow is planned.
+- F-2: `run` of `crates/stapel-cli/src/suites.rs` calls cargo without `--no-fail-fast`; it looks for the causes in
+  both streams also when tests ran, and for result lines also inside captured output.
+- F-3: a trial with the cargo of this machine on 2026-12-22: cargo compiles every test file before it runs the first
+  one; the line `Running <file>` is on the standard error, so the standard output does not name the file; a failing
+  test with no output has no heading; the list after the last `failures:` holds every failing name of the file; a
+  file with its own `main` and an aborted test give status 101 and no line `FAILED`.
+- F-4: with `--test-threads=1` an aborted test leaves the line `test <name> ... ` with no result word: today it is
+  neither passed, failed nor missing. AC-10 catches it.
+- F-5: `own_lines` of `crates/stapel-core/src/runner.rs` leaves out everything from the first heading to the last
+  `failures:`, so it does not fit an output of several test files. `stapel check` uses it for one file; it stays.
+- F-6: `CiSettings` of `crates/stapel-core/src/config.rs` denies unknown fields, so a `stapel` without this ticket
+  refuses the `stapel.toml` of step 8.
+
+### Shape
+
+- `crates/stapel-cli/src/test_kinds.rs` and `crates/stapel-cli/src/suites.rs`: `load` and `refuse_bad` get a form
+  that takes the text of the rule file to use when the project has none; only `crates/stapel-cli/src/init.rs` gives
+  it.
+- `crates/stapel-cli/assets/stapel-push.yml`: the line `if:` under the job.
+- `crates/stapel-core/src/config.rs`: `check_install: Option<toml::Value>`, one shared rule for both commands, the
+  comment of the starter file.
+- `crates/stapel-cli/src/init.rs`: `install_text` takes the workflow: for the check workflow `check_install`, else
+  `install`, else the pinned command.
+- New `crates/stapel-cli/src/libtest_output.rs`: reads the standard output of a Run into result lines and Messages.
+  It goes line by line: `running <n> test` opens a file; result lines outside a Message count; a heading of a name
+  that failed in this file opens its Message; the heading of another failing name that had none yet ends it, and so
+  does `failures:` followed by exactly the failing names of the file and `test result: FAILED`.
+- `crates/stapel-cli/src/suites.rs`: the argument, the causes only for a Run with no result line, the status, the
+  printing of Messages and annotations.
+- `.stapel/stapel.toml` of this repository:
+  `check_install = "cargo install --git https://github.com/kyyyyf/stapel --branch main --locked stapel-cli"`.
+- `docs/install.md`: a paragraph on `check_install` and its limit for a ticket that changes the format.
+
+Common files with the open tickets: `crates/stapel-core/src/config.rs`, `.stapel/stapel.toml` and
+`crates/stapel-cli/tests/cli_config.rs` with STP-75; the test files that look for the grammar libraries, such as
+`crates/stapel-cli/tests/suites.rs` and `crates/stapel-cli/tests/e2e_cargo.rs`, with STP-77.
+
+Rejected: a cargo call for each test file (it would name the file of a Message, but takes one start of cargo for
+each); the JSON output of libtest (not stable); a branch list in the push workflow (a project with `master` would
+lose its runs with no message).
+
+## Proof
+
+| Criterion | Tests |
+|---|---|
+| AC-1 | `init_suites::first_run`, `init_process::this_repository_has_the_workflow` |
+| AC-2 | `init_suites::first_run_reads_the_rules` |
+| AC-3 | `init_suites::push_runs_on_the_default_branch` |
+| AC-4 | `cli_config::ci_check_install` |
+| AC-5 | `init::starter_names_check_install` |
+| AC-6 | `init_workflow::check_install` |
+| AC-7 | `init_workflow::check_install_changes` |
+| AC-8 | `suites::runs_members`, `suites::many_members`, `e2e_cargo::suite_prints_failures` |
+| AC-9 | `suites::cargo_words_in_a_test`, `suites::run_faults` |
+| AC-10 | `suites::status_without_a_failure` |
+| AC-11 | `suites::failing_messages`, `e2e_cargo::suite_prints_failures` |
+| AC-12 | `suites::message_limits` |
+| AC-13 | `suites::nested_output`, `e2e_cargo::suite_prints_failures` |
+| AC-14 | `suites::annotations` |
+| AC-15 | `suites::annotations` |
+| AC-16 | `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+
+## Plan
+
+Route: full (tag `interface`), auto. The build starts when STP-77 is on `main` and `main` is merged into this branch.
+
+1. The first run (AC-1, AC-2; tests `init_suites::first_run`, `init_suites::first_run_reads_the_rules`,
+   `init_process::this_repository_has_the_workflow`): RED in `crates/stapel-cli/tests/init_suites.rs` and
+   `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/src/test_kinds.rs`,
+   `crates/stapel-cli/src/suites.rs` and `crates/stapel-cli/src/init.rs`.
+2. The push branch (AC-3; test `init_suites::push_runs_on_the_default_branch`): RED in
+   `crates/stapel-cli/tests/init_suites.rs` and `crates/stapel-cli/tests/golden/stapel_push.yml`; GREEN in
+   `crates/stapel-cli/assets/stapel-push.yml` and, written by `stapel init` of the branch,
+   `.github/workflows/stapel-push.yml`.
+3. The key (AC-4, AC-5; tests `cli_config::ci_check_install`, `init::starter_names_check_install`): RED in
+   `crates/stapel-cli/tests/cli_config.rs` and `crates/stapel-cli/tests/init.rs`; GREEN in
+   `crates/stapel-core/src/config.rs`.
+4. The check workflow (AC-6, AC-7; tests `init_workflow::check_install`, `init_workflow::check_install_changes`): RED
+   in `crates/stapel-cli/tests/init_workflow.rs`; GREEN in `crates/stapel-cli/src/init.rs` and `docs/install.md`.
+5. Every test file (AC-8, AC-9, AC-10; tests `suites::runs_members`, `suites::many_members`,
+   `suites::cargo_words_in_a_test`, `suites::status_without_a_failure`): RED in
+   `crates/stapel-cli/tests/suites.rs`; GREEN in `crates/stapel-cli/src/suites.rs`. The old tests of the causes stay.
+6. The messages (AC-11, AC-12, AC-13; tests `suites::failing_messages`, `suites::message_limits`,
+   `suites::nested_output`, `e2e_cargo::suite_prints_failures`): RED in `crates/stapel-cli/tests/suites.rs` and
+   `crates/stapel-cli/tests/e2e_cargo.rs`; GREEN in `crates/stapel-cli/src/libtest_output.rs`,
+   `crates/stapel-cli/src/suites.rs` and `crates/stapel-cli/src/main.rs`.
+7. The annotations (AC-14, AC-15; test `suites::annotations`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN in
+   `crates/stapel-cli/src/suites.rs`.
+8. This repository (AC-16; test `pilot::check_installs_from_main`): RED in `crates/stapel-cli/tests/pilot.rs`; GREEN
+   in `.stapel/stapel.toml` and, written by `stapel init` of the branch, `.github/workflows/stapel-check.yml`. Before
+   the GREEN the orchestrator installs `stapel` from this branch, when no `stapel check` runs in another worktree,
+   and edits `.stapel/stapel.toml` through its dialog.
+
+## Review
+
+TODO
+
+## Summary
+
+TODO
