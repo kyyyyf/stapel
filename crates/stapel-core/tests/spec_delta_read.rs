@@ -1,0 +1,275 @@
+//! STP-72 step 1: the reader and the merge of the spec delta.
+
+use std::collections::BTreeMap;
+
+use stapel_core::hash::section_hash;
+use stapel_core::spec_delta::{
+    faults, merge, read, requirement_hash, requirement_text, stale, Kind,
+};
+use stapel_core::spec_tree;
+
+const DIR: &str = "docs/spec";
+
+fn file(path: &str, text: &str) -> (String, Vec<u8>) {
+    (path.to_string(), text.as_bytes().to_vec())
+}
+
+fn tree_files() -> Vec<(String, Vec<u8>)> {
+    vec![
+        file(
+            "docs/spec/README.md",
+            "# Map\n\n## Capabilities\n\nNone yet.\n",
+        ),
+        file(
+            "docs/spec/a.md",
+            "---\nid: A\n---\n\n# Alpha\n\n## A-1 — First\n\nWhen asked, it works.\n\n## A-2 — Second\n\nThe tool does two.\n\n## Out of scope\n\nNothing.\n",
+        ),
+        file(
+            "docs/spec/b.md",
+            "---\nid: B\n---\n\n# Beta\n\n## B-1 — Gone\n\nThe tool goes.\n\n## B-2 — Stays\n\nThe tool stays.\n\n## Out of scope\n\nNothing.\n",
+        ),
+    ]
+}
+
+fn description() -> String {
+    [
+        "Intro.",
+        "",
+        "### Spec delta",
+        "",
+        "Ignored.",
+        "",
+        "#### New capability C — docs/spec/c.md — Gamma",
+        "",
+        "Nothing here.",
+        "",
+        "#### ADDED A-3 — Third",
+        "",
+        "When asked, it adds.",
+        "",
+        "#### MODIFIED A-1 — First changed",
+        "",
+        "When asked, it works better.",
+        "",
+        "#### REMOVED B-1",
+        "",
+        "#### ADDED C-1 — Gamma one",
+        "",
+        "When asked, gamma runs.",
+        "",
+        "### Decisions",
+        "",
+    ]
+    .join("\n")
+}
+
+#[test]
+fn reads_and_merges() {
+    // The blocks: kind, id, title, path, text and line.
+    let delta = read(&description());
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+    assert_eq!(delta.line, Some(3));
+    let got: Vec<(Kind, &str, &str, Option<&str>, &str, usize)> = delta
+        .blocks
+        .iter()
+        .map(|b| {
+            (
+                b.kind,
+                b.id.as_str(),
+                b.title.as_str(),
+                b.path.as_deref(),
+                b.text.as_str(),
+                b.line,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                Kind::NewCapability,
+                "C",
+                "Gamma",
+                Some("docs/spec/c.md"),
+                "Nothing here.",
+                7
+            ),
+            (Kind::Added, "A-3", "Third", None, "When asked, it adds.", 11),
+            (
+                Kind::Modified,
+                "A-1",
+                "First changed",
+                None,
+                "When asked, it works better.",
+                15
+            ),
+            (Kind::Removed, "B-1", "", None, "", 19),
+            (
+                Kind::Added,
+                "C-1",
+                "Gamma one",
+                None,
+                "When asked, gamma runs.",
+                21
+            ),
+        ]
+    );
+
+    // The faults of the form.
+    let bad = ["### Spec delta", "", "#### Foo", "", "#### REMOVED B-1", "", "#### REMOVED B-1", "", "### Spec delta", ""]
+        .join("\n");
+    let bad = read(&bad);
+    let got: Vec<(usize, &str)> = bad
+        .faults
+        .iter()
+        .map(|f| (f.line, f.message.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (3, "bad delta block: #### Foo"),
+            (7, "B-1 is in two delta blocks"),
+            (9, "second spec delta"),
+        ]
+    );
+
+    // The faults against the tree: none for a clean Delta.
+    let files = tree_files();
+    let tree = spec_tree::read(&files, DIR);
+    assert!(tree.findings.is_empty(), "{:?}", tree.findings);
+    // `exists` asks the file system: the map is there, a new file is not.
+    let map_only = |p: &str| p == "docs/spec/README.md";
+    assert!(faults(&delta, &tree, DIR, &map_only).is_empty());
+
+    let broken = [
+        "### Spec delta",
+        "",
+        "#### MODIFIED A-9 — Nine",
+        "",
+        "Text.",
+        "",
+        "#### ADDED A-1 — Again",
+        "",
+        "Text.",
+        "",
+        "#### New capability B — docs/spec/z.md — Zed",
+        "",
+        "#### New capability C — docs/spec/c.md — Gamma",
+        "",
+    ]
+    .join("\n");
+    let broken = read(&broken);
+    assert!(broken.faults.is_empty(), "{:?}", broken.faults);
+    let exists = |p: &str| p == "docs/spec/c.md" || p == "docs/spec/README.md";
+    let got: Vec<(usize, String)> = faults(&broken, &tree, DIR, &exists)
+        .into_iter()
+        .map(|f| (f.line, f.message))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (3, "MODIFIED A-9: no such requirement".to_string()),
+            (7, "ADDED A-1: id taken at docs/spec/a.md:7".to_string()),
+            (11, "new capability B: id taken in docs/spec/b.md".to_string()),
+            (13, "new capability C: docs/spec/c.md exists".to_string()),
+        ]
+    );
+
+    // The text and the hash of a requirement.
+    let a = std::str::from_utf8(&files[1].1).unwrap();
+    let b = std::str::from_utf8(&files[2].1).unwrap();
+    let first = requirement_text(a, "A-1").expect("A-1 has a text");
+    assert_eq!(first, "## A-1 — First\n\nWhen asked, it works.");
+    assert_eq!(requirement_text(a, "A-2").as_deref(), Some("## A-2 — Second\n\nThe tool does two."));
+    assert_eq!(requirement_text(a, "A-9"), None);
+    assert_eq!(requirement_hash(&first), section_hash(&first));
+    assert!(requirement_hash(&first).starts_with("sha256:"));
+
+    // The stale ids: none while the files match, the id of an edited or a deleted requirement after.
+    let mut base: BTreeMap<String, String> = BTreeMap::new();
+    base.insert("A-1".to_string(), requirement_hash(&first));
+    let gone = requirement_text(b, "B-1").expect("B-1 has a text");
+    base.insert("B-1".to_string(), requirement_hash(&gone));
+    assert!(stale(&delta, &base, &files).is_empty());
+
+    let mut edited = tree_files();
+    edited[1] = file(
+        "docs/spec/a.md",
+        &a.replace("When asked, it works.", "When asked, it works well."),
+    );
+    assert_eq!(stale(&delta, &base, &edited), vec!["A-1".to_string()]);
+    let mut deleted = tree_files();
+    deleted[2] = file(
+        "docs/spec/b.md",
+        "---\nid: B\n---\n\n# Beta\n\n## B-2 — Stays\n\nThe tool stays.\n\n## Out of scope\n\nNothing.\n",
+    );
+    assert_eq!(stale(&delta, &base, &deleted), vec!["B-1".to_string()]);
+    let mut other = tree_files();
+    other[1] = file("docs/spec/a.md", &a.replace("The tool does two.", "The tool does two things."));
+    assert!(stale(&delta, &base, &other).is_empty());
+
+    // The Merged tree: the path and the text of each changed file, in path order.
+    let merged = merge(&delta, &files, DIR, "STP-9");
+    let paths: Vec<&str> = merged.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            "docs/spec/README.md",
+            "docs/spec/a.md",
+            "docs/spec/b.md",
+            "docs/spec/c.md"
+        ]
+    );
+    assert_eq!(merged[0].1, "# Map\n\n## Capabilities\n\n- `c.md` — Gamma\n");
+    assert_eq!(
+        merged[1].1,
+        "---\nid: A\n---\n\n# Alpha\n\n## A-1 — First changed\n\nWhen asked, it works better.\n\n## A-2 — Second\n\nThe tool does two.\n\n## A-3 — Third\n\nWhen asked, it adds.\n\n## Out of scope\n\nNothing.\n"
+    );
+    assert_eq!(
+        merged[2].1,
+        "---\nid: B\n---\n\n# Beta\n\n## B-2 — Stays\n\nThe tool stays.\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n- B-1 — Gone — removed in STP-9\n"
+    );
+    assert_eq!(
+        merged[3].1,
+        "---\nid: C\n---\n\n# Gamma\n\n## C-1 — Gamma one\n\nWhen asked, gamma runs.\n\n## Out of scope\n\nNothing here.\n"
+    );
+
+    // The writes of the close mark a New capability file as new; a changed old file is not marked.
+    let repo = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(repo.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    for (path, bytes) in tree_files() {
+        let full = repo.path().join(&path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, bytes).unwrap();
+    }
+    let writes = stapel_core::spec_delta::close_writes(&description(), None, repo.path(), Some(DIR), "STP-9")
+        .unwrap()
+        .expect("the text has a delta");
+    assert!(writes.files.iter().any(|(p, _)| p == "docs/spec/a.md"));
+    assert_eq!(writes.created, vec!["docs/spec/c.md".to_string()]);
+
+    // A new file is linked: it is made when none is there and never replaces a file at the path.
+    let made = stapel_core::spec_delta::create_new(repo.path(), "docs/spec/new/d.md", b"fresh\n");
+    assert_eq!(made, Ok(()));
+    assert_eq!(std::fs::read(repo.path().join("docs/spec/new/d.md")).unwrap(), b"fresh\n");
+    let refused = stapel_core::spec_delta::create_new(repo.path(), "docs/spec/new/d.md", b"other\n");
+    assert_eq!(refused, Err("close: docs/spec/new/d.md exists".to_string()));
+    assert_eq!(std::fs::read(repo.path().join("docs/spec/new/d.md")).unwrap(), b"fresh\n");
+
+    // The merged tree reads without a finding.
+    let mut after = tree_files();
+    for (path, text) in &merged {
+        match after.iter_mut().find(|(p, _)| p == path) {
+            Some(entry) => entry.1 = text.as_bytes().to_vec(),
+            None => after.push(file(path, text)),
+        }
+    }
+    after.sort();
+    let tree = spec_tree::read(&after, DIR);
+    assert!(tree.findings.is_empty(), "{:?}", tree.findings);
+}

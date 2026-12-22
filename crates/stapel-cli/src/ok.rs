@@ -44,6 +44,10 @@ pub fn run_one(arg: &str, grant: Option<&str>) -> Result<(), String> {
 
 /// The confirmation a person's `ok` adds for one prepared section.
 fn confirmation(p: &Prepared, by: &str, at: &str, via: &str) -> Confirmation {
+    let mut extra = serde_json::Map::new();
+    if let Some(base) = &p.spec_base {
+        extra.insert("spec_base".to_string(), serde_json::json!(base));
+    }
     Confirmation {
         section: p.section.clone(),
         by: by.to_string(),
@@ -53,8 +57,19 @@ fn confirmation(p: &Prepared, by: &str, at: &str, via: &str) -> Confirmation {
         depends_on: p.depends_on.clone(),
         text: Some(p.text.clone()),
         via: Some(via.to_string()),
-        extra: Default::default(),
+        extra,
     }
+}
+
+/// The refusal of a Description whose Delta has a finding (STP-72 AC-16).
+fn refuse_broken_delta(p: &Prepared) -> Result<(), String> {
+    if p.delta_broken {
+        return Err(format!(
+            "the spec delta of {} has findings; run stapel lint {}",
+            p.key, p.key
+        ));
+    }
+    Ok(())
 }
 
 /// Drops the stored text of older confirmations of `section` and adds the new one.
@@ -94,6 +109,7 @@ pub fn run(key: Option<&str>, section: &str, grant: Option<&str>) -> Result<(), 
     let (root, config) = repo::open()?;
     let by = identity(&root)?;
     let mut prepared = prepare(&root, &config, key, section)?;
+    refuse_broken_delta(&prepared)?;
     if let Some(token) = grant {
         consume(&root, token, &ok_facts(&prepared))?;
     }
@@ -128,6 +144,9 @@ fn run_key(key: &str, grant: Option<&str>) -> Result<(), String> {
     let (root, config) = repo::open()?;
     let by = identity(&root)?;
     let waiting = prepare_waiting(&root, &config, key)?;
+    for p in &waiting {
+        refuse_broken_delta(p)?;
+    }
     let folder = match waiting.first() {
         Some(p) => p.key.clone(),
         None => stapel_core::tickets::resolve(&root, Some(key))?.key,

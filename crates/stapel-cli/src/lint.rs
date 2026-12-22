@@ -356,6 +356,127 @@ fn radius_warnings(root: &Path, base: &str, head: &str, limit: usize, text: &str
     }
 }
 
+/// A tree finding message with every `:<digits>` removed, so that a moved line is the same finding.
+fn without_lines(message: &str) -> String {
+    let mut out = String::new();
+    let mut rest = message;
+    while let Some(at) = rest.find(':') {
+        out.push_str(&rest[..at]);
+        let digits = rest[at + 1..].chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 {
+            rest = &rest[at + 1 + digits..];
+        } else {
+            out.push(':');
+            rest = &rest[at + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The tree findings of the Merged tree that the current tree has not, as `merged tree: <path>:<line>:
+/// <message>`, compared by path and by message without line numbers (STP-72 AC-6).
+fn merged_findings(
+    delta: &stapel_core::spec_delta::Delta,
+    files: &[(String, Vec<u8>)],
+    tree: &stapel_core::spec_tree::Tree,
+    dir: &str,
+    key: &str,
+) -> Vec<String> {
+    let changed = stapel_core::spec_delta::merge(delta, files, dir, key);
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    let mut merged: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .filter(|(p, _)| !changed.iter().any(|(c, _)| c == p))
+        .cloned()
+        .collect();
+    merged.extend(changed.into_iter().map(|(p, t)| (p, t.into_bytes())));
+    merged.sort_by(|a, b| a.0.cmp(&b.0));
+    let known: BTreeSet<(String, String)> = tree
+        .findings
+        .iter()
+        .map(|f| (f.path.clone(), without_lines(&f.message)))
+        .collect();
+    let mut out = Vec::new();
+    for f in stapel_core::spec_tree::read(&merged, dir).findings {
+        if known.contains(&(f.path.clone(), without_lines(&f.message))) {
+            continue;
+        }
+        out.push(match f.line {
+            Some(n) => format!("merged tree: {}:{n}: {}", f.path, f.message),
+            None => format!("merged tree: {}: {}", f.path, f.message),
+        });
+    }
+    out
+}
+
+/// The Delta findings of an open ticket text as `spec: <path>:<line>: <message>` lines (STP-72). The
+/// Delta is read from the Description section; its lines are counted in `ticket.md`. Without `[spec]` a
+/// Delta is the one finding that the table is missing.
+fn delta_lines(ticket_path: &str, text: &str, title: &str, spec: Option<(&Path, &str)>) -> Vec<String> {
+    let has_spec = spec.is_some();
+    use stapel_core::ticket::{Lookup, find, parse};
+    let sections = parse(text);
+    let Lookup::Found(body) = find(&sections, title) else {
+        return Vec::new();
+    };
+    // The Delta is read from the normal form of the body, as the ok and the close read it; the body
+    // starts on the line after the heading of the section, and the normal form drops its leading blanks.
+    let heading = format!("## {}", title.trim().to_lowercase());
+    let leading = body.lines().take_while(|l| l.trim().is_empty()).count();
+    let offset = text
+        .lines()
+        .position(|l| l.trim().to_lowercase() == heading)
+        .map_or(0, |i| i + 1)
+        + leading;
+    let body = stapel_core::hash::normal_form(body);
+    let delta = stapel_core::spec_delta::read(&body);
+    let at = |line: usize, message: &str| format!("spec: {ticket_path}:{}: {message}", offset + line);
+    if !has_spec {
+        return match delta.line {
+            Some(line) => vec![at(line, "spec delta needs [spec] in .stapel/stapel.toml")],
+            None => Vec::new(),
+        };
+    }
+    let mut faults = delta.faults.clone();
+    if let Some((root, dir)) = spec {
+        if let Ok(files) = crate::spec_check::working_tree(root, dir) {
+            let tree = stapel_core::spec_tree::read(&files, dir);
+            let exists = |p: &str| std::fs::symlink_metadata(root.join(p)).is_ok();
+            faults.extend(stapel_core::spec_delta::faults(&delta, &tree, dir, &exists));
+            if faults.is_empty() {
+                if let Some(line) = delta.line {
+                    let key = ticket_path
+                        .strip_suffix("/ticket.md")
+                        .and_then(|p| p.rsplit('/').next())
+                        .unwrap_or_default();
+                    for message in merged_findings(&delta, &files, &tree, dir, key) {
+                        faults.push(stapel_core::spec_delta::Fault { line, message });
+                    }
+                }
+            }
+            faults.sort_by_key(|f| f.line);
+        }
+    }
+    faults.iter().map(|f| at(f.line, &f.message)).collect()
+}
+
+/// The sort key of a finding line `spec: <path>[:<line>]: <message>`: path, line (none first), message.
+fn finding_key(line: &str) -> (String, Option<usize>, String) {
+    let rest = line.strip_prefix("spec: ").unwrap_or(line);
+    let Some((loc, message)) = rest.split_once(": ") else {
+        return (rest.to_string(), None, String::new());
+    };
+    match loc.rsplit_once(':') {
+        Some((path, n)) if n.parse::<usize>().is_ok() => {
+            (path.to_string(), n.parse().ok(), message.to_string())
+        }
+        _ => (loc.to_string(), None, message.to_string()),
+    }
+}
+
 pub fn run(key: Option<&str>) -> ExitCode {
     let (root, config) = match repo::open() {
         Ok(v) => v,
@@ -570,6 +691,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
         }
     }
     let mut spec_faults = false;
+    let description_title = config.section("description").map_or("Description", |d| d.title.as_str());
     if let Some(dir) = config.spec_dir() {
         // The criteria links are read for an open ticket only (STP-71).
         let ticket_path = format!(
@@ -625,18 +747,48 @@ pub fn run(key: Option<&str>) -> ExitCode {
         let links = linking.then_some(crate::spec_check::Links {
             ticket_path: &ticket_path,
             ticket_text: if closed { "" } else { &text },
+            description_title,
             linked: &linked,
             marks,
         });
         match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
             Ok((lines, clean)) => {
-                for line in &lines {
+                let delta = if closed {
+                    Vec::new()
+                } else {
+                    delta_lines(&ticket_path, &text, description_title, Some((&root, &dir)))
+                };
+                // The summary line of a clean tree does not stand beside a Delta finding; the Delta
+                // findings are sorted into the tree findings.
+                let mut all: Vec<String> = Vec::new();
+                if delta.is_empty() || !clean {
+                    all.extend(lines);
+                }
+                all.extend(delta.iter().cloned());
+                if !delta.is_empty() {
+                    all.sort_by_cached_key(|l| finding_key(l));
+                }
+                for line in &all {
                     say!("{line}");
                 }
-                spec_faults = !clean;
+                spec_faults = !clean || !delta.is_empty();
             }
             Err(e) => return refuse(e),
         }
+    } else if !closed {
+        let ticket_path = format!(
+            "{}/ticket.md",
+            ticket
+                .dir
+                .strip_prefix(&root)
+                .unwrap_or(&ticket.dir)
+                .display()
+        );
+        let delta = delta_lines(&ticket_path, &text, description_title, None);
+        for line in &delta {
+            say!("{line}");
+        }
+        spec_faults = !delta.is_empty();
     }
     if missing.is_empty() && unnamed.is_empty() && kinds_faults == 0 && !spec_faults {
         say!("lint: {} clean", ticket.key);

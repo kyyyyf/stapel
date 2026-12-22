@@ -26,6 +26,7 @@ pub mod review;
 pub mod review_block;
 pub mod runner;
 pub mod rust_tests;
+pub mod spec_delta;
 pub mod spec_links;
 pub mod spec_tree;
 pub mod stage;

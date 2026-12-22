@@ -4,7 +4,7 @@ Superseded on 2026-11-20 by the single plan document `docs/PLAN.md` (ledger deci
 file keeps the earlier texts unchanged, because tickets, decisions and ledger records name them by their old
 paths and section numbers: `docs/PLAN.md` (the overall plan of 2026-10-02 with its later notes) and
 `docs/PHASES.md` (the phase plan with phases 0 and 1, the pilot, the gate and the plan after it as it stood
-on 2026-11-20). Nothing here is current; the current plan and its order are in `docs/PLAN.md`.
+on 2026-11-20). Part 3 (added on 2026-12-22) keeps the closed items of the plan that followed. Nothing here is current; the current plan and its order are in `docs/PLAN.md`.
 
 ---
 
@@ -816,3 +816,253 @@ crates; one short plan document in place of `docs/PLAN.md` and this file.
 Jira sync, semantic search on embeddings, multi-user locks, a hosted service, a web UI, agents other than
 Claude Code, deploy and operations after the merge, a planning method of stapel's own beyond the feature
 level above, more than two levels of work items.
+
+---
+
+# Part 3. The items of the plan closed from 2026-11-20 to 2026-12-22
+
+Moved here on 2026-12-22 from `docs/PLAN.md`, unchanged, when that file was cut down to its open items. The keys
+of the tickets are in the line `Plan item` of each `.stapel/tickets/<KEY>/ticket.md`.
+
+## The order until 2026-12-22
+
+Each item is one ticket of at most 12 Plan steps, taken in a new session in this order. Item 4.1 was
+started on 2026-11-19 before the order changed and finishes; after it the four tickets of phase 3b in
+their order, then phase 3c, then phase 5, then phase 4, then phase 4b. Phase 6 (ledger 2026-12-16) cuts
+into this order: items 6.1 to 6.4 are taken beside 5.5 and before 5.4, items 6.5 to 6.8 after 5.4 and
+before phase 4. The
+foreign repository for the next comparison (a fork of an open-source TypeScript project with jest, open
+issues, GitHub Actions and an MIT or Apache licence) is chosen by a ledger decision right after ticket 3b-1, from
+three candidates (chosen on 2026-12-22: item 5.11). The empty crates `stapel-agent` and `stapel-forge` are removed inside the next ticket that
+touches the workspace; `stapel-lsp` is filled by phase 3c, `stapel-index` and `stapel-mcp` by phase 5.
+
+Why this order: the pilot showed that stapel's value lies in the checks at the boundary (the stand, RED
+before GREEN, the project's CI) and its cost in the mechanics of the process. Phase 3b removes the cost,
+phase 3c gives the person a place to read and answer, phase 5 adds the checks and the index, and phase 4 adds the feature level. Phase 6 comes before phase 4 because phase 4 built first would keep requirements inside feature
+tickets, a second store that phase 6 would then move into the tree.
+
+### Phase 3 — one ticket made lighter (done)
+
+- 3.1 the human page as a file (STP-32): `stapel page` writes the Frame, the criteria, the Decisions and
+  one line per other section to `page.md`; the `stapel ok` dialog shows a summary and refuses when the page
+  changed.
+- 3.2 `stapel check` in the CI of this repository (STP-33): the workflow `stapel init` writes installs the
+  binary at its build commit and runs the same check on the merge request.
+
+### Phase 3b — the mechanics after the pilot
+
+Four tickets (ledger 2026-11-20: the ten items of the first cut were grouped, because the fixed part of a
+ticket, the Frame, the spec review and the close, costs about half an hour of the person's attention and
+about 150 k tokens whatever its size). The item numbers stay as names inside each ticket, so that the
+decisions that name them keep their meaning. Each ticket stays under 12 Plan steps; if a Frame finds more,
+the ticket is split there, not here.
+
+**Ticket 3b-1, the check** (items 3.2a and 3.2b; both change `stapel check` and its tests).
+
+- 3.2a faster fixtures of `tests/check.rs`: a shared `CARGO_TARGET_DIR` for the fixture builds and a fake
+  cargo for the tests whose subject is the logic of `stapel check`; real cargo stays in a few tests of the
+  cargo boundary; `check.timeout_secs` must stop a run. Measured: the time of `tests/check.rs` and of the
+  local check, before and after.
+- 3.2b check levels, points and the step cache. A step whose RED commit, GREEN commit, test list, lock file
+  hash and stapel version match a passing record of `runs.jsonl` is not run again. Levels in `[check]
+  level` and as a flag: `steps` (the new steps at RED and GREEN and their tests at HEAD, no suite), `head`
+  (every step's tests at HEAD and the suite), `full` (everything, cache ignored). The points at which
+  `stapel next` demands a check are `[check] points`, by default step, review and close; `step` can be
+  dropped, `close` cannot, a RED run is never skipped, and `full` runs in CI, which the close needs. A check
+  stays valid after commits that touch only `.stapel/tickets/`. `[check] suite_exclude` thins the local
+  suite only. Measured on this repository and on a jest project.
+
+**Ticket 3b-2, the dialogs and the returns to the person** (items 3.3, 3.4, 3.8 and the `stapel.toml`
+part of 3.7; the theme is how often the process turns to the person).
+
+- 3.3 the grant lifetime: 24 hours instead of 30 minutes, so that an answer after a pause does not cost a
+  second dialog.
+- 3.4 fix steps without a dialog per round: the fix and coverage steps a review round adds are built on a
+  provisional permit and confirmed together by the `stapel ok` before the close; a step that widens the
+  promise still stops for its own dialog. The same ticket adds the setting `[process] dialogs` with the
+  level `close` for light tickets (no dialog but the close), measured after it as the next autonomy level.
+  Expected: three dialogs per ticket.
+- 3.7a an agent edit of `.stapel/stapel.toml` goes through a dialog like `stapel ok` instead of being
+  denied.
+- 3.8 the worktree and the session start: `stapel new` runs the project's `[worktree] setup` command (for
+  the pilot: link `node_modules`, copy the git hooks), and the SessionStart hook names the open tickets with
+  their worktrees instead of `new-ticket`, so no typed line is needed after a resume.
+
+**Ticket 3b-3, the close and the history** (items 3.5, 3.6 and the rest of 3.7; the theme is what must be
+true at the close).
+
+- 3.5 the close needs the project's own checks: `stapel check` runs the project's command under the Node
+  version the project pins, and the close runs the project's pre-commit and CI checks on the whole diff
+  (prettier, eslint, tsc in the pilot), so nothing is left to the CI after the merge.
+- 3.6 softer history rules: a GREEN commit may change a step's test file and a build input may change after
+  a RED when the commit message says `history: <reason>`; `stapel check` judges the result, not the shape of
+  the history.
+- 3.7b `stapel review start` accepts any round number; `stapel close` writes the rule 9 ledger records
+  `catches` and `finding` from the ticket's findings.
+
+**Ticket 3b-4, the records and the measures** (items 3.9 and 3.10; the theme is that the records write the
+documents, not the orchestrator).
+
+- 3.9 records write the ticket: the Review section (rounds, reviewers, findings, check runs, stand runs)
+  is generated by `stapel review` and `stapel check` from `findings.jsonl` and `runs.jsonl`, not written by
+  the orchestrator; `stapel export` also writes the text of the merge request (the Summary and the deferred
+  findings) next to the branch.
+- 3.10 the measures: `stapel tokens measure` prints the minutes of interaction, the capped waits and the
+  returns apart; `stapel ledger rules` counts, per rule and per ticket, what each rule caught, so that rule
+  9 (a rule that caught nothing in three tickets is removed) can be applied.
+
+**Ticket 3b-5, the process after the pilot of phase 5** (ledger 2026-11-24; taken after 5.1 and before
+5.2).
+
+- 3b-5a the cargo lock of `stapel cargo` as N machine-wide slots (by default 3, configurable), at most one
+  cargo run per worktree.
+- 3b-5b the external reviewer on `claude-opus-5-5` in the `stapel.toml` template, with its own agent type
+  and the token role `external`.
+- 3b-5c `stapel review start` takes the pack base after the last merge of main.
+- 3b-5d `stapel check` names the failing suite tests.
+- 3b-5e the builder runs the fixtures privacy test with the ticket lint before each GREEN.
+
+### Phase 3c — the editor (ledger 2026-11-20)
+
+- 3c.1 `stapel-lsp`, the buttons: a language server for `ticket.md` and `page.md` with a code action above
+  each section that calls one existing command (`stapel ok`, `stapel page`, `stapel status`, `stapel next`),
+  run as an editor task outside the agent's shell, so the grant and the dialog rules hold as they do today;
+  the sections that wait for a confirmation and the lines changed since the last one are highlighted.
+- 3c.4 the agent panel stand (ledger 2026-12-16; taken right after STP-69): one ticket of this repository
+  is run from the agent panel of Zed with Claude Code as an external agent over ACP; Review records whether
+  the stapel hooks (the guard, the tokens, SessionStart) and the permission dialog of `stapel ok` work there
+  as in the terminal. The result sets the scope of 4b.
+- 3c.3a the ticket lint on closed tickets (ledger 2026-12-14): the lint takes a unit-test module that a
+  crate root declares under `#[cfg(test)]` as a test file, and the text of STP-65 names the paths of its
+  toy project so that the lint does not read them as paths of this repository; an escaped defect of
+  STP-65 that stopped the build of 3c.3. Taken before 3c.3.
+- 3c.3 the review in the editor (ledger 2026-12-09): `stapel page` opens the page in the person's editor
+  with the command of `[editor] open` in `.stapel/stapel.toml` (such as `zed {path}`), run by stapel and
+  not by the agent; the page marks the lines added or changed in each section since its last
+  confirmation; and the highlights of 3c.1 are visible in Zed with its default settings, not only as
+  information diagnostics that Zed hides. Measured by whether the person finds the lines to confirm
+  without the diff of the chat dialog. Taken after ticket 8 of 5.2d and before 5.5 (ledger 2026-12-10).
+
+### Phase 5 — the sum of changes, and the index
+
+- 5.1 the guards folder: machine checks out of the agent's reach with ratchet baselines ("no worse than
+  now"); `stapel check` and the CI run them. The folder adopts the project's existing guards as they are
+  (the pilot repository has a `tests/guards/` folder with a coverage floor, a bundle ceiling and forbidden
+  colours) and does not impose a format of its own.
+- 5.1b the guards folder and the external reviewer after their pilots (ledger 2026-11-24, widened the
+  same day; taken after 3b-5 and before 5.2):
+  - 5.1b-1 a `[guards] dir` that overlaps the project's source or test folders (`src`, `tests`, `docs`)
+    is refused or warned about at load, because every builder write under it is denied and every edit of
+    the main agent asks (STP-41 SR1-7, SR2-10);
+  - 5.1b-2 a guard's command that reads scripts or tool configs outside the guards folder (`.eslintrc`,
+    `clippy.toml`, `.rgignore`) is warned about, and the skill and the starter say that they belong in the
+    folder (STP-41 XR1-5);
+  - 5.1b-3 the agent `stapel-external-reviewer` writes the role `external` in its findings, through a
+    body of its own or a role that `stapel init` fills in (STP-42 XR1-3);
+  - 5.1b-4 the `[models] external` binding of the starter `stapel.toml` says `provider = "claude-code"`,
+    and `stapel init` checks that every agent role is bound to `claude-code` (STP-42 CR1-4).
+- 5.2 the structural index and `stapel q`: a tree-sitter parse of every tracked file gives symbols, the
+  import graph and the test files of a module; it lives in `.stapel/index/`, outside git. Queries: `symbol`,
+  `refs`, `tests`, `impact` (the blast radius of a set of files and their tests). The index trusts the
+  working tree, not git events: every query compares the content hash of each tracked file with the hash it
+  indexed and re-parses the changed files before it answers, so a change made outside a ticket is seen by
+  the next query; `stapel index` rebuilds everything, and a stapel version change does that on its own.
+  Languages are adapters as data (a grammar and its queries), TypeScript and Rust first, so that Go and
+  Python are cheap to add.
+- 5.2c the observability of `stapel check` (ledger 2026-11-25; taken next, before the rest of 5.2 and
+  before 5.2b): the output and `runs.jsonl` give the time of each stage (the copy, the RED and GREEN runs of
+  each step, the suite build, the suite run); the wait for a cargo slot is shown apart; a line every five
+  minutes names the stage and the running test file; when the time limit runs out the check names the
+  stage, the running test file and the last 20 lines of cargo output; the full output of a run is kept in
+  a file outside git whose path the check prints. Later in the same item: the five slowest test files of
+  the suite, and the suite time against the last pass. Widened (ledger 2026-11-26): every cargo run of
+  the check takes its jobs and its test threads from `[check]` keys; this repository sets 4 and 4.
+- 5.2e the suite time of `stapel check` (ledger 2026-12-02; taken now, before tickets 3 and 4 of 5.2):
+  the suite run inside the check takes 4500–7700 s while libtest reports about 700 s and the same suite
+  by hand takes about 11 minutes (STP-45 CK2-1); the ticket first finds where the time goes, then removes
+  the cause, so that a full check of a ticket fits well inside `[check] timeout_secs` without a check at
+  the level `steps` first.
+- 5.2f the narrower reach of `stapel q tests` and `stapel q impact` (ledger 2026-12-03; taken next, after
+  ticket 3 of 5.2 (STP-49) and before its ticket 4): the reach follows every stored edge, so a path to a
+  crate root fans out through its `mod` edges to the whole crate and the code of `#[cfg(test)]` modules
+  counts as part of a binary (STP-49 stand: 60 `system` of 66 lines for `crates/stapel-core/src/time.rs`;
+  findings XR1-2, SR2-3, CR1-7). The ticket first measures what each change removes and what it loses on
+  this repository, then: (A) leaves edges of test modules out of the reach of test roots, binaries and
+  dependents; (B) makes `use` and path edges, not `mod` edges, the dependency of `test`, `system` and
+  `dependent`; (SR1-11 of STP-47) resolves paths inside a macro's token tree, so that B loses no call made
+  only inside `say!`, `format!` or `assert_eq!`. Candidates of the same code: `cargo_bin(env!("CARGO_PKG_NAME"))`
+  (XR1-7) and `#[path]` on test modules (XR2-4).
+- 5.2b the guards folder checks after STP-43 (ledger 2026-11-25; taken after 5.2 and before 5.3):
+  - 5.2b-1 the work folders that `[guards] dir` must not name include `scripts`, `tools`, `pkg`, `cmd`,
+    `internal` and `include`, because a guards folder named so loads and then denies builder writes
+    (STP-43 SR1-9);
+  - 5.2b-2 a newline in a multi-line guard command separates commands like `;`, so the word after it is a
+    command start for the reach warning (STP-43 XR2-8).
+- 5.2d the test pyramid and the test suites, for any project that stapel runs in (ledger 2026-11-26; taken
+  after the rest of 5.2 and before 5.3, ledger 2026-11-28; its requirements and tickets come from `stapel-elaborate` after STP-45):
+  each test of the project is given a kind (unit, library API, system through the program, golden, e2e
+  with real tools, property-based) by rules kept as data per language and runner, cargo and junit first;
+  a report prints the count and the run time of each kind; the project's target pyramid lives in its
+  `stapel.toml` and a guard keeps it no worse than now; a ticket's Test plan names the kind of each test,
+  and a departure from the pyramid needs a dated Decision with its reason, which the ticket lint and the
+  spec review read; named suites say what runs while a ticket is built, at push, and at a release or on a
+  schedule (e2e and property-based tests with many cases), and `stapel init` writes the CI runs for them.
+  This repository is the first pilot: its first property-based tests of the parsers and a few e2e tests
+  with real cargo, one at a time under the cargo slots. Widened the same day (ledger 2026-11-26):
+  - 5.2d-1 the points of the check: the ticket lint and the spec review compare the kinds of the Test plan
+    with the pyramid before code; the guard compares the whole project with its baseline in `stapel check`
+    of the ticket and in the push suite of CI, and fails when the pyramid got worse; the release and
+    schedule runs print the full report, also of e2e and property-based tests, and block nothing; a
+    distance from the target while the project has not reached it is a warning, not a failure;
+  - 5.2d-2 the upkeep of the target: `stapel init` (or the first use of the feature) proposes a pyramid
+    from the kind of project (program, library, service, UI) and the report of its current tests, and the
+    person confirms it in a dialog; the release and schedule report flags a target that no longer fits (a
+    growing share of tests no rule gives a kind, a kind of the target that got no new test in many
+    tickets, departures of tickets for the same reason); the target is reviewed like a rule of the process
+    (rule 9): on such a flag, at a release, or every N tickets, and changed only by a dated `decision`
+    record made with the person.
+- 5.2g the ticket lint of this repository reads test names only where a ticket names its tests (ledger
+  2026-12-07; taken now, before ticket 2 of 5.3, in parallel with STP-57): the Test column of the
+  criteria, the Proof and Test plan rows and the Plan steps, not the text of a criterion; a library
+  function named `module::fn` in a criterion, where `module` is also a test file, broke
+  `ticket_drift` on main after the close of STP-53 and STP-56 (STP-55 XMG2-3).
+- 5.3 the blast radius in the process: the investigation before the Frame runs `impact` and the Frame lists
+  the places the ticket changes; the brief carries the places of its step; the review and drift packs carry
+  the blast radius of the diff; the Review Focus names the tests of the radius the plan does not run. Narrowed (ledger
+  2026-12-04; taken in parallel with 5.2d; its tickets are in `.stapel/features/blast-radius.md`): no MCP
+  server, the agents get the radius from the packs, the brief, the Frame and `stapel q` through Bash; each
+  ticket measures its tokens and turns to the first correct change against the last closed ticket without
+  the feature.
+- 5.5 precise references through a SCIP indexer where one exists, run at commit boundaries, with a line
+  that says which commit it is current for; the structural index answers for the files changed since,
+  marked imprecise. Taken after 3c.3 and before 5.4 (ledger 2026-12-10), so that the API snapshot of 5.4
+  uses precise references; its first step measures on two or three closed tickets how much of the radius
+  the precise references remove, and when that share is small the item gives only the references for 5.4.
+
+### Phase 4 — the feature level
+
+- 4.1 the elaboration skill (STP-34, in progress): the questions, the template and the checklists for
+  elaborating a feature, ported from the method studied in decisions 0001 to 0003 under its MIT licence,
+  into the skill; the method's name appears only in `NOTICE.md`, which says the skill is adapted from it.
+
+### Phase 6 — the living spec (ledger 2026-12-16)
+
+- 6.1 the spec tree and its lint (STP-69): `docs/spec/` holds one Markdown file per capability, a folder
+  per area, a `README.md` map and a `glossary.md`; a capability has front matter (`id`, `status`),
+  requirements as headings `## <ID>-<n> — <title>` of one to three sentences in the user's words, and a
+  required `## Out of scope`. Ids never change after the first close; a removed requirement keeps the line
+  `REMOVED in <KEY>`. The folder and the format are configurable in `stapel.toml`. The lint checks unique
+  ids, the heading form, the required sections, and links to unknown ids. `stapel init` writes a starter
+  tree.
+
+### Removed on 2026-12-22 before they were taken
+
+The reasons are in section 5 of `docs/PLAN.md`; the text of 6.9 and 6.10 is in the ledger and in
+`.stapel/features/living-spec.md` (R22, R24).
+
+- 5.5a the share of precise references (ledger 2026-12-22; taken after STP-72): `stapel index --precise`
+  and `stapel q` print, per language, the share of reference lines that are precise and the share marked
+  `imprecise`, so the cost of the structural index is seen.
+- 5.7 the search of symbols by the words of a name (ledger 2026-12-22; taken with the navigation ticket of
+  6.3): `stapel q symbol` also finds names by their words (the parts of `snake_case` and `CamelCase`),
+  ranked and marked as not exact; the same matcher gives the workspace symbols of the LSP navigation.

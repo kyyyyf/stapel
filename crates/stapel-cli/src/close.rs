@@ -8,6 +8,89 @@ use stapel_core::state::{Closed, save};
 use stapel_core::tickets::{Status, resolve};
 use stapel_core::time::now_rfc3339;
 
+/// What the Delta of the Description writes at the close (STP-72); nothing without a Delta.
+fn delta_writes(
+    root: &std::path::Path,
+    config: &stapel_core::config::Config,
+    ticket_text: &str,
+    state: &stapel_core::state::State,
+    key: &str,
+) -> Result<stapel_core::spec_delta::Writes, String> {
+    let sections = stapel_core::ticket::parse(ticket_text);
+    let Some(def) = config.section("description") else {
+        return Ok(Default::default());
+    };
+    let stapel_core::ticket::Lookup::Found(body) = stapel_core::ticket::find(&sections, &def.title) else {
+        return Ok(Default::default());
+    };
+    let body = stapel_core::hash::normal_form(body);
+    let base = state
+        .confirmations
+        .iter()
+        .rfind(|c| c.section.eq_ignore_ascii_case("description"))
+        .and_then(|c| c.extra.get("spec_base"));
+    let writes = stapel_core::spec_delta::close_writes(&body, base, root, config.spec_dir().as_deref(), key)?;
+    Ok(writes.unwrap_or_default())
+}
+
+/// A file of the repository as it was before the close: its path and its bytes, `None` when it was missing.
+type Undo = Vec<(String, Option<Vec<u8>>)>;
+
+fn cannot_write(rel: &str, e: &std::io::Error) -> String {
+    format!("close: cannot write {rel}: {e}; nothing changed")
+}
+
+fn put(root: &std::path::Path, rel: &str, text: &str, new: bool) -> Result<(), String> {
+    let path = root.join(rel);
+    if new || !path.exists() {
+        // A new file: a link of the temporary file fails when a file came to the path meanwhile.
+        return stapel_core::spec_delta::create_new(root, rel, text.as_bytes());
+    }
+    let tmp = root.join(format!("{rel}.close-tmp"));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| cannot_write(rel, &e))?;
+    }
+    std::fs::write(&tmp, text).map_err(|e| cannot_write(rel, &e))?;
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        cannot_write(rel, &e)
+    })
+}
+
+/// Writes the tree files and the Hashes file through temporary files and renames; a failure puts the
+/// written files back.
+fn apply_writes(root: &std::path::Path, writes: &stapel_core::spec_delta::Writes) -> Result<Undo, String> {
+    let mut all: Vec<(&str, &str)> = writes.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    if let Some(h) = &writes.hashes {
+        all.push((stapel_core::spec_delta::HASHES, h.as_str()));
+    }
+    let mut undo: Undo = Vec::new();
+    for (rel, text) in all {
+        let old = std::fs::read(root.join(rel)).ok();
+        let new = writes.created.iter().any(|c| c == rel);
+        if let Err(e) = put(root, rel, text, new) {
+            restore(root, &undo);
+            return Err(e);
+        }
+        undo.push((rel.to_string(), old));
+    }
+    Ok(undo)
+}
+
+fn restore(root: &std::path::Path, undo: &Undo) {
+    for (rel, bytes) in undo.iter().rev() {
+        let path = root.join(rel);
+        match bytes {
+            Some(b) => {
+                let _ = std::fs::write(&path, b);
+            }
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
+
 pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), String> {
     if in_agent_shell() && grant.is_none() {
         return Err(
@@ -85,17 +168,25 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         ));
     }
     let ledger = stapel_core::close_ledger::close_records(&root, &ticket.dir, &ticket.key)?;
+    let writes = delta_writes(&root, &config, &text, &state, &ticket.key)?;
     if let Some(token) = grant {
         consume(&root, token, &close_facts(&ticket.key, reason))?;
     }
-    stapel_core::journal::append_all(&root.join(stapel_core::records::LEDGER), &ledger)?;
+    let undo = apply_writes(&root, &writes)?;
+    if let Err(e) = stapel_core::journal::append_all(&root.join(stapel_core::records::LEDGER), &ledger) {
+        restore(&root, &undo);
+        return Err(e);
+    }
     state.closed = Some(Closed {
         by,
         at: now_rfc3339(),
         reason: reason.to_string(),
     });
     let dropped_flag = state.extra.remove("build").is_some();
-    save(&ticket.dir.join("state.json"), &state)?;
+    if let Err(e) = save(&ticket.dir.join("state.json"), &state) {
+        restore(&root, &undo);
+        return Err(e);
+    }
     say!("closed: {}", ticket.key);
     say!("ledger: {} records", ledger.len());
     if dropped_flag {
