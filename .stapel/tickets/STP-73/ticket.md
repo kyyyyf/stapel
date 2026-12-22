@@ -172,7 +172,7 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 | Several lines | `#[cfg_attr(` over three lines, then `#[test]`; `#[tokio::test(` over three lines; a `)` and a `]` in a string of an attribute; a line comment with a bracket and a quote inside an attribute; a string that goes over a line end; `#[test] // slow` (linked); an attribute that never closes (no test); a doc comment with an open bracket (one line); with the data file of STP-71, `#[cfg_attr(` over three lines, then `#[test]` (linked) | `spec_links::attribute_over_lines` |
 | Entries | `*` that matches nothing; `*` that must not match a blank, a quote or a bracket; `(...)` with nested brackets and with a `)` in a string; an Entry that matches only a part of the Attribute text (no test); a definition Entry with `(...)`; a match with no name after it (no test); an Entry with ten `*` against an attribute of 5000 characters that does not match (ends). All attributes stand on one line (step 2 adds more lines) | `spec_links_read::entry_patterns` |
 | Old data | the data text of STP-71 with each attribute of AC-1 and each definition of AC-2 | `spec_links_read::old_data_keeps_its_meaning` |
-| The earlier data file (XR1-1, XR1-3) | the data file that STP-71 shipped, word for word with its comment lines: `#[test]` above each of its four definitions links, also `pub async fn`; `#[tokio::test]` and `pub(crate) fn` link nothing; the same file with an empty `comment`: `#[test]` links | `spec_links_read::data_file_of_the_earlier_init` |
+| The earlier data file (XR1-1, XR1-3) | the data file that STP-71 shipped, word for word with its comment lines: `#[test]` above each of its four definitions links, also `pub async fn`; `#[tokio::test]` and `pub(crate) fn` link nothing; the same file with an empty `comment` is refused, as in STP-71 | `spec_links_read::data_file_of_the_earlier_init` |
 | `test_case` without arguments (CR1-3) | `#[test_case]` with the data that `stapel init` writes (linked) | `spec_links::test_case_without_arguments` |
 | Existing data file | a hand-written file stays (test of STP-71) | `init::test_marks_data` |
 | None line in a block | an HTML comment over several lines; a fence of four backticks that holds a line of three; a `~~~~` fence that holds a line `~~~` | `spec_links::none_line_in_a_block` |
@@ -267,7 +267,7 @@ Done again on 2026-12-22 after spec review round 1.
   (`test_case` without arguments).
 - `spec_links.rs`: `entry_ends` is the matcher; `scan` is the one counting rule of the term Balanced, used by
   `attribute_text` (the Attribute text) and `paren_end` (the `(...)` of an Entry). The comment marker comes from
-  the runner data; an empty marker is none.
+  the runner data, whose reader refuses an empty one.
 - A line that starts with a Bracket prefix is read as one whatever the order of the strings of `between`
   (built in step 3, asserted in `spec_links_read::entry_patterns`).
 - `is_table_line` and `is_table_separator` came into `ticket.rs` in step 5, not in step 4: a line `|` or `|:|`
