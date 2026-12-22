@@ -16,7 +16,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install stapel
-        run: cargo install --git https://github.com/kyyyyf/stapel --rev {COMMIT} --locked stapel-cli
+        run: {INSTALL}
       - name: Build grammars
         run: stapel grammar build
       - name: Suite
