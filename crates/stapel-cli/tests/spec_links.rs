@@ -1011,4 +1011,15 @@ fn escaped_bars() {
         [format!("spec: {TICKET}:9: AC-3: unknown requirement AAA-9")],
         "{all}"
     );
+
+    // A line `|` or `|:|` under the header is no separator: the criteria header has no table, so its
+    // row names no unknown requirement.
+    for under in ["|", "|:|"] {
+        let text = format!(
+            "# ABC-1\n\n## Spec\n\n| № | Criterion | Test | Req |\n{under}\n| AC-1 | row | `x::a` | AAA-9 |\n{PROOF}"
+        );
+        let repo = linking_repo(&text);
+        let (_, lines, all) = lint(repo.path());
+        assert_eq!(lines, Vec::<String>::new(), "{under}: {all}");
+    }
 }

@@ -422,7 +422,28 @@ fn links_at_the_commit() {
     let (code, out, err) = check(dir);
     assert!(!out.contains("is verified but no test links"), "{out}{err}");
     assert!(out.lines().any(|l| l == clean), "{out}{err}");
-    assert_ne!(code, 1, "{out}{err}");
+    assert_eq!(code, 0, "{out}{err}");
+
+    // An open ticket of another `schema_version` (7) with a linking criterion links nothing: the verified
+    // finding stays (AC-8).
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    add_criteria(dir, "VER-1");
+    let path = dir.join(".stapel/tickets/ABC-1/state.json");
+    let open = std::fs::read_to_string(&path).unwrap();
+    let mut state: serde_json::Value = serde_json::from_str(&open).unwrap();
+    state["schema_version"] = serde_json::json!(7);
+    std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    commit(dir, "ABC-1: schema 7");
+    std::fs::write(&path, open).unwrap();
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "schema 7: {out}{err}");
+    assert!(
+        out.lines().any(|l| l
+            == "spec: docs/spec/v.md:7: requirement VER-1 is verified but no test links to it"),
+        "schema 7: {out}{err}"
+    );
 }
 
 // STP-71 AC-11 (R3-2, R1-3, XR4-2, R4-1): a ticket whose state cannot be read at the commit, or has no
@@ -435,7 +456,8 @@ fn states_at_the_commit() {
 
     // XYZ-2 links VER-1 by its criterion, but its state is not JSON, or is legacy (closed, no
     // `schema_version`): not closed, so the link counts for nothing.
-    for case in ["not JSON", "legacy"] {
+    // Also a closed state of another `schema_version` (7) and one whose `closed` is a string (AC-8).
+    for case in ["not JSON", "legacy", "schema 7", "closed string"] {
         let repo = spec_repo("");
         let dir = repo.dir();
         write(dir, "docs/spec/v.md", &verified_capability());
@@ -451,7 +473,13 @@ fn states_at_the_commit() {
             let path = dir.join(".stapel/tickets/XYZ-2/state.json");
             let mut state: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            state.as_object_mut().unwrap().remove("schema_version");
+            match case {
+                "legacy" => {
+                    state.as_object_mut().unwrap().remove("schema_version");
+                }
+                "schema 7" => state["schema_version"] = serde_json::json!(7),
+                _ => state["closed"] = serde_json::json!("yes"),
+            }
             assert!(state.get("closed").is_some(), "{state}");
             std::fs::write(&path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
         }
@@ -464,6 +492,23 @@ fn states_at_the_commit() {
         );
         assert!(repo.runs().is_empty(), "{case}: {:?}", repo.runs());
     }
+
+    // A closed ticket whose `ticket.md` is not UTF-8 and has a linking criterion links nothing (XR5-3).
+    let repo = spec_repo("");
+    let dir = repo.dir();
+    write(dir, "docs/spec/v.md", &verified_capability());
+    let mut bytes = "# XYZ-2: Other\n\n## Spec\n\n| № | Criterion | Req | Test |\n|---|---|---|---|\n| AC-1 | WHEN x THEN y | VER-1 | `__tests__/step.test.ts::adds` |\n\n".as_bytes().to_vec();
+    bytes.extend_from_slice(b"\xff\xfe\n");
+    std::fs::create_dir_all(dir.join(".stapel/tickets/XYZ-2")).unwrap();
+    std::fs::write(dir.join(".stapel/tickets/XYZ-2/ticket.md"), bytes).unwrap();
+    close_ticket(dir, "XYZ-2");
+    commit(dir, "a closed ticket that is not UTF-8");
+    let (code, out, err) = check(dir);
+    assert_eq!(code, 1, "closed not UTF-8: {out}{err}");
+    assert!(
+        out.lines().any(|l| l == verified),
+        "closed not UTF-8: {out}{err}"
+    );
 
     // The open ticket's `ticket.md` is not UTF-8: read as missing, the verified and mark findings stay.
     let repo = spec_repo("");
