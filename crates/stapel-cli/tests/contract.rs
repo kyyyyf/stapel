@@ -96,3 +96,153 @@ fn permit_holds() {
         }
     }
 }
+
+/// The text of `stapel next`.
+fn next_text(dir: &Path) -> String {
+    let out = stapel(dir).arg("next").assert().code(0).get_output().stdout.clone();
+    String::from_utf8(out).unwrap()
+}
+
+/// The one action line of `stapel next`.
+fn action_line(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("next: ")).collect();
+    assert_eq!(lines.len(), 1, "one action line in: {text}");
+    lines[0].to_string()
+}
+
+/// Commits everything with `subject`; `files` are written first.
+fn commit(dir: &Path, files: &[(&str, &str)], subject: &str) {
+    for (rel, text) in files {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    common::git_in(dir, &["add", "-A"]);
+    common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
+}
+
+/// `spec_ticket` with step 1 built: an initial commit, a RED and a GREEN.
+fn built_ticket(plan: &str) -> tempfile::TempDir {
+    let repo = spec_ticket(plan);
+    let dir = repo.path();
+    commit(dir, &[], "initial");
+    commit(
+        dir,
+        &[("crates/tiny/tests/t1.rs", "#[test]\nfn t() {\n    assert!(true);\n}\n")],
+        "ABC-1 step 1 RED: test",
+    );
+    commit(dir, &[("crates/tiny/src/lib.rs", "// one\n")], "ABC-1 step 1 GREEN: code");
+    repo
+}
+
+// AC-4
+#[test]
+fn next_goes_on() {
+    let full = "Route: full, auto.\n\n1. One (AC-1).";
+    let light = "Route: light, auto.\n\n1. One (AC-1).";
+    for plan in [full, light] {
+        let two = format!("{plan}\n2. Two (AC-1).");
+        let repo = built_ticket(plan);
+        let dir = repo.path();
+
+        // A changed Plan in the build.
+        set_section(dir, "ABC-1", "Plan", &two);
+        let text = next_text(dir);
+        assert_eq!(
+            action_line(&text),
+            "next: build-step step 2 — stapel brief ABC-1 2",
+            "{plan}: {text}"
+        );
+        assert!(!text.contains("provisional:"), "{plan}: {text}");
+
+        // At write-summary.
+        set_section(dir, "ABC-1", "Review", "Reviewed: nothing.");
+        commit(dir, &[], "the plan and the review");
+        commit(
+            dir,
+            &[("crates/tiny/tests/t2.rs", "#[test]\nfn t() {\n    assert!(true);\n}\n")],
+            "ABC-1 step 2 RED: test",
+        );
+        commit(dir, &[("crates/tiny/src/lib.rs", "// two\n")], "ABC-1 step 2 GREEN: code");
+        let text = next_text(dir);
+        assert!(
+            action_line(&text).starts_with("next: write-summary"),
+            "{plan}: {text}"
+        );
+        assert!(!text.contains("provisional:"), "{plan}: {text}");
+
+        // At close.
+        set_section(dir, "ABC-1", "Summary", "Done.");
+        commit(dir, &[], "the summary");
+        let text = next_text(dir);
+        assert!(action_line(&text).starts_with("next: close"), "{plan}: {text}");
+        assert!(!text.contains("provisional:"), "{plan}: {text}");
+    }
+}
+
+// AC-5
+#[test]
+fn change_stops_the_build() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let cases: [(&str, String, &str); 5] = [
+        (
+            "a promise item added",
+            FRAME.replace("One item.", "One item. Another item."),
+            "contract: promise changed since confirmed",
+        ),
+        (
+            "a risk tag removed",
+            FRAME.replace("`guard`.", "None."),
+            "contract: risk tags changed since confirmed",
+        ),
+        (
+            "a non-goal removed",
+            FRAME.replace("**Non-goals.** None.", "**Non-goals.**"),
+            "contract: non-goals changed since confirmed",
+        ),
+        (
+            "the promise missing",
+            FRAME.replace("**Promise (closed list).** One item.\n\n", ""),
+            "contract: promise missing",
+        ),
+        (
+            "the promise twice",
+            format!("{FRAME}\n\n**Promise (closed list).** Again."),
+            "contract: promise stands twice",
+        ),
+    ];
+    for (name, body, fact) in cases {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &body);
+        assert!(!write_allowed(dir), "{name}: write denied");
+        let text = next_text(dir);
+        let action = action_line(&text);
+        assert!(
+            action.starts_with("next: write-page") || action.starts_with("next: confirm"),
+            "{name}: {text}"
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == format!("blocked: {fact}"))
+            .unwrap_or_else(|| panic!("{name}: no fact {fact} in: {text}"));
+        let stale = lines
+            .iter()
+            .rposition(|l| l.contains("confirmation is stale"))
+            .unwrap_or_else(|| panic!("{name}: no confirmation fact in: {text}"));
+        assert!(stale < at, "{name}: contract fact after the confirmation facts: {text}");
+        // The ok after the change frees the build, for a part that is there once.
+        if !name.starts_with("the promise") {
+            stapel(dir).args(["ok", "description"]).assert().success();
+            assert!(write_allowed(dir), "{name}: write allowed after the ok");
+            let text = next_text(dir);
+            let action = action_line(&text);
+            assert!(
+                !action.starts_with("next: write-page") && !action.starts_with("next: confirm"),
+                "{name}: {text}"
+            );
+            assert!(!text.contains("contract:"), "{name}: {text}");
+        }
+    }
+}
