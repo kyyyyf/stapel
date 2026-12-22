@@ -942,6 +942,17 @@ fn wider_test_attributes() {
     assert!(diff.is_empty(), "{diff:?}\n{all}");
 }
 
+// AC-1 (CR1-3): a mark above `#[test_case]` without arguments links the test with the data of `stapel init`.
+#[test]
+fn test_case_without_arguments() {
+    let cases: [(&[&str], bool); 2] = [
+        (&["#[test_case]", "fn a() {}"], true),
+        (&["#[test_case]", "async fn b() {}"], true),
+    ];
+    let (diff, all) = wider_run("crates/x/tests/n.rs", &cases);
+    assert!(diff.is_empty(), "{diff:?}\n{all}");
+}
+
 // AC-2: a mark above a test with any visibility and `async` links the test; a `pub(crate) struct` under
 // `#[test]` is no test.
 #[test]

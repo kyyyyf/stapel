@@ -225,3 +225,40 @@ fn old_data_keeps_its_meaning() {
     assert_eq!(test_of(&["#[cfg_attr(", "    a,", "    b", ")]", "#[test]", "fn t() {}"]).as_deref(), Some("t"));
     assert_eq!(test_of(&["#[test] // slow", "fn t() {}"]).as_deref(), Some("t"));
 }
+
+// AC-5 (XR1-1, XR1-3): the data file that the earlier `stapel init` wrote, word for word, keeps its meaning;
+// the same file with an empty `comment` is refused.
+#[test]
+fn data_file_of_the_earlier_init() {
+    let first = format!("# Test marks of a cargo project: where tests live and how a `{}` comment finds its test.", mark("<id>"));
+    let text = [
+        first.as_str(),
+        "# `files`: globs of the test files. `comment`: the comment marker of a mark.",
+        "# `between`: prefixes of the lines allowed between a mark and its test (comments, doc comments, attributes).",
+        "# `attributes`: the lines that make a definition a test. `definitions`: prefixes of the line that defines a test.",
+        "",
+        "files = [\"**/*.rs\"]",
+        "comment = \"//\"",
+        "between = [\"//\", \"#[\"]",
+        "attributes = [\"#[test]\"]",
+        "definitions = [\"fn \", \"pub fn \", \"async fn \", \"pub async fn \"]",
+        "",
+    ]
+    .join("\n");
+    let empty = text.replace("comment = \"//\"", "comment = \"\"");
+    let data = parse(&text).expect("runner data");
+    let test_of = |lines: &[&str]| {
+        let mut source = vec![mark("A-1")];
+        source.extend(lines.iter().map(|l| l.to_string()));
+        let got = marks(&source.join("\n"), &data);
+        assert_eq!(got.len(), 1, "{got:?}");
+        got[0].test.clone()
+    };
+    for definition in ["fn t() {}", "pub fn t() {}", "async fn t() {}", "pub async fn t() {}"] {
+        assert_eq!(test_of(&["#[test]", definition]).as_deref(), Some("t"), "{definition}");
+    }
+    assert_eq!(test_of(&["#[tokio::test]", "fn t() {}"]), None);
+    assert_eq!(test_of(&["#[test]", "pub(crate) fn t() {}"]), None);
+    let refused = parse(&empty).err().expect("an empty comment is refused");
+    assert!(refused.contains("comment is not a text"), "{refused}");
+}
