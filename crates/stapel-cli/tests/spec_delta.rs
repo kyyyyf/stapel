@@ -590,6 +590,26 @@ fn ok_refuses_a_broken_delta() {
         );
         assert_eq!(common::read(dir, ".stapel/tickets/ABC-1/state.json"), before, "{args:?}");
     }
+
+    // `stapel next` names write-section of the Description, before and after the page, never confirm.
+    let next = |dir: &Path| -> String {
+        let out = stapel(dir).args(["next", "ABC-1"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let fact = "blocked: description: the spec delta has findings; run stapel lint ABC-1";
+    for stage in ["before the page", "after the page"] {
+        if stage == "after the page" {
+            stapel(dir).args(["page", "ABC-1"]).assert().success();
+        }
+        let text = next(dir);
+        assert!(text.lines().any(|l| l == fact), "{stage}: {text}");
+        assert_eq!(
+            text.lines().last().unwrap(),
+            "next: write-section Description — .stapel/tickets/ABC-1/ticket.md",
+            "{stage}: {text}"
+        );
+        assert!(!text.contains("next: confirm"), "{stage}: {text}");
+    }
 }
 
 // AC-1: with no Delta in the Description (none at all, a `#### ADDED` heading outside `### Spec delta`, a
