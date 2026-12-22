@@ -153,8 +153,29 @@ fn delta_placement() {
     assert_eq!(code, 1, "{found:?}");
     assert_eq!(found, want, "{found:?}");
 
-    let (repo, text) = delta_repo(&format!("### Spec delta\n\n{block}"));
+    // A trailing blank of the heading is read as the confirmation reads it: no finding.
+    let (repo, _) = delta_repo(&format!("### Spec delta \n\n{block}"));
+    let (code, found) = delta_findings(repo.path());
+    assert_eq!((code, found), (0, vec![]), "a trailing blank");
+
+    // A description section of another title is read: its Delta has the finding of an unknown id.
+    let (repo, text) = delta_repo("### Spec delta\n\n#### MODIFIED ZZZ-1 — t\n\nWhen asked, it does more.\n");
     let toml = repo.path().join(".stapel/stapel.toml");
+    let config = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"description\"\ntitle = \"Brief\"\nowner = \"product\"\n\n";
+    std::fs::write(&toml, config.replacen("[[sections]]", &format!("{entry}[[sections]]"), 1)).unwrap();
+    let text = text.replace("## Description", "## Brief");
+    write(repo.path(), TICKET, &text);
+    let (code, found) = delta_findings(repo.path());
+    let want = vec![(
+        line_of(&text, "#### MODIFIED ZZZ-1 — t", 0),
+        "MODIFIED ZZZ-1: no such requirement".to_string(),
+    )];
+    assert_eq!(code, 1, "{found:?}");
+    assert_eq!(found, want, "a renamed description section");
+
+    let (repo, text) = delta_repo(&format!("### Spec delta\n\n{block}"));
+    let toml =repo.path().join(".stapel/stapel.toml");
     let config = std::fs::read_to_string(&toml).unwrap();
     std::fs::write(&toml, common::replace_spec_table(&config, None)).unwrap();
     let (code, found) = delta_findings(repo.path());
