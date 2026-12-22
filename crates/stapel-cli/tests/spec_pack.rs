@@ -221,30 +221,7 @@ fn pyramid_section(dir: &Path, home: &Path) -> Vec<String> {
 // planned kinds; the reference pyramid is the baseline, or the counted tests when there is no baseline.
 #[test]
 fn pyramid_lines() {
-    /// A fake cargo that copies the library built next to the test executable into the build folder.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
@@ -365,30 +342,7 @@ fn pyramid_lines() {
 // `.stapel/index/` stays absent.
 #[test]
 fn counted_pack_stores_no_index() {
-    /// A fake cargo that copies the library built next to the test executable into the build folder.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
@@ -723,30 +677,7 @@ fn code_round_removes_spec_pack() {
 // AC-23 (fix XR1-4): two departing levels are one `departs:` line in the order of the rule file.
 #[test]
 fn two_departing_levels_pack() {
-    /// A fake cargo that copies the library built next to the test executable into the build folder.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");

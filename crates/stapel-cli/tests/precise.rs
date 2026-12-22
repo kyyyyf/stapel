@@ -338,27 +338,13 @@ fn indexer_failures() {
 // in JSON, and a stored file that cannot be used changes nothing.
 #[test]
 fn refs_without_an_index() {
-    use std::os::unix::fs::PermissionsExt;
     let repo = git_repo();
     let dir = repo.path();
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     // A fake cargo that copies the grammar library cargo built next to the test executable.
-    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
-    let bin = scratch.path().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\nN=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\ncp '{lib}' \"$T/release/lib$N.{ext}\"\nexit 0\n",
-        lib = library.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
     std::fs::write(dir.join("a.rs"), "fn target() {}\nfn run() {\n    target();\n}\n").unwrap();
     std::fs::write(dir.join("b.rs"), "fn go() { target(); }\n").unwrap();
     commit_all(dir, "initial");
@@ -409,26 +395,12 @@ fn refs_without_an_index() {
 // the index holds and that are unchanged from the index, and marks every other line `imprecise `.
 #[test]
 fn refs_from_the_index() {
-    use std::os::unix::fs::PermissionsExt;
     let repo = git_repo();
     let dir = repo.path();
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
-    let bin = scratch.path().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\nN=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\ncp '{lib}' \"$T/release/lib$N.{ext}\"\nexit 0\n",
-        lib = library.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join(".gitignore"), ".stapel/index/\n").unwrap();
     // a.rs: line 1 the definition, line 2 a comment, line 3 a reference, line 4 an external `run`
@@ -530,26 +502,12 @@ impl Refs {
 
 /// Commits `files`, then builds the grammar library with a fake cargo.
 fn refs_repo(files: &[(&str, &str)]) -> Refs {
-    use std::os::unix::fs::PermissionsExt;
     let repo = git_repo();
     let dir = repo.path();
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
-    let bin = scratch.path().join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\nN=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\ncp '{lib}' \"$T/release/lib$N.{ext}\"\nexit 0\n",
-        lib = library.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
     std::fs::create_dir_all(dir.join("src")).unwrap();
     // TypeScript files are ignored: the structural index has no grammar for them.
     std::fs::write(dir.join(".gitignore"), ".stapel/index/\n*.ts\n").unwrap();
@@ -1040,23 +998,11 @@ fn json_fields() {
 fn typescript_index() {
     // Both grammar libraries come from the dev-dependencies; the fake cargo copies the one of the crate it runs in.
     let r = {
-        use std::os::unix::fs::PermissionsExt;
         let repo = git_repo();
         let scratch = tempfile::tempdir().unwrap();
         let home = scratch.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
-        let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
-        let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-        let bin = scratch.path().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\nL=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\nT=target\nwhile [ $# -gt 0 ]; do\n\x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\x20 shift\ndone\nmkdir -p \"$T/release\"\ncp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\nexit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
         std::fs::create_dir_all(repo.path().join("src")).unwrap();
         std::fs::write(repo.path().join(".gitignore"), ".stapel/index/\n").unwrap();
         std::fs::write(repo.path().join("src/a.ts"), "export function run() {}\n").unwrap();

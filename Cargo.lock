@@ -777,6 +777,7 @@ dependencies = [
  "stapel-grammar-typescript",
  "stapel-index",
  "stapel-lsp",
+ "stapel-testkit",
  "tempfile",
  "toml",
 ]
@@ -836,6 +837,14 @@ dependencies = [
 [[package]]
 name = "stapel-mcp"
 version = "0.1.0"
+
+[[package]]
+name = "stapel-testkit"
+version = "0.1.0"
+dependencies = [
+ "stapel-grammar-rust",
+ "stapel-grammar-typescript",
+]
 
 [[package]]
 name = "streaming-iterator"

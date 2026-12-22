@@ -10,21 +10,9 @@ fn data(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The library file that cargo leaves in the `deps` folder next to the test executable.
+/// The library file that cargo builds for the dev-dependency.
 fn built_library() -> PathBuf {
-    let deps = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let path = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(path.is_file(), "no library at {}", path.display());
-    path
+    stapel_testkit::grammar_library("stapel-grammar-rust")
 }
 
 #[test]
@@ -315,15 +303,8 @@ fn adapter_table_is_data() {
         ("typescript", &["ts", "mts", "cts"], "stapel_grammar_typescript"),
         ("tsx", &["tsx", "js", "jsx", "mjs", "cjs"], "stapel_grammar_tsx"),
     ];
-    // The library cargo builds next to the test executable, for the dev-dependency.
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let deps = std::env::current_exe().unwrap().parent().unwrap().to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_typescript.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
+    // The library cargo builds for the dev-dependency.
+    let library = stapel_testkit::grammar_library("stapel-grammar-typescript");
     for (adapter, (language, extensions, symbol)) in table[1..].iter().zip(rows) {
         assert_eq!(adapter.language, language);
         assert_eq!(adapter.extensions, extensions);
@@ -436,18 +417,7 @@ fn binary_links_no_grammar() {
 
 /// Parses `source` as the language at `index` of the adapter table (1 `typescript`, 2 `tsx`).
 fn parse_typescript(index: usize, source: &[u8]) -> stapel_index::Extract {
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let deps = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let path = deps.join(format!("libstapel_grammar_typescript.{ext}"));
-    assert!(path.is_file(), "no library at {}", path.display());
+    let path = stapel_testkit::grammar_library("stapel-grammar-typescript");
     let adapter = &stapel_index::adapters()[index];
     let library = stapel_index::Library::open_symbol(&path, adapter.symbol)
         .expect("the library loads");

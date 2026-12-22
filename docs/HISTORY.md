@@ -1060,6 +1060,10 @@ documents, not the orchestrator).
 - 3.2c the CI of the merged code (STP-74): a push to `main` runs the push suite (`[suites.push]`, every test here),
   and the workflows install a current `stapel` with the command of `[ci] install`; here it is built from the
   checked-out code. Rust is pinned in `rust-toolchain.toml`.
+- 3.2d the tests under the new cargo, then the Rust update (STP-77): cargo 1.100 puts the library of each package
+  into a folder of its own, so 260 tests did not find the grammar libraries. The crate for tests
+  `stapel-testkit` finds them in the old and in the new folder and holds the one fake `cargo` of the tests;
+  it takes the newest library that is not newer than the test. Rust is pinned to 1.100.1.
 - 6.3a the wider runner data of the test marks (STP-73; ledger 2026-12-21; taken right after STP-71, before the
   trace): the cargo data of `.stapel/config/test-marks/` marks tests with `#[tokio::test]`, `#[rstest]`
   and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and

@@ -1,0 +1,126 @@
+//! Helpers shared by the tests of the workspace (STP-77): the lookup of a grammar library.
+
+use std::path::{Path, PathBuf};
+
+fn file_name(package: &str) -> String {
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
+    format!("lib{}.{ext}", package.replace('-', "_"))
+}
+
+fn folder_name(path: &Path) -> Option<&str> {
+    path.file_name().and_then(|n| n.to_str())
+}
+
+/// Finds the library of the grammar `package` for the test executable `exe`, in the folder
+/// layout of cargo 1.93 (beside the executable in `deps`) or of cargo 1.100
+/// (`build/<package>/<hash>/out/`).
+pub fn library_for(exe: &Path, package: &str) -> Result<PathBuf, String> {
+    let file = file_name(package);
+    let dir = exe.parent().ok_or_else(|| {
+        format!(
+            "no library of {package}: {} has no folder",
+            exe.display()
+        )
+    })?;
+    if folder_name(dir) == Some("deps") {
+        let lib = dir.join(&file);
+        return if lib.is_file() {
+            Ok(lib)
+        } else {
+            Err(format!(
+                "no library {file} of {package} in {}",
+                dir.display()
+            ))
+        };
+    }
+    let build = if folder_name(dir) == Some("out") {
+        dir.parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .filter(|b| folder_name(b) == Some("build"))
+    } else {
+        None
+    };
+    let Some(build) = build else {
+        return Err(format!(
+            "no library of {package}: {} is in neither cargo layout (searched {})",
+            exe.display(),
+            dir.display()
+        ));
+    };
+    let limit = std::fs::metadata(exe)
+        .and_then(|m| m.modified())
+        .map_err(|e| format!("cannot read the time of {}: {e}", exe.display()))?;
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    if let Ok(hashes) = std::fs::read_dir(build.join(package)) {
+        for hash in hashes.flatten() {
+            let lib = hash.path().join("out").join(&file);
+            let Ok(time) = std::fs::metadata(&lib).and_then(|m| m.modified()) else {
+                continue;
+            };
+            if time > limit {
+                continue;
+            }
+            if best.as_ref().is_none_or(|(t, _)| time > *t) {
+                best = Some((time, lib));
+            }
+        }
+    }
+    best.map(|(_, lib)| lib).ok_or_else(|| {
+        format!(
+            "no library {file} of {package} that is not newer than the test in {}",
+            build.join(package).display()
+        )
+    })
+}
+
+/// Writes a fake `cargo` script into `bin` and returns a `PATH` with `bin` first. The script
+/// copies the library of the package named by the first `name = "..."` line of `Cargo.toml` to
+/// `release/` in the folder after `--target-dir` (or in `target`); another name exits 1.
+pub fn fake_cargo_path(bin: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let mut cases = String::new();
+    for package in ["stapel-grammar-rust", "stapel-grammar-typescript"] {
+        let lib = grammar_library(package);
+        cases.push_str(&format!(
+            "  {package}) SRC='{}' ;;\n",
+            lib.display()
+        ));
+    }
+    let script = format!(
+        "#!/bin/sh\n\
+         N=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1)\n\
+         case \"$N\" in\n\
+         {cases}  *) exit 1 ;;\n\
+         esac\n\
+         T=target\n\
+         while [ $# -gt 0 ]; do\n\
+         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
+         \x20 shift\n\
+         done\n\
+         mkdir -p \"$T/release\"\n\
+         cp \"$SRC\" \"$T/release/$(basename \"$SRC\")\" || exit 1\n\
+         exit 0\n"
+    );
+    std::fs::create_dir_all(bin).expect("the fake cargo folder is made");
+    let cargo = bin.join("cargo");
+    std::fs::write(&cargo, script).expect("the fake cargo is written");
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755))
+        .expect("the fake cargo is executable");
+    format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    )
+}
+
+/// The library of the grammar `package` for the running test executable; panics with the
+/// error of [`library_for`].
+pub fn grammar_library(package: &str) -> PathBuf {
+    let exe = std::env::current_exe().expect("the test executable has a path");
+    library_for(&exe, package).unwrap_or_else(|e| panic!("{e}"))
+}

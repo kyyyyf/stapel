@@ -21,41 +21,7 @@ fn record_file(folder: &Path) -> PathBuf {
     found.remove(0)
 }
 
-/// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-/// target folder of the build; returns the `PATH` that has it first.
-fn fake_cargo_path(bin: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let deps: PathBuf = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-    assert!(library.is_file(), "no library at {}", library.display());
-    std::fs::create_dir_all(bin).unwrap();
-    let script = format!(
-        "#!/bin/sh\n\
-         T=target\n\
-         while [ $# -gt 0 ]; do\n\
-         \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-         \x20 shift\n\
-         done\n\
-         mkdir -p \"$T/release\"\n\
-         N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-         cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
-         exit 0\n",
-        lib = library.display()
-    );
-    let cargo = bin.join("cargo");
-    std::fs::write(&cargo, script).unwrap();
-    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-    format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-}
+use stapel_testkit::fake_cargo_path;
 
 fn build_grammar(dir: &Path, path: &str, home: &Path) {
     stapel(dir)
@@ -303,29 +269,8 @@ fn no_rust_files_load_nothing() {
 
 #[test]
 fn refuses_a_changed_library() {
-    let ext = if cfg!(target_os = "macos") {
-        "dylib"
-    } else {
-        "so"
-    };
-    let deps = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .to_path_buf();
-    // A library of another crate: a proc-macro library that cargo built next to the test executable.
-    let other = std::fs::read_dir(&deps)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| {
-            p.extension().is_some_and(|e| e == ext)
-                && !p
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .contains("stapel_grammar_rust")
-        })
-        .expect("a library of another crate");
+    // A library of another crate: the TypeScript grammar library, which has no Rust symbol.
+    let other = stapel_testkit::grammar_library("stapel-grammar-typescript");
     let sha = |path: &Path| -> String {
         let out = std::process::Command::new("shasum")
             .args(["-a", "256"])

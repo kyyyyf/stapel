@@ -10,41 +10,7 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn pack_lists_unnamed() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -130,41 +96,7 @@ fn pack_lists_unnamed() {
 
 #[test]
 fn all_or_none_named() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\"\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -271,39 +203,7 @@ fn all_or_none_named() {
 
 #[test]
 fn no_list() {
-    /// A fake cargo in `bin` that copies the library of the crate it builds, made by cargo next to the
-    /// test executable, into the target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -412,39 +312,7 @@ fn no_list() {
 
 #[test]
 fn name_forms() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
-    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -551,39 +419,7 @@ fn name_forms() {
 
 #[test]
 fn script_stem_names_nothing() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
-    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -667,39 +503,7 @@ fn script_stem_names_nothing() {
 
 #[test]
 fn unit_lines() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
-    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -781,41 +585,7 @@ fn unit_lines() {
 
 #[test]
 fn unnamed_limit() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -926,41 +696,7 @@ fn unnamed_limit() {
 
 #[test]
 fn lint_warns() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1079,41 +815,7 @@ fn lint_warns() {
 
 #[test]
 fn lint_after_merge() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1194,41 +896,7 @@ fn lint_after_merge() {
 
 #[test]
 fn lint_radius_unknown() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1333,41 +1001,7 @@ fn lint_radius_unknown() {
 
 #[test]
 fn lint_without_radius() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1505,39 +1139,7 @@ fn agents_read_unnamed() {
 
 #[test]
 fn unit_segment_next_to_name() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
-    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1617,39 +1219,7 @@ fn unit_segment_next_to_name() {
 
 #[test]
 fn unit_name_beside_test_file() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable (named as
-    /// the package of the folder it runs in) into the target folder of the build; returns the `PATH`.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             L=$(sed -n 's/^name = \"\\(.*\\)\"$/\\1/p' Cargo.toml | head -n 1 | tr - _)\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             cp '{deps}/lib'\"$L\".{ext} \"$T/release/lib$L.{ext}\" || exit 1\n\
-             exit 0\n",
-            deps = deps.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1723,41 +1293,7 @@ fn unit_name_beside_test_file() {
 
 #[test]
 fn pack_base_remote_branch() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1856,41 +1392,7 @@ fn pack_base_remote_branch() {
 
 #[test]
 fn pack_base_fallback() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
@@ -1989,41 +1491,7 @@ fn pack_base_fallback() {
 
 #[test]
 fn lint_stdout_unchanged() {
-    /// A fake cargo in `bin` that copies the library cargo built next to the test executable into the
-    /// target folder of the build; returns the `PATH` that has it first.
-    fn fake_cargo_path(bin: &Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
-        let ext = if cfg!(target_os = "macos") {
-            "dylib"
-        } else {
-            "so"
-        };
-        let deps: PathBuf = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .to_path_buf();
-        let library = deps.join(format!("libstapel_grammar_rust.{ext}"));
-        assert!(library.is_file(), "no library at {}", library.display());
-        std::fs::create_dir_all(bin).unwrap();
-        let script = format!(
-            "#!/bin/sh\n\
-             T=target\n\
-             while [ $# -gt 0 ]; do\n\
-             \x20 if [ \"$1\" = --target-dir ]; then T=\"$2\"; fi\n\
-             \x20 shift\n\
-             done\n\
-             mkdir -p \"$T/release\"\n\
-             N=$(sed -n 's/^name = \"\\(.*\\)\"/\\1/p' Cargo.toml | head -1 | tr - _)\n\
-             cp '{lib}' \"$T/release/lib$N.{ext}\" || exit 1\n\
-             exit 0\n",
-            lib = library.display()
-        );
-        let cargo = bin.join("cargo");
-        std::fs::write(&cargo, script).unwrap();
-        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
-    }
+    use stapel_testkit::fake_cargo_path;
 
     fn write(dir: &Path, rel: &str, text: &str) {
         let path = dir.join(rel);
