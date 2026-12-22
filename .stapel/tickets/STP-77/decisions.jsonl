@@ -3,3 +3,4 @@
 {"v":1,"id":"d-04c05c79debb","at":"2026-12-22T17:29:59Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:3b68297ff9ad06d536c6a80b7e3f587e2b1b28567db3a506aedd8062861bb9d1","via":"grant"}
 {"v":1,"id":"d-5c019dc03750","at":"2026-12-22T17:29:59Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:068325ca272b1e7cf6b469de6ae25f4e373e65666c8ef4769e79782bc457e9bc","via":"grant"}
 {"v":1,"id":"d-1a8a5ecf5ad3","at":"2026-12-22T17:29:59Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:b866718c4d866cdeb5c275f581949d5e51f131bc1e2e970cf275eef251e41b95","via":"grant"}
+{"v":1,"id":"d-1168e036e31f","at":"2026-12-22T18:15:01Z","by":"kyyyyf","action":"close","reason":"The tests find the grammar libraries under the old and the new cargo, and the full check and the GitHub run pass with Rust 1.100.1."}

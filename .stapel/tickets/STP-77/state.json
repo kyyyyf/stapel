@@ -63,5 +63,10 @@
       "text": "Route: full, auto. Each step names its files by path.\n\n1. The Lookup (AC-1, AC-2, AC-3, AC-4, AC-5; tests `grammar_library::old_layout`, `grammar_library::new_layout`,\n   `grammar_library::newest_before_the_test`, `grammar_library::no_library`, `cli::workspace_has_seven_members`): RED in\n   `crates/stapel-cli/tests/grammar_library.rs` and `crates/stapel-cli/tests/cli.rs`; GREEN in\n   `crates/stapel-testkit/Cargo.toml`, `crates/stapel-testkit/src/lib.rs`, `crates/stapel-cli/Cargo.toml` and\n   `Cargo.lock`.\n2. The fake `cargo` (AC-6; test `grammar_library::fake_cargo_copies_the_named_library`): RED in\n   `crates/stapel-cli/tests/grammar_library.rs`; GREEN in `crates/stapel-testkit/src/lib.rs`.\n3. The test files (AC-7; test `grammar_library::one_lookup`): RED in\n   `crates/stapel-cli/tests/grammar_library.rs`; GREEN in the 28 files under `crates/stapel-cli/tests/` that the\n   failing test lists. This GREEN changes helpers of tests and no assertion.\n4. The Rust version (AC-8; test `pilot::toolchain_is_pinned`): RED in `crates/stapel-cli/tests/pilot.rs`; GREEN in\n   `rust-toolchain.toml`.\n\nAfter step 4 the full `stapel check` runs with the new version, and the person pushes the branch `ci-trial`. Each\nfault that a run shows becomes a fix step.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-22T18:15:01Z",
+    "reason": "The tests find the grammar libraries under the old and the new cargo, and the full check and the GitHub run pass with Rust 1.100.1."
+  }
 }
