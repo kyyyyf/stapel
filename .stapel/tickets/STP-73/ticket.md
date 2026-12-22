@@ -58,7 +58,7 @@ more words that ends in `test`), STP-28 (`table_names`), `ticket::scan`.
 - place: crates/stapel-cli/src/spec_check.rs
 - place: crates/stapel-cli/src/check.rs
 - place: crates/stapel-cli/assets/config/test-marks/cargo.toml
-- radius: 50 dependent, 1 unit, 8 test, 90 system
+- radius: 51 dependent, 1 unit, 11 test, 90 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -83,6 +83,7 @@ system crates/stapel-cli/tests/check_times.rs
 system crates/stapel-cli/tests/cli.rs
 system crates/stapel-cli/tests/cli_config.rs
 system crates/stapel-cli/tests/close.rs
+test crates/stapel-cli/tests/close_delta.rs
 system crates/stapel-cli/tests/close_ledger.rs
 system crates/stapel-cli/tests/closed_pipe.rs
 system crates/stapel-cli/tests/decisions.rs
@@ -100,9 +101,8 @@ system crates/stapel-cli/tests/hooks_install.rs
 system crates/stapel-cli/tests/impact_query.rs
 system crates/stapel-cli/tests/import_graph.rs
 system crates/stapel-cli/tests/inbox.rs
-system crates/stapel-cli/tests/index_query.rs
 ```
-- left out: 109 of 149 lines
+- left out: 113 of 153 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -258,6 +258,21 @@ Done again on 2026-12-22 after spec review round 1.
   the lint read; `findings_at` takes `&str` for the key; `blobs_of` waits for the child and joins the
   writer on every path.
 
+### As built
+
+- `attributes` of the cargo data has one string more than Shape says: `#[test_case]`, for promise item 1
+  (`test_case` without arguments).
+- `spec_links.rs`: `entry_ends` is the matcher; `scan` is the one counting rule of the term Balanced, used by
+  `attribute_text` (the Attribute text) and `paren_end` (the `(...)` of an Entry). The comment marker comes from
+  the runner data; an empty marker is none.
+- A line that starts with a Bracket prefix is read as one whatever the order of the strings of `between`
+  (built in step 3, asserted in `spec_links_read::entry_patterns`).
+- `is_table_line` and `is_table_separator` came into `ticket.rs` in step 5, not in step 4: a line `|` or `|:|`
+  under a header is no separator (asserted in `spec_links::escaped_bars`).
+- `lint::run` reads the tree files once also for the Delta findings of STP-72 (`delta_lines`).
+- `blobs_of` kills the child after a read error, then joins the writer and waits for the child; the read loop is
+  `read_blobs`.
+
 Rejected: a regular expression in the data (a new syntax for the person to escape in TOML, and it cannot
 balance brackets); the lexer of `rust_tests.rs` (it binds the marks to Rust, while the data serves any
 runner); an argument list dropped from every attribute without a sign in the Entry (it changes the meaning
@@ -315,9 +330,14 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 4 | 7 | 0 | defer 1, patch 10 |
+| step-drift | step-all | drift | 0 | 0 | 4 | 0 | no-change 4 |
 | dependency | STP-72:cb66a7b0:82801b8d | depends | 0 | 2 | 0 | 0 | patch 2 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 9464592 | 2026-12-22T13:33:28Z | pass 5 |
 <!-- stapel:review:end -->
 
 ## Summary
