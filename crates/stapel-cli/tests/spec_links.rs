@@ -322,12 +322,14 @@ fn none_needs_a_decision() {
     }
     let repo = linking_repo("# ABC-1\n");
     let dir = repo.path();
-    let row = 13;
-    let want = vec![format!(
-        "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
-    )];
     let good = "- 2026-12-21: Decision (the person): AC-1 covers no requirement: it checks only a message.";
+    let wrapped = "- 2026-12-21: Decision (the person): AC-1\n  covers no requirement: it checks only a message.";
+    let fence = "`".repeat(3);
+    let fenced = format!("{fence}\n{good}\n{fence}");
+    let bad_date = good.replace("2026-12-21", "2026-99-99");
     let bad = [
+        (bad_date.as_str(), ""),
+        (fenced.as_str(), ""),
         ("", ""),
         (
             "- Decision (the person): AC-1 covers no requirement: it checks a message.",
@@ -342,16 +344,22 @@ fn none_needs_a_decision() {
         ("", good),
     ];
     for (line, spec) in bad {
+        let row = 13 + line.matches('\n').count();
+        let want = vec![format!(
+            "spec: {TICKET}:{row}: AC-1: Req none needs a dated Decision line"
+        )];
         write(dir, TICKET, &ticket(line, spec));
         let (code, lines, all) = lint(dir);
         assert_eq!(code, 1, "{line:?} {spec:?}: {all}");
         assert_eq!(lines, want, "{line:?} {spec:?}: {all}");
     }
 
-    write(dir, TICKET, &ticket(good, ""));
-    let (code, lines, all) = lint(dir);
-    assert_eq!(code, 0, "{all}");
-    assert!(lines.is_empty(), "{all}");
+    for line in [good, wrapped] {
+        write(dir, TICKET, &ticket(line, ""));
+        let (code, lines, all) = lint(dir);
+        assert_eq!(code, 0, "{line:?}: {all}");
+        assert!(lines.is_empty(), "{line:?}: {all}");
+    }
 }
 
 // AC-6: a closed ticket, an open ticket with no criterion rows and a second open ticket give no link
