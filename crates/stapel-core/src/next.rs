@@ -552,10 +552,23 @@ pub fn decide(f: &Facts) -> Decision {
             }
         }
     }
-    let provisional = provisional(f.config, f.sections, f.state, f.patch_round);
+    // The level `spec` (STP-75 AC-4, AC-5): a Held ticket waits for no confirmation and shows no
+    // provisional fact; a ticket whose Contract changed waits, with a fact for each part.
+    let standing = crate::contract::standing(f.config, f.sections, f.state);
+    let held = matches!(standing, crate::contract::Standing::Held { .. });
+    if held {
+        confirm_facts.clear();
+    }
+    let provisional = !held
+        && !matches!(standing, crate::contract::Standing::Waits(_))
+        && provisional(f.config, f.sections, f.state, f.patch_round);
+    if let crate::contract::Standing::Waits(contract_facts) = standing {
+        confirm_facts.extend(contract_facts);
+    }
     let unconfirmed = !confirm_facts.is_empty() && !provisional;
     let waiting: Vec<&str> = confirmed
         .iter()
+        .filter(|_| !held)
         .filter(|def| match latest(f.state, &def.id) {
             None => true,
             Some(c) => {
