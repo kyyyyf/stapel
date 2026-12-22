@@ -36,13 +36,17 @@ fn delta_writes(
 /// A file of the repository as it was before the close: its path and its bytes, `None` when it was missing.
 type Undo = Vec<(String, Option<Vec<u8>>)>;
 
+fn cannot_write(rel: &str, e: &std::io::Error) -> String {
+    format!("close: cannot write {rel}: {e}; nothing changed")
+}
+
 fn put(root: &std::path::Path, rel: &str, text: &str) -> Result<(), String> {
     let path = root.join(rel);
     let tmp = root.join(format!("{rel}.close-tmp"));
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{rel}: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| cannot_write(rel, &e))?;
     }
-    std::fs::write(&tmp, text).map_err(|e| format!("{rel}: {e}"))?;
+    std::fs::write(&tmp, text).map_err(|e| cannot_write(rel, &e))?;
     if !path.exists() {
         // A new file: a link of the temporary file fails when a file came to the path meanwhile.
         let linked = std::fs::hard_link(&tmp, &path);
@@ -51,13 +55,13 @@ fn put(root: &std::path::Path, rel: &str, text: &str) -> Result<(), String> {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
                 format!("close: {rel} exists")
             } else {
-                format!("{rel}: {e}")
+                cannot_write(rel, &e)
             }
         });
     }
     std::fs::rename(&tmp, &path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("{rel}: {e}")
+        cannot_write(rel, &e)
     })
 }
 
