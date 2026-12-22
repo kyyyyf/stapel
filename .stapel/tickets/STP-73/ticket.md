@@ -20,7 +20,7 @@ findings of `stapel lint` and `stapel check`).
 
 **Non-goals.** A Rust parser for the marks; the step
 tests of `stapel check` and the counts of `stapel pyramid`; a change of `stapel init` for an existing data
-file; data for another runner; the trace, the hover and the navigation (the rest of 6.3); the ids of a spec
+file; the readers of the Kinds table and of `stapel brief`; data for another runner; the trace, the hover and the navigation (the rest of 6.3); the ids of a spec
 delta (STP-72).
 
 **Promise (closed list).**
@@ -32,23 +32,22 @@ delta (STP-72).
    `pub(crate)`, `pub(super)`, `pub(in a::b)`) and may be `async`.
 3. Several lines. An attribute between a mark and its test may span several lines, also the test attribute.
 4. Old data. A data file written by an earlier `stapel init` is read with its earlier meaning, except that
-   item 3 holds for it too; `stapel init` keeps it.
+   item 3 holds for it too and a line comment after an attribute is dropped; `stapel init` keeps it.
 5. None lines. The dated Decision line of a `none` cell is read with the fence and comment rules of the
    sections of `ticket.md`: a line in a fence or an HTML comment does not count.
 6. Tables. The ticket lint and the link reader split a table row by one rule: a `|` in a backticked span and
    an escaped `\|` do not split a cell, and a row may be indented by at most three blanks.
 7. State. `stapel check` judges a ticket closed at the commit by the rule of the lint: a `state.json` that
    the lint cannot read links nothing.
-8. No change of behaviour: the blob reader always waits for its git child, the lint reads the tree once,
-   and the test gaps of round 5 are closed.
 
 Not promised: an attribute and its function on one line; a block comment between a mark and its test; a raw
-string with quotes or a char literal with a bracket in an attribute; a test made by a macro.
+string with quotes or a char literal with a bracket in an attribute; a test made by a macro; a test name in a span of two or more
+backticks; the time for a file with many attributes that never close.
 
 **Prior art.** STP-71 (`spec_links.rs`), STP-51 and STP-56 (`rust_tests::is_test_path`: a path of two or
 more words that ends in `test`), STP-28 (`table_names`), `ticket::scan`.
 
-**Size.** About 200 source and 400 test lines; 5 Plan steps and 2 coverage commits. Route: full, auto (risk tag).
+**Size.** About 200 source and 400 test lines; 5 Plan steps and 3 coverage commits. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 6 indexed, 0 unknown, 0 new, 1 not indexed
@@ -114,6 +113,10 @@ system crates/stapel-cli/tests/index_query.rs
   arguments, or is `test_case`.
 - 2026-12-22: Decision (the person): `stapel init` keeps an existing data file; the person of a project
   updates it by hand. This ticket updates the file of this repository.
+- 2026-12-22: Decision (agent, SR1-1): the wait for the git child, the one read of the tree and the dead key
+  of R5-4 and R5-5 are refactors in Design, not in the promise: no test can see them.
+- 2026-12-22: Decision (agent, SR1-4): the readers of the Kinds table and of the brief stay as they are.
+- 2026-12-22: Decision (agent, SR1-7): the Entry matcher runs without backtracking.
 
 ## Spec
 
@@ -123,8 +126,9 @@ Terms (Mark, Known id and Runner data are those of STP-71):
   of zero or more characters none of which is a blank, a quote (`"`, `'`) or a bracket (`(`, `)`, `[`, `]`,
   `{`, `}`), and `(...)` stands for a balanced argument list: `(`, any text, and the `)` that closes it.
   Every other character stands for itself.
-- **Balanced**: each opening bracket (`(`, `[`, `{`) has its closing one. A bracket inside a double-quoted
-  string does not count; a `\` in a string escapes the next character.
+- **Balanced**: the text has at least as many closing brackets (`)`, `]`, `}`) as opening ones (`(`, `[`,
+  `{`), of any kind. A bracket inside a double-quoted string does not count; a `\` in a string escapes the
+  next character. The `)` that closes an argument list is the first one that makes it Balanced.
 - **Bracket prefix**: a string of `between` that ends in an opening bracket, such as `#[`.
 - **Attribute text**: the text of a line that starts, after its blanks, with a Bracket prefix, and of the
   lines after it up to the line that makes it Balanced: each line without its blanks at both ends and
@@ -132,13 +136,15 @@ Terms (Mark, Known id and Runner data are those of STP-71):
   space. For a line that starts with another string of `between`, it is that line without its blanks.
 - **Row rule**: a table line has at most three leading blanks and then `|`; a `|` splits it into cells,
   except in a backticked span (a run of backticks up to the next run of the same length on the line) and
-  after a `\` outside a span. A run of backticks with no closing run opens no span.
+  when it is escaped. Outside a span a `\` escapes the next character, so `\|` does not split and `\\|`
+  does. The first `|` and a last `|` that splits are borders and give no cell; an escaped bar at the end of
+  the line is text of the last cell. A run of backticks with no closing run opens no span.
 
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN a mark stands above a function with one of the attributes `#[tokio::test]`, `#[tokio::test(flavor = "multi_thread")]`, `#[rstest]`, `#[sqlx::test]`, `#[test_case(1)]` THE `stapel lint` of a project with the data that `stapel init` writes links the test to the ids of the mark; IF the only attribute is `#[cfg(test)]`, `#[doc = "a test"]` or `#[tested]` THEN it writes `mark stands above no test`. | `spec_links::wider_test_attributes` |
 | AC-2 | WHEN the test function under a mark is defined with `pub(crate) fn`, `pub(super) async fn`, `pub(in crate::a) fn` or `pub async fn` THE `stapel lint` of a project with the data that `stapel init` writes links the test to the ids of the mark. | `spec_links::wider_definitions` |
-| AC-3 | WHEN an attribute between a mark and its function spans several lines, whether or not it is the test attribute THE `stapel lint` judges its Attribute text and links the test; IF the attribute is not Balanced before the end of the file THEN it writes `mark stands above no test`. | `spec_links::attribute_over_lines` |
+| AC-3 | WHEN an attribute between a mark and its function spans several lines, whether or not it is the test attribute THE `stapel lint` judges its Attribute text and links the test, also with the data file of STP-71; IF the attribute is not Balanced before the end of the file THEN it writes `mark stands above no test`. | `spec_links::attribute_over_lines` |
 | AC-4 | WHEN `stapel_core::spec_links::marks` reads a file THE test attribute is an Attribute text that an Entry of `attributes` matches as a whole, and the definition is a line whose start an Entry of `definitions` matches, followed by the name. | `spec_links_read::entry_patterns` |
 | AC-5 | WHEN the runner data is the file of STP-71 (entries without `*` and `(...)`) THE marks link the same tests as before: `#[tokio::test]` and `pub(crate) fn` link nothing; WHEN `stapel init` runs with a data file in place THE file stays as it is. | `spec_links_read::old_data_keeps_its_meaning`, `init::test_marks_data` |
 | AC-6 | IF the Decision line `AC-<n> covers no requirement: <reason>` lies in a fenced code block or in an HTML comment, by the rules of the sections of `ticket.md`, THEN it does not count and `stapel lint` writes `AC-<n>: Req none needs a dated Decision line`. | `spec_links::none_line_in_a_block` |
@@ -152,7 +158,8 @@ Test files: `crates/stapel-cli/tests/spec_links.rs`, `crates/stapel-cli/tests/ch
 `crates/stapel-cli/tests/lint.rs`, `crates/stapel-cli/tests/init_process.rs` and
 `crates/stapel-core/tests/spec_links_read.rs`. The fixtures are those of STP-71; a mark line is built from
 pieces, so that no source line of this repository reads as a mark. Light tests through `stapel cargo` with
-`-j 4` and `--test-threads=4`: the targets of these files, `init` and `spec_tree`; before each GREEN also
+`-j 4` and `--test-threads=4`: the targets of these files, `init` and `spec_tree`, at the GREEN of step 5
+also `check`, `check_junit` and `close`; before each GREEN also
 `ticket_drift` (the ticket lint) and `fixtures` (the private-data test). Coverage tests, which pass before
 the code: `spec_links_read::old_data_keeps_its_meaning`,
 `init_process::this_repository_has_the_marks_data` and `spec_links::none_line_forms`.
@@ -161,14 +168,14 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 |---|---|---|
 | Attributes | each attribute of AC-1; `#[test]` after `#[case(1)]`; `#[should_panic]` under `#[tokio::test]`; the three attributes that are no test | `spec_links::wider_test_attributes` |
 | Definitions | each form of AC-2; `pub(crate) struct T;` under `#[test]` (no test) | `spec_links::wider_definitions` |
-| Several lines | `#[cfg_attr(` over three lines, then `#[test]`; `#[tokio::test(` over three lines; a `)` and a `]` in a string of an attribute; a line comment with a bracket and a quote inside an attribute; a string that goes over a line end; an attribute that never closes; a doc comment with an open bracket (one line) | `spec_links::attribute_over_lines` |
-| Entries | `*` that matches nothing; `*` that must not match a blank, a quote or a bracket; `(...)` with nested brackets and with a `)` in a string; an Entry that matches only a part of the Attribute text (no test); a definition Entry with `(...)`; a match with no name after it (no test) | `spec_links_read::entry_patterns` |
+| Several lines | `#[cfg_attr(` over three lines, then `#[test]`; `#[tokio::test(` over three lines; a `)` and a `]` in a string of an attribute; a line comment with a bracket and a quote inside an attribute; a string that goes over a line end; `#[test] // slow` (linked); an attribute that never closes (no test); a doc comment with an open bracket (one line); with the data file of STP-71, `#[cfg_attr(` over three lines, then `#[test]` (linked) | `spec_links::attribute_over_lines` |
+| Entries | `*` that matches nothing; `*` that must not match a blank, a quote or a bracket; `(...)` with nested brackets and with a `)` in a string; an Entry that matches only a part of the Attribute text (no test); a definition Entry with `(...)`; a match with no name after it (no test); an Entry with ten `*` against an attribute of 5000 characters that does not match (ends). All attributes stand on one line (step 2 adds more lines) | `spec_links_read::entry_patterns` |
 | Old data | the data text of STP-71 with each attribute of AC-1 and each definition of AC-2 | `spec_links_read::old_data_keeps_its_meaning` |
 | Existing data file | a hand-written file stays (test of STP-71) | `init::test_marks_data` |
 | None line in a block | an HTML comment over several lines; a fence of four backticks that holds a line of three; a `~~~~` fence that holds a line `~~~` | `spec_links::none_line_in_a_block` |
 | None line forms (R5-1, XR5-4) | month 13, month 00, day 32 and day 00 alone (finding); a reason on the continuation line; a continuation line with a tab; a plain `~~~` fence (finding) | `spec_links::none_line_forms` |
 | Cells of the named tests | a closed ticket whose row has, before its Tests cell, a backticked bar, an escaped bar, or an escaped bar and a lone backtick; a row and a header with three leading blanks: the missing test is named each time; a row with four blanks is not read | `lint::table_cells_by_one_rule` |
-| Cells of the links | an escaped bar and a lone backtick before the Req cell (no finding); an escaped bar as the last character of a row | `spec_links::escaped_bars` |
+| Cells of the links | an escaped bar and a lone backtick before the Req cell (no finding); a row that ends in `\|` (the bar is text of the last cell, the Req cell before it is read: no finding); `\\|` before the Req cell (it splits) | `spec_links::escaped_bars` |
 | State of a closed ticket | `schema_version` 7 with `closed`; `closed` that is a string: the link counts for nothing; a `ticket.md` of a closed ticket that is not UTF-8 and has a linking criterion (XR5-3) | `check_spec::states_at_the_commit` |
 | State of the open ticket | `schema_version` 7, open, with a linking criterion: the verified finding stays; the XR3-1 case with the exact exit code 0 (R5-2) | `check_spec::links_at_the_commit` |
 | This repository | the marks data file against a fresh `stapel init` | `init_process::this_repository_has_the_marks_data` |
@@ -195,9 +202,11 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 | System | Dimension | Handling | Test |
 |---|---|---|---|
 | git | dirty tree | the lint reads the working tree, the check the commit, as in STP-71 | `check_spec::links_at_the_commit` |
-| git | `git cat-file --batch` that ends early | an error with exit 2 as before; the child is always waited for | not promised |
+| git | `git cat-file --batch` that ends early | an error with exit 2 as before | not promised |
 | git | history shape, shallow clone, SHA-256, detached HEAD, worktrees, submodules, odd paths | as in STP-71 | not promised |
 | os | a test file with CRLF line ends | the blanks of each line are dropped, also the CR | not promised |
+| os | symlinks, file permissions, a case-insensitive file system | as in STP-71: links are skipped, a file that cannot be read is skipped | not promised |
+| git | a `state.json` at the commit that is a link or larger than the lint reads | a link does not have the form of a state; the size is not checked | not promised |
 | cargo | custom targets, workspaces | the marks read files by glob, not by target | not promised |
 
 **Review Focus:** a mark line inside an attribute of several lines (it reads as a mark and stands above no
@@ -206,8 +215,8 @@ on one line (not promised); the ticket lint of the closed tickets of this reposi
 (`ticket_drift`); a lone backtick in a cell (`lint::table_cells_by_one_rule`).
 
 **Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-1, AC-4; 2: AC-2,
-AC-4; 3: AC-3; 4: AC-5; 5: AC-6; 6: AC-7; 7: AC-8; 8: Design and the coverage tests; AC-9 keeps this
-repository current).
+AC-4; 3: AC-3; 4: AC-5; 5: AC-6; 6: AC-7; 7: AC-8; AC-9 keeps this repository current).
+Done again on 2026-12-22 after spec review round 1.
 
 ## Design
 
@@ -232,7 +241,8 @@ repository current).
 ### Shape
 
 - `crates/stapel-core/src/spec_links.rs`: a small matcher for an Entry with `*` and `(...)`, used as a
-  whole for `attributes` and as a prefix for `definitions`; `marked_test` collects the Attribute text;
+  whole for `attributes` and as a prefix for `definitions`, that keeps the set of reached positions, so its
+  time grows with the length of the Entry times the length of the text, without backtracking; `marked_test` collects the Attribute text;
   `none_lines` reads the lines of `ticket::scan` that are not `in_block`.
 - `crates/stapel-cli/assets/config/test-marks/cargo.toml`, and the same text in
   `.stapel/config/test-marks/cargo.toml`: `attributes = ["#[test]", "#[*test]", "#[*test(...)]", "#[test_case(...)]"]`,
@@ -243,7 +253,8 @@ repository current).
   `-` and `:` with at least one `-`); `spec_links.rs` and `lint.rs` drop their own.
 - `crates/stapel-core/src/state.rs`: `parse(text, name) -> Loaded`, which `load` calls after it reads the
   file; `findings_at` uses it for the bytes of the commit.
-- Without a test of their own, in the GREEN of step 5: `spec_check::findings` takes the tree files that
+- Refactors with no change of behaviour and no test of their own, in the GREEN of step 5 (R5-4, R5-5; the
+  code reviewers read them): `spec_check::findings` takes the tree files that
   the lint read; `findings_at` takes `&str` for the key; `blobs_of` waits for the child and joins the
   writer on every path.
 
@@ -275,10 +286,11 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    `crates/stapel-cli/tests/spec_links.rs` and `crates/stapel-core/tests/spec_links_read.rs`; GREEN in
    `crates/stapel-core/src/spec_links.rs`, `crates/stapel-cli/assets/config/test-marks/cargo.toml` and
    `.stapel/config/test-marks/cargo.toml`. After the GREEN, a coverage commit `step 1 coverage:` adds only
-   `spec_links_read::old_data_keeps_its_meaning` (AC-5) and
    `init_process::this_repository_has_the_marks_data` (AC-9).
 2. Attributes over several lines (AC-3; test `spec_links::attribute_over_lines`): RED in
-   `crates/stapel-cli/tests/spec_links.rs`; GREEN in `crates/stapel-core/src/spec_links.rs`.
+   `crates/stapel-cli/tests/spec_links.rs`; GREEN in `crates/stapel-core/src/spec_links.rs`. After the
+   GREEN, a coverage commit `step 2 coverage:` adds only `spec_links_read::old_data_keeps_its_meaning`
+   (AC-5).
 3. The None line (AC-6; test `spec_links::none_line_in_a_block`): RED in
    `crates/stapel-cli/tests/spec_links.rs`; GREEN in `crates/stapel-core/src/spec_links.rs`. After the
    GREEN, a coverage commit `step 3 coverage:` adds only the test function `spec_links::none_line_forms`.
@@ -294,6 +306,18 @@ Route: full (tag `interface`), auto. Each step names its files by path.
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | reviewer | 0 | 4 | 7 | 0 | open 11 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
