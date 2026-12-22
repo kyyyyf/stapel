@@ -19,6 +19,8 @@ pub struct Prepared {
     pub hash: String,
     pub text: String,
     pub depends_on: BTreeMap<String, String>,
+    /// The marked lines of the Delta part of the page; empty unless a Description with a Delta (STP-72).
+    pub delta: Vec<String>,
 }
 
 /// Resolves the ticket and section and computes the hashes; every refusal names its reason.
@@ -55,14 +57,21 @@ pub fn prepare(
         let dep_body = body_of(dep).map_err(|e| format!("{} depends on {dep}: {e}", def.id))?;
         depends_on.insert(dep.clone(), section_hash(&dep_body));
     }
+    let text = normal_form(&body);
+    let delta = if def.id.eq_ignore_ascii_case("description") {
+        crate::spec_delta::page_lines(&text, root, config.spec_dir().as_deref(), &ticket_key)
+    } else {
+        Vec::new()
+    };
     Ok(Prepared {
         key: ticket_key,
         dir,
         state,
         section: def.id.clone(),
         hash: section_hash(&body),
-        text: normal_form(&body),
+        text,
         depends_on,
+        delta,
     })
 }
 

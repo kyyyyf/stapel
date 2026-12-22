@@ -2,6 +2,7 @@
 //! into the tree files and the hashes of requirements (STP-72).
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 use crate::hash::section_hash;
 use crate::spec_tree::{self, Tree};
@@ -556,5 +557,170 @@ pub fn merge(delta: &Delta, files: &[(String, Vec<u8>)], dir: &str, key: &str) -
         .into_iter()
         .filter(|(p, _)| changed.contains(p))
         .map(|(p, lines)| (p, join(&lines)))
+        .collect()
+}
+
+/// The listed files of `dir` in the working tree: tracked and untracked, not ignored, with their bytes, in
+/// path order. Links and files missing on disk are skipped.
+pub fn working_files(root: &Path, dir: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let raw = crate::steps::git(
+        root,
+        &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", dir],
+    )?;
+    let mut paths: Vec<String> = raw
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    let mut files = Vec::new();
+    for path in paths {
+        let full = root.join(&path);
+        if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(&full) {
+            files.push((path, bytes));
+        }
+    }
+    Ok(files)
+}
+
+/// A tree finding message with every `:<digits>` removed, so that a moved line is the same finding.
+fn without_lines(message: &str) -> String {
+    let mut out = String::new();
+    let mut rest = message;
+    while let Some(at) = rest.find(':') {
+        out.push_str(&rest[..at]);
+        let digits = rest[at + 1..].chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 {
+            rest = &rest[at + 1 + digits..];
+        } else {
+            out.push(':');
+            rest = &rest[at + 1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// True when the Delta has a finding of the form, of the blocks against the tree, or of the Merged tree.
+fn has_findings(delta: &Delta, files: &[(String, Vec<u8>)], root: &Path, dir: &str, key: &str) -> bool {
+    if !delta.faults.is_empty() {
+        return true;
+    }
+    let tree = spec_tree::read(files, dir);
+    let exists = |p: &str| std::fs::symlink_metadata(root.join(p)).is_ok();
+    if !faults(delta, &tree, dir, &exists).is_empty() {
+        return true;
+    }
+    let changed = merge(delta, files, dir, key);
+    let mut merged: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .filter(|(p, _)| !changed.iter().any(|(c, _)| c == p))
+        .cloned()
+        .collect();
+    merged.extend(changed.into_iter().map(|(p, t)| (p, t.into_bytes())));
+    merged.sort_by(|a, b| a.0.cmp(&b.0));
+    let known: HashSet<(String, String)> = tree
+        .findings
+        .iter()
+        .map(|f| (f.path.clone(), without_lines(&f.message)))
+        .collect();
+    spec_tree::read(&merged, dir)
+        .findings
+        .iter()
+        .any(|f| !known.contains(&(f.path.clone(), without_lines(&f.message))))
+}
+
+/// The marked lines of the Delta part of the page of the ticket `key` for a Description text (STP-72): empty
+/// when the text has no `### Spec delta`; one line when the Delta has a finding; else, for each touched
+/// capability file in Delta order, its path and the marked lines of its blocks.
+pub fn page_lines(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Vec<String> {
+    let delta = read(text);
+    if delta.line.is_none() {
+        return Vec::new();
+    }
+    let found = vec![format!("  the spec delta has findings; run stapel lint {key}")];
+    let Some(dir) = dir else {
+        return found;
+    };
+    let Ok(files) = working_files(root, dir) else {
+        return found;
+    };
+    if has_findings(&delta, &files, root, dir, key) {
+        return found;
+    }
+    let tree = spec_tree::read(&files, dir);
+    let mut news: BTreeMap<&str, &str> = BTreeMap::new();
+    for b in &delta.blocks {
+        if let (Kind::NewCapability, Some(path)) = (b.kind, b.path.as_deref()) {
+            news.insert(b.id.as_str(), path);
+        }
+    }
+    let content = |path: &str| {
+        files
+            .iter()
+            .find(|(p, _)| p == path)
+            .and_then(|(_, bytes)| utf8(bytes))
+    };
+    let mut parts: Vec<(String, Vec<String>)> = Vec::new();
+    for b in &delta.blocks {
+        let path = match b.kind {
+            Kind::NewCapability => b.path.clone(),
+            Kind::Added => news.get(prefix_of(&b.id)).map(|p| p.to_string()).or_else(|| {
+                tree.capabilities
+                    .iter()
+                    .find(|c| c.id == prefix_of(&b.id))
+                    .map(|c| c.path.clone())
+            }),
+            Kind::Modified | Kind::Removed => tree
+                .capabilities
+                .iter()
+                .find(|c| c.requirements.iter().any(|r| r.id == b.id))
+                .map(|c| c.path.clone()),
+        };
+        let Some(path) = path else {
+            continue;
+        };
+        let old: Vec<String> = content(&path)
+            .and_then(|t| requirement_text(t, &b.id))
+            .map(|t| t.lines().map(str::to_string).collect())
+            .unwrap_or_default();
+        let mut lines = Vec::new();
+        match b.kind {
+            Kind::NewCapability => lines.extend(new_file(b).into_iter().map(|l| format!("+ {l}"))),
+            Kind::Added => lines.extend(block_lines(b).into_iter().map(|l| format!("+ {l}"))),
+            Kind::Modified => {
+                let new = block_lines(b);
+                let (o, n): (Vec<&str>, Vec<&str>) =
+                    (old.iter().map(String::as_str).collect(), new.iter().map(String::as_str).collect());
+                for c in similar::TextDiff::from_slices(&o, &n).iter_all_changes() {
+                    let mark = match c.tag() {
+                        similar::ChangeTag::Equal => ' ',
+                        similar::ChangeTag::Insert => '+',
+                        similar::ChangeTag::Delete => '-',
+                    };
+                    lines.push(format!("{mark} {}", c.value()));
+                }
+            }
+            Kind::Removed => {
+                lines.extend(old.iter().map(|l| format!("- {l}")));
+                let title = old
+                    .first()
+                    .and_then(|h| h.split_once(SEP))
+                    .map_or("", |(_, t)| t);
+                lines.push(format!("+ - {}{SEP}{title}{SEP}removed in {key}", b.id));
+            }
+        }
+        match parts.iter_mut().find(|(p, _)| *p == path) {
+            Some((_, l)) => l.extend(lines),
+            None => parts.push((path, lines)),
+        }
+    }
+    parts
+        .into_iter()
+        .flat_map(|(path, lines)| std::iter::once(format!("  {path}")).chain(lines))
         .collect()
 }
