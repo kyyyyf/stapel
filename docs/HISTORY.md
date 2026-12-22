@@ -1060,6 +1060,13 @@ documents, not the orchestrator).
 - 3.2c the CI of the merged code (STP-74): a push to `main` runs the push suite (`[suites.push]`, every test here),
   and the workflows install a current `stapel` with the command of `[ci] install`; here it is built from the
   checked-out code. Rust is pinned in `rust-toolchain.toml`.
+- 6.3a the wider runner data of the test marks (STP-73; ledger 2026-12-21; taken right after STP-71, before the
+  trace): the cargo data of `.stapel/config/test-marks/` marks tests with `#[tokio::test]`, `#[rstest]`
+  and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and
+  a mark stands above a test also when an attribute between them spans several lines (SR1-11 and XR1-8 of
+  STP-71). Widened (ledger 2026-12-22): also the deferred LOW findings of code review round 5 of STP-71,
+  which concern the same readers. Widened again (ledger 2026-12-22): the reader of the spec delta (STP-72)
+  follows the fence and comment rules of `ticket.md`, so that a delta in an HTML comment changes no tree.
 
 ### Removed on 2026-12-22 before they were taken
 

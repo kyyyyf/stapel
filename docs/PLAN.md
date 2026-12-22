@@ -43,7 +43,7 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-72, and STP-74, built:
+On top of it the closed tickets up to STP-74 built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI and run every test after a push to `main` (3.2, 3.2c, 3b-1, 5.2c);
@@ -72,18 +72,17 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. STP-73 (6.3a).
-2. 3.2d, the tests under the new cargo and the Rust update; 3b-6, one approval per ticket, in two tickets;
+1. 3.2d, the tests under the new cargo and the Rust update; 3b-6, one approval per ticket, in two tickets;
    3b-7, fewer stops of parallel tickets; then 5.8, the security review.
-3. 5.11a, the early comparison on one bug.
-4. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
+2. 5.11a, the early comparison on one bug.
+3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
-5. 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
-6. 5.11, the rest of the comparison on a foreign repository.
-7. 5.12, Python.
-8. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
-9. Phase 4, the feature level.
-10. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
+4. 6.4a, one heading and fence rule; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
+5. 5.11, the rest of the comparison on a foreign repository.
+6. 5.12, Python.
+7. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
+8. Phase 4, the feature level.
+9. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
 
 **Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
 item that shares no code file with the open tickets and depends on none of them; it may take such an item before
@@ -329,13 +328,6 @@ stapel runs in, not only this one.
   after the trace: the LSP server gives the navigation of the tree: document symbols (the requirements in
   the outline), workspace symbols (an id found by name), go to definition from an id in a ticket or a
   `Req:` link, and find references (the tickets, criteria and tests of a requirement).
-- 6.3a the wider runner data of the test marks (ledger 2026-12-21; taken right after STP-71, before the
-  trace): the cargo data of `.stapel/config/test-marks/` marks tests with `#[tokio::test]`, `#[rstest]`
-  and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and
-  a mark stands above a test also when an attribute between them spans several lines (SR1-11 and XR1-8 of
-  STP-71). Widened (ledger 2026-12-22): also the deferred LOW findings of code review round 5 of STP-71,
-  which concern the same readers. Widened again (ledger 2026-12-22): the reader of the spec delta (STP-72)
-  follows the fence and comment rules of `ticket.md`, so that a delta in an HTML comment changes no tree.
 - 6.4 the spec delta (the page and the close are built, STP-72; the spec review and the cascade are open): a ticket has the section `## Spec delta` with `ADDED`, `MODIFIED` and `REMOVED`
   requirements; the Frame places a new capability in the tree; `page.md` shows the delta as the first part
   of the human page, so the person confirms the change of the system, not only the ticket; `stapel close`
@@ -344,6 +336,11 @@ stapel runs in, not only this one.
   requirement, no duplicate, the right capability). The spec review pack also lists the cascade: the
   requirements whose linked tests fall in the blast radius of the ticket's places; the spec reviewer checks
   the delta against them (ledger 2026-12-16).
+- 6.4a one heading and fence rule (ledger 2026-12-22; taken right before 6.2): the sections of `ticket.md`, the
+  spec delta and the tree files find headings and fenced blocks with one function, so that the tree check, the
+  merge of the delta and the hash of a requirement agree on each line. A line of the delta that no block takes,
+  such as the text under a `##### ` heading, gives a finding; today the close drops it with no message. Takes
+  the deferred findings XRP-1 to XRP-3, CRP-1 to CRP-3, CRN-1, CRN-4 and XRN-5 of STP-73.
 - 6.5 the direct edit of the tree (ledger 2026-12-22: narrowed to the hash and the notice): stapel keeps the
   hash of each requirement as of its last merged delta; a requirement edited by hand is shown by the lint and
   the SessionStart hook as changed without a ticket. `stapel new --from-spec` and the kind `spec-edit` wait for
