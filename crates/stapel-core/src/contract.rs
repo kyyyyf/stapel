@@ -145,8 +145,30 @@ fn one_space(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The standing of a ticket. Held leaves out the removed criteria and the Rejected changes until the steps
-/// that read them.
+/// The numbers of the `AC-<n>` rows of a Spec, in order of first appearance; each run of blanks counts as
+/// one space.
+fn criterion_numbers(spec: &str) -> Vec<u64> {
+    let mut out = Vec::new();
+    for line in spec.lines() {
+        if let Some(n) = crate::brief::row_number(&one_space(line))
+            && !out.contains(&n)
+        {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// The `n` of each `AC-<n>` row of the `confirmed` Spec whose number has no row in the `current` one.
+pub fn removed_criteria(confirmed: &str, current: &str) -> Vec<u64> {
+    let now = criterion_numbers(current);
+    criterion_numbers(confirmed)
+        .into_iter()
+        .filter(|n| !now.contains(n))
+        .collect()
+}
+
+/// The standing of a ticket. Held leaves out the Rejected changes until the step that reads them.
 pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standing {
     if config.process.as_ref().map(|p| p.dialogs.as_str()) != Some("spec") {
         return Standing::NotSpec;
@@ -172,17 +194,25 @@ pub fn standing(config: &Config, sections: &[Section], state: &State) -> Standin
     let (Some(confirmed), Lookup::Found(current)) = (confirmed, find(sections, &description.title)) else {
         return Standing::NotSpec;
     };
-    let facts: Vec<String> = changes(confirmed, current).iter().map(fact).collect();
+    let mut facts: Vec<String> = changes(confirmed, current).iter().map(fact).collect();
+    let spec = config.section("spec").and_then(|spec| {
+        let confirmed = latest(state, &spec.id).and_then(|c| c.text.as_deref())?;
+        match find(sections, &spec.title) {
+            Lookup::Found(new) => Some((confirmed, new)),
+            _ => None,
+        }
+    });
+    if let Some((old, new)) = spec {
+        facts.extend(
+            removed_criteria(old, new)
+                .iter()
+                .map(|n| format!("criterion AC-{n} removed since confirmed")),
+        );
+    }
     if !facts.is_empty() {
         return Standing::Waits(facts);
     }
-    let spec_changed = config.section("spec").is_some_and(|spec| {
-        let confirmed = latest(state, &spec.id).and_then(|c| c.text.as_deref());
-        match (confirmed, find(sections, &spec.title)) {
-            (Some(old), Lookup::Found(new)) => one_space(old) != one_space(new),
-            _ => false,
-        }
-    });
+    let spec_changed = spec.is_some_and(|(old, new)| one_space(old) != one_space(new));
     Standing::Held {
         settled: !spec_changed,
     }

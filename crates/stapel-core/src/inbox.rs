@@ -35,6 +35,13 @@ pub fn waiting_sections(
     state: &State,
     finding_stages: &[String],
 ) -> Vec<String> {
+    // A Held ticket (STP-75) waits for no confirmation.
+    if matches!(
+        crate::contract::standing(config, sections, state),
+        crate::contract::Standing::Held { .. }
+    ) {
+        return Vec::new();
+    }
     let written = |title: &str| {
         find(sections, title)
             .found()

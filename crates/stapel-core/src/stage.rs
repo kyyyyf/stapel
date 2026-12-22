@@ -349,11 +349,11 @@ pub fn build_permit(root: &Path, config: Option<&Config>) -> Option<Permit> {
                 continue;
             };
             let sections = parse(&text);
-            if matches!(
-                crate::contract::standing(config, &sections, state),
-                crate::contract::Standing::Held { .. }
-            ) {
-                return Some(Permit::Contract(ticket.key));
+            match crate::contract::standing(config, &sections, state) {
+                crate::contract::Standing::Held { .. } => return Some(Permit::Contract(ticket.key)),
+                // A ticket that waits gives no Computed and no Provisional permit.
+                crate::contract::Standing::Waits(_) => continue,
+                crate::contract::Standing::NotSpec => {}
             }
             if ticket_permits(config, &sections, state) {
                 return Some(Permit::Computed(ticket.key));

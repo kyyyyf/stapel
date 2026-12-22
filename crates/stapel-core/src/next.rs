@@ -557,7 +557,10 @@ pub fn decide(f: &Facts) -> Decision {
     let standing = crate::contract::standing(f.config, f.sections, f.state);
     let held = matches!(standing, crate::contract::Standing::Held { .. });
     if held {
-        confirm_facts.clear();
+        // Only the requirements of the Delta that changed in the tree stay, as at the level `all`.
+        confirm_facts.retain(|fact| {
+            fact.starts_with("description: requirement ") && fact.ends_with(" changed since confirmed")
+        });
     }
     let provisional = !held
         && !matches!(standing, crate::contract::Standing::Waits(_))
@@ -568,11 +571,10 @@ pub fn decide(f: &Facts) -> Decision {
     let unconfirmed = !confirm_facts.is_empty() && !provisional;
     let waiting: Vec<&str> = confirmed
         .iter()
-        .filter(|_| !held)
         .filter(|def| match latest(f.state, &def.id) {
-            None => true,
+            None => !held,
             Some(c) => {
-                !freshness(f.config, f.sections, c).is_empty()
+                (!held && !freshness(f.config, f.sections, c).is_empty())
                     || (def.id == "description" && !f.stale_spec.is_empty())
             }
         })
