@@ -94,6 +94,23 @@ pub fn table_cells(line: &str) -> Option<Vec<&str>> {
     Some(out)
 }
 
+/// Whether a line is a table line by the Row rule (`table_cells`).
+pub fn is_table_line(line: &str) -> bool {
+    table_cells(line).is_some()
+}
+
+/// Whether a line is the separator under a table header: a table line with at least one cell, each
+/// cell of `-` and `:` with at least one `-`.
+pub fn is_table_separator(line: &str) -> bool {
+    table_cells(line).is_some_and(|cells| {
+        !cells.is_empty()
+            && cells.iter().all(|c| {
+                let c = c.trim();
+                c.contains('-') && c.bytes().all(|b| matches!(b, b'-' | b':'))
+            })
+    })
+}
+
 /// Whether `text` ends inside a fence or an HTML comment block that no line closes.
 pub fn ends_open(text: &str) -> bool {
     scan_state(text).1

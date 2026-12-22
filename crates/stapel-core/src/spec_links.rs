@@ -98,18 +98,6 @@ fn split_cells(line: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Whether the line starts a table line: at most three blanks, then `|`.
-fn is_table_line(line: &str) -> bool {
-    ticket::table_cells(line).is_some()
-}
-
-fn is_separator(line: &str) -> bool {
-    is_table_line(line)
-        && split_cells(line)
-            .iter()
-            .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
-}
-
 /// The criteria tables of a ticket text: a table whose header row has a cell `Criterion` and a
 /// separator line under it. A line inside a fenced code block or an HTML comment, and a line of the
 /// section `Proof`, is not read.
@@ -129,9 +117,9 @@ pub fn criteria(text: &str) -> Criteria {
     while i < lines.len() {
         let header = split_cells(lines[i]);
         let is_header = readable(i)
-            && is_table_line(lines[i])
+            && ticket::is_table_line(lines[i])
             && header.contains(&"Criterion")
-            && lines.get(i + 1).is_some_and(|l| is_separator(l));
+            && lines.get(i + 1).is_some_and(|l| ticket::is_table_separator(l));
         if !is_header {
             i += 1;
             continue;
@@ -140,7 +128,7 @@ pub fn criteria(text: &str) -> Criteria {
         let test_at = header.iter().position(|c| *c == "Test");
         let mut rows = Vec::new();
         let mut j = i + 2;
-        while j < lines.len() && readable(j) && is_table_line(lines[j]) {
+        while j < lines.len() && readable(j) && ticket::is_table_line(lines[j]) {
             if let Some(n) = brief::row_number(lines[j].trim_start()) {
                 let cells = split_cells(lines[j]);
                 let req = req_at
