@@ -20,8 +20,8 @@ findings of `stapel lint` and `stapel check`).
 
 **Non-goals.** A Rust parser for the marks; the step
 tests of `stapel check` and the counts of `stapel pyramid`; a change of `stapel init` for an existing data
-file; the readers of the Kinds table and of `stapel brief`; data for another runner; the trace, the hover and the navigation (the rest of 6.3); the ids of a spec
-delta (STP-72).
+file; the readers of the Kinds table and of `stapel brief`; data for another runner; the trace, the hover and the navigation (the rest of 6.3); the spec
+delta (STP-72) except item 8.
 
 **Promise (closed list).**
 
@@ -39,6 +39,8 @@ delta (STP-72).
    an escaped `\|` do not split a cell, and a row may be indented by at most three blanks.
 7. State. `stapel check` judges a ticket closed at the commit by the rule of the lint: a `state.json` that
    the lint cannot read links nothing.
+8. Spec delta. A heading in a fence or an HTML comment, by the rules of the sections of `ticket.md`, is no
+   heading of the Delta (STP-72), and a comment is no part of its texts.
 
 Not promised: an attribute and its function on one line; a block comment between a mark and its test; a raw
 string with quotes or a char literal with a bracket in an attribute; a test made by a macro; a test name in a span of two or more
@@ -47,7 +49,7 @@ backticks; the time for a file with many attributes that never close.
 **Prior art.** STP-71 (`spec_links.rs`), STP-51 and STP-56 (`rust_tests::is_test_path`: a path of two or
 more words that ends in `test`), STP-28 (`table_names`), `ticket::scan`.
 
-**Size.** About 200 source and 400 test lines; 5 Plan steps and 3 coverage commits. Route: full, auto (risk tag).
+**Size.** About 200 source and 400 test lines; 5 Plan steps and 3 coverage commits; fix steps 6 and 7. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 6 indexed, 0 unknown, 0 new, 1 not indexed
@@ -117,6 +119,9 @@ system crates/stapel-cli/tests/inbox.rs
   of R5-4 and R5-5 are refactors in Design, not in the promise: no test can see them.
 - 2026-12-22: Decision (agent, SR1-4): the readers of the Kinds table and of the brief stay as they are.
 - 2026-12-22: Decision (agent, SR1-7): the Entry matcher runs without backtracking.
+- 2026-12-22: Decision (the person, XRM-1): the Delta reader of STP-72 is corrected in this ticket, before the
+  first tree of 6.2 exists: today `stapel close` removes a requirement for a `REMOVED` heading in an HTML
+  comment. The plan item 6.3a is widened (ledger).
 
 ## Spec
 
@@ -151,12 +156,14 @@ Terms (Mark, Known id and Runner data are those of STP-71):
 | AC-7 | WHEN `stapel lint` reads a table for the named tests of a ticket or for the links of its criteria THE cells follow the Row rule in both. | `lint::table_cells_by_one_rule`, `spec_links::escaped_bars` |
 | AC-8 | IF the `state.json` of a ticket at the checked commit has another `schema_version`, or does not have the form of a state, THEN `stapel check` reads the ticket neither as closed nor as open: its criteria link nothing. | `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit` |
 | AC-9 | THE `.stapel/config/test-marks/cargo.toml` of this repository is the file that `stapel init` writes. | `init_process::this_repository_has_the_marks_data` |
+| AC-10 | IF a heading of the Description lies in a fenced code block or in an HTML comment, by the rules of the sections of `ticket.md`, THEN it neither starts nor ends the Delta or a Block: `stapel lint` writes no Delta finding for it, its id is neither added nor removed for the links, and `stapel close` changes no requirement for it; the lines of the comment are no part of a Block text. | `spec_delta_read::headings_in_a_block`, `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing` |
 
 ## Test plan
 
 Test files: `crates/stapel-cli/tests/spec_links.rs`, `crates/stapel-cli/tests/check_spec.rs`,
-`crates/stapel-cli/tests/lint.rs`, `crates/stapel-cli/tests/init_process.rs` and
-`crates/stapel-core/tests/spec_links_read.rs`. The fixtures are those of STP-71; a mark line is built from
+`crates/stapel-cli/tests/lint.rs`, `crates/stapel-cli/tests/init_process.rs`,
+`crates/stapel-core/tests/spec_links_read.rs` and, for step 7, `crates/stapel-cli/tests/spec_delta.rs`,
+`crates/stapel-cli/tests/close_delta.rs` and `crates/stapel-core/tests/spec_delta_read.rs`. The fixtures are those of STP-71; a mark line is built from
 pieces, so that no source line of this repository reads as a mark. Light tests through `stapel cargo` with
 `-j 4` and `--test-threads=4`: the targets of these files, `init` and `spec_tree`, at the GREEN of step 5
 also `check`, `check_junit` and `close`; before each GREEN also
@@ -181,14 +188,17 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 | Cells of the links | an escaped bar and a lone backtick before the Req cell (no finding); a row that ends in `\|` (the bar is text of the last cell, the Req cell before it is read: no finding); `\\|` before the Req cell (it splits) | `spec_links::escaped_bars` |
 | State of a closed ticket | `schema_version` 7 with `closed`; `closed` that is a string: the link counts for nothing; a `ticket.md` of a closed ticket that is not UTF-8 and has a linking criterion (XR5-3) | `check_spec::states_at_the_commit` |
 | State of the open ticket | `schema_version` 7, open, with a linking criterion: the verified finding stays; the XR3-1 case with the exact exit code 0 (R5-2) | `check_spec::links_at_the_commit` |
+| Headings of the Delta in a block (XRM-1) | `### Spec delta` in a comment (no Delta); a commented Block between two live Blocks (the two stay, no comment line in a text); a comment of one line in a Block text; a fence of four backticks with a line of three and a heading (text); a `~~~` fence with a line of three backticks and a heading (text) | `spec_delta_read::headings_in_a_block` |
+| A commented Delta in the lint (XRM-1, CRM-2) | a commented `REMOVED` of an id that a Req cell names (no finding); a live `ADDED` that a Req cell after an escaped bar names, beside a None line (no finding) | `spec_delta::commented_delta` |
+| A commented Block at the close (XRM-1) | a live `ADDED`, then a commented `REMOVED`: only the first changes the tree, with no comment line | `close_delta::commented_block_changes_nothing` |
 | This repository | the marks data file against a fresh `stapel init` | `init_process::this_repository_has_the_marks_data` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| library-api | example | `spec_links_read::entry_patterns`, `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init` |
-| system | example | `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments`, `spec_links::wider_definitions`, `spec_links::attribute_over_lines`, `spec_links::none_line_in_a_block`, `spec_links::none_line_forms`, `spec_links::escaped_bars`, `lint::table_cells_by_one_rule`, `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit`, `init_process::this_repository_has_the_marks_data`, `init::test_marks_data` |
+| library-api | example | `spec_links_read::entry_patterns`, `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init`, `spec_delta_read::headings_in_a_block` |
+| system | example | `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing`, `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments`, `spec_links::wider_definitions`, `spec_links::attribute_over_lines`, `spec_links::none_line_in_a_block`, `spec_links::none_line_forms`, `spec_links::escaped_bars`, `lint::table_cells_by_one_rule`, `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit`, `init_process::this_repository_has_the_marks_data`, `init::test_marks_data` |
 
 ### Inputs
 
@@ -197,6 +207,7 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 | Entry | string with `*` and `(...)` | one character / not bounded | matches an empty Attribute text only, as before | not a list of strings: exit 2 as in STP-71 | exact characters | `spec_links_read::entry_patterns` |
 | Attribute text | one or more lines | one line / to the end of the file | — | not Balanced: no test | blanks at line ends dropped, one space between lines | `spec_links::attribute_over_lines` |
 | None line | bullet of the Description | — | no line: a finding | in a fence or a comment; a bad date | exact text | `spec_links::none_line_in_a_block` |
+| heading of the Delta | line of the Description | — | no Delta | in a fence or a comment: text | exact text | `spec_delta_read::headings_in_a_block` |
 | table line | line of `ticket.md` | one cell / not bounded | an empty cell, as before | four or more leading blanks: not a table line | exact text of the cell, a `\` stays in it | `lint::table_cells_by_one_rule` |
 | `state.json` at the commit | JSON of a state | — | not JSON | another `schema_version`; a wrong form | — | `check_spec::states_at_the_commit` |
 
@@ -219,7 +230,7 @@ on one line (not promised); the ticket lint of the closed tickets of this reposi
 
 **Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-1, AC-4; 2: AC-2,
 AC-4; 3: AC-3; 4: AC-5; 5: AC-6; 6: AC-7; 7: AC-8; AC-9 keeps this repository current).
-Done again on 2026-12-22 after spec review round 1.
+Done again on 2026-12-22 after spec review round 1, and after the merge round (8: AC-10).
 
 ## Design
 
@@ -256,6 +267,10 @@ Done again on 2026-12-22 after spec review round 1.
   `-` and `:` with at least one `-`); `spec_links.rs` and `lint.rs` drop their own.
 - `crates/stapel-core/src/state.rs`: `parse(text, name) -> Loaded`, which `load` calls after it reads the
   file; `findings_at` uses it for the bytes of the commit.
+- `crates/stapel-core/src/spec_delta.rs`: `read` takes the lines and the block state from `ticket::scan`; a
+  line that is `in_block` has no heading level, and a line of an HTML comment (a new flag of `Scanned` in
+  `ticket.rs`) is left out of a Block text: the tree reader knows no comments. `levels` stays for the tree files, whose form `spec_tree`
+  checks. The lint, the links, the page, the confirmation and the close all call `read`.
 - Refactors with no change of behaviour and no test of their own, in the GREEN of step 5 (R5-4, R5-5; the
   code reviewers read them): `spec_check::findings` takes the tree files that
   the lint read; `findings_at` takes `&str` for the key; `blobs_of` waits for the child and joins the
@@ -294,6 +309,7 @@ of an old data file).
 | AC-7 | `lint::table_cells_by_one_rule`, `spec_links::escaped_bars` |
 | AC-8 | `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit` |
 | AC-9 | `init_process::this_repository_has_the_marks_data` |
+| AC-10 | `spec_delta_read::headings_in_a_block`, `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing` |
 
 ## Plan
 
@@ -324,6 +340,11 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    `spec_links_read::data_file_of_the_earlier_init`, `spec_links::test_case_without_arguments`): a coverage
    commit `step 6 coverage:` adds only these two test functions in
    `crates/stapel-core/tests/spec_links_read.rs` and `crates/stapel-cli/tests/spec_links.rs`.
+7. Fix of XRM-1 and CRM-2, the headings of the Delta in a block (AC-10; tests
+   `spec_delta_read::headings_in_a_block`, `spec_delta::commented_delta`,
+   `close_delta::commented_block_changes_nothing`): RED in `crates/stapel-core/tests/spec_delta_read.rs`,
+   `crates/stapel-cli/tests/spec_delta.rs` and `crates/stapel-cli/tests/close_delta.rs`; GREEN in
+   `crates/stapel-core/src/spec_delta.rs` and `crates/stapel-core/src/ticket.rs`.
 
 ## Review
 
@@ -345,7 +366,7 @@ Findings:
 | step-drift | step-all | drift | 0 | 0 | 4 | 0 | no-change 4 |
 | code-review | 1 | external, reviewer | 0 | 1 | 10 | 0 | no-change 8, patch 3 |
 | code-review | 2 | external, reviewer | 0 | 0 | 3 | 0 | defer 2, no-change 1 |
-| code-review | merge:9f65601d | external, reviewer | 0 | 3 | 2 | 0 | open 5 |
+| code-review | merge:9f65601d | external, reviewer | 0 | 3 | 2 | 0 | defer 2, patch 3 |
 | dependency | STP-72:cb66a7b0:82801b8d | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
