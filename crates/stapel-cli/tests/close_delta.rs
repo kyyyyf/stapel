@@ -342,3 +342,24 @@ fn close_write_failure() {
     assert!(dir.join("docs/spec/sub/c.md").exists());
     assert!(std::fs::read_to_string(dir.join(HASHES)).unwrap().contains("CCC-1"));
 }
+
+// AC-10 (STP-73): a heading in an HTML comment changes no requirement at the close, and no line of the
+// comment is in the tree.
+#[test]
+fn commented_block_changes_nothing() {
+    let delta = "### Spec delta\n\n#### ADDED AAA-3 — Third A\n\nWhen asked, the tool does three.\nMark: read\n\n<!--\n#### REMOVED AAA-1\n-->\n";
+    let repo = close_repo(delta);
+    let dir = repo.path();
+    close_ok(dir);
+    let text = std::fs::read_to_string(dir.join("docs/spec/aaa.md")).unwrap();
+    assert!(text.contains("## AAA-1 — First\n"), "{text}");
+    assert!(text.contains("## AAA-2 — Second\n"), "{text}");
+    assert!(text.contains("## AAA-3 — Third A\n\nWhen asked, the tool does three.\nMark: read\n"), "{text}");
+    assert!(!text.contains("## Removed"), "{text}");
+    assert!(!text.contains("AAA-1 — First — removed"), "{text}");
+    for part in ["<!--", "-->", "REMOVED"] {
+        assert!(!text.contains(part), "{part}: {text}");
+    }
+    let hashes = std::fs::read_to_string(dir.join(HASHES)).unwrap();
+    assert!(hashes.contains("AAA-3") && !hashes.contains("AAA-1"), "{hashes}");
+}

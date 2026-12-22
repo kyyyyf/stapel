@@ -273,3 +273,70 @@ fn reads_and_merges() {
     let tree = spec_tree::read(&after, DIR);
     assert!(tree.findings.is_empty(), "{:?}", tree.findings);
 }
+
+// AC-10 (STP-73): a heading in a fenced block or an HTML comment, by the rules of the sections of `ticket.md`,
+// neither starts nor ends the Delta or a Block, and the lines of a comment are no part of a Block text.
+#[test]
+fn headings_in_a_block() {
+    let three = "`".repeat(3);
+    let four = "`".repeat(4);
+
+    // A commented `### Spec delta` is no Delta.
+    let delta = read("Intro.\n\n<!--\n### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n-->\n\nOutro.\n");
+    assert_eq!(delta.line, None);
+    assert!(delta.blocks.is_empty(), "{:?}", delta.blocks);
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+
+    // A commented Block between two live Blocks: the two stay, no comment line is in a text.
+    let text = [
+        "### Spec delta",
+        "",
+        "#### ADDED A-3 — Third",
+        "",
+        "Text three.",
+        "",
+        "<!--",
+        "#### REMOVED A-1",
+        "-->",
+        "",
+        "#### ADDED A-4 — Fourth",
+        "",
+        "Text four.",
+        "",
+    ]
+    .join("\n");
+    let delta = read(&text);
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+    let got: Vec<(Kind, &str, &str, usize)> = delta
+        .blocks
+        .iter()
+        .map(|b| (b.kind, b.id.as_str(), b.text.as_str(), b.line))
+        .collect();
+    assert_eq!(
+        got,
+        vec![(Kind::Added, "A-3", "Text three.", 3), (Kind::Added, "A-4", "Text four.", 11)]
+    );
+
+    // A comment of one line in a Block text, and comment lines at its start and end, are left out.
+    let text = "### Spec delta\n\n#### ADDED A-3 — Third\n\n<!-- first -->\n\nLine one.\n<!-- note -->\nLine two.\n\n<!-- last\nmore -->\n";
+    let delta = read(text);
+    assert!(delta.faults.is_empty(), "{:?}", delta.faults);
+    assert_eq!(delta.blocks.len(), 1);
+    assert_eq!(delta.blocks[0].text, "Line one.\nLine two.");
+
+    // A fence of four backticks with a line of three and a heading, and a `~~~` fence with a line of three
+    // backticks and a heading: the heading is text of the Block.
+    let long_fence = format!("{four}\n{three}\n#### REMOVED A-1\n{four}");
+    let tilde_fence = format!("~~~\n{three}\n#### REMOVED A-1\n~~~");
+    for fence in [long_fence, tilde_fence] {
+        let text = format!("### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n\n{fence}\n\nAfter.\n");
+        let delta = read(&text);
+        assert!(delta.faults.is_empty(), "{fence:?}: {:?}", delta.faults);
+        assert_eq!(delta.blocks.len(), 1, "{fence:?}: {:?}", delta.blocks);
+        assert_eq!(
+            delta.blocks[0].text,
+            format!("Text.\n\n{fence}\n\nAfter."),
+            "{fence:?}"
+        );
+    }
+}
