@@ -116,11 +116,31 @@ fn lint_lines(dir: &std::path::Path) -> (i32, Vec<String>) {
     (out.status.code().unwrap_or(-1), lines)
 }
 
-/// A capability file of one requirement.
+/// A capability file of one requirement, marked `read` so that it needs no linked test (STP-71 step 4).
 fn capability(id: &str) -> String {
     format!(
-        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\n\n## Out of scope\n\nNothing.\n"
+        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
     )
+}
+
+/// A capability file `VER` whose one requirement has no `Mark:` line and no linked test (STP-71 AC-7).
+fn verified_capability() -> String {
+    "---\nid: VER\n---\n\n# Ver\n\n## VER-1 — Verified\n\nWhen asked, it works.\n\n## Out of scope\n\nNothing.\n"
+        .to_string()
+}
+
+/// The finding of the requirement of `verified_capability` placed in `zz-verified.md`.
+const VERIFIED_FINDING: &str =
+    "spec: docs/spec/zz-verified.md:7: requirement VER-1 is verified but no test links to it";
+
+/// STP-71 AC-7: the tree of `files` with `zz-verified.md` added gives that one finding and exit 1.
+fn assert_new_finding(files: &[(&str, &str)]) {
+    let verified = verified_capability();
+    let mut all: Vec<(&str, &str)> = files.to_vec();
+    all.push(("zz-verified.md", &verified));
+    let (code, lines) = spec_lines_of(&all);
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(lines, [VERIFIED_FINDING], "{lines:?}");
 }
 
 // AC-3: the default folder is `docs/spec`; `dir` names another one and the old folder is not read.
@@ -152,6 +172,16 @@ fn reads_the_folder_of_dir() {
         !lines.iter().any(|l| l.starts_with("spec: docs/spec")),
         "{lines:?}"
     );
+
+    // A requirement with no Mark line and no linked test is a finding of the tree of `dir`.
+    let repo = spec_repo("");
+    let d = repo.path();
+    put(d, "docs/spec/README.md", "# Map\n");
+    put(d, "docs/spec/glossary.md", "# Glossary\n");
+    put(d, "docs/spec/zz-verified.md", &verified_capability());
+    let (code, lines) = lint_lines(d);
+    assert_eq!(code, 1, "{lines:?}");
+    assert!(lines.contains(&VERIFIED_FINDING.to_string()), "{lines:?}");
 }
 
 // AC-4: a missing folder, map or glossary is one finding line and exit 1.
@@ -260,6 +290,12 @@ fn valid_tree_passes() {
             .collect::<Vec<_>>(),
         without.1
     );
+
+    // A requirement with no Mark line and no linked test is a finding.
+    put(d, "docs/spec/zz-verified.md", &verified_capability());
+    let (code, lines) = lint_lines(d);
+    assert_eq!(code, 1, "{lines:?}");
+    assert!(lines.contains(&VERIFIED_FINDING.to_string()), "{lines:?}");
 }
 
 /// The `spec:` lines of `stapel lint` for a tree of the given files (path under `docs/spec`, text).
@@ -327,9 +363,11 @@ fn title_faults() {
     assert_eq!(code, 1, "{lines:?}");
     let want = [
         "spec: docs/spec/fenced.md:9: no Out of scope",
+        "spec: docs/spec/late.md:5: requirement LATE-1 is verified but no test links to it",
         "spec: docs/spec/late.md:9: no Out of scope",
         "spec: docs/spec/late.md:9: title after a section",
         "spec: docs/spec/none.md:1: no title",
+        "spec: docs/spec/none.md:5: requirement NONE-1 is verified but no test links to it",
         "spec: docs/spec/none.md:7: no Out of scope",
         "spec: docs/spec/two.md:7: no Out of scope",
         "spec: docs/spec/two.md:7: second title",
@@ -345,6 +383,7 @@ fn section_faults() {
     let (code, lines) = spec_lines_of(&[("sections.md", sections), ("after.md", after)]);
     assert_eq!(code, 1, "{lines:?}");
     let want = [
+        "spec: docs/spec/after.md:9: requirement AFTER-1 is verified but no test links to it",
         "spec: docs/spec/after.md:9: requirement after Out of scope",
         "spec: docs/spec/after.md:9: requirement has no text",
         "spec: docs/spec/sections.md:11: unknown section Notes",
@@ -352,7 +391,9 @@ fn section_faults() {
         "spec: docs/spec/sections.md:15: bad requirement heading",
         "spec: docs/spec/sections.md:17: bad requirement heading",
         "spec: docs/spec/sections.md:19: bad requirement heading",
+        "spec: docs/spec/sections.md:21: requirement SEC-3 is verified but no test links to it",
         "spec: docs/spec/sections.md:21: requirement has no text",
+        "spec: docs/spec/sections.md:23: requirement SEC-4 is verified but no test links to it",
         "spec: docs/spec/sections.md:23: requirement has no text",
     ];
     assert_eq!(lines, want, "{lines:?}");
@@ -404,9 +445,10 @@ fn removed_line_faults() {
 // AC-11: fenced lines give no finding; a fence that is not closed is a finding at its first line.
 #[test]
 fn fenced_code() {
-    let fenced = "---\nid: FEN\n---\n\n# Fen\n\n## FEN-1 — A\n\nWhen asked, it works.\n```\n# x\n## FEN-1 — y\nMark: read\n---\n```\n\n~~~\n# z\n~~~\n\n## Out of scope\n";
+    let fenced = "---\nid: FEN\n---\n\n# Fen\n\n## FEN-1 — A\n\nWhen asked, it works.\n```\n# x\n## FEN-1 — y\nMark: read\n---\n```\n\n~~~\n# z\n~~~\nMark: read\n\n## Out of scope\n";
     let (_, lines) = spec_lines_of(&[("fenced.md", fenced)]);
     assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+    assert_new_finding(&[("fenced.md", fenced)]);
 
     let open = "---\nid: OPEN\n---\n\n# Open\n\n## Out of scope\n\n```\n## Removed\n";
     let tilde = "---\nid: TIL\n---\n\n# Til\n\n## Out of scope\n\n~~~\n```\n## Removed\n";
@@ -423,9 +465,10 @@ fn fenced_code() {
 // spaces or tabs after it, closes a fence.
 #[test]
 fn longer_fence() {
-    let closed = "---\nid: LON\n---\n\n# Lon\n\n## LON-1 — A\n\nWhen asked, it works.\n````\n```\n## LON-2 — x\n```rust\n## LON-3 — y\n~~~~\n````\n\n## Out of scope\n";
+    let closed = "---\nid: LON\n---\n\n# Lon\n\n## LON-1 — A\n\nWhen asked, it works.\n````\n```\n## LON-2 — x\n```rust\n## LON-3 — y\n~~~~\n````\nMark: read\n\n## Out of scope\n";
     let (_, lines) = spec_lines_of(&[("closed.md", closed)]);
     assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
+    assert_new_finding(&[("closed.md", closed)]);
 
     let open = "---\nid: OPN\n---\n\n# Opn\n\n## Out of scope\n\n````\n```\n```rust\n";
     let (code, lines) = spec_lines_of(&[("open.md", open)]);
@@ -440,23 +483,24 @@ fn indented_fence() {
     for (n, indent) in [" ", "  ", "   "].into_iter().enumerate() {
         for run in ["```", "~~~"] {
             let text = format!(
-                "---\nid: IN{n}\n---\n\n# In\n\n## IN{n}-1 — A\n\nWhen asked, it works.\n{indent}{run}\n## IN{n}-2 — y\n# x\n{indent}{run}\n\n## Out of scope\n"
+                "---\nid: IN{n}\n---\n\n# In\n\n## IN{n}-1 — A\n\nWhen asked, it works.\n{indent}{run}\n## IN{n}-2 — y\n# x\n{indent}{run}\nMark: read\n\n## Out of scope\n"
             );
             let (code, lines) = spec_lines_of(&[("in.md", &text)]);
             assert!(
                 lines.iter().all(|l| l.contains(": clean,")),
                 "{indent:?} {run}: {code} {lines:?}"
             );
+            assert_new_finding(&[("in.md", &text)]);
         }
     }
 
     // a column-0 fence closed by an indented marker
-    let closed = "---\nid: CLO\n---\n\n# Clo\n\n## CLO-1 — A\n\nWhen asked, it works.\n```\n## CLO-2 — y\n   ```\n\n## Out of scope\n";
+    let closed = "---\nid: CLO\n---\n\n# Clo\n\n## CLO-1 — A\n\nWhen asked, it works.\n```\n## CLO-2 — y\n   ```\nMark: read\n\n## Out of scope\n";
     let (_, lines) = spec_lines_of(&[("clo.md", closed)]);
     assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
 
     // a fence opened with two spaces closed at column 0
-    let opened = "---\nid: OPD\n---\n\n# Opd\n\n## OPD-1 — A\n\nWhen asked, it works.\n  ~~~\n## OPD-2 — y\n~~~\n\n## Out of scope\n";
+    let opened = "---\nid: OPD\n---\n\n# Opd\n\n## OPD-1 — A\n\nWhen asked, it works.\n  ~~~\n## OPD-2 — y\n~~~\nMark: read\n\n## Out of scope\n";
     let (_, lines) = spec_lines_of(&[("opd.md", opened)]);
     assert!(lines.iter().all(|l| l.contains(": clean,")), "{lines:?}");
 
@@ -480,13 +524,14 @@ fn closing_fence_with_trailing_blanks() {
     .enumerate()
     {
         let text = format!(
-            "---\nid: TB{n}\n---\n\n# Tb\n\n## TB{n}-1 — A\n\nWhen asked, it works.\n{open}\n## TB{n}-2 — y\n{close}\n\n## Out of scope\n"
+            "---\nid: TB{n}\n---\n\n# Tb\n\n## TB{n}-1 — A\n\nWhen asked, it works.\n{open}\n## TB{n}-2 — y\n{close}\nMark: read\n\n## Out of scope\n"
         );
         let (code, lines) = spec_lines_of(&[("tb.md", &text)]);
         assert!(
             lines.iter().all(|l| l.contains(": clean,")),
             "{close:?}: {code} {lines:?}"
         );
+        assert_new_finding(&[("tb.md", &text)]);
     }
 
     for close in ["```x", "``` x"] {
@@ -523,14 +568,26 @@ fn sentence_faults() {
     let (code, lines) = spec_lines_of(&[("sen.md", text)]);
     assert_eq!(code, 1, "{lines:?}");
     let first = "first sentence must start with When, If, While or The";
+    let verified = |k: usize, line: usize| {
+        format!("spec: docs/spec/sen.md:{line}: requirement SEN-{k} is verified but no test links to it")
+    };
     let want = [
         format!("spec: docs/spec/sen.md:7: {first}"),
+        verified(1, 7),
         format!("spec: docs/spec/sen.md:11: {first}"),
+        verified(2, 11),
         format!("spec: docs/spec/sen.md:15: {first}"),
+        verified(3, 15),
         format!("spec: docs/spec/sen.md:19: {first}"),
+        verified(4, 19),
+        verified(5, 23),
         "spec: docs/spec/sen.md:23: requirement has no text".to_string(),
         "spec: docs/spec/sen.md:25: requirement has no text".to_string(),
         format!("spec: docs/spec/sen.md:29: {first}"),
+        verified(7, 29),
+        verified(8, 33),
+        verified(9, 37),
+        verified(10, 41),
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
@@ -578,11 +635,13 @@ fn map_and_glossary_bytes() {
     put(d, "docs/spec/README.md", "# Map\r\n\r\nText.\r\n");
     std::fs::write(d.join("docs/spec/glossary.md"), b"# Glossary\n\nTerm \xff\n").unwrap();
     put(d, "docs/spec/a.md", &capability("A"));
+    put(d, "docs/spec/zz-verified.md", &verified_capability());
     let (code, lines) = lint_lines(d);
     let lines: Vec<String> = lines.into_iter().filter(|l| l.starts_with("spec:")).collect();
     let want = [
         "spec: docs/spec/README.md:1: carriage return",
         "spec: docs/spec/glossary.md:3: not UTF-8",
+        VERIFIED_FINDING,
     ];
     assert_eq!(lines, want, "{lines:?}");
     assert_eq!(code, 1);
@@ -595,8 +654,11 @@ fn mark_faults() {
     let (code, lines) = spec_lines_of(&[("mk.md", text)]);
     assert_eq!(code, 1, "{lines:?}");
     let want = [
+        "spec: docs/spec/mk.md:7: requirement MK-1 is verified but no test links to it",
         "spec: docs/spec/mk.md:10: bad mark",
+        "spec: docs/spec/mk.md:12: requirement MK-2 is verified but no test links to it",
         "spec: docs/spec/mk.md:15: bad mark",
+        "spec: docs/spec/mk.md:17: requirement MK-3 is verified but no test links to it",
         "spec: docs/spec/mk.md:20: bad mark",
         "spec: docs/spec/mk.md:26: second mark",
         "spec: docs/spec/mk.md:31: mark not on the last line",
@@ -606,11 +668,11 @@ fn mark_faults() {
 
 /// A capability file `id` with one requirement per heading id, an `## Out of scope` and, when
 /// `removed` is not empty, a `## Removed` with one line per id. The first heading is at line 7, each
-/// requirement takes 4 lines.
+/// requirement takes 5 lines and is marked `read` (STP-71 step 4).
 fn cap_file(id: &str, headings: &[&str], removed: &[&str]) -> String {
     let mut text = format!("---\nid: {id}\n---\n\n# {id} title\n\n");
     for h in headings {
-        text.push_str(&format!("## {h} — Title\n\nWhen asked, it works.\n\n"));
+        text.push_str(&format!("## {h} — Title\n\nWhen asked, it works.\nMark: read\n\n"));
     }
     text.push_str("## Out of scope\n\nNothing.\n");
     if !removed.is_empty() {
@@ -634,15 +696,18 @@ fn duplicate_ids() {
         ("e.md", cap_file("E", &[], &["Z-1"])),
         ("f.md", cap_file("F", &["Z-1"], &[])),
     ];
-    let borrowed: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    let verified = verified_capability();
+    let mut borrowed: Vec<(&str, &str)> = files.iter().map(|(n, t)| (*n, t.as_str())).collect();
+    borrowed.push(("zz-verified.md", &verified));
     let (code, lines) = spec_lines_of(&borrowed);
     assert_eq!(code, 1, "{lines:?}");
     let want = [
         "spec: docs/spec/b.md:7: id A-1 also at docs/spec/a.md:7",
-        "spec: docs/spec/c.md:17: id C-1 also at docs/spec/c.md:7",
+        "spec: docs/spec/c.md:18: id C-1 also at docs/spec/c.md:7",
         "spec: docs/spec/d.md:14: id D-1 also at docs/spec/d.md:13",
         "spec: docs/spec/f.md:7: id Z-1 also at docs/spec/e.md:13",
-        "spec: docs/spec/x.md:11: id X-1 also at docs/spec/x.md:7",
+        "spec: docs/spec/x.md:12: id X-1 also at docs/spec/x.md:7",
+        VERIFIED_FINDING,
     ];
     assert_eq!(lines, want, "{lines:?}");
 }
@@ -716,12 +781,12 @@ fn disappeared_ids() {
     // an id deleted
     let repo = based_repo(Some(""), &base_files());
     rewrite(&repo, "a.md", cap_file("A", &["A-1"], &["A-9"]));
-    one_finding(&repo, "deleted", "spec: docs/spec/a.md:11: id A-2 disappeared since the base");
+    one_finding(&repo, "deleted", "spec: docs/spec/a.md:12: id A-2 disappeared since the base");
 
     // an id renumbered
     let repo = based_repo(Some(""), &base_files());
     rewrite(&repo, "a.md", cap_file("A", &["A-1", "A-3"], &["A-9"]));
-    one_finding(&repo, "renumbered", "spec: docs/spec/a.md:11: id A-2 disappeared since the base");
+    one_finding(&repo, "renumbered", "spec: docs/spec/a.md:12: id A-2 disappeared since the base");
 
     // an id moved to another file
     let repo = based_repo(Some(""), &base_files());
@@ -754,7 +819,7 @@ fn disappeared_ids() {
     one_finding(
         &repo,
         "removed line deleted",
-        "spec: docs/spec/a.md:21: removed id A-9 left Removed since the base",
+        "spec: docs/spec/a.md:23: removed id A-9 left Removed since the base",
     );
 
     // a removed id back as a heading
@@ -763,8 +828,13 @@ fn disappeared_ids() {
     one_finding(
         &repo,
         "removed id back",
-        "spec: docs/spec/a.md:21: removed id A-9 left Removed since the base",
+        "spec: docs/spec/a.md:23: removed id A-9 left Removed since the base",
     );
+
+    // a requirement with no Mark line and no linked test
+    let repo = based_repo(Some(""), &base_files());
+    rewrite(&repo, "zz-verified.md", verified_capability());
+    one_finding(&repo, "verified", VERIFIED_FINDING);
 
     // `dir` changed with the files moved: the base is read with its own `dir`
     let repo = based_repo(Some(""), &base_files());
@@ -820,6 +890,20 @@ fn unreadable_file_keeps_its_ids() {
         "front matter",
         "spec: docs/spec/a.md:3: unknown front matter key status",
     );
+
+    // A requirement with no Mark line and no linked test is still found beside an unread file.
+    let repo = based_repo(Some(""), &base_files());
+    put(repo.path(), "docs/spec/a.md", &crlf);
+    put(repo.path(), "docs/spec/zz-verified.md", &verified_capability());
+    let (code, lines) = spec_lines_in(repo.path());
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(
+        lines,
+        [
+            "spec: docs/spec/a.md:1: carriage return".to_string(),
+            VERIFIED_FINDING.to_string()
+        ]
+    );
 }
 
 // AC-16: a base file renamed into a checked file that is not read gives no id finding, only its own.
@@ -832,6 +916,18 @@ fn renamed_unreadable_file() {
     let (code, lines) = spec_lines_in(repo.path());
     assert_eq!(code, 1, "{lines:?}");
     assert_eq!(lines, ["spec: docs/spec/c.md:1: carriage return".to_string()]);
+
+    // A requirement with no Mark line and no linked test is still found beside it.
+    put(repo.path(), "docs/spec/zz-verified.md", &verified_capability());
+    let (code, lines) = spec_lines_in(repo.path());
+    assert_eq!(code, 1, "{lines:?}");
+    assert_eq!(
+        lines,
+        [
+            "spec: docs/spec/c.md:1: carriage return".to_string(),
+            VERIFIED_FINDING.to_string()
+        ]
+    );
 }
 
 // AC-17: a fault of each kind in three files; the stdout of `stapel lint` is the golden file. Lines

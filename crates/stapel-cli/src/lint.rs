@@ -180,7 +180,12 @@ pub(crate) fn cargo_file(path: &str) -> Option<(&str, &str)> {
 
 /// Whether the test a ticket names exists at `head`; `None` when the text names no test, as a
 /// name whose segments are no identifiers. A missing file is a missing test.
-fn exists(root: &Path, head: &str, files: &BTreeSet<String>, name: &str) -> Option<bool> {
+pub(crate) fn exists(
+    root: &Path,
+    head: &str,
+    files: &BTreeSet<String>,
+    name: &str,
+) -> Option<bool> {
     if let Some((path, test)) = name.split_once("::")
         && is_script(path)
         && !path.contains(char::is_whitespace)
@@ -290,7 +295,7 @@ fn nested_test(src: &str, mods: &[&str], test: &str) -> bool {
 }
 
 /// Every path of the tree at `head`.
-fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, String> {
+pub(crate) fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, String> {
     let raw = git(root, &["ls-tree", "-r", "-z", "--name-only", head])?;
     Ok(raw
         .split(|b| *b == 0)
@@ -566,7 +571,64 @@ pub fn run(key: Option<&str>) -> ExitCode {
     }
     let mut spec_faults = false;
     if let Some(dir) = config.spec_dir() {
-        match crate::spec_check::findings(&root, &dir, base.as_deref()) {
+        // The criteria links are read for an open ticket only (STP-71).
+        let ticket_path = format!(
+            "{}/ticket.md",
+            ticket
+                .dir
+                .strip_prefix(&root)
+                .unwrap_or(&ticket.dir)
+                .display()
+        );
+        // A test of a criterion links its ids when the criterion is of a closed ticket or of the open
+        // ticket of the run and the test exists at HEAD.
+        // Tickets and test files are read only for a tree with a requirement.
+        let linking = crate::spec_check::working_tree(&root, &dir)
+            .is_ok_and(|f| crate::spec_check::has_requirement(&f, &dir));
+        let mut linked = BTreeSet::new();
+        if linking {
+            let mut texts = Vec::new();
+            if !closed {
+                texts.push(text.clone());
+            }
+            for other in list(&root) {
+                if matches!(other.status, Status::Closed(_)) {
+                    if let Ok(t) = std::fs::read_to_string(other.dir.join("ticket.md")) {
+                        texts.push(t);
+                    }
+                }
+            }
+            linked = crate::spec_check::linked_set(&texts, &mut |n| {
+                exists(&root, &head, &files, n)
+            });
+        }
+        // The runner data of the test marks: `<runner>.toml`, not read when missing.
+        let runner = config
+            .check
+            .as_ref()
+            .map_or("cargo", |c| c.runner.as_str())
+            .to_string();
+        let data_path = format!(".stapel/config/test-marks/{runner}.toml");
+        let data_text = match std::fs::read_to_string(root.join(&data_path)) {
+            _ if !linking => None,
+            Ok(t) => Some(Ok(t)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => Some(Err(e.to_string())),
+        };
+        let read_files = |globs: &[String]| crate::spec_check::working_test_files(&root, globs);
+        let marks = data_text.map(|t| crate::spec_check::Marks {
+            data_path: &data_path,
+            data: t.and_then(|t| stapel_core::spec_links::parse(&t)),
+            files: &read_files,
+        });
+        // A closed ticket gives no criteria text, so only the verified and mark rules apply.
+        let links = linking.then_some(crate::spec_check::Links {
+            ticket_path: &ticket_path,
+            ticket_text: if closed { "" } else { &text },
+            linked: &linked,
+            marks,
+        });
+        match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
             Ok((lines, clean)) => {
                 for line in &lines {
                     say!("{line}");

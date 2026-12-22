@@ -130,6 +130,17 @@ impl Config {
         ))
     }
 
+    /// The runner of a `stapel.toml` text as `Config` reads it: `cargo` without `[check]` or without
+    /// `runner`. A malformed `[check]` or text that is not TOML is an error; no other table is read.
+    pub fn runner_of(text: &str) -> Result<String, String> {
+        let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+        let Some(check) = table.get("check") else {
+            return Ok(default_runner());
+        };
+        let check: Check = check.clone().try_into().map_err(|e| e.to_string())?;
+        Ok(check.runner)
+    }
+
     /// The folder of the spec tree: `None` without `[spec]`, else `dir` or `docs/spec`.
     pub fn spec_dir(&self) -> Option<String> {
         let spec = self.spec.as_ref()?;

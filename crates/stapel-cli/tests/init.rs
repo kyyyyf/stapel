@@ -743,3 +743,29 @@ fn tree_of_an_existing_config() {
     assert_eq!(read(dir, "docs/spec/README.md"), "mine\n");
     assert!(dir.join("docs/spec/glossary.md").is_file());
 }
+
+// STP-71 AC-13: the marks data of the cargo runner is written when missing and kept when it exists.
+#[test]
+fn test_marks_data() {
+    let repo = git_repo();
+    let dir = repo.path();
+    let rel = ".stapel/config/test-marks/cargo.toml";
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success()
+        .stdout(contains(format!("created: {rel}")));
+    let data = stapel_core::spec_links::parse(&read(dir, rel)).unwrap();
+    assert_eq!(data.comment, "//");
+    assert!(data.attributes.iter().any(|a| a == "#[test]"));
+    assert!(data.definitions.iter().any(|d| d == "fn "));
+    assert!(data.files.iter().any(|f| f.ends_with(".rs")));
+
+    std::fs::write(dir.join(rel), "# mine\n").unwrap();
+    stapel(dir)
+        .arg("init")
+        .assert()
+        .success()
+        .stdout(contains("created: .stapel/config/test-marks/cargo.toml").not());
+    assert_eq!(read(dir, rel), "# mine\n");
+}

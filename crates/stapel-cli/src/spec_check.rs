@@ -1,6 +1,7 @@
 //! The spec tree of a project (STP-69): the files of the tree and the lines of `stapel lint`.
 
 use stapel_core::config::Config;
+use stapel_core::spec_links::{self, ReqCell};
 use stapel_core::spec_tree;
 use stapel_core::steps::git;
 use std::path::Path;
@@ -68,6 +69,120 @@ pub fn dir_at(root: &Path, commit: &str) -> Result<Option<String>, String> {
 /// The listed files of `dir` at the commit, with their bytes, in path order. Links and submodules
 /// are skipped.
 pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let entries = entries_at(root, base, dir)?;
+    let mut files = Vec::new();
+    for (path, sha) in entries {
+        files.push((path, git(root, &["cat-file", "blob", &sha])?));
+    }
+    Ok(files)
+}
+
+/// The files of the commit that one of `globs` matches, with their bytes, in path order.
+fn test_files_at(
+    root: &Path,
+    commit: &str,
+    globs: &[String],
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let entries: Vec<(String, String)> = entries_at(root, commit, ".")?
+        .into_iter()
+        .filter(|(path, _)| globs.iter().any(|g| crate::test_kinds::glob_matches(g, path)))
+        .collect();
+    let shas: Vec<&str> = entries.iter().map(|(_, sha)| sha.as_str()).collect();
+    let blobs = blobs_of(root, &shas)?;
+    Ok(entries
+        .into_iter()
+        .zip(blobs)
+        .map(|((path, _), bytes)| (path, bytes))
+        .collect())
+}
+
+/// The bytes of the blobs `shas`, in that order, from one `git cat-file --batch`.
+fn blobs_of(root: &Path, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
+    use std::io::{BufRead, Read, Write};
+    use std::process::{Command, Stdio};
+    if shas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut child = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))?;
+    let mut stdin = child.stdin.take().ok_or("git cat-file: no stdin")?;
+    let input: String = shas.iter().map(|s| format!("{s}\n")).collect();
+    // The writer runs apart from the reader, so a full pipe in either direction cannot block both.
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let mut out = std::io::BufReader::new(child.stdout.take().ok_or("git cat-file: no stdout")?);
+    let mut blobs = Vec::new();
+    for sha in shas {
+        let mut header = String::new();
+        out.read_line(&mut header)
+            .map_err(|e| format!("git cat-file: {e}"))?;
+        let parts: Vec<&str> = header.split_whitespace().collect();
+        let size = match parts.as_slice() {
+            [_, "blob", size] => size.parse::<usize>().ok(),
+            _ => None,
+        }
+        .ok_or_else(|| format!("git cat-file blob {sha}: {}", header.trim()))?;
+        let mut bytes = vec![0; size];
+        out.read_exact(&mut bytes)
+            .map_err(|e| format!("git cat-file blob {sha}: {e}"))?;
+        let mut newline = [0u8; 1];
+        out.read_exact(&mut newline)
+            .map_err(|e| format!("git cat-file blob {sha}: {e}"))?;
+        blobs.push(bytes);
+    }
+    drop(out);
+    let _ = writer.join();
+    let _ = child.wait();
+    Ok(blobs)
+}
+
+/// The ids that a linked test exists for: a row of a criteria table in `texts` links its ids when one
+/// of its tests exists. `exists` judges one test name; each name is judged once.
+pub fn linked_set(
+    texts: &[String],
+    exists: &mut dyn FnMut(&str) -> Option<bool>,
+) -> std::collections::BTreeSet<String> {
+    let mut cache: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    let mut linked = std::collections::BTreeSet::new();
+    for text in texts {
+        for row in spec_links::criteria(text).rows {
+            let ReqCell::Ids(ids) = row.req else {
+                continue;
+            };
+            let mut found = false;
+            for name in &row.tests {
+                let ok = *cache
+                    .entry(name.clone())
+                    .or_insert_with(|| exists(name) == Some(true));
+                if ok {
+                    found = true;
+                    break;
+                }
+            }
+            if found {
+                linked.extend(ids);
+            }
+        }
+    }
+    linked
+}
+
+/// Whether the tree of `files` under `dir` has a requirement heading: only then are tickets and test
+/// files read for links.
+pub fn has_requirement(files: &[(String, Vec<u8>)], dir: &str) -> bool {
+    spec_tree::read(files, dir)
+        .capabilities
+        .iter()
+        .any(|c| !c.requirements.is_empty())
+}
+
+/// The paths and blob ids of the regular files of `dir` at the commit, in path order.
+fn entries_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, String)>, String> {
     let listing = git(root, &["ls-tree", "-r", "-z", base, "--", dir])?;
     let mut entries: Vec<(String, String)> = Vec::new();
     for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
@@ -85,21 +200,68 @@ pub fn files_at(root: &Path, base: &str, dir: &str) -> Result<Vec<(String, Vec<u
         }
     }
     entries.sort();
+    Ok(entries)
+}
+
+/// The open ticket of the run, for the link findings (STP-71): its path as a finding names it and its
+/// text.
+pub struct Links<'a> {
+    pub ticket_path: &'a str,
+    pub ticket_text: &'a str,
+    /// The ids that a linked test exists for: from the closed tickets and the open ticket of the run.
+    pub linked: &'a std::collections::BTreeSet<String>,
+    /// The test marks: `None` when the runner data file is missing.
+    pub marks: Option<Marks<'a>>,
+}
+
+/// The runner data of the test marks and the way to read the test files it lists.
+pub struct Marks<'a> {
+    /// The path of the runner data file as a refusal names it.
+    pub data_path: &'a str,
+    /// The data, or the reason it is not good.
+    pub data: Result<spec_links::RunnerData, String>,
+    /// The files that match any of the globs, with their bytes, in path order.
+    pub files: &'a dyn Fn(&[String]) -> Result<Vec<(String, Vec<u8>)>, String>,
+}
+
+/// The listed files of the working tree that match one of `globs`, with their bytes: tracked and
+/// untracked, not ignored, in path order.
+pub fn working_test_files(root: &Path, globs: &[String]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let raw = git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
+    let mut paths: Vec<String> = raw
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .filter(|p| globs.iter().any(|g| crate::test_kinds::glob_matches(g, p)))
+        .collect();
+    paths.sort();
+    paths.dedup();
     let mut files = Vec::new();
-    for (path, sha) in entries {
-        files.push((path, git(root, &["cat-file", "blob", &sha])?));
+    for path in paths {
+        let full = root.join(&path);
+        if !std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(&full) {
+            files.push((path, bytes));
+        }
     }
     Ok(files)
 }
 
 /// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
 /// for the summary line of a clean tree. The ids of the tree at `base` must still be there.
-pub fn findings(root: &Path, dir: &str, base: Option<&str>) -> Result<(Vec<String>, bool), String> {
+pub fn findings(
+    root: &Path,
+    dir: &str,
+    base: Option<&str>,
+    links: Option<&Links>,
+) -> Result<(Vec<String>, bool), String> {
     if !root.join(dir).is_dir() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
     let files = working_tree(root, dir)?;
-    judge(root, dir, base, &files)
+    judge(root, dir, base, &files, links)
 }
 
 /// The same as `findings` for the tree at the commit `head` (STP-69 step 11).
@@ -108,12 +270,179 @@ pub fn findings_at(
     dir: &str,
     head: &str,
     base: Option<&str>,
+    open_key: Option<&str>,
 ) -> Result<(Vec<String>, bool), String> {
     let files = files_at(root, head, dir)?;
     if files.is_empty() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
-    judge(root, dir, base, &files)
+    // A tree with no requirement has no links: the tickets and the test files are not read.
+    if !has_requirement(&files, dir) {
+        return judge(root, dir, base, &files, None);
+    }
+    // The runner of the `[check]` at that commit; a malformed `[check]` there is a refusal, as `dir_at`
+    // gives for `[spec]`.
+    let config_text = git(root, &["show", &format!("{head}:.stapel/stapel.toml")])
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let runner = Config::runner_of(&config_text).map_err(|e| {
+        format!(".stapel/stapel.toml at {}: {e}", &head[..head.len().min(7)])
+    })?;
+    // The ticket of the check is the open ticket at that commit. A ticket closed at that commit, or
+    // whose state or text cannot be read there, gives no criteria text: the verified and mark rules
+    // still apply.
+    let tickets = ".stapel/tickets";
+    let state_closed = |name: &str| -> Option<bool> {
+        let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/state.json")]).ok()?;
+        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        value.get("schema_version")?;
+        Some(value.get("closed").is_some_and(|c| !c.is_null()))
+    };
+    let text_of = |name: &str| -> Option<String> {
+        let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/ticket.md")]).ok()?;
+        String::from_utf8(bytes).ok()
+    };
+    // A state or a text that cannot be read at the commit gives the same empty text as a closed ticket.
+    let key = open_key.unwrap_or("");
+    let ticket_text = match open_key.map(|k| (k, state_closed(k))) {
+        Some((k, Some(false))) => text_of(k),
+        _ => None,
+    };
+    let mut texts = Vec::new();
+    if let Some(text) = &ticket_text {
+        texts.push(text.clone());
+    }
+    let ticket_text = ticket_text.unwrap_or_default();
+    let listing = git(root, &["ls-tree", "-z", "--name-only", head, &format!("{tickets}/")])
+        .unwrap_or_default();
+    for entry in listing.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+        let entry = String::from_utf8_lossy(entry).into_owned();
+        let Some(name) = entry.rsplit('/').next() else {
+            continue;
+        };
+        if state_closed(name) == Some(true) {
+            texts.extend(text_of(name));
+        }
+    }
+    let tree_files = crate::lint::tree_files(root, head)?;
+    let linked = linked_set(&texts, &mut |n| {
+        crate::lint::exists(root, head, &tree_files, n)
+    });
+    // The runner data of the commit: `<runner>.toml` of the `[check]` runner at that commit.
+    let data_path = format!(".stapel/config/test-marks/{runner}.toml");
+    let data_text = git(root, &["show", &format!("{head}:{data_path}")])
+        .ok()
+        .map(|b| String::from_utf8(b).map_err(|e| e.to_string()));
+    let read_files = |globs: &[String]| test_files_at(root, head, globs);
+    let marks = data_text.map(|t| Marks {
+        data_path: &data_path,
+        data: t.and_then(|t| spec_links::parse(&t)),
+        files: &read_files,
+    });
+    let ticket_path = format!("{tickets}/{key}/ticket.md");
+    let links = Links {
+        ticket_path: &ticket_path,
+        ticket_text: &ticket_text,
+        linked: &linked,
+        marks,
+    };
+    judge(root, dir, base, &files, Some(&links))
+}
+
+/// The link findings of the criteria table of the open ticket: only for a tree with a requirement.
+fn link_findings(tree: &spec_tree::Tree, links: &Links) -> Result<Vec<spec_tree::Finding>, String> {
+    if !tree.capabilities.iter().any(|c| !c.requirements.is_empty()) {
+        return Ok(Vec::new());
+    }
+    let mut linked = links.linked.clone();
+    let mut mark_findings = Vec::new();
+    if let Some(marks) = &links.marks {
+        let data = marks
+            .data
+            .as_ref()
+            .map_err(|e| format!("test marks: {}: {e}", marks.data_path))?;
+        for (path, bytes) in (marks.files)(&data.files)? {
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            for mark in spec_links::marks(&text, data) {
+                let finding = |message: String| spec_tree::Finding {
+                    path: path.clone(),
+                    line: Some(mark.line),
+                    message,
+                };
+                let Ok(ids) = &mark.ids else {
+                    mark_findings.push(finding("bad mark".to_string()));
+                    continue;
+                };
+                let known = tree.known();
+                for id in ids {
+                    if known.contains(id.as_str()) {
+                        continue;
+                    }
+                    mark_findings.push(finding(match tree.removed_key(id) {
+                        Some(key) => format!("mark names requirement {id} removed in {key}"),
+                        None => format!("mark names unknown requirement {id}"),
+                    }));
+                }
+                if mark.test.is_none() {
+                    mark_findings.push(finding("mark stands above no test".to_string()));
+                } else {
+                    linked.extend(ids.iter().cloned());
+                }
+            }
+        }
+    }
+    let criteria = spec_links::criteria(links.ticket_text);
+    let finding = |line: usize, message: String| spec_tree::Finding {
+        path: links.ticket_path.to_string(),
+        line: Some(line),
+        message,
+    };
+    let mut out = mark_findings;
+    for line in criteria.no_req_headers {
+        out.push(finding(line, "criteria table has no Req column".to_string()));
+    }
+    let known = tree.known();
+    let none_lines = spec_links::none_lines(links.ticket_text);
+    for row in criteria.rows {
+        match row.req {
+            ReqCell::Ids(ids) => {
+                for id in ids {
+                    if known.contains(id.as_str()) {
+                        continue;
+                    }
+                    let message = match tree.removed_key(&id) {
+                        Some(key) => format!("AC-{}: requirement {id} removed in {key}", row.n),
+                        None => format!("AC-{}: unknown requirement {id}", row.n),
+                    };
+                    out.push(finding(row.line, message));
+                }
+            }
+            ReqCell::None if !none_lines.contains(&row.n) => out.push(finding(
+                row.line,
+                format!("AC-{}: Req none needs a dated Decision line", row.n),
+            )),
+            ReqCell::None => {}
+            ReqCell::Empty => out.push(finding(row.line, format!("AC-{}: empty Req cell", row.n))),
+            ReqCell::Bad(cell) => out.push(finding(
+                row.line,
+                format!("AC-{}: bad Req cell {cell}", row.n),
+            )),
+        }
+    }
+    for cap in &tree.capabilities {
+        for req in &cap.requirements {
+            if req.mark == spec_tree::Mark::Verified && !linked.contains(&req.id) {
+                out.push(spec_tree::Finding {
+                    path: cap.path.clone(),
+                    line: Some(req.line),
+                    message: format!("requirement {} is verified but no test links to it", req.id),
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn judge(
@@ -121,6 +450,7 @@ fn judge(
     dir: &str,
     base: Option<&str>,
     files: &[(String, Vec<u8>)],
+    links: Option<&Links>,
 ) -> Result<(Vec<String>, bool), String> {
     let has = |name: &str| files.iter().any(|(p, _)| *p == format!("{dir}/{name}"));
     let mut tree = spec_tree::read(&files, dir);
@@ -138,6 +468,10 @@ fn judge(
             let gone = spec_tree::disappeared(&base_tree, &tree);
             tree.findings.extend(gone);
         }
+    }
+    if let Some(links) = links {
+        let found = link_findings(&tree, links)?;
+        tree.findings.extend(found);
     }
     let lines = spec_tree::lines(&tree.findings);
     if lines.is_empty() {

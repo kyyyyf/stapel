@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:cea906da2c75cd3cce390bdb91db733c2d1b61932c0cfbdebf0c0a367bb50a49
+# stapel: 0.1.0 sha256:7cd0b021f0211a197b675dcb2db34b55fdfe226a824d93b66b46058686c9542c
 ---
 # The stapel process
 
@@ -105,7 +105,9 @@ list must not only grow.
    backticks in every Plan step. Before the spec review, run stapel brief on every Plan step and split the
    steps it refuses. When the project has [pyramid.target], the Test plan has a table ### Kinds with the
    columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or
-   security has an Abuse table: each attempt of a careless agent and its outcome.
+   security has an Abuse table: each attempt of a careless agent and its outcome. With `[spec]`, the criteria
+   table has a column `Req` (requirement ids, or `none` with a dated Decision line `AC-<n> covers no
+   requirement: <reason>`), and a test that no criterion names may carry a mark `// Req: <id>` above it.
 
 - Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`.
 

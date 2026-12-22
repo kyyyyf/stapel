@@ -514,7 +514,10 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         Err(e) => return refuse(e),
     };
     if let Some(dir) = spec_dir {
-        match crate::spec_check::findings_at(&root, &dir, checked, base.as_deref()) {
+        // The key of the ticket is always passed: its `state.json` at the checked commit decides whether
+        // it is open there and its criteria are read (STP-71 AC-11), whatever its state in the working tree.
+        let open_key = Some(ticket.key.as_str());
+        match crate::spec_check::findings_at(&root, &dir, checked, base.as_deref(), open_key) {
             Ok((lines, clean)) => {
                 for line in &lines {
                     say!("{line}");
