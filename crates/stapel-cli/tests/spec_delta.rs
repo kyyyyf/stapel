@@ -366,3 +366,96 @@ fn findings_of_broken_deltas() {
     .unwrap();
     assert_eq!(text, golden);
 }
+
+/// A repository with the Description section configured, the ticket `ABC-1` (nothing confirmed) whose
+/// Description is `description`, and a tree of the capabilities `AAA` (`AAA-1`) and `BBB` (`BBB-1`) with a map.
+fn page_repo(description: &str) -> tempfile::TempDir {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    let ignore = dir.join(".gitignore");
+    let mut lines = std::fs::read_to_string(&ignore).unwrap_or_default();
+    if !lines.contains("/.stapel/tickets/*/page.md") {
+        lines.push_str("\n/.stapel/tickets/*/page.md\n");
+        std::fs::write(&ignore, lines).unwrap();
+    }
+    stapel(dir).args(["new", "First"]).assert().success();
+    common::set_section(dir, "ABC-1", "Description", description);
+    common::set_section(dir, "ABC-1", "Spec", "The spec.");
+    common::set_section(dir, "ABC-1", "Design", "The design.");
+    common::set_section(dir, "ABC-1", "Proof", "The proof.");
+    write(
+        dir,
+        "docs/spec/aaa.md",
+        "---\nid: AAA\n---\n\n# AAA title\n\n## AAA-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n",
+    );
+    write(
+        dir,
+        "docs/spec/bbb.md",
+        "---\nid: BBB\n---\n\n# BBB title\n\n## BBB-1 — Old one\n\nWhen asked, the tool does old.\nMark: read\n\n## Out of scope\n\nNothing.\n",
+    );
+    write(dir, "docs/spec/README.md", "# Map\n");
+    repo
+}
+
+/// The text of `.stapel/tickets/ABC-1/page.md` after `stapel page ABC-1`.
+fn page_of(dir: &Path) -> String {
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/page.md")).unwrap()
+}
+
+/// The part `## Spec delta` of a page: from its heading to the line before the next `## ` heading.
+fn delta_part(page: &str) -> String {
+    let at = page.find("## Spec delta\n").unwrap_or_else(|| panic!("no Spec delta part: {page}"));
+    let rest = &page[at..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |i| i + 3);
+    rest[..end].to_string()
+}
+
+// AC-7: the page shows the Delta as its first part, and the Frame and Decisions parts hold no Delta line.
+#[test]
+fn page_shows_the_delta() {
+    let description = "Source: the chat.\n\n### Frame\n\nFrame line one.\n\n### Spec delta\n\n#### New capability CCC — docs/spec/ccc.md — Third\n\nNothing else.\n\n#### ADDED CCC-1 — Third thing\n\nWhen asked, the tool does a third thing.\nMark: read\n\n#### ADDED AAA-2 — Second thing\n\nWhen asked, the tool does a second thing.\nMark: read\n\n#### MODIFIED AAA-1 — Does a thing\n\nWhen asked, the tool does a changed thing.\nMark: read\n\n#### REMOVED BBB-1\n\n### Decisions\n\n- 2026-12-22: Decision (the person): keep it.";
+    let repo = page_repo(description);
+    let page = page_of(repo.path());
+    let golden = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/page_delta.md")).unwrap();
+    assert_eq!(page, golden);
+
+    // A longer fence for a backtick run in a Delta text.
+    let ticks = "### Spec delta\n\n#### ADDED AAA-2 — Second thing\n\nWhen asked, the tool writes ```` once.\nMark: read\n";
+    let repo = page_repo(ticks);
+    let page = page_of(repo.path());
+    assert_eq!(
+        delta_part(&page),
+        "## Spec delta\n`````diff\n  docs/spec/aaa.md\n+ ## AAA-2 — Second thing\n+ \n+ When asked, the tool writes ```` once.\n+ Mark: read\n`````\n"
+    );
+
+    // A MODIFIED that changes only the title.
+    let title = "### Spec delta\n\n#### MODIFIED AAA-1 — New title\n\nWhen asked, the tool does a thing.\nMark: read\n";
+    let repo = page_repo(title);
+    let page = page_of(repo.path());
+    assert_eq!(
+        delta_part(&page),
+        "## Spec delta\n```diff\n  docs/spec/aaa.md\n- ## AAA-1 — Does a thing\n+ ## AAA-1 — New title\n  \n  When asked, the tool does a thing.\n  Mark: read\n```\n"
+    );
+
+    // A Delta after Decisions: the Decisions part holds no Delta line.
+    let after = "### Decisions\n\n- 2026-12-22: Decision (the person): keep it.\n\n### Spec delta\n\n#### REMOVED BBB-1\n";
+    let repo = page_repo(after);
+    let page = page_of(repo.path());
+    assert!(page.contains("\n## Decisions\n```diff\n - 2026-12-22: Decision (the person): keep it.\n```\n"), "{page}");
+    assert!(!page.contains("REMOVED BBB-1\n```"), "{page}");
+    assert_eq!(page.matches("REMOVED").count(), 0, "{page}");
+    assert!(delta_part(&page).contains("+ - BBB-1 — Old one — removed in ABC-1\n"), "{page}");
+
+    // A Delta with a finding: the one line.
+    let broken = "### Spec delta\n\n#### MODIFIED ZZZ-1 — t\n\nWhen asked, it does more.\n";
+    let repo = page_repo(broken);
+    let page = page_of(repo.path());
+    assert_eq!(
+        delta_part(&page),
+        "## Spec delta\n```diff\n  the spec delta has findings; run stapel lint ABC-1\n```\n"
+    );
+    assert!(!page.contains("ZZZ-1"), "{page}");
+}
