@@ -20,7 +20,7 @@ refusals), `data` (the close writes the tree files and `.stapel/spec-hashes.json
 **Non-goals.** The spec review of the delta and the cascade (R12, R21); a lint demand that a criterion
 names each delta requirement; hand edits of the tree (6.5); moving or reordering requirements; changing
 an existing capability's title, id, map line or Out of scope; the architecture document (6.7); a delta
-in a closed ticket; `stapel check` reading the delta.
+in a closed ticket; `stapel check` reading the delta beyond the ids of item 7.
 
 **Promise (closed list).** It holds only when the open ticket's Description has `### Spec delta`;
 otherwise lint, page, ok, next and close behave as before. Without `[spec]` the subsection is a finding
@@ -46,17 +46,19 @@ of item 2 and nothing else applies.
    a changed or unrecorded touched requirement, or a bad line of the hashes file; the error names it and
    the command to run. It writes the tree and the hashes file through temporary files and renames before
    the ledger and `state.json`; a failed write puts the written files back, so the close can run again.
+7. Links. The link rules of STP-71 in `stapel lint` and `stapel check` take the ADDED ids of the open
+   ticket's Delta as known and its REMOVED ids as removed by the ticket.
 
 Not promised: two open tickets whose deltas touch one requirement (the second close refuses by item 6);
 a crash between two renames of the close; the wait of item 4 in `stapel status`, the inbox and the LSP.
 
-**Prior art.** STP-69 (the tree), STP-71 (in parallel, not read), STP-32 (the page), STP-17, STP-2;
-OpenSpec (deltas merged at archive); `docs/decisions/0005` scenario B.
+**Prior art.** STP-69 (the tree), STP-71 (the links, merged before the build), STP-32 (the page), STP-17,
+STP-2; OpenSpec (deltas merged at archive); `docs/decisions/0005` scenario B.
 
-**Size.** About 500 source and 900 test lines; 10 Plan steps. Route: full, auto (risk tags).
+**Size.** About 560 source and 1000 test lines; 11 Plan steps. Route: full, auto (risk tags).
 
 <!-- stapel:places:begin -->
-- places: 10 indexed, 0 unknown, 1 new, 1 not indexed
+- places: 11 indexed, 0 unknown, 1 new, 1 not indexed
 - new: crates/stapel-core/src/spec_delta.rs
 - place: crates/stapel-core/src/lib.rs
 - place: crates/stapel-core/src/spec_tree.rs
@@ -68,8 +70,9 @@ OpenSpec (deltas merged at archive); `docs/decisions/0005` scenario B.
 - place: crates/stapel-cli/src/next.rs
 - place: crates/stapel-cli/src/close.rs
 - place: crates/stapel-cli/src/lint.rs
+- place: crates/stapel-cli/src/spec_check.rs
 - place: crates/stapel-cli/assets/skill.md
-- radius: 47 dependent, 1 unit, 7 test, 90 system
+- radius: 47 dependent, 1 unit, 9 test, 90 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -113,7 +116,7 @@ system crates/stapel-cli/tests/import_graph.rs
 system crates/stapel-cli/tests/inbox.rs
 system crates/stapel-cli/tests/index_query.rs
 ```
-- left out: 105 of 145 lines
+- left out: 107 of 147 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -158,6 +161,12 @@ system crates/stapel-cli/tests/index_query.rs
   sorted by the bytes of the id; a Delta with no block is a finding, and no Hashes file is made when no
   requirement is added or modified; the write failure test blocks a folder with a regular file, which
   also holds for root.
+- 2026-12-22: Decision (agent, DEP-1): with STP-71 merged, the link rules take the ADDED ids of the
+  Delta as Known ids and its REMOVED ids as Removed ids of the ticket, in lint and in check at the
+  commit, whether or not the Delta has a finding; the verified rule and AC-6 judge the current tree
+  (AC-19); `stapel check` reads only these ids of the Delta.
+- 2026-12-22: Decision (agent, DEP-2): the fixtures of this ticket give no link finding of STP-71 unless
+  a test means one: their criteria tables have a Req column and their requirements are marked `read`.
 
 ## Spec
 
@@ -208,6 +217,7 @@ Terms (Tree, Id, Capability id, Requirement, Removed line and Map are the Terms 
 | AC-16 | IF the Delta has a finding THEN `stapel ok` of the ticket or of the section `description` exits 1 with `stapel: the spec delta of <KEY> has findings; run stapel lint <KEY>` and records no confirmation. | `spec_delta::ok_refuses_a_broken_delta` |
 | AC-17 | WHEN the close of AC-10 merges a New capability THE file is made, with its folders, as `---`, `id: <ID>`, `---`, a blank line, `# <title>`, its ADDED requirements, `## Out of scope` and its text, by a link of its temporary file that fails when the path exists; its line `` - `<path in the tree folder>` — <title> `` ends `## Capabilities` of the map, replaces a line `None yet.`, and the section is made at the end of the map when missing; the files equal the golden file `close_capability.txt`; IF a file is at a New capability path before the first write THEN `stapel: close: <path> exists` and nothing is written. | `close_delta::close_adds_a_capability` |
 | AC-18 | WHEN the close writes THE each tree file and the Hashes file goes to a temporary file in its folder and is renamed over its path (a New capability as AC-17 says), the tree files first, the Hashes file next, then the ledger is appended and `state.json` saved as before; IF a write of the tree or the Hashes file fails THEN the close puts back each file it already wrote (the old text, or removes a new file), exits 1 with `stapel: close: cannot write <path>: <error>; nothing changed`, and a new `stapel close` can run. | `close_delta::close_write_failure` |
+| AC-19 | WHEN the open ticket has a Delta THE link rules of STP-71 in `stapel lint`, and in `stapel check` at the checked commit, take each ADDED id as a Known id and each REMOVED id as a Removed id with the key of the ticket: a Req cell or a mark that names an ADDED id gives no finding; one that names a REMOVED id gives `AC-<n>: requirement <id> removed in <KEY>` or `mark names requirement <id> removed in <KEY>`; the verified rule judges the current tree. | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 
 ## Test plan
 
@@ -218,10 +228,12 @@ fixtures are temporary git repositories with `[spec]`, a tree of two capabilitie
 a Delta, as in `spec_tree.rs`; `stapel ok` and `stapel close` run with the person's shell (no
 `CLAUDECODE`). Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: in `stapel-cli` the
 targets `spec_delta`, `close_delta`, `spec_tree`, `lint`, `page`, `ok`, `ok_page`, `ok_all`, `close`,
-`close_ledger`, `next` and `flow`, in `stapel-core` the target `spec_delta_read`; before each GREEN also
+`close_ledger`, `next`, `flow`, `spec_links` and `check_spec`, in `stapel-core` the target `spec_delta_read`; before each GREEN also
 `ticket_drift` (the ticket lint) and `fixtures` (the private-data test); the commit of the skill line also
 `init_process`. Coverage tests, which pass before their code: `spec_delta::findings_of_broken_deltas`
-(after step 4) and `spec_delta::no_delta_as_before` (after step 10).
+(after step 4) and `spec_delta::no_delta_as_before` (after step 11). The fixture tickets have a Req
+column in their criteria tables and the fixture requirements have `Mark: read`, so the link rules of
+STP-71 give no finding unless a test means one (DEP-2).
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -241,6 +253,7 @@ targets `spec_delta`, `close_delta`, `spec_tree`, `lint`, `page`, `ok`, `ok_page
 | Hashes | no file; a Delta of REMOVED only and no file (no file made); `A-10` before `A-2` (byte order); a file with lines of other ids; a line of a MODIFIED id (replaced); a line of a REMOVED id (dropped); lines out of order (sorted) | `close_delta::close_writes_the_hashes` |
 | Refusals | a Delta finding; a Base record differing from the tree; a touched id not in the Base record; a Hashes file line `{"id":1}`; a line that is not JSON; a blank line; an extra field; a duplicate id: each exit 1, nothing written | `close_delta::close_refusals` |
 | Write failure | a Delta that modifies `docs/spec/a.md` and adds a New capability `docs/spec/sub/c.md` where `docs/spec/sub` is a regular file (the folder cannot be made, also for root): exit 1, `a.md` as before, no Hashes file, `state.json` and the ledger as before; a second close after `sub` is removed succeeds | `close_delta::close_write_failure` |
+| Delta ids | a Req cell and a mark that name an ADDED id (no finding); a Req cell and a mark that name a REMOVED id (`removed in <KEY>` of the open ticket); an ADDED id with no `Mark:` line and no test (no verified finding before the close); a Delta with a form finding (its ids still count); `stapel check` at a commit whose open ticket has such a Delta (no link finding) | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 | Golden | a fault of each kind of AC-2 to AC-6 and AC-15 in one Delta | `spec_delta::findings_of_broken_deltas` |
 | Library | a Description with five blocks; a tree of two files; a stale base; the merge result | `spec_delta_read::reads_and_merges` |
 
@@ -249,7 +262,7 @@ targets `spec_delta`, `close_delta`, `spec_tree`, `lint`, `page`, `ok`, `ok_page
 | Level | Technique | Tests |
 |---|---|---|
 | library-api | example | `spec_delta_read::reads_and_merges` |
-| system | example | `spec_delta::no_delta_as_before`, `spec_delta::block_form`, `spec_delta::delta_placement`, `spec_delta::touched_ids`, `spec_delta::added_ids`, `spec_delta::new_capability`, `spec_delta::merged_tree_faults`, `spec_delta::ok_records_the_base`, `spec_delta::ok_refuses_a_broken_delta`, `spec_delta::changed_base_waits`, `close_delta::close_writes_the_hashes`, `close_delta::close_refusals`, `close_delta::close_write_failure` |
+| system | example | `spec_delta::no_delta_as_before`, `spec_delta::block_form`, `spec_delta::delta_placement`, `spec_delta::touched_ids`, `spec_delta::added_ids`, `spec_delta::new_capability`, `spec_delta::merged_tree_faults`, `spec_delta::ok_records_the_base`, `spec_delta::ok_refuses_a_broken_delta`, `spec_delta::changed_base_waits`, `close_delta::close_writes_the_hashes`, `close_delta::close_refusals`, `close_delta::close_write_failure`, `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 | system | golden | `spec_delta::findings_of_broken_deltas`, `spec_delta::page_shows_the_delta`, `close_delta::close_merges_the_delta`, `close_delta::close_adds_a_capability` |
 
 ### Inputs
@@ -285,9 +298,10 @@ block in an HTML comment (read as a block; not promised); a Delta lint in a proj
 is missing (the STP-69 finding `no such folder`; not promised); the cost of reading the tree for each
 `prepare_waiting` of a ticket with a Delta (read only when the Description has a Delta; not promised).
 
-**Author self-check.** Done on 2026-12-21, again after spec review round 1: each promise item maps to
-criteria (1: AC-2, AC-14, AC-15; 2: AC-2 to AC-6, AC-13, AC-15; 3: AC-7; 4: AC-8, AC-9, AC-16; 5: AC-10,
-AC-11, AC-17; 6: AC-12, AC-18; the condition on the Delta: AC-1).
+**Author self-check.** Done on 2026-12-21, again after spec review round 1 and on 2026-12-22 after the
+merge of STP-71: each promise item maps to criteria (1: AC-2, AC-14, AC-15; 2: AC-2 to AC-6, AC-13,
+AC-15; 3: AC-7; 4: AC-8, AC-9, AC-16; 5: AC-10, AC-11, AC-17; 6: AC-12, AC-18; 7: AC-19; the condition on
+the Delta: AC-1).
 
 ## Design
 
@@ -313,8 +327,10 @@ AC-11, AC-17; 6: AC-12, AC-18; the condition on the Delta: AC-1).
   builds it in `confirmation`.
 - F-8: `stapel close` (`crates/stapel-cli/src/close.rs`) checks its refusals, builds the ledger records,
   consumes the grant, appends the ledger and saves `state.json`; it commits nothing.
-- F-9: STP-71 changes `spec_check.rs`, `lint.rs` and `spec_tree.rs` in parallel; this ticket keeps its
-  code in a new module and adds only calls to those files.
+- F-9: STP-71 (merged) judges the links in `spec_check::link_findings`
+  (`crates/stapel-cli/src/spec_check.rs`) with `Tree::known` and `Tree::removed_key`, for `stapel lint`
+  through `findings` and for `stapel check` through `findings_at`, which reads the open ticket's text at
+  the commit; this ticket keeps its code in a new module and adds only calls to those files.
 
 ### Shape
 
@@ -327,6 +343,8 @@ AC-11, AC-17; 6: AC-12, AC-18; the condition on the Delta: AC-1).
 - `crates/stapel-cli/src/lint.rs`: after the tree findings, the Delta findings of the open ticket and the
   merged tree findings (AC-6), compared with the current tree findings by path and by message with
   `:<digits>` removed.
+- `crates/stapel-cli/src/spec_check.rs`: `link_findings` takes the ADDED ids of the ticket text's Delta
+  as known and its REMOVED ids as removed with the ticket's key (AC-19), for lint and check alike.
 - `crates/stapel-core/src/confirm.rs`: `prepare` reads the tree only when the Description has a Delta
   and keeps on `Prepared` the Delta findings, the Base record to write and the lines of the page part;
   `prepare_waiting` counts the Description as waiting when `spec_delta::stale` is not empty (AC-9).
@@ -366,6 +384,7 @@ AC-11, AC-17; 6: AC-12, AC-18; the condition on the Delta: AC-1).
 | AC-16 | `spec_delta::ok_refuses_a_broken_delta` |
 | AC-17 | `close_delta::close_adds_a_capability` |
 | AC-18 | `close_delta::close_write_failure` |
+| AC-19 | `spec_delta::delta_ids_in_links`, `check_spec::delta_ids_at_the_commit` |
 
 ## Plan
 
@@ -408,9 +427,12 @@ Route: full (tags `interface`, `data`), auto. Each step names its files by path.
    `crates/stapel-cli/tests/close_delta.rs`; GREEN in `crates/stapel-cli/src/close.rs` and
    `crates/stapel-core/src/spec_delta.rs`.
 10. The writes of the close (AC-18; test `close_delta::close_write_failure`): RED in
-   `crates/stapel-cli/tests/close_delta.rs`; GREEN in `crates/stapel-cli/src/close.rs`. After the GREEN,
-   a coverage commit `step 10 coverage:` adds only the test function `spec_delta::no_delta_as_before`
-   (AC-1).
+   `crates/stapel-cli/tests/close_delta.rs`; GREEN in `crates/stapel-cli/src/close.rs`.
+11. The Delta ids in the links (AC-19; tests `spec_delta::delta_ids_in_links`,
+   `check_spec::delta_ids_at_the_commit`): RED in `crates/stapel-cli/tests/spec_delta.rs` and
+   `crates/stapel-cli/tests/check_spec.rs`; GREEN in `crates/stapel-cli/src/spec_check.rs` and
+   `crates/stapel-core/src/spec_delta.rs`. After the GREEN, a coverage commit `step 11 coverage:` adds
+   only the test function `spec_delta::no_delta_as_before` (AC-1).
 
 ## Review
 
