@@ -137,6 +137,8 @@ pub struct Facts<'a> {
     pub page_fresh: bool,
     /// The touched requirements of the Description Delta that changed since the confirmation (STP-72).
     pub stale_spec: &'a [String],
+    /// Whether the Description has a Delta with a finding (STP-72 AC-16).
+    pub delta_broken: bool,
     /// The history facts; `None` until the caller has read the history.
     pub history: Option<&'a History>,
 }
@@ -584,6 +586,12 @@ pub fn decide(f: &Facts) -> Decision {
         Action::new("write-frame", None, Some(Target::Path(path)))
     } else if let Some(title) = unwritten {
         Action::new("write-section", Some(title), Some(Target::Path(path)))
+    } else if f.delta_broken && f.stale_spec.is_empty() && waiting.contains(&"description") {
+        facts.push(format!(
+            "description: the spec delta has findings; run stapel lint {}",
+            f.key
+        ));
+        Action::new("write-section", Some("Description".to_string()), Some(Target::Path(path)))
     } else if !plan_is_light
         && f.state.confirmations.is_empty()
         && !f.finding_stages.iter().any(|s| s == "spec-review")

@@ -39,6 +39,20 @@ pub fn stale_ids(root: &Path, config: &Config, state: &State, sections: &[crate:
     crate::spec_delta::stale_ids(&normal_form(body), c.extra.get("spec_base"), root, config.spec_dir().as_deref())
 }
 
+/// Whether the Description of the ticket `key` has a Delta with a finding (STP-72 AC-16).
+pub fn delta_broken(root: &Path, config: &Config, key: &str, sections: &[crate::ticket::Section]) -> bool {
+    let Some(def) = config.section("description") else {
+        return false;
+    };
+    let Lookup::Found(body) = find(sections, &def.title) else {
+        return false;
+    };
+    matches!(
+        crate::spec_delta::base_of(&normal_form(body), root, config.spec_dir().as_deref(), key),
+        Some((true, _))
+    )
+}
+
 /// Resolves the ticket and section and computes the hashes; every refusal names its reason.
 pub fn prepare(
     root: &Path,
