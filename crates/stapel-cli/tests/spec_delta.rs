@@ -581,8 +581,16 @@ fn changed_base_waits() {
 
     // A REMOVED requirement deleted by hand.
     write(dir, "docs/spec/bbb.md", "---\nid: BBB\n---\n\n# BBB title\n\n## Out of scope\n\nNothing.\n");
+    // The Delta has a finding now: write-section of the Description, before and after the page.
+    let broken = "blocked: description: the spec delta has findings; run stapel lint ABC-1";
+    let write_section = "next: write-section Description — .stapel/tickets/ABC-1/ticket.md";
     let text = next(dir);
-    assert!(text.lines().any(|l| l == fact("BBB-1")), "{text}");
+    assert!(text.lines().any(|l| l == broken), "{text}");
+    assert_eq!(text.lines().last().unwrap(), write_section, "{text}");
+    stapel(dir).args(["page", "ABC-1"]).assert().success();
+    let text = next(dir);
+    assert!(text.lines().any(|l| l == broken), "{text}");
+    assert_eq!(text.lines().last().unwrap(), write_section, "{text}");
 }
 
 // AC-16: a Delta with a finding is refused by `stapel ok`, and nothing is recorded.
