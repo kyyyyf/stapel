@@ -130,6 +130,24 @@ fn missing_req_column() {
         "{all}"
     );
 
+    // A table inside an HTML comment is not read; a row indented by four spaces is not read.
+    write(
+        dir,
+        TICKET,
+        "# ABC-1\n\n## Spec\n\n<!--\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | one | `x::a` |\n-->\n",
+    );
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+    write(
+        dir,
+        TICKET,
+        "# ABC-1\n\n## Spec\n\n| № | Criterion | Req |\n|---|---|---|\n    | AC-1 | one | NOPE-1 |\n",
+    );
+    let (code, lines, all) = lint(dir);
+    assert_eq!(code, 0, "{all}");
+    assert!(lines.is_empty(), "{all}");
+
     // A second table with a Req column is judged on its own; the first still has the finding.
     write(
         dir,
@@ -206,6 +224,9 @@ fn bad_req_cells() {
         "spec: {TICKET}:{}: AC-{short}: empty Req cell",
         7 + cells.len()
     ));
+    // A `|` inside a backticked span of the Criterion cell does not split the cell: the Req cell is
+    // still the fourth, and it is good.
+    text.push_str(&format!("| AC-{} | `a|b` | `x::a` | AAA-1 |\n", short + 1));
     text.push_str(PROOF);
 
     let repo = linking_repo(&text);
