@@ -20,3 +20,4 @@
 {"kind":"triage","ticket":"STP-78","id":"SR1-9","fate":"patch","note":"the Test plan names the three old tests","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-78","id":"SR1-10","fate":"patch","note":"promise items 3 and 5 use the terms of the criteria","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-78","id":"SR1-11","fate":"defer","note":"outside: the External states table names RUST_TEST_* as not promised","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-78","id":"SR1-6","fate":"patch","note":"the person accepted the grammar step on 2026-12-22: AC-17; a repeat of the workflow on a clone showed that [pyramid.target] needs the grammars, not [suites.ticket]","imported_by":{"by":"agent","user":"kyyyyf"}}

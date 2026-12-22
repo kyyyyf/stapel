@@ -7,11 +7,11 @@ spec is written while STP-75 and STP-77 build. The build comes after the merge o
 
 ### Frame
 
-**Problem.** The first CI runs of STP-74 showed four faults. The check workflow of a ticket branch builds
+**Problem.** The CI has five faults since STP-74. The check workflow of a ticket branch builds
 `stapel` from that branch, so a ticket that weakens `stapel check` passes its own CI. The push workflow runs the
 full suite on every branch that is not a ticket branch. `stapel suite` stops at the first failing test file and
 prints only names. The first `stapel init` in a repository
-with `[suites]` writes no suite workflow.
+with `[suites]` writes no suite workflow. The check workflow builds no grammars, which `[pyramid.target]` needs.
 
 **Plan item:** 3.2e.
 
@@ -34,12 +34,12 @@ and the output of `stapel check`; the junit runner in `stapel suite`; a report f
 5. Annotations. On GitHub Actions the first 10 names of failing tests also become error annotations.
 6. First run. The first `stapel init` in a repository whose `stapel.toml` has `[suites]` writes the suite
    workflows, as the second run does today.
-7. This repository. Its check workflow installs `stapel` from `main`; its workflows are the text of `stapel init`.
+7. Grammars. The check workflow builds the grammars before the check.
+8. This repository. Its check workflow installs `stapel` from `main`; its workflows are the text of `stapel init`.
 
 **Not promised.** Protection from a ticket that edits the workflow or `check_install` itself: GitHub takes both
 from the branch. A green check of a ticket that changes the format of `stapel.toml` or needs its own new
-`stapel`: the `stapel` of `main` does not know it. That the check workflow passes: it has no step that builds the
-grammars, which `[suites.ticket]` needs (SR1-6, for the person). Messages
+`stapel`: the `stapel` of `main` does not know it. Messages
 after the time limit. Masking of secrets in a message. A limit on the number of messages. A message that itself holds
 the heading of a later failing test of its own file, or the same closing list, may end early.
 
@@ -49,7 +49,7 @@ the heading of a later failing test of its own file, or the same closing list, m
 **Size.** About 200 source and 550 test lines; 9 Plan steps. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
-- places: 13 indexed, 0 unknown, 1 new, 6 not indexed
+- places: 13 indexed, 0 unknown, 1 new, 10 not indexed
 - place: crates/stapel-cli/src/init.rs
 - place: crates/stapel-cli/src/suites.rs
 - place: crates/stapel-cli/src/test_kinds.rs
@@ -57,6 +57,8 @@ the heading of a later failing test of its own file, or the same closing list, m
 - new: crates/stapel-cli/src/libtest_output.rs
 - place: crates/stapel-core/src/config.rs
 - place: crates/stapel-cli/assets/stapel-push.yml
+- place: crates/stapel-cli/assets/stapel-check.yml
+- place: crates/stapel-cli/assets/stapel-check-junit.yml
 - place: crates/stapel-cli/tests/init_suites.rs
 - place: crates/stapel-cli/tests/init_workflow.rs
 - place: crates/stapel-cli/tests/init_process.rs
@@ -66,6 +68,8 @@ the heading of a later failing test of its own file, or the same closing list, m
 - place: crates/stapel-cli/tests/e2e_cargo.rs
 - place: crates/stapel-cli/tests/pilot.rs
 - place: crates/stapel-cli/tests/golden/stapel_push.yml
+- place: crates/stapel-cli/tests/golden/stapel_check_cargo.yml
+- place: crates/stapel-cli/tests/golden/stapel_check_junit.yml
 - place: docs/install.md
 - place: .stapel/stapel.toml
 - place: .github/workflows/stapel-check.yml
@@ -125,6 +129,10 @@ system crates/stapel-cli/tests/inbox.rs
   fixed name `main`, and a manual start.
 - 2026-12-22, the person: up to 50 lines for each failing test, and annotations for the first 10. The annotations
   widen plan item 3.2e (ledger 2026-12-22).
+- 2026-12-22, the person: the check workflow gets the step that builds the grammars (SR1-6). It widens plan item 3.2e
+  (ledger 2026-12-22).
+- 2026-12-22, agent: the step stands in every check workflow, not only with `[pyramid.target]`, as in the suite
+  workflows; else a target that is set later would break the CI until the next `stapel init`.
 - 2026-12-22, agent: `install` stays required in `[ci]`, so the rule of STP-74 AC-1 does not change.
 - 2026-12-22, agent: a line of a message is cut at 1000 characters, so that one long line does not fill the log.
 - 2026-12-22, agent: each line of a message starts with `| `, because GitHub reads a line that starts with `::`,
@@ -163,6 +171,7 @@ Terms:
 | AC-14 | WHEN `GITHUB_ACTIONS` is `true` THE `stapel suite` prints, after the blocks of AC-11 and before `result:`, one line `::error file=<path>,line=<line>,title=<name>::<text>` for each of the first 10 failing names in Member order; the text is the first Message of the name with no bars, the line of AC-12 included, or `no output`; a Shared name has only `title`. | `suites::annotations` |
 | AC-15 | THE annotation is one line: it has `%`, CR and LF as `%25`, `%0D` and `%0A`, and in `file` and `title` also `:` and `,` as `%3A` and `%2C`; IF `GITHUB_ACTIONS` is absent or another value THEN no annotation is printed. | `suites::annotations` |
 | AC-16 | THE `stapel.toml` of this repository has the Check command that installs `stapel` from the branch `main` of its GitHub repository, and its workflows check, push and release are what `stapel init` writes; `docs/install.md` names `check_install`. | `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+| AC-17 | WHEN `stapel init` writes `stapel-check.yml`, in the cargo or in the junit form, THE step `Build grammars` with `run: stapel grammar build` stands between the steps `Install stapel` and `Check`. | `init_workflow::check_builds_the_grammars` |
 
 ## Test plan
 
@@ -180,13 +189,15 @@ twice (step 1); `suites::runs_members` and `suites::many_members` expect `--no-f
 `crates/stapel-cli/tests/golden/stapel_push.yml` changes in the RED of step 2. The helper `suite_stdout` of
 `crates/stapel-cli/tests/suites.rs` removes `GITHUB_ACTIONS` from the environment, so the old tests pass on GitHub.
 The old tests `reruns`, `writes_workflows` and `install_command` of `crates/stapel-cli/tests/init_suites.rs` compare with
-that golden file: they fail at the RED of step 2 and pass at its GREEN, with no change of their text.
+that golden file, and the tests of `crates/stapel-cli/tests/init_workflow.rs` that compare with `stapel_check_cargo.yml` and
+`stapel_check_junit.yml` do the same: they fail at the RED of step 2 and pass at its GREEN, with no change of their text.
 
 | Category | Cases | Tests |
 |---|---|---|
 | First run | push, release and schedule with a `cron`; a second run says nothing changed; this repository | `init_suites::first_run`, `init_process::this_repository_has_the_workflow` |
 | First run, the rules | an unknown level (the warning names it, no file); a rule file of the project with a level of its own | `init_suites::first_run_reads_the_rules` |
 | Push workflow | the condition under the job; the trigger | `init_suites::push_runs_on_the_default_branch` |
+| Grammars | the order of the three steps, in both forms | `init_workflow::check_builds_the_grammars` |
 | Value of the key | a command; `5`, `""`, blanks, a line end, a tab, U+2028, U+2029; no `install`; both bad; `stapel init` on each bad one leaves the folder as it was | `cli_config::ci_check_install` |
 | Starter file | the comment line; the file loads | `init::starter_names_check_install` |
 | Check workflow | both forms against the golden files with the install line replaced; a command with `'`, `#`, `{INSTALL}` and `${{ }}`; no build commit; the suite workflows keep `install` | `init_workflow::check_install` |
@@ -208,7 +219,7 @@ of an annotation have no test here; the Review section records what the person s
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `init_suites::first_run_reads_the_rules`, `init_suites::push_runs_on_the_default_branch`, `cli_config::ci_check_install`, `init::starter_names_check_install`, `init_workflow::check_install_changes`, `suites::many_members`, `suites::cargo_words_in_a_test`, `suites::run_faults`, `suites::status_without_a_failure`, `suites::failing_messages`, `suites::message_limits`, `suites::nested_output`, `suites::annotations`, `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+| system | example | `init_suites::first_run_reads_the_rules`, `init_suites::push_runs_on_the_default_branch`, `init_workflow::check_builds_the_grammars`, `cli_config::ci_check_install`, `init::starter_names_check_install`, `init_workflow::check_install_changes`, `suites::many_members`, `suites::cargo_words_in_a_test`, `suites::run_faults`, `suites::status_without_a_failure`, `suites::failing_messages`, `suites::message_limits`, `suites::nested_output`, `suites::annotations`, `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
 | system | golden | `init_suites::first_run`, `init_workflow::check_install`, `suites::runs_members` |
 | e2e | example | `e2e_cargo::suite_prints_failures` |
 
@@ -230,6 +241,7 @@ of an annotation have no test here; the Review section records what the person s
 | GitHub Actions | a line of a test that looks like a command (`::error`) | each line starts with a bar | `suites::failing_messages` |
 | GitHub Actions | the old command form `##[...]` inside a line | the text is passed on as it is | not promised |
 | GitHub Actions | the limit of 10 error annotations in one step | the first 10 names | `suites::annotations` |
+| cargo | no network, or a fault of the grammar build in the CI | the step fails and the job is red | not promised |
 | cargo | several packages and test files, one of them fails | `--no-fail-fast` | `e2e_cargo::suite_prints_failures` |
 | cargo | custom targets (`harness = false`), a test process that ends early | the status of cargo | `suites::status_without_a_failure` |
 | cargo | `Cargo.lock` out of date, a compile error, no network | the causes of today | `suites::run_faults` |
@@ -250,7 +262,7 @@ of cargo shows the fault (`suites::status_without_a_failure`); an old installed 
 `check_install` as an unknown field (not promised; the Plan names the install before step 9).
 
 **Author self-check.** Done on 2026-12-22, and again after spec review round 1: each promise item maps to criteria (1: AC-4 to AC-7; 2: AC-3; 3: AC-8 to
-AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-16).
+AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-17; 8: AC-16). Done again on 2026-12-22 after the grammar step was added.
 
 ## Design
 
@@ -271,6 +283,10 @@ AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-16).
   `failures:`, so it does not fit an output of several test files. `stapel check` uses it for one file; it stays.
 - F-6: `CiSettings` of `crates/stapel-core/src/config.rs` denies unknown fields, so a `stapel` without this ticket
   refuses the `stapel.toml` of step 9.
+- F-7: on 2026-12-22 the steps of the check workflow ran on a clone of a small project. With `[pyramid.target]` and no
+  grammars `stapel check --level full` printed `pyramid: fail: no grammar library for rust: run stapel grammar build` and
+  exited 1; after the grammar build it passed. With `[suites.ticket]` and no target it passed without grammars, because
+  only the level `head` reads that table.
 
 ### Shape
 
@@ -278,6 +294,8 @@ AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-16).
   that takes the text of the rule file to use when the project has none; only `crates/stapel-cli/src/init.rs` gives
   it.
 - `crates/stapel-cli/assets/stapel-push.yml`: the line `if:` under the job.
+- `crates/stapel-cli/assets/stapel-check.yml` and `crates/stapel-cli/assets/stapel-check-junit.yml`: the step `Build grammars`,
+  with the text of the suite workflows.
 - `crates/stapel-core/src/config.rs`: `check_install: Option<toml::Value>`, one shared rule for both commands, the
   comment of the starter file.
 - `crates/stapel-cli/src/init.rs`: `install_text` takes the workflow: for the check workflow `check_install`, else
@@ -321,6 +339,7 @@ lose its runs with no message).
 | AC-14 | `suites::annotations` |
 | AC-15 | `suites::annotations` |
 | AC-16 | `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+| AC-17 | `init_workflow::check_builds_the_grammars` |
 
 ## Plan
 
@@ -330,10 +349,13 @@ Route: full (tag `interface`), auto. The build starts when STP-77 is on `main` a
    `init_process::this_repository_has_the_workflow`): RED in `crates/stapel-cli/tests/init_suites.rs` and
    `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/src/test_kinds.rs`,
    `crates/stapel-cli/src/suites.rs` and `crates/stapel-cli/src/init.rs`.
-2. The push branch (AC-3; test `init_suites::push_runs_on_the_default_branch`): RED in
+2. The push branch and the grammars (AC-3, AC-17; tests `init_suites::push_runs_on_the_default_branch`,
+   `init_workflow::check_builds_the_grammars`): RED in `crates/stapel-cli/tests/init_workflow.rs`,
+   `crates/stapel-cli/tests/golden/stapel_check_cargo.yml`, `crates/stapel-cli/tests/golden/stapel_check_junit.yml`,
    `crates/stapel-cli/tests/init_suites.rs` (a new test) and `crates/stapel-cli/tests/golden/stapel_push.yml`; GREEN in
-   `crates/stapel-cli/assets/stapel-push.yml` and, written by `stapel init` of the branch,
-   `.github/workflows/stapel-push.yml`.
+   `crates/stapel-cli/assets/stapel-push.yml`, `crates/stapel-cli/assets/stapel-check.yml`,
+   `crates/stapel-cli/assets/stapel-check-junit.yml` and, written by `stapel init` of the branch,
+   `.github/workflows/stapel-push.yml` and `.github/workflows/stapel-check.yml`.
 3. The key (AC-4, AC-5; tests `cli_config::ci_check_install`, `init::starter_names_check_install`): RED in
    `crates/stapel-cli/tests/cli_config.rs` and `crates/stapel-cli/tests/init.rs`; GREEN in
    `crates/stapel-core/src/config.rs`.
@@ -366,7 +388,7 @@ Findings:
 
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
-| spec-review | 1 | reviewer | 0 | 5 | 6 | 0 | defer 3, patch 8 |
+| spec-review | 1 | reviewer | 0 | 5 | 6 | 0 | defer 2, patch 9 |
 
 Check runs: none
 <!-- stapel:review:end -->
