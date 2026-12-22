@@ -14,3 +14,5 @@
 {"kind":"triage","ticket":"STP-74","id":"SR1-6","fate":"patch","note":"named in Review Focus and in the size; a fix step after the trial run","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-74","id":"SR1-7","fate":"patch","note":"stapel-push.yml is in the places; the Test plan says why the old tests fail at RED","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","ticket":"STP-74","id":"SR1-8","fate":"defer","note":"outside: a branch filter of the push workflow; for the person at the close","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"DEP-1","ticket":"STP-74","stage":"dependency","round":"STP-73:82801b8d:d07ceba3","role":"depends","severity":"LOW","promise":"inside","claim":"no dependency found","catchable_at":"spec","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","ticket":"STP-74","id":"DEP-1","fate":"no-change","note":"no dependency; the two tickets change different tests of init_process.rs","imported_by":{"by":"agent","user":"kyyyyf"}}
