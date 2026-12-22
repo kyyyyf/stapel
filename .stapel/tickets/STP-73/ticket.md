@@ -40,7 +40,8 @@ delta (STP-72) except item 8.
 7. State. `stapel check` judges a ticket closed at the commit by the rule of the lint: a `state.json` that
    the lint cannot read links nothing.
 8. Spec delta. A heading in a fence or an HTML comment, by the rules of the sections of `ticket.md`, is no
-   heading of the Delta (STP-72), and a comment is no part of its texts.
+   heading of the Delta (STP-72), and a comment is no part of its texts. The merge finds the headings of a
+   tree file by the fence rule of the tree check.
 
 Not promised: an attribute and its function on one line; a block comment between a mark and its test; a raw
 string with quotes or a char literal with a bracket in an attribute; a test made by a macro; a test name in a span of two or more
@@ -49,7 +50,7 @@ backticks; the time for a file with many attributes that never close.
 **Prior art.** STP-71 (`spec_links.rs`), STP-51 and STP-56 (`rust_tests::is_test_path`: a path of two or
 more words that ends in `test`), STP-28 (`table_names`), `ticket::scan`.
 
-**Size.** About 200 source and 400 test lines; 5 Plan steps and 3 coverage commits; fix steps 6 and 7. Route: full, auto (risk tag).
+**Size.** About 200 source and 400 test lines; 5 Plan steps and 3 coverage commits; fix steps 6 to 8. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 6 indexed, 0 unknown, 0 new, 1 not indexed
@@ -157,6 +158,7 @@ Terms (Mark, Known id and Runner data are those of STP-71):
 | AC-8 | IF the `state.json` of a ticket at the checked commit has another `schema_version`, or does not have the form of a state, THEN `stapel check` reads the ticket neither as closed nor as open: its criteria link nothing. | `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit` |
 | AC-9 | THE `.stapel/config/test-marks/cargo.toml` of this repository is the file that `stapel init` writes. | `init_process::this_repository_has_the_marks_data` |
 | AC-10 | IF a heading of the Description lies in a fenced code block or in an HTML comment, by the rules of the sections of `ticket.md`, THEN it neither starts nor ends the Delta or a Block: `stapel lint` writes no Delta finding for it, its id is neither added nor removed for the links, and `stapel close` changes no requirement for it; the lines of the comment are no part of a Block text. | `spec_delta_read::headings_in_a_block`, `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing` |
+| AC-11 | WHEN a requirement text of a tree file holds a fenced block with a shorter or another fence line and a heading in it THE merge of `stapel close` and the hash of the requirement take the text to its end: a Block added after it stands after the closing fence, and a MODIFIED replaces the whole text. | `close_delta::fenced_text_stays_whole`, `spec_delta_read::fences_of_a_tree_file` |
 
 ## Test plan
 
@@ -191,14 +193,16 @@ the code: `spec_links_read::old_data_keeps_its_meaning`,
 | Headings of the Delta in a block (XRM-1) | `### Spec delta` in a comment (no Delta); a commented Block between two live Blocks (the two stay, no comment line in a text); a comment of one line in a Block text; a fence of four backticks with a line of three and a heading (text); a `~~~` fence with a line of three backticks and a heading (text) | `spec_delta_read::headings_in_a_block` |
 | A commented Delta in the lint (XRM-1, CRM-2) | a commented `REMOVED` of an id that a Req cell names (no finding); a live `ADDED` that a Req cell after an escaped bar names, beside a None line (no finding) | `spec_delta::commented_delta` |
 | A commented Block at the close (XRM-1) | a live `ADDED`, then a commented `REMOVED`: only the first changes the tree, with no comment line | `close_delta::commented_block_changes_nothing` |
+| Fences of a tree file (XRN-1) | a requirement text with a fence of four backticks that holds a line of three and a heading, and with a `~~~` fence that holds a line of three backticks and a heading: its text and hash go to the end; a MODIFIED replaces all of it; an ADDED after it is a requirement for `spec_tree` | `spec_delta_read::fences_of_a_tree_file` |
+| A fenced text at the close (XRN-1, XRN-4) | two `ADDED`, the first with a fence of four backticks that holds a line of three and a heading, a commented `### Notes` between them: both are requirements of the tree, each with a hash of its whole text | `close_delta::fenced_text_stays_whole` |
 | This repository | the marks data file against a fresh `stapel init` | `init_process::this_repository_has_the_marks_data` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| library-api | example | `spec_links_read::entry_patterns`, `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init`, `spec_delta_read::headings_in_a_block` |
-| system | example | `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing`, `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments`, `spec_links::wider_definitions`, `spec_links::attribute_over_lines`, `spec_links::none_line_in_a_block`, `spec_links::none_line_forms`, `spec_links::escaped_bars`, `lint::table_cells_by_one_rule`, `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit`, `init_process::this_repository_has_the_marks_data`, `init::test_marks_data` |
+| library-api | example | `spec_links_read::entry_patterns`, `spec_links_read::old_data_keeps_its_meaning`, `spec_links_read::data_file_of_the_earlier_init`, `spec_delta_read::headings_in_a_block`, `spec_delta_read::fences_of_a_tree_file` |
+| system | example | `close_delta::fenced_text_stays_whole`, `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing`, `spec_links::wider_test_attributes`, `spec_links::test_case_without_arguments`, `spec_links::wider_definitions`, `spec_links::attribute_over_lines`, `spec_links::none_line_in_a_block`, `spec_links::none_line_forms`, `spec_links::escaped_bars`, `lint::table_cells_by_one_rule`, `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit`, `init_process::this_repository_has_the_marks_data`, `init::test_marks_data` |
 
 ### Inputs
 
@@ -230,7 +234,7 @@ on one line (not promised); the ticket lint of the closed tickets of this reposi
 
 **Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-1, AC-4; 2: AC-2,
 AC-4; 3: AC-3; 4: AC-5; 5: AC-6; 6: AC-7; 7: AC-8; AC-9 keeps this repository current).
-Done again on 2026-12-22 after spec review round 1, and after the merge round (8: AC-10).
+Done again on 2026-12-22 after spec review round 1, and after the merge round (8: AC-10, AC-11).
 
 ## Design
 
@@ -269,8 +273,9 @@ Done again on 2026-12-22 after spec review round 1, and after the merge round (8
   file; `findings_at` uses it for the bytes of the commit.
 - `crates/stapel-core/src/spec_delta.rs`: `read` takes the lines and the block state from `ticket::scan`; a
   line that is `in_block` has no heading level, and a line of an HTML comment (a new flag of `Scanned` in
-  `ticket.rs`) is left out of a Block text: the tree reader knows no comments. `levels` stays for the tree files, whose form `spec_tree`
-  checks. The lint, the links, the page, the confirmation and the close all call `read`.
+  `ticket.rs`) is left out of a Block text: the tree reader knows no comments. `levels` serves the tree files
+  only and takes its fence state from the one rule of `spec_tree::read` (the character and the length of the
+  opening line), which both then share (XRN-1). The lint, the links, the page, the confirmation and the close all call `read`.
 - Refactors with no change of behaviour and no test of their own, in the GREEN of step 5 (R5-4, R5-5; the
   code reviewers read them): `spec_check::findings` takes the tree files that
   the lint read; `findings_at` takes `&str` for the key; `blobs_of` waits for the child and joins the
@@ -310,6 +315,7 @@ of an old data file).
 | AC-8 | `check_spec::states_at_the_commit`, `check_spec::links_at_the_commit` |
 | AC-9 | `init_process::this_repository_has_the_marks_data` |
 | AC-10 | `spec_delta_read::headings_in_a_block`, `spec_delta::commented_delta`, `close_delta::commented_block_changes_nothing` |
+| AC-11 | `close_delta::fenced_text_stays_whole`, `spec_delta_read::fences_of_a_tree_file` |
 
 ## Plan
 
@@ -345,6 +351,10 @@ Route: full (tag `interface`), auto. Each step names its files by path.
    `close_delta::commented_block_changes_nothing`): RED in `crates/stapel-core/tests/spec_delta_read.rs`,
    `crates/stapel-cli/tests/spec_delta.rs` and `crates/stapel-cli/tests/close_delta.rs`; GREEN in
    `crates/stapel-core/src/spec_delta.rs` and `crates/stapel-core/src/ticket.rs`.
+8. Fix of XRN-1 and XRN-4, the fences of the tree files (AC-11; tests
+   `spec_delta_read::fences_of_a_tree_file`, `close_delta::fenced_text_stays_whole`): RED in
+   `crates/stapel-core/tests/spec_delta_read.rs` and `crates/stapel-cli/tests/close_delta.rs`; GREEN in
+   `crates/stapel-core/src/spec_delta.rs` and `crates/stapel-core/src/spec_tree.rs`.
 
 ## Review
 
@@ -366,14 +376,14 @@ Findings:
 | step-drift | step-all | drift | 0 | 0 | 4 | 0 | no-change 4 |
 | code-review | 1 | external, reviewer | 0 | 1 | 10 | 0 | no-change 8, patch 3 |
 | code-review | 2 | external, reviewer | 0 | 0 | 3 | 0 | defer 2, no-change 1 |
-| code-review | merge:9f65601d | external, reviewer | 0 | 3 | 2 | 0 | defer 2, patch 3 |
+| code-review | merge:9f65601d | external, reviewer | 0 | 4 | 10 | 0 | defer 5, no-change 4, patch 5 |
 | dependency | STP-72:cb66a7b0:82801b8d | depends | 0 | 2 | 0 | 0 | patch 2 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 08c4f78 | 2026-12-22T14:26:37Z | cached 5 |
+| head | pass | f0367dd | 2026-12-22T15:04:05Z | cached 5, pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
