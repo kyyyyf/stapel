@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:0be28d9903e24c531a8789924c67a3830d31aae2fdd60e006e0010205e89c145
+# stapel: 0.1.0 sha256:73ce3af2a33ada0026768332a92b6581bd34b73d1f05e4939a891099df67c0dd
 ---
 # The stapel process
 
@@ -25,6 +25,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
   base commit only; it runs `stapel brief KEY STEP` itself. During the build you do not read the brief;
   before the spec review you run stapel brief only to check each step's size.
 - `code-review`: run `stapel review start KEY --round N` and give every reviewer it prints the path of pack.md; before round 2, add a fix step to the Plan for each finding with the fate patch.
+- `criteria-review`: run `stapel review start KEY --stage criteria`, give the pack to `stapel-spec-reviewer`, import its records; it appears only at the level `spec`. A HIGH or MEDIUM record waits for the person (`ask-human`); an answer that keeps the change is `no-change` with a note.
 - `accept-pyramid`: the pyramid guard is the only failure of the check. Ask the person in the chat for the reason, then run the command it prints with that reason; the person answers its dialog.
 - `run-check`: `stapel check KEY`; no other cargo or test run while it runs.
 - Start a new session for each ticket; during the build do not read briefs or reviewer reports yourself
@@ -51,7 +52,9 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `ask-human`: a finding waits for the person. First ask the person in the chat, then run
   `stapel findings triage FILE KEY` with the person's answer as the note.
 - `close`: run the command that stapel next prints, with `<text>` replaced by one sentence of why the
-  ticket is done; the person answers its permission dialog. With a `### Spec delta`, the close writes
+  ticket is done; the person answers its permission dialog. At the level `spec` the close runs with no dialog
+  when the ticket is Settled, has no open or deferred HIGH or MEDIUM finding inside the promise, and the
+  project has `[check]`; otherwise the dialog names the findings. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
   the merged tree and `.stapel/spec-hashes.jsonl`; commit them with `state.json` in the close commit.
 - The other actions of stapel next name their own command or file; do what they name.
 
@@ -67,7 +70,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - Agents do not `git push` and do not switch branches in the working tree. The person, or the orchestrator
   after review, pushes. Agents do not write files the guard denies by other means (a script, Bash); they
   hand such changes to the person as a short command.
-- stapel ok and stapel close run only as one plain command whose permission dialog the person answers.
+- At the levels `all` and `close`, stapel ok and stapel close run only as one plain command whose permission dialog the person answers. At the level `spec` the same holds for stapel ok and for a close that asks; a close with no dialog is still one plain command.
 - When `.stapel/stapel.toml` has `[spec]`, the tree of capabilities and requirements is in its `dir` (default `docs/spec`): the map `README.md`, the glossary `glossary.md` and one file for each capability; `stapel lint` checks its format.
 
 ## The spec process
@@ -91,11 +94,15 @@ list must not only grow.
    `.stapel/config/external-states.yml`) in one dialog at the Frame, at most four, each with options and a
    recommendation. Answers go into the ticket's **Decisions** log with their date; nothing is invented where
    the person has not answered. For a tagged ticket, study the prior art (earlier tickets, other tools)
-   before the questions. After the Frame is confirmed the orchestrator asks no question in the chat, except an
+   before the questions. At the levels `all` and `close`, after the Frame is confirmed the orchestrator asks no question in the chat, except an
    `intent_gap` of the builder and a HIGH finding after round 2: a choice that comes up during the build or a
    review is taken as the orchestrator's recommendation, recorded in Decisions with its date and the mark
    `agent`, and listed in the Summary for the person to overrule at the close; a change that widens the
-   promise still goes through the `stapel ok` dialog (rule 5).
+   promise still goes through the `stapel ok` dialog (rule 5). At the level `spec` there is one dialog of at most four
+   questions before the spec; every other choice is an assumption of the agent, a dated `Assumption (agent)`
+   or `Decision (agent)` line in Decisions that the page shows. The close writes those lines to `report.md`;
+   the orchestrator asks no further question, except an `intent_gap` of the builder, a HIGH finding after
+   round 2, and a record that waits for the person (`criteria-review`).
 3. **Short criteria.** One behaviour per criterion, at most about 500 characters, written as
    `WHEN <event> THE <command> <does>` or `IF <unwanted condition> THEN …`, each naming its test. Exact output
    lives in golden files; internal mechanics go to Design "as built". The test plan has an **Inputs** table
@@ -120,11 +127,15 @@ list must not only grow.
    Summary lists it for the person to decide at the close or in the next ticket. Before the spec review, run
    stapel review start KEY --stage spec and give the reviewer the path of the pack. A second round only when a
    finding is HIGH. The build starts after that review.
-5. **The person confirms each round once.** The spec changes after one review round are made as one
+5. **The person confirms once.** At the levels `all` and `close`, the spec changes after one review round are made as one
    change, confirmed by one `stapel ok KEY`, which prints the diff of every section since its last
    confirmation. Before it, list each change in one plain sentence: what the ticket now says and why, never
    only a finding id. Right after the list run `stapel page KEY`, name the path of the page in the chat, then run `stapel ok KEY` as one plain command, without pipes and
-   without waiting for an "ok" in the chat: the permission dialog is the person's one answer. stapel ok runs
+   without waiting for an "ok" in the chat: the permission dialog is the person's one answer. At the level `spec` there is one `stapel ok KEY`, after the spec review.
+   The Contract is the promise, the non-goals, the risk tags and the `### Spec delta`. After that ok, a change outside the Contract needs no ok, and
+   the build goes on; a change of the Contract or a removed criterion stops the build until `stapel ok KEY`. A change of the
+   Spec section needs the criteria review (`criteria-review`) before code review and before the close.
+   At the levels `all` and `close`, stapel ok runs
    at three points: after the spec review, before code review, and at the close. During the build the ticket
    is not edited, except when the ticket lint demands it, or when a change widens the promise or changes a
    criterion's meaning, which stops the build until it is confirmed; the builder keeps the planned test
@@ -135,7 +146,7 @@ list must not only grow.
    Design, Proof and Plan build on a provisional permit and wait for the ok before the close. A GREEN commit that changes a criterion's meaning says spec change: AC-<n>, <reason> in its message;
    stapel check reads it.
 6. **During the build.** Keep Design "as built" as notes and move them into the ticket once, before code
-   review; an uncommitted edit of `ticket.md` makes its confirmation stale. A drift review runs once on a
+   review; at the levels `all` and `close` an uncommitted edit of `ticket.md` makes its confirmation stale, and at the level `spec` only an edit of the Contract does. A drift review runs once on a
    tagged ticket, before code review: the agent `stapel-drift` gets the diff `base..HEAD` of the steps that
    touch a criterion and those criteria, nothing else. A promise about what a person sees on a screen (layout,
    scrolling, a size that a unit test stubs) is checked by the orchestrator in a real browser on a local stand
