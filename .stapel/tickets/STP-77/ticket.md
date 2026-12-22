@@ -21,14 +21,16 @@ item 3.2e.
 **Promise (closed list).**
 
 1. One shared function of the tests finds the library of a grammar package, in the folder layout of cargo 1.93
-   and in that of cargo 1.100. It does not take a library that is newer than the running test, and of the others
+   and in that of cargo 1.100. In the new layout it does not take a library that is newer than the running test, and of the others
    it takes the newest. With no library it fails with a message that names the package and the folder.
 2. One shared fake `cargo` takes the place of the 26 copies. No test file looks for a library on its own.
-3. `rust-toolchain.toml` names Rust 1.100.1. The full `stapel check` passes with it on this machine, and the push
-   workflow passes with it on GitHub on a trial branch before the close.
+3. `rust-toolchain.toml` names Rust 1.100.1. The full `stapel check` passes with it on this machine, with a
+   case-sensitive temporary folder that is not a symlink, as before. The push workflow passes with it on GitHub
+   on a trial branch before the close.
 
-**Not promised.** Another layout of a later cargo; a target folder whose file times were changed by hand or by a
-copy; a build with `--target` or with a separate build folder of cargo; the update of the `stable` toolchain of
+**Not promised.** Another layout of a later cargo; a target folder whose file times cannot be read or were
+changed by hand or by a copy; the right Library when another variant of it (another lock file, other features)
+was built after it and the test was linked again later (the remedy is to clean the target folder); a build with `--target` or with a separate build folder of cargo; the update of the `stable` toolchain of
 a machine.
 
 **Size.** About 100 new lines, about 700 removed lines of test helpers; 4 Plan steps. Route: full (more than 100
@@ -94,17 +96,19 @@ Terms:
 - **Old layout**: the test executable is in a folder with the name `deps`, and each Library is beside it.
 - **New layout**: the test executable is in `build/<package>/<hash>/out/`, and a Library is in
   `build/<Package>/<hash>/out/` of the same `build` folder, with another hash. One Package may have several hashes.
+- **Fake cargo**: the function `fake_cargo_path` of the crate `stapel-testkit`; it writes a shell script with the
+  name `cargo` into the folder it is given and returns a `PATH` with that folder first.
 - **Lookup**: the function `library_for` of the crate `stapel-testkit`; it takes the path of a test executable and
   a Package.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN the test executable is in the Old layout THE Lookup returns the Library beside it, also when a `build` folder with the New layout is in the same target folder. | `grammar_library::old_layout` |
+| AC-1 | WHEN the test executable is in the Old layout THE Lookup returns the Library beside it and compares no times, also when a `build` folder with the New layout is in the same target folder. | `grammar_library::old_layout` |
 | AC-2 | WHEN the test executable is in the New layout THE Lookup returns the Library of the asked Package from the folder of that Package, also when an old `deps` folder holds a Library of the same name; a hash folder with no Library is passed over. | `grammar_library::new_layout` |
 | AC-3 | WHEN several hash folders of the Package hold a Library THE Lookup leaves out each one whose modification time is after that of the test executable, and returns the newest of the rest. | `grammar_library::newest_before_the_test` |
 | AC-4 | IF no Library is left, or the executable is in neither layout, THEN THE Lookup returns an error that names the Package and the folder of the search. | `grammar_library::no_library` |
 | AC-5 | THE workspace has the crate `stapel-testkit`; it is not published, and only `dev-dependencies` name it. | `cli::workspace_has_seven_members` |
-| AC-6 | WHEN the shared fake `cargo` runs in a folder whose `Cargo.toml` names a Package THE script copies the Library of that Package to `release/` of the folder after `--target-dir`, or of `target` without that option, and exits 0; IF the name is another one THEN it exits 1 and copies nothing. | `grammar_library::fake_cargo_copies_the_named_library` |
+| AC-6 | WHEN the script of the Fake cargo runs in a folder where the first `name = "..."` line of `Cargo.toml` names a Package THE script copies the Library of that Package under its own file name to `release/` in the folder after `--target-dir`, or in `target` without that option, and exits 0; IF the name is another one THEN it exits 1 and copies nothing. | `grammar_library::fake_cargo_copies_the_named_library` |
 | AC-7 | THE test files of the workspace hold no lookup of their own: none contains `current_exe` or a function `fake_cargo_path`. | `grammar_library::one_lookup` |
 | AC-8 | THE `rust-toolchain.toml` in the top folder of this repository names one exact Rust version, 1.100.1 or later, and the component `rust-analyzer`. | `pilot::toolchain_is_pinned` |
 
@@ -143,7 +147,7 @@ the result. The same is done for the run of `stapel check`.
 |---|---|---|---|---|---|---|
 | path of the executable | path | — | error of AC-4 | another folder: error of AC-4 | — | `grammar_library::no_library` |
 | Package | name | two names | error of AC-4 | another name: error of AC-4 | exact | `grammar_library::no_library` |
-| modification times | time of the file system | none / not bounded | error of AC-4 | not readable: the Library is left out | that of the file system; equal to the test is taken | `grammar_library::newest_before_the_test` |
+| modification times | time of the file system | none / not bounded | error of AC-4 | not readable: not promised | that of the file system; equal to the test is taken | `grammar_library::newest_before_the_test` |
 
 ### External states
 
@@ -153,6 +157,8 @@ the result. The same is done for the run of `stapel check`.
 | cargo | several builds of one package in one target folder (other features, another lock file) | the newest that is not newer than the test | `grammar_library::newest_before_the_test` |
 | cargo | custom targets, wrappers, `.cargo/config.toml`, `CARGO_*`, offline | the tests read only the folder of their own executable | not promised |
 | os | macOS and Linux endings of a Library | both by `cfg!` | `grammar_library::fake_cargo_copies_the_named_library` on each machine |
+| cargo | another variant built between the Library of the test and a new link of the test | the wrong variant may be taken | not promised |
+| os | case-insensitive file systems, symlinks in the temporary folder | 17 old tests fail there with both versions (F-2); the check runs in a case-sensitive folder | not promised |
 | os | clock skew, files copied with new times | the times are those of one build on one machine | not promised |
 | git | all dimensions | the tests of this ticket read no git state | not promised |
 | claude-code | all dimensions | not read or run | not promised |
@@ -162,7 +168,7 @@ name (step 3 runs every changed file); a test that passes with a missing Library
 (`grammar_library::no_library`); a Library of an earlier lock file (`grammar_library::newest_before_the_test`);
 a test that reads the text output of cargo (the full check with 1.100.1).
 
-**Author self-check.** Done on 2026-12-22: each promise item maps to criteria (1: AC-1 to AC-5; 2: AC-6, AC-7;
+**Author self-check.** Done on 2026-12-22, again after spec review round 1: each promise item maps to criteria (1: AC-1 to AC-5; 2: AC-6, AC-7;
 3: AC-8 and the records in Review).
 
 ## Design
@@ -178,7 +184,8 @@ a test that reads the text output of cargo (the full check with 1.100.1).
 - F-3: cargo builds a Library before it links a test that depends on it, so the Library of a test is never newer
   than the test.
 - F-4: `index_query::refuses_a_changed_library` takes any other library beside the test as a wrong one.
-- F-5: the fake `cargo` has three forms: nine files always copy the Rust Library, seventeen choose it by the
+- F-5: `stapel grammar build` runs cargo in a build folder with the manifest of one Package, never with the
+  `Cargo.toml` of a test repository. The fake `cargo` has three forms: nine files always copy the Rust Library, seventeen choose it by the
   name in `Cargo.toml`.
 
 ### Shape
@@ -231,6 +238,18 @@ fault that a run shows becomes a fix step.
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | reviewer | 0 | 2 | 5 | 1 | defer 1, no-change 3, patch 4 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
