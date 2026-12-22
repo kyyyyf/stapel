@@ -397,11 +397,20 @@ pub fn marks(text: &str, data: &RunnerData) -> Vec<Mark> {
 
 fn marked_test(after: &[&str], data: &RunnerData) -> Option<String> {
     let mut attribute = false;
-    for line in after {
-        let line = line.trim();
-        if data.between.iter().any(|p| line.starts_with(p.as_str())) {
-            let whole = line.chars().count();
-            attribute |= data.attributes.iter().any(|a| entry_ends(a, line).contains(&whole));
+    let mut k = 0;
+    while k < after.len() {
+        let line = after[k].trim();
+        k += 1;
+        if let Some(prefix) = data.between.iter().find(|p| line.starts_with(p.as_str())) {
+            let text = if prefix.ends_with(['(', '[', '{']) {
+                let (text, used) = attribute_text(&after[k - 1..], &data.comment)?;
+                k += used - 1;
+                text
+            } else {
+                line.to_string()
+            };
+            let whole = text.chars().count();
+            attribute |= data.attributes.iter().any(|a| entry_ends(a, &text).contains(&whole));
             continue;
         }
         if !attribute {
@@ -424,38 +433,70 @@ fn marked_test(after: &[&str], data: &RunnerData) -> Option<String> {
     None
 }
 
-/// The end of the balanced bracket pair that starts at `at`, after its closing bracket; brackets in a
-/// string (with `\` escapes) do not count.
-fn paren_end(text: &[char], at: usize) -> Option<usize> {
-    let mut stack: Vec<char> = Vec::new();
-    let mut k = at;
-    while k < text.len() {
-        match text[k] {
-            '"' => {
+/// The text of the attribute that starts at the first of `lines` and the number of lines it takes: the
+/// lines up to the one where its brackets are balanced, each without its line comment and blanks at its
+/// end, joined by one space. A string may go over a line end. None when the brackets are not balanced
+/// before the end of the lines.
+fn attribute_text(lines: &[&str], comment: &str) -> Option<(String, usize)> {
+    let comment: Vec<char> = comment.chars().collect();
+    let mut text = String::new();
+    let mut depth = 0i64;
+    let mut in_string = false;
+    for (n, raw) in lines.iter().enumerate() {
+        let chars: Vec<char> = raw.trim().chars().collect();
+        let end = scan(&chars, &comment, &mut depth, &mut in_string, false).0;
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.extend(&chars[..end]);
+        text.truncate(text.trim_end().len());
+        if depth <= 0 && !in_string {
+            return Some((text, n + 1));
+        }
+    }
+    None
+}
+
+/// The one counting rule of the term Balanced. Scans `chars` with the open `depth` (opening brackets
+/// minus closing ones, of any kind) and `in_string`: brackets in a double-quoted string do not count and a
+/// `\` in a string escapes the next character. The scan stops at the `comment` marker outside a string
+/// (an empty marker is none), or, when `stop`, after the first `)` that leaves the text Balanced. The
+/// result is the end of the scanned part, and whether it stopped at a `)`.
+fn scan(chars: &[char], comment: &[char], depth: &mut i64, in_string: &mut bool, stop: bool) -> (usize, bool) {
+    let mut k = 0;
+    while k < chars.len() {
+        let c = chars[k];
+        if *in_string {
+            if c == '\\' {
                 k += 1;
-                while k < text.len() && text[k] != '"' {
-                    k += if text[k] == '\\' { 2 } else { 1 };
-                }
-                if k >= text.len() {
-                    return None;
-                }
+            } else if c == '"' {
+                *in_string = false;
             }
-            '(' => stack.push(')'),
-            '[' => stack.push(']'),
-            '{' => stack.push('}'),
-            c @ (')' | ']' | '}') => {
-                if stack.pop() != Some(c) {
-                    return None;
+        } else if !comment.is_empty() && chars[k..].starts_with(comment) {
+            return (k, false);
+        } else {
+            match c {
+                '"' => *in_string = true,
+                '(' | '[' | '{' => *depth += 1,
+                ')' | ']' | '}' => {
+                    *depth -= 1;
+                    if stop && c == ')' && *depth <= 0 {
+                        return (k + 1, true);
+                    }
                 }
-                if stack.is_empty() {
-                    return Some(k + 1);
-                }
+                _ => {}
             }
-            _ => {}
         }
         k += 1;
     }
-    None
+    (chars.len(), false)
+}
+
+/// The end of the balanced bracket pair that starts at `at`, after its closing bracket; brackets in a
+/// string (with `\` escapes) do not count.
+fn paren_end(text: &[char], at: usize) -> Option<usize> {
+    let (end, closed) = scan(&text[at..], &[], &mut 0, &mut false, true);
+    closed.then_some(at + end)
 }
 
 /// The ends (in characters, ascending) of the matches of the Entry `entry` that start at the start of

@@ -7,5 +7,5 @@
 files = ["**/*.rs"]
 comment = "//"
 between = ["//", "#["]
-attributes = ["#[test]", "#[*test]","#[*test(...)]", "#[test_case]", "#[test_case(...)]"]
+attributes = ["#[test]", "#[*test]", "#[*test(...)]", "#[test_case]", "#[test_case(...)]"]
 definitions = ["fn ", "async fn ", "pub fn ", "pub async fn ", "pub(...) fn ", "pub(...) async fn "]
