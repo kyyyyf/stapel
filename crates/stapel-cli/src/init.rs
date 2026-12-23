@@ -415,7 +415,9 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
     let Ok(install) = install_text(config) else {
         return;
     };
-    if let Err(e) = crate::suites::refuse_bad(root) {
+    // The rule file may not be on disk yet at the first run: the text `init` writes stands for it.
+    let shipped = include_str!("../assets/config/test-kinds/cargo.toml");
+    if let Err(e) = crate::suites::refuse_bad_with(root, Some(shipped)) {
         // The junit runner has no suite workflows and no warning; a bad table has a warning.
         if config.check.as_ref().is_none_or(|c| c.runner != "junit") {
             warn!("warning: no suite workflow was written: {}", e.message);

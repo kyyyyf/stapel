@@ -125,6 +125,12 @@ pub fn project_table(top: &Path) -> Result<Option<toml::Table>, Fail> {
 /// Reads and checks the rule file of the runner (`junit` or else `cargo`) of the repository whose top
 /// folder is `top`; no other rule file is read.
 pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
+    load_with(top, runner, None)
+}
+
+/// Like `load`, but `shipped` is the text of the rule file when the file is not on disk yet: `stapel init`
+/// passes the text it is about to write. A file on disk wins.
+pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kinds, Fail> {
     let file = if runner == "junit" {
         JUNIT_RULE_FILE
     } else {
@@ -132,7 +138,16 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
     };
     // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
     let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
-    let text = std::fs::read_to_string(top.join(file)).map_err(|e| named(refuse(e)))?;
+    let text = match (std::fs::read_to_string(top.join(file)), shipped) {
+        (Ok(text), _) => text,
+        (Err(e), None) => return Err(named(refuse(e))),
+        (Err(e), Some(text)) => {
+            if top.join(file).exists() {
+                return Err(named(refuse(e)));
+            }
+            text.to_string()
+        }
+    };
     let junit = runner == "junit";
     let mut kinds = parse(&text, junit).map_err(named)?;
     let project = match project_table(top)?.and_then(|mut table| table.remove("pyramid")) {

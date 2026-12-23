@@ -150,6 +150,12 @@ fn read_table(
 /// Refuses a bad `[suites]` of the project at `top`, with the cause of `stapel suite`; no `[suites]`
 /// is no fault. It runs before any cargo run of `stapel check`.
 pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
+    refuse_bad_with(top, None)
+}
+
+/// Like `refuse_bad`; `rules` is the text of the cargo rule file that `stapel init` is about to write
+/// when the file is not on disk yet.
+pub(crate) fn refuse_bad_with(top: &Path, rules: Option<&str>) -> Result<(), Fail> {
     let Some(suites) = crate::test_kinds::project_table(top)?.and_then(|mut t| t.remove("suites"))
     else {
         return Ok(());
@@ -166,7 +172,7 @@ pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
             "suite {named}: the junit runner is not supported"
         )));
     }
-    let kinds = crate::test_kinds::load(top, "cargo")?;
+    let kinds = crate::test_kinds::load_with(top, "cargo", rules)?;
     // `read_table` checks every table and refuses an unknown name; `first` is a key, so it is found.
     read_table(table, first, &kinds).map(|_| ())
 }
