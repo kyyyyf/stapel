@@ -46,18 +46,41 @@ fn heading(line: &str) -> Option<&str> {
 /// Whether the lines after a line `failures:` are the closing list of exactly the names `failed`, then
 /// the line `test result: FAILED`.
 fn closing_list(rest: &[&str], failed: &[String]) -> bool {
-    let listed: Vec<&str> = rest
-        .iter()
-        .take_while(|l| l.starts_with("    "))
-        .map(|l| l.trim_start())
-        .collect();
+    let listed = listed_names(rest);
     if listed.len() != failed.len() || !failed.iter().all(|f| listed.contains(&f.as_str())) {
         return false;
     }
-    rest[listed.len()..]
+    result_follows(&rest[listed.len()..])
+}
+
+/// The indented names at the start of `rest`, the lines after a line `failures:`.
+fn listed_names<'a>(rest: &[&'a str]) -> Vec<&'a str> {
+    rest.iter()
+        .take_while(|l| l.starts_with("    "))
+        .map(|l| l.trim_start())
+        .collect()
+}
+
+/// Whether the first line that is not empty in `after` is `test result: FAILED`.
+fn result_follows(after: &[&str]) -> bool {
+    after
         .iter()
         .find(|l| !l.is_empty())
         .is_some_and(|l| l.starts_with("test result: FAILED"))
+}
+
+/// Whether the lines after a line `failures:` are a list that holds `name`, then `test result: FAILED`:
+/// the closing list of a file in which a result line was lost, so that its names are not all known.
+fn list_with(rest: &[&str], name: &str) -> bool {
+    let listed = listed_names(rest);
+    listed.contains(&name) && result_follows(&rest[listed.len()..])
+}
+
+/// Whether an exact closing list of `failed` follows in `rest`, at a line `failures:`.
+fn exact_list_follows(rest: &[&str], failed: &[String]) -> bool {
+    rest.iter()
+        .enumerate()
+        .any(|(j, l)| *l == "failures:" && closing_list(&rest[j + 1..], failed))
 }
 
 /// Applies the limits to a Message: control characters other than the tab go first, then the blank
@@ -90,8 +113,10 @@ fn trimmed(lines: Vec<String>) -> Message {
 /// prints the headings in the order of the result lines, which is the order in which the tests end, and
 /// only the closing list in the order of the names. So only the heading of a name whose result line
 /// came later than the one of the open name ends a Message, and so does a `failures:` followed by exactly
-/// the failing names of the file and `test result: FAILED`. Everything else, nested test output included,
-/// is part of the Message.
+/// the failing names of the file and `test result: FAILED`. When a result line was lost (the text of a
+/// child process before it, or a line that libtest did not capture), no such exact list exists: then the
+/// first `failures:` with a list that holds the name of the open Message and `test result: FAILED` after it
+/// ends the Message. Everything else, nested test output included, is part of the Message.
 pub(crate) fn parse(stdout: &str) -> Parsed {
     let lines: Vec<&str> = stdout.lines().collect();
     let mut parsed = Parsed::default();
@@ -105,7 +130,13 @@ pub(crate) fn parse(stdout: &str) -> Parsed {
             let later = heading(line).is_some_and(|h| {
                 at.is_some_and(|at| failed.iter().skip(at + 1).any(|f| f == h))
             });
-            let closes = *line == "failures:" && closing_list(&lines[i + 1..], &failed);
+            // The check of the rest of the output runs only at a `failures:` that a list with the open
+            // name follows, so an ordinary line costs nothing.
+            let closes = *line == "failures:" && {
+                let rest = &lines[i + 1..];
+                closing_list(rest, &failed)
+                    || (list_with(rest, name) && !exact_list_follows(rest, &failed))
+            };
             if !later && !closes {
                 text.push((*line).to_string());
                 continue;
