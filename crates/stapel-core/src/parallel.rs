@@ -306,14 +306,7 @@ fn steps_of(e: &serde_json::Value) -> Vec<String> {
 /// The text of the Plan section of `own`, read at most once into `cache`.
 fn plan_of<'a>(own: &Ticket, cache: &'a mut Option<Option<String>>) -> Option<&'a str> {
     cache
-        .get_or_insert_with(|| {
-            let text = crate::ticket::read(&own.dir.join("ticket.md")).ok()?;
-            let sections = crate::ticket::parse(&text);
-            match crate::ticket::find(&sections, "Plan") {
-                crate::ticket::Lookup::Found(body) => Some(body.to_string()),
-                _ => None,
-            }
-        })
+        .get_or_insert_with(|| own.plan_body())
         .as_deref()
 }
 

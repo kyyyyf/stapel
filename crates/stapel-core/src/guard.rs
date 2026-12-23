@@ -459,14 +459,7 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     if let Some(w) = waits.iter().find(|w| w.steps.is_empty()) {
         return whole(w);
     }
-    let plan = crate::tickets::branch_ticket(root).and_then(|own| {
-        let text = crate::ticket::read(&own.dir.join("ticket.md")).ok()?;
-        let sections = crate::ticket::parse(&text);
-        match crate::ticket::find(&sections, "Plan") {
-            crate::ticket::Lookup::Found(body) => Some(body.to_string()),
-            _ => None,
-        }
-    });
+    let plan = crate::tickets::branch_ticket(root).and_then(|own| own.plan_body());
     let Some(plan) = plan else {
         return whole(&waits[0]);
     };

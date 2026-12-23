@@ -47,18 +47,12 @@ fn contract_of(description: &str) -> String {
 /// and the sorted set of the Named files of the current Plan; the Spec hash when the confirmation of
 /// the Description holds no text.
 fn half(ticket: &Ticket, state: &State) -> Option<String> {
-    use crate::ticket::{Lookup, find, parse};
     use sha2::{Digest, Sha256};
     let Some(text) = crate::stage::latest(state, "description").and_then(|c| c.text.as_deref())
     else {
         return spec_hash8(state);
     };
-    let plan = std::fs::read_to_string(ticket.dir.join("ticket.md")).unwrap_or_default();
-    let sections = parse(&plan);
-    let mut files = match find(&sections, "Plan") {
-        Lookup::Found(body) => named_files(body),
-        _ => Vec::new(),
-    };
+    let mut files = ticket.plan_body().map(|body| named_files(&body)).unwrap_or_default();
     files.sort();
     let joined = format!("{}\n\n{}", contract_of(text), files.join("\n"));
     let digest = Sha256::digest(joined.as_bytes());
