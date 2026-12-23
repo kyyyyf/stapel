@@ -190,7 +190,30 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
     let dirty = dirty_paths(root).map_err(Fail::failed)?;
     let own = stapel_core::tickets::branch_ticket(root)
         .is_some_and(|t| t.key.eq_ignore_ascii_case(&ticket.key));
+    // When every Stop names steps, `decide` passes over the Stopped steps; a Stop without a usable
+    // step stops the whole ticket, and the caller replaces the build action (STP-79 AC-12, AC-13).
+    let (stopped, stop_for) = if own {
+        stapel_core::parallel::prune_stops(root);
+        let waits = stapel_core::parallel::waits(root);
+        match waits.first() {
+            Some(first) if waits.iter().all(|w| !w.steps.is_empty()) => {
+                let mut labels: Vec<String> = Vec::new();
+                for label in waits.iter().flat_map(|w| w.steps.iter()) {
+                    let label = format!("step {label}");
+                    if !labels.contains(&label) {
+                        labels.push(label);
+                    }
+                }
+                (labels, Some(first.earlier.clone()))
+            }
+            _ => (Vec::new(), None),
+        }
+    } else {
+        (Vec::new(), None)
+    };
     Ok(History {
+        stopped,
+        stop_for,
         labels: steps.iter().map(|s| s.label.clone()).collect(),
         greens: steps
             .iter()
@@ -624,7 +647,15 @@ fn lines_inner(
                 decision.action.name,
                 "build-step" | "green-step" | "run-check" | "code-review" | "close"
             );
-            if build && !reviewing {
+            // Stops that all name steps were handled by `decide`: its `wait` is the only action
+            // that this turns into `merge-main` (STP-79 AC-12).
+            let by_steps = waits.iter().all(|w| !w.steps.is_empty());
+            let replace = if by_steps {
+                decision.action.name == "wait"
+            } else {
+                build
+            };
+            if replace && !reviewing {
                 // A close on the base branch ends the wait with a merge of that branch (AC-11).
                 decision.action = match waits.iter().find_map(|w| w.close_on_base.as_ref()) {
                     Some(base) => Action {

@@ -205,17 +205,31 @@ pub struct Wait {
     /// The base branch when `earlier` is closed on it and `HEAD` lacks the close: the wait ends
     /// with a merge of that branch (STP-79 AC-11).
     pub close_on_base: Option<String>,
+    /// The labels of the Plan steps of the later ticket that the Stop names, such as `5` or `5a`;
+    /// empty when the whole ticket stops (STP-79 AC-12, AC-13).
+    pub steps: Vec<String>,
 }
 
 impl Wait {
-    /// `<LATER> waits for <EARLIER> (<reason>)`.
+    /// `<LATER> waits for <EARLIER> (<reason>)`, or `<LATER> step <labels> waits for <EARLIER>
+    /// (<reason>)` when the Stop names steps.
     pub fn line(&self) -> String {
-        format!("{} waits for {} ({})", self.later, self.earlier, self.reason)
+        if self.steps.is_empty() {
+            format!("{} waits for {} ({})", self.later, self.earlier, self.reason)
+        } else {
+            format!(
+                "{} step {} waits for {} ({})",
+                self.later,
+                self.steps.join(", "),
+                self.earlier,
+                self.reason
+            )
+        }
     }
 }
 
-/// The largest stop file that is read; a bigger one is an unreadable stop.
-const STOP_LIMIT: u64 = 4096;
+/// The largest stop file that is read; a bigger one is an unreadable stop (STP-79 AC-15).
+const STOP_LIMIT: u64 = 64 * 1024;
 
 /// A note that does not stop the branch ticket: a `merge` dependency or a conflict of the trial merge
 /// (STP-79 AC-8).
@@ -250,8 +264,9 @@ pub(crate) fn one_line_claim(claim: Option<&str>) -> String {
 /// One dependency of a stop file.
 enum StopEntry {
     Merge(Option<String>),
-    Spec,
-    Code,
+    /// The step labels the entry names; empty when it names none.
+    Spec(Vec<String>),
+    Code(Vec<String>),
     Unreadable,
 }
 
@@ -264,13 +279,60 @@ fn read_stop(path: &Path) -> Option<serde_json::Value> {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
 }
 
-fn entry_of(kind: Option<&str>, claim: Option<&str>) -> StopEntry {
+fn entry_of(kind: Option<&str>, claim: Option<&str>, steps: Vec<String>) -> StopEntry {
     match kind {
         Some("merge") => StopEntry::Merge(claim.map(String::from)),
-        Some("spec") => StopEntry::Spec,
-        Some("code") => StopEntry::Code,
+        Some("spec") => StopEntry::Spec(steps),
+        Some("code") => StopEntry::Code(steps),
         _ => StopEntry::Unreadable,
     }
+}
+
+/// The `steps` of a stop entry; empty when absent, not a list or not only of texts.
+fn steps_of(e: &serde_json::Value) -> Vec<String> {
+    e.get("steps")
+        .and_then(|s| s.as_array())
+        .and_then(|list| {
+            list.iter()
+                .map(|l| l.as_str().map(String::from))
+                .collect::<Option<Vec<String>>>()
+        })
+        .unwrap_or_default()
+}
+
+/// The text of the Plan section of `own`, read at most once into `cache`.
+fn plan_of<'a>(own: &Ticket, cache: &'a mut Option<Option<String>>) -> Option<&'a str> {
+    cache
+        .get_or_insert_with(|| {
+            let text = crate::ticket::read(&own.dir.join("ticket.md")).ok()?;
+            let sections = crate::ticket::parse(&text);
+            match crate::ticket::find(&sections, "Plan") {
+                crate::ticket::Lookup::Found(body) => Some(body.to_string()),
+                _ => None,
+            }
+        })
+        .as_deref()
+}
+
+/// The labels of `raw` when each is a step of the Plan that has a Named file, each once; none when
+/// `raw` is empty or one label is not usable, so that the whole ticket stops (STP-79 AC-13).
+fn usable_steps(plan: Option<&str>, raw: &[String]) -> Vec<String> {
+    let Some(plan) = plan.filter(|_| !raw.is_empty()) else {
+        return Vec::new();
+    };
+    let labels = crate::next::plan_steps(plan);
+    let mut out: Vec<String> = Vec::new();
+    for label in raw {
+        let usable = labels.iter().any(|l| l.strip_prefix("step ") == Some(label.as_str()))
+            && !crate::depends::step_files(plan, label).is_empty();
+        if !usable {
+            return Vec::new();
+        }
+        if !out.contains(label) {
+            out.push(label.clone());
+        }
+    }
+    out
 }
 
 /// The dependencies a dependency stop file lists: its `stops` list, or, in a file of an older
@@ -285,9 +347,9 @@ fn stop_entries_of(v: Option<serde_json::Value>) -> Vec<StopEntry> {
     match v.get("stops").and_then(|s| s.as_array()) {
         Some(list) if !list.is_empty() => list
             .iter()
-            .map(|e| entry_of(text(e, "kind"), text(e, "claim")))
+            .map(|e| entry_of(text(e, "kind"), text(e, "claim"), steps_of(e)))
             .collect(),
-        _ => vec![entry_of(text(&v, "kind"), None)],
+        _ => vec![entry_of(text(&v, "kind"), None, Vec::new())],
     }
 }
 
@@ -383,7 +445,7 @@ pub fn prune_stops(root: &Path) {
                 .is_some_and(|b| closed_on_base(root, b, earlier))
                 && stop_entries_of(read_stop(&path))
                     .iter()
-                    .any(|e| matches!(e, StopEntry::Code))
+                    .any(|e| matches!(e, StopEntry::Code(_) | StopEntry::Unreadable))
         };
         if let Some(earlier) = earlier
             && !earlier.is_empty()
@@ -426,6 +488,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                 earlier: "unknown".to_string(),
                 reason: why.to_string(),
                 close_on_base: None,
+                steps: Vec::new(),
             }],
             Vec::new(),
         )
@@ -440,6 +503,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
     let Ok(files) = stop_files(&stops, &own.key) else {
         return unreadable("the stops folder cannot be read");
     };
+    let mut plan: Option<Option<String>> = None;
     for path in files {
         let Some(name) = path
             .file_name()
@@ -477,10 +541,41 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
             });
             continue;
         }
-        // Each kind of wait is named once for the pair.
-        let mut named: Vec<&str> = Vec::new();
+        // Each kind of wait is named once for the pair; the steps of its entries are joined, and an
+        // entry without a usable step makes the whole ticket wait. `named` holds the place in
+        // `found` of the wait of a kind.
+        let mut named: Vec<(&str, Option<usize>)> = Vec::new();
         for entry in stop_entries_of(json) {
-            if on_base && !matches!(entry, StopEntry::Code) {
+            if on_base && !matches!(entry, StopEntry::Code(_) | StopEntry::Unreadable) {
+                continue;
+            }
+            let kind = match &entry {
+                StopEntry::Spec(_) => "spec",
+                StopEntry::Code(_) => "code",
+                StopEntry::Unreadable => "unreadable",
+                StopEntry::Merge(_) => "merge",
+            };
+            let raw = match &entry {
+                StopEntry::Spec(s) | StopEntry::Code(s) => s.clone(),
+                _ => Vec::new(),
+            };
+            let steps = if raw.is_empty() {
+                Vec::new()
+            } else {
+                usable_steps(plan_of(&own, &mut plan), &raw)
+            };
+            if let Some((_, place)) = named.iter().find(|(k, _)| *k == kind) {
+                if let Some(wait) = place.and_then(|i| found.get_mut(i)) {
+                    if wait.steps.is_empty() || steps.is_empty() {
+                        wait.steps.clear();
+                    } else {
+                        for s in steps {
+                            if !wait.steps.contains(&s) {
+                                wait.steps.push(s);
+                            }
+                        }
+                    }
+                }
                 continue;
             }
             let why = match entry {
@@ -494,30 +589,23 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                     });
                     continue;
                 }
-                StopEntry::Spec if named.contains(&"spec") => continue,
-                StopEntry::Spec => {
-                    named.push("spec");
+                StopEntry::Spec(_) => {
                     if earlier_spec_fresh(root, &own, earlier) {
+                        named.push((kind, None));
                         continue;
                     }
                     format!("spec of {earlier} is stale")
                 }
-                StopEntry::Code if named.contains(&"code") => continue,
-                StopEntry::Code => {
-                    named.push("code");
-                    "needs its code".to_string()
-                }
-                StopEntry::Unreadable if named.contains(&"unreadable") => continue,
-                StopEntry::Unreadable => {
-                    named.push("unreadable");
-                    "unreadable stop file".to_string()
-                }
+                StopEntry::Code(_) => "needs its code".to_string(),
+                StopEntry::Unreadable => "unreadable stop file".to_string(),
             };
+            named.push((kind, Some(found.len())));
             found.push(Wait {
                 later: own.key.clone(),
                 earlier: earlier.to_string(),
                 reason: why,
                 close_on_base: if on_base { base.clone() } else { None },
+                steps,
             });
         }
     }
@@ -706,17 +794,23 @@ pub(crate) fn write_stop_kind(path: &Path, kind: &str, files: &[String]) -> std:
     write_body(path, &body)
 }
 
-/// Writes a dependency stop file: `kind` is the strongest kind of `stops`, a list of (kind, claim)
-/// pairs; each claim is cut to one line of at most 200 characters.
+/// Writes a dependency stop file: `kind` is the strongest kind of `stops`, a list of (kind, claim,
+/// steps) triples; each claim is cut to one line of at most 200 characters, and `steps` is written
+/// only when it is not empty.
 pub(crate) fn write_stop_list(
     path: &Path,
     kind: &str,
-    stops: &[(String, String)],
+    stops: &[(String, String, Vec<String>)],
 ) -> std::io::Result<()> {
     let list: Vec<serde_json::Value> = stops
         .iter()
-        .map(|(k, claim)| {
-            serde_json::json!({"kind": k, "claim": one_line_claim(Some(claim.as_str()))})
+        .map(|(k, claim, steps)| {
+            let mut entry =
+                serde_json::json!({"kind": k, "claim": one_line_claim(Some(claim.as_str()))});
+            if !steps.is_empty() {
+                entry["steps"] = serde_json::json!(steps);
+            }
+            entry
         })
         .collect();
     let body = serde_json::json!({

@@ -190,7 +190,7 @@ pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
         let path = stops
             .join(&own.key)
             .join(format!("{}-dependency.json", pair.earlier.key));
-        let mut listed: Vec<(String, String)> = Vec::new();
+        let mut listed: Vec<(String, String, Vec<String>)> = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
         for m in records.iter().filter(|m| !m.contains_key("kind")) {
             let Some(id) = text(m, "id") else { continue };
@@ -214,15 +214,21 @@ pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
                 Some(k @ ("spec" | "merge")) => k,
                 _ => "code",
             };
+            let steps: Vec<String> = finding
+                .get("steps")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                .unwrap_or_default();
             listed.push((
                 kind.to_string(),
                 text(finding, "claim").unwrap_or_default().to_string(),
+                steps,
             ));
         }
         // The strongest kind of the pair: `code`, then `spec`, then `merge`.
         let kind = ["code", "spec", "merge"]
             .into_iter()
-            .find(|k| listed.iter().any(|(l, _)| l == k));
+            .find(|k| listed.iter().any(|(l, _, _)| l == k));
         let done = match kind {
             Some(kind) => write_stop_list(&path, kind, &listed),
             None => match std::fs::remove_file(&path) {
@@ -239,6 +245,24 @@ pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
     } else {
         Err(errors.join("; "))
     }
+}
+
+/// The named files of the Plan step `label` (such as `5` or `5a`): the text of the step line up to the
+/// next step line. Empty when the Plan has no such step.
+pub fn step_files(plan: &str, label: &str) -> Vec<String> {
+    let want = format!("step {label}");
+    let mut block = String::new();
+    let mut inside = false;
+    for line in plan.lines() {
+        if let Some(found) = crate::next::step_label(line) {
+            inside = found == want;
+        }
+        if inside {
+            block.push_str(line);
+            block.push('\n');
+        }
+    }
+    named_files(&block)
 }
 
 /// The named files of a Plan: the words in backticks that hold a `/` or a file extension, once
