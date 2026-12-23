@@ -1,0 +1,273 @@
+//! The reader of the answer (STP-76): the newest Question record of a Transcript, or the reason why
+//! there is none.
+//!
+//! A Transcript is the session record of the main agent (`transcript_path` of the hook payload), one
+//! JSON object a line. The newest Person's input counts: a Question record, a typed message or a
+//! refusal. The file is read from its end, block by block, over at most `MAX_READ` bytes.
+
+use crate::attention::is_typed_message;
+use serde_json::Value;
+use std::collections::HashSet;
+use std::fmt;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
+/// The most that is read from the end of a Transcript: 64 MiB.
+pub const MAX_READ: u64 = 64 * 1024 * 1024;
+
+const BLOCK: u64 = 1024 * 1024;
+
+/// One question of a Question record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub question: String,
+    /// The labels of the options it offered, in their order.
+    pub options: Vec<String>,
+    pub multi_select: bool,
+    /// The text of `answers` for it, word for word.
+    pub answer: Option<String>,
+    /// The Chosen answer: `answer` when it is the label of an option (with `multi_select`, labels of
+    /// its options in their order joined by `, `).
+    pub chosen: Option<String>,
+}
+
+/// A Question record of a Transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionRecord {
+    /// The `tool_use_id` of the record.
+    pub id: String,
+    pub questions: Vec<Question>,
+}
+
+/// Why there is no Question record that can permit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoAnswer {
+    NoDialog,
+    TypedAfter,
+    RefusedAfter,
+    Unreadable,
+}
+
+impl fmt::Display for NoAnswer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NoAnswer::NoDialog => "no question dialog in this session",
+            NoAnswer::TypedAfter => "the person wrote a message after the question dialog",
+            NoAnswer::RefusedAfter => "the person refused a dialog after the question dialog",
+            NoAnswer::Unreadable => "the transcript cannot be read",
+        })
+    }
+}
+
+impl std::error::Error for NoAnswer {}
+
+enum Input {
+    Question(QuestionRecord),
+    Typed,
+    Refusal,
+}
+
+fn labels_chosen(answer: &str, labels: &[String], from: usize) -> bool {
+    if answer.is_empty() {
+        return false;
+    }
+    for (i, label) in labels.iter().enumerate().skip(from) {
+        let Some(rest) = answer.strip_prefix(label.as_str()) else {
+            continue;
+        };
+        if rest.is_empty() {
+            return true;
+        }
+        if let Some(rest) = rest.strip_prefix(", ") {
+            if labels_chosen(rest, labels, i + 1) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn chosen_of(answer: &str, labels: &[String], multi: bool) -> bool {
+    if multi {
+        labels_chosen(answer, labels, 0)
+    } else {
+        labels.iter().any(|l| l == answer)
+    }
+}
+
+fn tool_result_id(v: &Value) -> Option<&str> {
+    v.pointer("/message/content")?
+        .as_array()?
+        .iter()
+        .find(|i| i.get("type").and_then(Value::as_str) == Some("tool_result"))?
+        .get("tool_use_id")?
+        .as_str()
+}
+
+/// A message the person typed while the agent worked: a queued command in prompt mode that is not
+/// from a peer or a task notification.
+fn is_queued_prompt(v: &Value) -> bool {
+    let a = &v["attachment"];
+    a.get("type").and_then(Value::as_str) == Some("queued_command")
+        && a.get("commandMode").and_then(Value::as_str) == Some("prompt")
+        && a.pointer("/origin/kind")
+            .map_or(true, |k| k.as_str() == Some("human"))
+}
+
+fn classify(v: &Value, pending: &mut HashSet<String>) -> Option<Input> {
+    if !v.is_object() {
+        return None;
+    }
+    if v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    match v.get("type").and_then(Value::as_str) {
+        Some("assistant") => {
+            let asked = v
+                .pointer("/message/content")
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items.iter().any(|i| {
+                        i.get("type").and_then(Value::as_str) == Some("tool_use")
+                            && i.get("name").and_then(Value::as_str) == Some("AskUserQuestion")
+                            && i.get("id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|id| pending.contains(id))
+                    })
+                });
+            return asked.then_some(Input::Refusal);
+        }
+        Some("attachment") => return is_queued_prompt(v).then_some(Input::Typed),
+        Some("user") => {}
+        _ => return None,
+    }
+    let from_person = v
+        .pointer("/permissionDecision/source")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.starts_with("user"));
+    let result = tool_result_id(v);
+    if let (Some(id), true) = (result, from_person) {
+        let tr = v.get("toolUseResult");
+        let questions = tr.and_then(|t| t.get("questions")).and_then(Value::as_array);
+        let answers = tr.and_then(|t| t.get("answers")).and_then(Value::as_object);
+        if let (Some(questions), Some(answers)) = (questions, answers) {
+            let questions = questions
+                .iter()
+                .map(|q| {
+                    let text = q.get("question").and_then(Value::as_str).unwrap_or("");
+                    let options: Vec<String> = q
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|o| o.get("label").and_then(Value::as_str))
+                                .map(str::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let multi_select =
+                        q.get("multiSelect").and_then(Value::as_bool) == Some(true);
+                    let answer = answers.get(text).and_then(Value::as_str).map(str::to_string);
+                    let chosen = answer
+                        .as_deref()
+                        .filter(|a| chosen_of(a, &options, multi_select))
+                        .map(str::to_string);
+                    Question {
+                        question: text.to_string(),
+                        options,
+                        multi_select,
+                        answer,
+                        chosen,
+                    }
+                })
+                .collect();
+            return Some(Input::Question(QuestionRecord {
+                id: id.to_string(),
+                questions,
+            }));
+        }
+        let rejected = v.pointer("/permissionDecision/decision").and_then(Value::as_str)
+            == Some("reject");
+        if rejected || tr.is_some_and(|t| t.get("questions").is_some()) {
+            return Some(Input::Refusal);
+        }
+        pending.insert(id.to_string());
+        return None;
+    }
+    if let Some(id) = result {
+        // The result of a call the person may have dismissed: its call decides.
+        pending.insert(id.to_string());
+        return None;
+    }
+    if is_typed_message(v) {
+        return Some(Input::Typed);
+    }
+    None
+}
+
+/// Read the newest Person's input of the Transcript at `path`: the Question record, or the reason.
+pub fn newest_answer(path: &Path) -> Result<QuestionRecord, NoAnswer> {
+    let mut file = std::fs::File::open(path).map_err(|_| NoAnswer::Unreadable)?;
+    let len = file
+        .metadata()
+        .map_err(|_| NoAnswer::Unreadable)?
+        .len();
+    let floor = len.saturating_sub(MAX_READ);
+    let mut pos = len;
+    // The start of a line whose beginning is not read yet.
+    let mut carry: Vec<u8> = Vec::new();
+    let mut after_bad = false;
+    // Ids of results that no rule above took; a question dialog among their calls is a refusal.
+    let mut pending: HashSet<String> = HashSet::new();
+    while pos > floor {
+        let start = pos.saturating_sub(BLOCK).max(floor);
+        let mut data = vec![0u8; usize::try_from(pos - start).map_err(|_| NoAnswer::Unreadable)?];
+        file.seek(SeekFrom::Start(start))
+            .and_then(|_| file.read_exact(&mut data))
+            .map_err(|_| NoAnswer::Unreadable)?;
+        data.extend_from_slice(&carry);
+        pos = start;
+        // Without the start of the file the first line is partial: keep it for the next block.
+        let body_from = if pos > 0 {
+            match data.iter().position(|&b| b == b'\n') {
+                Some(i) => {
+                    carry = data[..i].to_vec();
+                    i + 1
+                }
+                None => {
+                    carry = data;
+                    continue;
+                }
+            }
+        } else {
+            carry = Vec::new();
+            0
+        };
+        for line in data[body_from..].split(|&b| b == b'\n').rev() {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let Ok(v) = serde_json::from_slice::<Value>(line) else {
+                after_bad = true;
+                continue;
+            };
+            match classify(&v, &mut pending) {
+                Some(Input::Question(r)) => {
+                    return if after_bad {
+                        Err(NoAnswer::Unreadable)
+                    } else {
+                        Ok(r)
+                    };
+                }
+                Some(Input::Typed) => return Err(NoAnswer::TypedAfter),
+                Some(Input::Refusal) => return Err(NoAnswer::RefusedAfter),
+                None => {}
+            }
+        }
+    }
+    if floor == 0 {
+        Err(NoAnswer::NoDialog)
+    } else {
+        Err(NoAnswer::Unreadable)
+    }
+}

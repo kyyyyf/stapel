@@ -39,6 +39,27 @@ impl Event {
     }
 }
 
+/// Whether a `user` line of a transcript is a message the person typed: no meta, sidechain or
+/// compaction line, and a text that does not start with `<` or `[Request interrupted`.
+pub fn is_typed_message(v: &Value) -> bool {
+    let flag = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
+    if flag("isMeta") || flag("isSidechain") || flag("isCompactSummary") {
+        return false;
+    }
+    let text = match v.pointer("/message/content") {
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(Value::Array(items)) => items
+            .iter()
+            .find(|i| i.get("type").and_then(Value::as_str) == Some("text"))
+            .and_then(|i| i.get("text").and_then(Value::as_str)),
+        _ => None,
+    };
+    let Some(text) = text else {
+        return false;
+    };
+    !(text.starts_with('<') || text.starts_with("[Request interrupted"))
+}
+
 struct Call {
     time_ms: u64,
     name: String,
@@ -154,22 +175,7 @@ pub fn events_with_cwd_of(
                         continue;
                     }
                 }
-                let flag = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
-                if flag("isMeta") || flag("isSidechain") || flag("isCompactSummary") {
-                    continue;
-                }
-                let text = match content {
-                    Some(Value::String(s)) => Some(s.as_str()),
-                    Some(Value::Array(items)) => items
-                        .iter()
-                        .find(|i| i.get("type").and_then(Value::as_str) == Some("text"))
-                        .and_then(|i| i.get("text").and_then(Value::as_str)),
-                    _ => None,
-                };
-                let Some(text) = text else {
-                    continue;
-                };
-                if text.starts_with('<') || text.starts_with("[Request interrupted") {
+                if !is_typed_message(&v) {
                     continue;
                 }
                 events.push((
