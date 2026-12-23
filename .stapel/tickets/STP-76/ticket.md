@@ -137,7 +137,7 @@ system crates/stapel-cli/tests/inbox.rs
   project: lines of other agents are meta lines, notifications have their own `origin.kind`.
 - 2026-12-23: Decision (agent, CR2X-1, CR2X-2): a local command and a queued `!` command count too. Measured on all
   sessions of this machine: 6 of 26 commands of the person are `system` lines.
-- 2026-12-23: Decision (agent, CR1X-5): AC-6 names no kind, because AC-5 refuses another kind first.
+- 2026-12-23: Decision (agent, CR1X-5, CR5): another kind is no grant mismatch in AC-6, because AC-5 refuses it first.
 - 2026-12-22: Decision (agent): old findings keep their text and count in one row. Rejected: a mapping of about 310
   texts to ids, which nobody can check.
 
@@ -178,7 +178,7 @@ Terms:
 | AC-3 | WHEN AC-2 writes its record THE line has after `note` the object `"answer":{"id":"<id>","n":<n>,"question":"<question>","answer":"<answer>"}`, both texts as in the Transcript. | `answer_permit::record_holds_the_answer` |
 | AC-4 | IF there is no Permitting answer `<n>`, or a subagent runs the command, THEN the guard asks with the reason of today and `; the answer does not permit it: <reason>`; the reason is the first that holds of `a subagent runs it`, those of AC-1, `question <n> does not exist`, `question <n> was answered in the person's own words: <answer>`, `question <n> is already recorded` and `the answer is longer than 16 KiB`; the record after such a dialog has no `answer`. | `answer_permit::asks_when_nothing_permits` |
 | AC-5 | IF `--answer` comes with another kind than `decision`, with a value that is not 1 to 99 in digits with no sign and no leading zero, or in a shell without a grant THEN the command exits 2 with `--answer: only --kind decision has it` or `--answer: must be a whole number from 1 to 99`, or exits 1 with `--answer works only in Claude Code; leave it out`, and writes nothing. | `answer_permit::refusals` |
-| AC-6 | IF the note, the key or the answer differs from what the guard judged THEN the command exits 1 with the grant mismatch of today and writes nothing; IF the ledger got a record of that question after the guard judged THEN it exits 1 with `stapel: question <n> is already recorded; run the command again without --answer`; WHEN `--answer` is absent THE dialog, its reason and the record are as before. | `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before` |
+| AC-6 | IF the note, the key or the answer differs from what the guard judged THEN the command exits 1 with the grant mismatch of today and writes nothing; IF the ledger got a record of that question after the guard judged THEN it exits 1 with `stapel: question <n> is already recorded; run the command again without --answer`; IF the kind is another than `decision` THEN the command refuses it as in AC-5, before it looks at the grant; WHEN `--answer` is absent THE dialog, its reason and the record are as before. | `answer_permit::grant_is_bound`, `answer_permit::refusals`, `records::ledger_dialog_as_before` |
 | AC-7 | WHEN `stapel init` runs in a project without the Rules file THE file is written, and it is valid; WHEN the file is there THE file stays as it is; the file of this repository is the one that `stapel init` writes. | `process_rules::init_writes_the_file`, `init_process::this_repository_has_the_rules_file` |
 | AC-8 | THE skill that `stapel init` writes has the Id mark of each known id of the Rules file exactly once, and no Id mark of a retired id or of an id that the file has not. | `process_rules::skill_names_each_id` |
 | AC-9 | WHEN `stapel findings import` reads a finding in a project with the Rules file THE `rule` is a known id, `none` or absent, and `rule_note` is absent or a text of 1 to 500 characters; IF not THEN it exits 2 with, after the place `<file>:<line>: ` of today, `rule: unknown id <rule>; the ids are in .stapel/config/process-rules.toml`, `rule: <id> is retired` or `rule_note: must be a text of at most 500 characters`, and imports nothing. | `process_rules::import_checks_the_id` |
@@ -352,7 +352,7 @@ hints (the state of today); the answer in the replaced command line (long, and t
 | AC-3 | `answer_permit::record_holds_the_answer` |
 | AC-4 | `answer_permit::asks_when_nothing_permits` |
 | AC-5 | `answer_permit::refusals` |
-| AC-6 | `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before` |
+| AC-6 | `answer_permit::grant_is_bound`, `answer_permit::refusals`, `records::ledger_dialog_as_before` |
 | AC-7 | `process_rules::init_writes_the_file`, `init_process::this_repository_has_the_rules_file` |
 | AC-8 | `process_rules::skill_names_each_id` |
 | AC-9 | `process_rules::import_checks_the_id` |
@@ -427,7 +427,9 @@ Findings:
 | spec-review | 1 | external | 0 | 7 | 4 | 0 | defer 2, patch 9 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 12 | 0 | defer 4, no-change 5, patch 5 |
 | code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | defer 3, no-change 1, patch 3 |
+| criteria-review | c-09cec4a0f15a | external | 0 | 0 | 1 | 0 | defer 1 |
 | criteria-review | c-1cc08b22c578 | external | 0 | 0 | 3 | 0 | open 3 |
+| criteria-review | c-73f2c03ea937 | external | 0 | 1 | 3 | 0 | defer 1, open 2, patch 1 |
 | criteria-review | c-ff311cabb2fd | external | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs:
