@@ -1642,8 +1642,8 @@ fn many_members() {
 fn failing_messages() {
     use std::os::unix::fs::PermissionsExt;
     // The text of one test file as libtest prints it: the result lines in the order of completion,
-    // then, for each failing name that has output, its heading and its captured output (sorted by
-    // name), then the closing list of every failing name of the file.
+    // then, for each failing name that has output, its heading and its captured output (in the
+    // same order), then the closing list of every failing name of the file.
     fn file(results: &[&str], headings: &[(&str, &str)], failing: &[&str]) -> String {
         let mut t = format!("\nrunning {} tests\n", results.len());
         for r in results {
@@ -1711,16 +1711,16 @@ fn failing_messages() {
             ],
             &[
                 (
+                    "v",
+                    "::error::from v\n\nthread 'v' panicked at src/lib.rs:4:8:\nv broke\n",
+                ),
+                (
                     "dup",
                     "lib dup says hi\n\nthread 'dup' panicked at src/lib.rs:6:10:\nlib dup broke\n",
                 ),
                 (
                     "more::panics",
                     "note: test did not panic as expected at src/more.rs:3:4",
-                ),
-                (
-                    "v",
-                    "::error::from v\n\nthread 'v' panicked at src/lib.rs:4:8:\nv broke\n",
                 ),
             ],
             &["dup", "more::panics", "more::quiet", "v"],
@@ -1916,6 +1916,95 @@ fn nested_output() {
             "failing: alpha, omega",
         ]
     );
+}
+
+// AC-11: libtest prints the headings in the order of the result lines, and only the closing list by name.
+#[test]
+fn messages_in_finish_order() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn alpha() {}\n#[test]\nfn mid() {}\n#[test]\nfn zeta() {}\n",
+    );
+    // The tests end in the order zeta, alpha, mid. The Message of `mid` holds the heading of `zeta`,
+    // whose result line came before it, so that line stays in the Message.
+    let output = "\nrunning 3 tests\n\
+                  test zeta ... FAILED\n\
+                  test alpha ... FAILED\n\
+                  test mid ... FAILED\n\
+                  \n\
+                  failures:\n\
+                  \n\
+                  ---- zeta stdout ----\n\
+                  zeta broke\n\
+                  \n\
+                  ---- alpha stdout ----\n\
+                  alpha broke\n\
+                  \n\
+                  ---- mid stdout ----\n\
+                  mid broke\n\
+                  ---- zeta stdout ----\n\
+                  inner zeta text\n\
+                  \n\
+                  failures:\n\
+                  \x20   alpha\n\
+                  \x20   mid\n\
+                  \x20   zeta\n\
+                  \n\
+                  test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n";
+    write(scratch.path(), "libtest.txt", output);
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    let tail: Vec<&str> = stdout
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            "failed: src/lib.rs:2 alpha",
+            "| alpha broke",
+            "failed: src/lib.rs:4 mid",
+            "| mid broke",
+            "| ---- zeta stdout ----",
+            "| inner zeta text",
+            "failed: src/lib.rs:6 zeta",
+            "| zeta broke",
+            "result: 0 passed, 3 failed, 0 ignored, 0 not run",
+            "failing: alpha, mid, zeta",
+        ],
+        "{stdout}"
+    );
+    // On GitHub Actions each annotation has the text of its own test.
+    let out = stapel(dir)
+        .args(["suite", "push"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .env("GITHUB_ACTIONS", "true")
+        .assert()
+        .code(1);
+    let on = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    let annotations: Vec<&str> = on.lines().filter(|l| l.starts_with("::error ")).collect();
+    assert_eq!(
+        annotations,
+        [
+            "::error file=src/lib.rs,line=2,title=alpha::alpha broke",
+            "::error file=src/lib.rs,line=4,title=mid::mid broke%0A---- zeta stdout ----%0Ainner zeta text",
+            "::error file=src/lib.rs,line=6,title=zeta::zeta broke",
+        ],
+        "{on}"
+    );
+    assert!(!on.contains("no output"), "{on}");
 }
 
 // AC-12: the limits of a Message: control characters, blank ends, 1000 characters, 50 lines.

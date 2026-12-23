@@ -350,3 +350,58 @@ fn suite_prints_failures() {
     // The nested result lines are not counted.
     assert!(!text.contains("result: 2 passed"), "{text}");
 }
+
+// AC-11: two failing tests of one file end in the reverse order of their names; each has its own block.
+// stapel: level=e2e
+#[test]
+fn failures_of_one_file() {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    // Two test threads, so the slow test ends after the fast one: libtest prints `b_fast` first.
+    let toy = toy("\n[suites.push]\n");
+    let dir = toy.dir();
+    let config = read(dir, ".stapel/stapel.toml");
+    assert!(config.contains("timeout_secs = 3600\n"), "{config}");
+    write(
+        dir,
+        ".stapel/stapel.toml",
+        &config.replacen("timeout_secs = 3600\n", "timeout_secs = 3600\ntest_threads = 2\n", 1),
+    );
+    write(
+        dir,
+        "crates/toy/tests/pair.rs",
+        "#[test]\nfn a_slow() {\n    println!(\"slow says hi\");\n    std::thread::sleep(std::time::Duration::from_millis(500));\n    panic!(\"slow broke\");\n}\n#[test]\nfn b_fast() {\n    println!(\"fast says hi\");\n    panic!(\"fast broke\");\n}\n",
+    );
+    commit(dir, "ABC-1: the tests");
+    let out = toy
+        .run()
+        .args(["suite", "push"])
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{text}{err}");
+    let lines: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .collect();
+    let at = |prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix}: {text}"))
+    };
+    let slow = at("failed: crates/toy/tests/pair.rs:2 a_slow");
+    let fast = at("failed: crates/toy/tests/pair.rs:8 b_fast");
+    let result = at("result: ");
+    assert!(slow < fast && fast < result, "{text}");
+    let first = &lines[slow + 1..fast];
+    assert!(first.contains(&"| slow says hi"), "{text}");
+    assert!(first.iter().any(|l| l.contains("slow broke")), "{text}");
+    assert!(!first.iter().any(|l| l.contains("fast")), "{text}");
+    let second = &lines[fast + 1..result];
+    assert!(second.contains(&"| fast says hi"), "{text}");
+    assert!(second.iter().any(|l| l.contains("fast broke")), "{text}");
+    assert!(!second.iter().any(|l| l.contains("slow")), "{text}");
+}
