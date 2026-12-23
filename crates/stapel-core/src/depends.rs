@@ -44,7 +44,7 @@ fn contract_of(description: &str) -> String {
 }
 
 /// The Half of a ticket (STP-79 AC-1): the first 8 hex digits of a SHA-256 over the Confirmed Contract
-/// and the sorted set of the Named files of the current Plan; the Spec hash when the confirmation of
+/// and the sorted set of the Named files and Folders of the current Plan; the Spec hash when the confirmation of
 /// the Description holds no text.
 fn half(ticket: &Ticket, state: &State) -> Option<String> {
     use sha2::{Digest, Sha256};
@@ -52,7 +52,9 @@ fn half(ticket: &Ticket, state: &State) -> Option<String> {
     else {
         return spec_hash8(state);
     };
-    let mut files = ticket.plan_body().map(|body| named_files(&body)).unwrap_or_default();
+    let plan = ticket.plan_body().unwrap_or_default();
+    let mut files = named_files(&plan);
+    files.extend(folder_words(&plan));
     files.sort();
     let joined = format!("{}\n\n{}", contract_of(text), files.join("\n"));
     let digest = Sha256::digest(joined.as_bytes());
@@ -264,13 +266,10 @@ fn step_block(plan: &str, label: &str) -> String {
     block
 }
 
-/// A word without its leading `./` (STP-79 Named files): the one place that drops it.
-pub fn drop_dot(word: &str) -> &str {
-    let mut word = word;
-    while let Some(rest) = word.strip_prefix("./") {
-        word = rest;
-    }
-    word
+/// A word without its `.` parts, such as a leading `./` (STP-79 Named files): the one place that drops
+/// them. A final `/` stays.
+pub fn drop_dot(word: &str) -> String {
+    word.split('/').filter(|part| *part != ".").collect::<Vec<_>>().join("/")
 }
 
 /// The words in backticks that end in `/` and have no other fault, once each, in Plan order, a
@@ -279,6 +278,7 @@ pub fn folder_words(plan: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     for (i, span) in plan.split('`').enumerate() {
         let span = drop_dot(span);
+        let span = span.as_str();
         let Some(inner) = span.strip_suffix('/') else {
             continue;
         };
@@ -328,6 +328,7 @@ pub fn named_files(plan: &str) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
     for (i, span) in plan.split('`').enumerate() {
         let span = drop_dot(span);
+        let span = span.as_str();
         if i % 2 == 0 || span.is_empty() {
             continue;
         }

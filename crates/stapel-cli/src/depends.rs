@@ -142,7 +142,6 @@ fn side(ticket: &Ticket) -> Result<Side, Fail> {
                 .filter(|(i, _)| i % 2 == 1)
                 .map(|(_, span)| drop_dot(span))
                 .filter(|word| folder(word) || named_files(&format!("`{word}`")).len() == 1)
-                .map(str::to_string)
                 .collect();
             Step {
                 label,
