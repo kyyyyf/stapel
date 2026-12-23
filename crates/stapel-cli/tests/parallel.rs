@@ -515,14 +515,16 @@ fn stopped_ticket_waits() {
     write_hook(b, ".stapel/note.md").success();
     write_hook(b, "docs/note.md").success();
 
-    // A stop file that is not JSON, and one over 4 KiB: the same wait, the earlier key from the name.
-    let big = serde_json::json!({
-        "kind": "merge",
-        "files": ["x".repeat(5 * 1024)],
-        "at": "2026-01-01T10:00:00Z",
-    })
-    .to_string();
-    for body in ["{".to_string(), big] {
+    // A stop file that is not JSON, and one over 64 KiB: the same wait, the earlier key from the name.
+    let stop_of = |size: usize| {
+        serde_json::json!({
+            "kind": "merge",
+            "files": ["x".repeat(size)],
+            "at": "2026-01-01T10:00:00Z",
+        })
+        .to_string()
+    };
+    for body in ["{".to_string(), stop_of(65 * 1024)] {
         put_dependency_stop(&pair, &body);
         let said = next(b, None);
         assert!(
@@ -532,6 +534,11 @@ fn stopped_ticket_waits() {
         assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
         write_hook(b, "crates/x.rs").code(2);
     }
+    // A valid file of 5 KiB is read: its kind `merge` is a warning (STP-79 AC-15).
+    put_dependency_stop(&pair, &stop_of(5 * 1024));
+    let said = next(b, None);
+    assert!(!said.contains("unreadable stop file"), "{said}");
+    assert!(said.lines().any(|l| l == "warning: ABC-2 and ABC-1: (no text)"), "{said}");
 
     // A real conflict stop and a `spec` dependency stop of one pair, the earlier spec fresh: the
     // conflict is a warning and stops nothing.
