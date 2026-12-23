@@ -169,6 +169,8 @@ system crates/stapel-cli/tests/inbox.rs
   Rejected: `stapel ok`, which has nothing to confirm when every section is fresh.
 - 2026-12-23: Decision (agent, step 12): the close dialog names the work left only with a current passing check of
   `head` or `full`. Rejected: always (41 s in the hook, whose limit is 10 s; such a close is refused anyway).
+- 2026-12-23: Decision (agent, step 16): the close marks a new `report.md` for git, so that the named close commit
+  takes it. Rejected: another command in `stapel next` (it changes the line of STP-27).
 
 ## Spec
 
@@ -229,7 +231,7 @@ Terms (Delta, Base record and Delta finding are those of STP-72; dialog mode is 
 | AC-21 | THE `stapel.toml` of this repository has the level `spec`. | `init_process::this_repository_has_the_spec_level` |
 | AC-22 | THE skill that `stapel init` writes names the level `spec`, the Contract, the criteria review, the close with no dialog, `report.md`, and one dialog of at most four questions before the spec, every other choice an assumption of the agent on the page. | `init_process::skill_names_the_spec_level` |
 | AC-23 | THE agent `stapel-spec-reviewer` that `stapel init` writes has the task of the criteria pack: a Criteria record with the round of the pack and the role `external`; `HIGH` or `MEDIUM` only for a weaker criterion or a change outside the Contract; one LOW record `no departure found` when there is none. | `init_process::spec_reviewer_judges_the_criteria` |
-| AC-24 | IF an agent's write tool names `.stapel/tickets/<KEY>/report.md` THEN the guard denies it as for `state.json`; WHEN that file is changed and not committed THE tree is not dirty for `stapel next` and `stapel check`. | `close_report::only_stapel_writes_it` |
+| AC-24 | IF an agent's write tool names `.stapel/tickets/<KEY>/report.md` THEN the guard denies it as for `state.json`; WHEN that file is changed and not committed THE tree is not dirty for `stapel next` and `stapel check`; WHEN the close wrote the report THE close commit that `stapel next` names holds it. | `close_report::only_stapel_writes_it` |
 | AC-25 | WHEN a ticket at the level `spec` waits for its Contract, a removed criterion or a Rejected change THE denial of the guard names each fact of `stapel next` about it, and `stapel status` prints a line `waits: <fact>` for each. | `contract::the_denial_names_the_facts` |
 
 ### Guarantees
@@ -295,7 +297,7 @@ step fail.
 | Report | two agent bullets over several lines and one of the person; an Assumption; a changed criterion; two deferred findings; a ticket with none of them | `close_report::writes_the_report` |
 | Report failure | a folder at the path of `report.md`; the levels `all` and `close` | `close_report::failure_and_other_levels` |
 | Later failure | the ledger cannot be written: with an old report, and with none | `close_report::later_failure_puts_it_back` |
-| Report, protected | Write and Edit of `report.md` of an open and of a closed ticket (denied); `report.md` changed and not committed: `stapel next` and `stapel check` as with a clean tree | `close_report::only_stapel_writes_it` |
+| Report, protected | Write and Edit of `report.md` of an open and of a closed ticket (denied); `report.md` changed and not committed: `stapel next` and `stapel check` as with a clean tree; a `report.md` in another folder (allowed); a close on a ticket branch and then `git commit` of the ticket folder: the report is in the commit | `close_report::only_stapel_writes_it` |
 | Install | a new file; an existing file with `close` and with no table | `init_process::starter_has_the_spec_level` |
 | Texts | the sentences of the skill; the sentences of the spec reviewer | `init_process::skill_names_the_spec_level`, `init_process::spec_reviewer_judges_the_criteria` |
 | This repository | the level in `.stapel/stapel.toml` | `init_process::this_repository_has_the_spec_level` |
@@ -433,12 +435,15 @@ test in the Test plan, the Proof and the Plan.
   10 s. So the history of the steps is not judged again when a current pass covers the last step commit: `stapel
   check` judges it at every level. Without a current pass of `head` or `full` the hook does not ask for the action.
 - Fix of CR1X-2 and CR1X-3 (step 13): `contract::standing`, `stapel next` and the inbox take the unanswered records of older
-  rounds with those of the current one, by one function in `crates/stapel-core/src/triage.rs`.
+  rounds with those of the current one, by one function in `crates/stapel-core/src/triage.rs` (`unanswered_old`).
+  `stapel review start --stage criteria` refuses while such a record waits: the person answers first.
 - Fix of CR1X-4 and CR1D-1 (step 14): a part is read only in the Frame, with its comment lines.
 - Fix of CR1X-5 and CR1X-6 (step 15): `Standing::Waits` keeps its facts, and `stage::permit_report` and
   `crates/stapel-cli/src/status.rs` print them.
 - Fix of CR1X-11 (step 16): `report.md` is in both lists of machine files (`crates/stapel-core/src/guard.rs`,
   `crates/stapel-core/src/worktree.rs`).
+  `git commit <folder>` takes no new file, so the close runs `git add --intent-to-add` for `report.md` after its last
+  write; an error of git there stops nothing.
 - Before step 11 the orchestrator installs `stapel` from the branch (F-8), and again from main after the merge,
   before another worktree merges main.
 
@@ -530,9 +535,9 @@ GREEN
     `crates/stapel-core/src/dialog.rs`, `crates/stapel-cli/src/next.rs`, `crates/stapel-cli/src/hook.rs` and
     `crates/stapel-cli/src/close.rs`.
 13. An unanswered record waits, and the import takes only unanswered records (AC-11, AC-13; tests `criteria_review::unanswered_change_waits`, `criteria_review::import_is_unanswered`): RED in
-    `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/triage.rs`,
-    `crates/stapel-core/src/contract.rs`, `crates/stapel-core/src/records.rs`, `crates/stapel-cli/src/next.rs` and
-    `crates/stapel-cli/src/inbox.rs`.
+    `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/triage.rs`
+    and `crates/stapel-core/src/records.rs`. A coverage commit `step 13 coverage:` answers the records in
+    `criteria_review::import_rules`.
 14. The text of a Contract part (AC-2; test `contract_read::comments_and_other_headings`): RED in
     `crates/stapel-core/tests/contract_read.rs`; GREEN in `crates/stapel-core/src/contract.rs`.
 15. The broken part and the denial (AC-5, AC-25; tests `contract::broken_part_is_written_first`,
@@ -540,8 +545,8 @@ GREEN
     `crates/stapel-core/src/contract.rs`, `crates/stapel-core/src/next.rs`, `crates/stapel-core/src/stage.rs` and
     `crates/stapel-cli/src/status.rs`.
 16. Fix of CR1X-11: only `stapel` writes `report.md` (AC-24; test `close_report::only_stapel_writes_it`): RED in
-    `crates/stapel-cli/tests/close_report.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
-    `crates/stapel-core/src/worktree.rs`.
+    `crates/stapel-cli/tests/close_report.rs`; GREEN in `crates/stapel-core/src/guard.rs`,
+    `crates/stapel-core/src/worktree.rs` and `crates/stapel-cli/src/close.rs`.
 
 ## Review
 
