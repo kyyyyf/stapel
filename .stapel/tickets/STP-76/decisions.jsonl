@@ -3,3 +3,4 @@
 {"v":1,"id":"d-d34bf9bc93b4","at":"2026-12-22T13:16:46Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:ffc70293b2233f752b005e3ff0703246000590e333229e439ee2b9e56c79e8fd","via":"grant"}
 {"v":1,"id":"d-0128e463b4f1","at":"2026-12-22T13:16:46Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:173f9015ac70faa417e20d533ed995ac97254541e464bdc9859082b918495f13","via":"grant"}
 {"v":1,"id":"d-faf345d44781","at":"2026-12-22T13:16:46Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:d9f394fc1f2db834d125769968041b7c452b90db26ccb9ca362080fe52ea6695","via":"grant"}
+{"v":1,"id":"d-c89387c3235c","at":"2026-12-23T15:57:00Z","by":"kyyyyf","action":"close","reason":"One answer in a question dialog records a ledger decision with no second dialog, and findings name fixed rule ids; 12 steps, 1821 tests pass, round 4 and the merge review leave no open HIGH or MEDIUM finding inside the promise.","via":"agent"}
