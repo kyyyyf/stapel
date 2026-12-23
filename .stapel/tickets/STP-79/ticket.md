@@ -147,9 +147,10 @@ system crates/stapel-cli/tests/inbox.rs
 Terms (Contract and Confirmed are those of STP-75; earlier and later ticket, stop and trial merge are those of STP-27):
 
 - **Named files**: the words of a Plan, or of one Plan step, that `stapel depends` reads as files today. A name
-  without `/` stands for each file with that name. A leading `./` is dropped.
+  without `/` stands for each file with that name. A leading `./` is dropped first.
 - **Folder**: a word of a Plan with a final `/`, or a word with a `/` that is a directory in the checkout of the later
-  ticket or holds a file that one of the two branches changed. A Folder is no file; the Half takes the word as it stands.
+  ticket or holds a file that one of the two branches changed. A Folder is no file; the Half takes the word as it stands. A step
+  names each file in its Folder.
 - **Half**: the first 8 hex digits of a SHA-256 over the Confirmed Contract of a ticket and the sorted set of the Named
   files of its current Plan. When the Confirmed Description lacks a required Contract part or has a part twice, its
   whole text stands for the Contract; when its confirmation holds no text, the Half is the Spec hash of today.
@@ -166,7 +167,7 @@ Terms (Contract and Confirmed are those of STP-75; earlier and later ticket, sto
 - **Warning**: a Dependency of the kind `merge`, or a conflict of the trial merge, until `HEAD` or the base branch holds
   that close.
 - **Stopped step**: a step of the later Plan that a Stop names. A Stop that names no step, or a step that the Plan does
-  not have or that has no Named file or names a Folder, stops the **whole ticket**: every step is a Stopped step. A **free step** is any
+  not have or that has no Named file, stops the **whole ticket**: every step is a Stopped step. A **free step** is any
   other step.
 
 | № | Criterion | Test |
@@ -183,7 +184,7 @@ Terms (Contract and Confirmed are those of STP-75; earlier and later ticket, sto
 | AC-10 | WHEN a Stop of the kind `code` holds and the base branch has no close of the earlier ticket THE Stop stays, also when the Spec of the earlier ticket is confirmed, with the fact `blocked: <LATER> waits for <EARLIER> (needs its code)`. | `parallel::code_kind_waits_for_the_merge` |
 | AC-11 | WHEN the base branch holds the close of a `code` Stop and `HEAD` does not THE Stop stays, also when the worktree and the branch of the earlier ticket are gone; `stapel next` names `merge-main` with `git merge <base>` where it would name `wait`; WHEN `HEAD` holds the close THE Stop is gone. | `parallel::code_kind_waits_for_the_merge` |
 | AC-12 | WHEN Stops name steps THE `stapel next` prints for each `blocked: <LATER> step <labels> waits for <EARLIER> (<reason>)`, the labels joined by `, `, and passes over the Stopped steps when it looks for the next step; the `commit` and the `run-check` of the step point stay; IF only Stopped steps are left to build, or a Stopped step has an open RED, THEN `wait — <EARLIER>` of the first line, or `merge-main` when AC-11 holds for one of the Stops, takes the place of a build action, and of no other. | `step_stop::next_gives_the_free_step` |
-| AC-13 | IF a Stop names no step, a step that the Plan does not have, a step without a Named file or a step that names a Folder THEN the whole ticket stops: `stapel next` prints the `blocked:` line without steps and names `wait` in place of `build-step`, `green-step`, `run-check`, `code-review` and `close`, as today; WHEN every step is done and a Stop holds THE same five actions give way to `wait`. | `step_stop::whole_ticket_stops` |
+| AC-13 | IF a Stop names no step, a step that the Plan does not have or a step without a Named file THEN the whole ticket stops: `stapel next` prints the `blocked:` line without steps and names `wait` in place of `build-step`, `green-step`, `run-check`, `code-review` and `close`, as today; WHEN every step is done and a Stop holds THE same five actions give way to `wait`. | `step_stop::whole_ticket_stops` |
 | AC-14 | WHEN a Stop holds and the whole ticket does not stop THE guard denies an agent's write of a file that a Stopped step names and no free step names, with `writing <path> is denied: <the blocked line without its first word>; code of these steps waits`, and judges every other file as without the Stop; WHEN the whole ticket stops THE guard denies each code file with the ending `; code waits until the earlier ticket is merged`, as today; when AC-11 holds for the Stop the ending is `; merge <base> into the branch first`. | `step_stop::guard_denies_the_files_of_stopped_steps` |
 | AC-15 | IF a dependency stop file cannot be read, is larger than 64 KiB or has an unknown kind THEN the whole ticket stops with the reason `unreadable stop file`; a stop file of an earlier version counts by its `kind`, without steps. | `step_stop::unreadable_and_old_stop_files` |
 | AC-16 | WHEN `stapel brief KEY STEP` prints the brief of a step that a Warning or a Stop concerns THE last part is `## Parallel tickets` with the `warning:` and `blocked:` lines of that step; one that names no step concerns every step; the part does not count for the size limit; without such a line the brief is as before. | `brief::parallel_tickets_part` |
@@ -243,8 +244,8 @@ passes today, so it is a coverage test: it guards the new wait against a check t
 | Hook line | a conflict after a commit | `parallel::conflict_stops_the_later` |
 | Code kind | the earlier Spec confirmed and stale; the close on the base branch only, with the worktree and branch of the earlier ticket there and removed; the close in `HEAD`; a `spec` and a `code` record of one pair; a record without `waits` | `parallel::code_kind_waits_for_the_merge` |
 | Free step | a stop of step 2 of three with step 1 open, done, and with an open RED; a stop of step 2 with its RED open; all free steps done; two stops of two earlier tickets (`wait` names the first, `merge-main` when one close is on the base branch); step 1 GREEN with the step point on (`run-check --level steps`, then step 3) and with a dirty tree (`commit`); the last free step GREEN with a dirty tree (`commit`, not `wait`); a Stopped step that is already GREEN | `step_stop::next_gives_the_free_step` |
-| Whole ticket | a stop of step 2 and a second one without steps (both lines, the first with its step); no `steps`; a step that left the Plan; a step without a file; a step with a file and a folder, with and without the final `/`; a Plan section with another title in `stapel.toml` (a stop with steps stays one); every step done and a stop of step 1 | `step_stop::whole_ticket_stops` |
-| Guard files | a file of the stopped step only; of both; of no step; a new test file; a name without `/`; `.stapel/` and `docs/`; a name with `./`; a folder that does not exist yet (its files are denied); no build permit (denied as today); the whole ticket; the close on the base branch (the ending with `merge`) | `step_stop::guard_denies_the_files_of_stopped_steps` |
+| Whole ticket | a stop of step 2 and a second one without steps (both lines, the first with its step); no `steps`; a step that left the Plan; a step without a file; a step with only a folder, with and without the final `/`; a Plan section with another title in `stapel.toml` (a stop with steps stays one); every step done and a stop of step 1 | `step_stop::whole_ticket_stops` |
+| Guard files | a file of the stopped step only; of both; of no step; a new test file; a name without `/`; `.stapel/` and `docs/`; a name with `./`; a folder beside a file in the stopped step, with and without the final `/`, also one that does not exist yet (its files are denied); the same folder in a free step (writable); no build permit (denied as today); the whole ticket; the close on the base branch (the ending with `merge`) | `step_stop::guard_denies_the_files_of_stopped_steps` |
 | Merge in progress | a conflicted merge of the base branch: a file of the Stopped step and, with a whole-ticket stop, any file (both allowed, `next` names `commit`, with every step built, with an open step and with an open RED); a merge of another branch (denied) | `step_stop::merge_in_progress_lifts_the_denial` |
 | Stop files | a valid file of 10 KiB with steps (its steps count); not JSON; over 64 KiB; an unknown kind; not JSON with the close on the base branch and the earlier worktree and branch gone (still stopped); an old file of the kind `merge` (a Warning) and of the kind `spec` (the whole ticket) | `step_stop::unreadable_and_old_stop_files` |
 | Brief | a warning without steps; a warning and a stop of this step; of another step only (no part); a KEY that is not the branch ticket (no part); a brief at 1600 tokens with a warning (printed) | `brief::parallel_tickets_part` |
@@ -468,6 +469,7 @@ Findings:
 | spec-review | 1 | external | 3 | 11 | 9 | 0 | defer 1, patch 22 |
 | spec-review | 2 | external | 0 | 4 | 3 | 0 | patch 7 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 3, no-change 4, patch 3 |
+| criteria-review | c-702cad3badc9 | external | 0 | 1 | 2 | 0 | open 3 |
 
 Check runs: none
 <!-- stapel:review:end -->
