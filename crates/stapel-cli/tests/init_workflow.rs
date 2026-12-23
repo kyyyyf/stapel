@@ -713,3 +713,103 @@ fn install_command_changes() {
     assert_eq!(common::read(dir, WORKFLOW), edited);
 }
 
+const SUITES: &str = "\n[suites.push]\nlevels = [\"unit\"]\n\
+                      \n[suites.release]\nlevels = [\"unit\"]\n\
+                      \n[suites.schedule]\nlevels = [\"unit\"]\ncron = \"0 3 * * 1\"\n";
+
+/// The text of `[ci]` with the Install command `install` and the Check command `check`, if any.
+fn ci_table_with_check(install: &str, check: Option<&str>) -> String {
+    let mut text = ci_table(install);
+    if let Some(check) = check {
+        text.push_str(&format!("check_install = {}\n", toml::Value::String(check.to_string())));
+    }
+    text
+}
+
+// STP-78 AC-6: with `[ci] check_install` the check workflow, in both forms, is its golden file with the
+// install line replaced by the single-quoted Check command; the push, release and schedule workflows
+// keep the Install command.
+#[test]
+fn check_install() {
+    let install = "sh ci/install-stapel.sh";
+    let check = "sh ci/a.sh 'b' # {INSTALL} ${{ github.sha }}";
+    for (golden, junit) in [("stapel_check_cargo.yml", false), ("stapel_check_junit.yml", true)] {
+        let repo = common::git_repo();
+        let dir = repo.path();
+        init_with(dir, None, &["--prefix", "ABC"]);
+        let path = dir.join(".stapel/stapel.toml");
+        let mut toml = std::fs::read_to_string(&path).unwrap();
+        if junit {
+            toml.push_str(
+                "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+            );
+        }
+        toml.push_str(SUITES);
+        toml.push_str(&ci_table_with_check(install, Some(check)));
+        std::fs::write(&path, toml).unwrap();
+        // No build commit: the Check command needs none, and no warning is printed.
+        let out = init_with(dir, None, &[]);
+        assert!(has_line(&out, &format!("created: {WORKFLOW}")), "{golden}: {out}");
+        assert!(!out.contains("build commit"), "{golden}: {out}");
+        assert!(!out.contains("was not written"), "{golden}: {out}");
+        let text = common::read(dir, WORKFLOW);
+        assert_eq!(
+            text.split_once('\n').unwrap().1,
+            golden_with_install(golden, check),
+            "{golden}"
+        );
+        let quoted = format!("run: '{install}'");
+        // The junit runner writes no suite workflow.
+        for name in ["push", "release", "schedule"].into_iter().filter(|_| !junit) {
+            let other = common::read(dir, &format!(".github/workflows/stapel-{name}.yml"));
+            assert!(other.contains(&quoted), "{golden} {name}: {other}");
+            assert!(!other.contains("github.sha"), "{golden} {name}: {other}");
+        }
+    }
+}
+
+// STP-78 AC-7: adding, changing and removing `[ci] check_install` rewrites the unchanged check workflow
+// with `updated:` and no other workflow; a removed key gives the text with the Install command.
+#[test]
+fn check_install_changes() {
+    let updated = format!("updated: {WORKFLOW}");
+    let install = "sh ci/a.sh";
+    let (x, y) = ("sh ci/x.sh", "sh ci/y.sh");
+    let repo = common::git_repo();
+    let dir = repo.path();
+    init_with(dir, None, &["--prefix", "ABC"]);
+    let path = dir.join(".stapel/stapel.toml");
+    let base = format!("{}{SUITES}", std::fs::read_to_string(&path).unwrap());
+    let set = |check: Option<&str>| {
+        std::fs::write(&path, format!("{base}{}", ci_table_with_check(install, check))).unwrap();
+    };
+    let body = || common::read(dir, WORKFLOW).split_once('\n').unwrap().1.to_string();
+
+    set(None);
+    init_with(dir, Some(SHA), &[]);
+    let plain = body();
+    assert_eq!(plain, golden_with_install("stapel_check_cargo.yml", install));
+
+    for (key, expected) in [(Some(x), x), (Some(y), y), (None, install)] {
+        set(key);
+        let out = init_with(dir, Some(SHA), &[]);
+        assert!(has_line(&out, &updated), "{key:?}: {out}");
+        assert_eq!(out.matches("updated:").count(), 1, "{key:?}: {out}");
+        assert_eq!(body(), golden_with_install("stapel_check_cargo.yml", expected), "{key:?}");
+        let again = init_with(dir, Some(SHA), &[]);
+        assert!(!again.contains("updated:"), "{key:?}: {again}");
+    }
+    assert_eq!(body(), plain);
+
+    // A hand-edited file is kept when `[ci] check_install` changes.
+    set(Some(x));
+    init_with(dir, Some(SHA), &[]);
+    let edited = format!("{}# my line\n", common::read(dir, WORKFLOW));
+    std::fs::write(dir.join(WORKFLOW), &edited).unwrap();
+    set(Some(y));
+    let out = init_with(dir, Some(SHA), &[]);
+    assert!(has_line(&out, NOT_STAPELS), "{out}");
+    assert!(!out.contains("updated:"), "{out}");
+    assert_eq!(common::read(dir, WORKFLOW), edited);
+}
+
