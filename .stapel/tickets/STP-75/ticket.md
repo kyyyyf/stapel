@@ -561,13 +561,14 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 8 | 6 | 0 | defer 2, patch 12 |
 | code-review | 1 | drift, external, reviewer | 1 | 5 | 12 | 1 | defer 10, no-change 1, patch 8 |
+| criteria-review | c-71081daa5169 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-9c9e718c2165 | external | 0 | 1 | 1 | 0 | no-change 2 |
 
 Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | pass | 8d1dc1a | 2026-12-23T05:45:15Z | pass 11 |
+| steps | pass | f169ab9 | 2026-12-23T11:17:35Z | cached 10, pass 6 |
 | head | pass | ce26269 | 2026-12-23T06:21:51Z | cached 11 |
 <!-- stapel:review:end -->
 
