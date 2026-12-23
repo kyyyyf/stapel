@@ -632,6 +632,29 @@ fn starter_names_ci() {
     assert!(Config::parse(&text).unwrap().ci.is_none());
 }
 
+// STP-78 AC-5: the starter names `check_install` in a comment line under `# [ci]`, and still loads
+// with no Check command.
+#[test]
+fn starter_names_check_install() {
+    let repo = git_repo();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(dir, ".stapel/stapel.toml");
+    let lines: Vec<&str> = text.lines().collect();
+    let ci = lines.iter().position(|l| *l == "# [ci]").expect("# [ci]");
+    assert!(
+        lines[ci + 1..]
+            .iter()
+            .take_while(|l| l.starts_with('#'))
+            .any(|l| l.starts_with("# check_install = \"")),
+        "{text}"
+    );
+    assert!(Config::parse(&text).unwrap().ci.is_none());
+}
+
 // STP-68 AC-16: the starter names the SCIP indexers, commented, and still loads.
 #[test]
 fn starter_names_precise() {
