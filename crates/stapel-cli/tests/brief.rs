@@ -2,7 +2,9 @@
 
 mod common;
 
-use common::{hook_bash, repo_with_ticket, set_section, snapshot, stapel};
+use common::{
+    Pair, git_in, hook_bash, repo_with_ticket, set_section, snapshot, stapel, two_ticket_worktrees,
+};
 use std::path::Path;
 
 const GOLDEN: &str = "tests/golden/brief_text.txt";
@@ -1738,5 +1740,172 @@ fn explicit_tests_are_known_tests() {
             "\n## Cases\n{chead}| Extra | x | `brief::extra` |\n"
         )),
         "{text}"
+    );
+}
+
+// AC-16: the part `## Parallel tickets` of a brief, at the middle of the build of ABC-2.
+#[test]
+fn parallel_tickets_part() {
+    const PLAN3: &str = "Route: light, auto.\n\n\
+        1. One (AC-1): GREEN in `src/one.rs`.\n\
+        2. Two (AC-1): GREEN in `src/two.rs`.\n\
+        3. Three (AC-1): GREEN in `src/three.rs`.";
+    const WARN: &str = "warning: ABC-2 and ABC-1: they share a parser";
+    const STEP2: &str = "blocked: ABC-2 step 2 waits for ABC-1 (needs its code)";
+    const WHOLE: &str = "blocked: ABC-2 waits for ABC-1 (needs its code)";
+
+    fn commit(dir: &Path, rel: &str, subject: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "// x\n").unwrap();
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", subject]);
+    }
+    /// The ticket worktrees with the Plan of ABC-2 confirmed and the step 1 built.
+    fn build() -> Pair {
+        let pair = two_ticket_worktrees();
+        let b = pair.b.as_path();
+        set_section(b, "ABC-2", "Description", "### Frame\n\nThe problem.");
+        set_section(
+            b,
+            "ABC-2",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | The spec. | `brief::t1` |",
+        );
+        set_section(b, "ABC-2", "Design", "The design.");
+        set_section(b, "ABC-2", "Proof", "The proof.");
+        set_section(b, "ABC-2", "Plan", PLAN3);
+        for section in ["spec", "design", "proof", "plan"] {
+            stapel(b).args(["ok", section]).assert().success();
+        }
+        commit(b, "crates/tiny/tests/t1.rs", "ABC-2 step 1 RED: test");
+        commit(b, "crates/tiny/src/s1.rs", "ABC-2 step 1 GREEN: code");
+        pair
+    }
+    fn put_stop(pair: &Pair, entries: serde_json::Value) {
+        let path = pair
+            .repo
+            .path()
+            .join(".git/stapel/stops/ABC-2/ABC-1-dependency.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let body = serde_json::json!({
+            "kind": "code", "files": [], "at": "2026-01-01T10:00:00Z", "stops": entries,
+        });
+        std::fs::write(path, body.to_string()).unwrap();
+    }
+    fn merge(steps: Option<&[&str]>) -> serde_json::Value {
+        let mut e = serde_json::json!({"kind": "merge", "claim": "they share a parser"});
+        if let Some(steps) = steps {
+            e["steps"] = serde_json::json!(steps);
+        }
+        e
+    }
+    fn code(steps: Option<&[&str]>) -> serde_json::Value {
+        let mut e = serde_json::json!({"kind": "code", "claim": "it needs the code"});
+        if let Some(steps) = steps {
+            e["steps"] = serde_json::json!(steps);
+        }
+        e
+    }
+    /// The brief of `key` step `step` from the worktree of ABC-2.
+    fn run(pair: &Pair, key: &str, step: &str) -> String {
+        let out = stapel(&pair.b)
+            .args(["brief", key, step])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out).unwrap()
+    }
+    let part = |lines: &[&str]| format!("\n## Parallel tickets\n{}\n", lines.join("\n"));
+
+    let pair = build();
+    let plain: Vec<String> = ["1", "2", "3"].iter().map(|s| run(&pair, "ABC-2", s)).collect();
+    for text in &plain {
+        assert!(!text.contains("Parallel tickets"), "{text}");
+    }
+
+    // A warning without steps: every step, as the last part.
+    put_stop(&pair, serde_json::json!([merge(None)]));
+    for (i, step) in ["1", "2", "3"].iter().enumerate() {
+        let text = run(&pair, "ABC-2", step);
+        assert_eq!(text, format!("{}{}", plain[i], part(&[WARN])), "{text}");
+    }
+
+    // A warning of steps that the Plan does not have concerns every step.
+    put_stop(&pair, serde_json::json!([merge(Some(&["9"]))]));
+    assert_eq!(
+        run(&pair, "ABC-2", "3"),
+        format!("{}{}", plain[2], part(&[WARN]))
+    );
+
+    // A warning and a stop of step 2: the warning line first; the other steps have no part.
+    put_stop(&pair, serde_json::json!([merge(Some(&["2"])), code(Some(&["2"]))]));
+    assert_eq!(
+        run(&pair, "ABC-2", "2"),
+        format!("{}{}", plain[1], part(&[WARN, STEP2]))
+    );
+    assert_eq!(run(&pair, "ABC-2", "1"), plain[0]);
+    assert_eq!(run(&pair, "ABC-2", "3"), plain[2]);
+
+    // A stop and a warning of another step only: no part, in the steps 1 and 3.
+    put_stop(&pair, serde_json::json!([merge(Some(&["3"])), code(Some(&["2"]))]));
+    assert_eq!(run(&pair, "ABC-2", "1"), plain[0]);
+    assert_eq!(
+        run(&pair, "ABC-2", "3"),
+        format!("{}{}", plain[2], part(&[WARN]))
+    );
+
+    // A stop of the whole ticket concerns every step.
+    put_stop(&pair, serde_json::json!([code(None)]));
+    assert_eq!(
+        run(&pair, "ABC-2", "1"),
+        format!("{}{}", plain[0], part(&[WHOLE]))
+    );
+
+    // A KEY that is not the ticket of the branch gets no part.
+    put_stop(&pair, serde_json::json!([merge(None), code(None)]));
+    let first = ".stapel/tickets/ABC-1";
+    std::fs::create_dir_all(pair.b.join(first)).unwrap();
+    for file in ["ticket.md", "state.json"] {
+        std::fs::copy(
+            pair.a.join(first).join(file),
+            pair.b.join(first).join(file),
+        )
+        .unwrap();
+    }
+    set_section(&pair.b, "ABC-1", "Plan", PLAN3);
+    set_section(
+        &pair.b,
+        "ABC-1",
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | The spec. | `brief::t1` |",
+    );
+    let other = run(&pair, "ABC-1", "1");
+    assert!(!other.contains("Parallel tickets"), "{other}");
+    assert!(other.starts_with("# Brief: ABC-1 step 1\n"), "{other}");
+
+    // A brief of exactly 1600 tokens prints with the part, which the limit does not count.
+    let dir = pair.b.as_path();
+    let with_frame = |frame: &str| {
+        set_section(dir, "ABC-2", "Description", &format!("### Frame\n\n{frame}"));
+    };
+    std::fs::remove_file(
+        pair.repo
+            .path()
+            .join(".git/stapel/stops/ABC-2/ABC-1-dependency.json"),
+    )
+    .unwrap();
+    with_frame("x");
+    let small = run(&pair, "ABC-2", "2");
+    let pad = 1 + 6400 - small.len();
+    with_frame(&"b".repeat(pad));
+    let full = run(&pair, "ABC-2", "2");
+    assert_eq!(full.len(), 6400);
+    put_stop(&pair, serde_json::json!([merge(None), code(Some(&["2"]))]));
+    assert_eq!(
+        run(&pair, "ABC-2", "2"),
+        format!("{full}{}", part(&[WARN, STEP2]))
     );
 }
