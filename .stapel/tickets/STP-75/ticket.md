@@ -239,7 +239,7 @@ Terms (Delta, Base record and Delta finding are those of STP-72; dialog mode is 
 | AC-23 | THE agent `stapel-spec-reviewer` that `stapel init` writes has the task of the criteria pack: a Criteria record with the round of the pack and the role `external`; `HIGH` or `MEDIUM` only for a weaker criterion or a change outside the Contract; one LOW record `no departure found` when there is none. | `init_process::spec_reviewer_judges_the_criteria` |
 | AC-24 | IF an agent's write tool names `.stapel/tickets/<KEY>/report.md` THEN the guard denies it as for `state.json`; WHEN that file is changed and not committed THE tree is not dirty for `stapel next` and `stapel check`; WHEN the close wrote the report THE close commit that `stapel next` names holds it. | `close_report::only_stapel_writes_it` |
 | AC-25 | WHEN a ticket at the level `spec` waits for its Contract, a removed criterion or a Rejected change THE denial of the guard names each fact of `stapel next` about it, and `stapel status` prints a line `waits: <fact>` for each. | `contract::the_denial_names_the_facts` |
-| AC-26 | WHILE the level is `spec` and every step is built THE action of `stapel next` is `code-review`, also with a written Review section: with round 1 until a finding record of a code review exists (a pack alone is no review; a clean review gives one LOW record), and with the whole round after the highest one while the newest code review round, a merge round included, has a HIGH or MEDIUM finding with the fate `patch` whose verdict is not `false`. | `close_agent::review_text_is_no_review`, `close_agent::newest_round_decides` |
+| AC-26 | WHILE the level is `spec` and every step is built THE action of `stapel next` is `code-review`, also with a written Review section: with round 1 until a finding record of a code review exists (a pack alone is no review; a clean one gives one LOW record), and with the whole round after the highest one while the newest code review round, a merge round included, has a HIGH or MEDIUM finding with the fate `patch` whose verdict is not `false`. | `close_agent::review_text_is_no_review`, `close_agent::newest_round_decides` |
 | AC-27 | WHEN the Frame has a line that starts with `**Risk tags` THE choice of the reviewers of `stapel review start` reads the known tags of that paragraph, whatever follows the label. | `contract_read::tags_have_one_label` |
 
 ### Guarantees
@@ -582,7 +582,7 @@ GREEN
 19. The labels in the fact and in the skill (AC-5, AC-22; tests
     `contract::missing_part_names_its_label`, `init_process::skill_names_the_labels`): RED in
     `crates/stapel-cli/tests/contract.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in
-20. Only a finding record is a code review round (AC-22, AC-26; tests
+20. Only a record is a review round (AC-22, AC-26; tests
     `close_agent::newest_round_decides`, `close_agent::review_text_is_no_review`,
     `init_process::skill_names_the_clean_round`): RED in `crates/stapel-cli/tests/close_agent.rs`,
     `crates/stapel-cli/tests/contract.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in
