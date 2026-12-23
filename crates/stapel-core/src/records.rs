@@ -489,6 +489,18 @@ pub fn plan_ledger(
     key: Option<&str>,
     importer: Option<&str>,
 ) -> Result<LedgerPlan, String> {
+    plan_ledger_with(root, kind, note, key, importer, None)
+}
+
+/// As `plan_ledger`, with the answer that the record holds.
+pub fn plan_ledger_with(
+    root: &Path,
+    kind: &str,
+    note: &str,
+    key: Option<&str>,
+    importer: Option<&str>,
+    answer: Option<&AnswerRef>,
+) -> Result<LedgerPlan, String> {
     if kind == "decision" && note.starts_with("pyramid accepted:") {
         return Err(
             "a note that starts with `pyramid accepted:` is written only by `stapel pyramid accept`"
@@ -496,7 +508,7 @@ pub fn plan_ledger(
         );
     }
     let ticket = journal_ticket(root, key)?;
-    let record = check_ledger(root, kind, &ticket.key, note, importer)?;
+    let record = check_ledger_with(root, kind, &ticket.key, note, importer, answer)?;
     Ok(LedgerPlan {
         closed: matches!(ticket.status, Status::Closed(_)),
         key: ticket.key,
@@ -911,6 +923,67 @@ pub fn check_ledger(
     note: &str,
     importer: Option<&str>,
 ) -> Result<LedgerRecord, String> {
+    check_ledger_with(root, kind, key, note, importer, None)
+}
+
+/// The answer of a question dialog that a decision record holds (STP-76).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerRef {
+    /// The `tool_use_id` of the Question record.
+    pub id: String,
+    /// The number of the question, from 1.
+    pub n: u32,
+    pub question: String,
+    pub answer: String,
+}
+
+impl AnswerRef {
+    /// The object of the ledger line: `{"id":..,"n":..,"question":..,"answer":..}`.
+    pub fn json(&self) -> String {
+        let text = |s: &str| serde_json::to_string(s).expect("a string is JSON");
+        format!(
+            "{{\"id\":{},\"n\":{},\"question\":{},\"answer\":{}}}",
+            text(&self.id),
+            self.n,
+            text(&self.question),
+            text(&self.answer)
+        )
+    }
+
+    /// The answer of an object as `json` writes it.
+    pub fn from_json(text: &str) -> Option<AnswerRef> {
+        let v: Value = serde_json::from_str(text).ok()?;
+        Some(AnswerRef {
+            id: v.get("id")?.as_str()?.to_string(),
+            n: u32::try_from(v.get("n")?.as_u64()?).ok()?,
+            question: v.get("question")?.as_str()?.to_string(),
+            answer: v.get("answer")?.as_str()?.to_string(),
+        })
+    }
+}
+
+/// Whether the ledger of `root` has a record of question `n` of the dialog `id`.
+pub fn answer_used(root: &Path, id: &str, n: u32) -> bool {
+    let Ok(text) = std::fs::read_to_string(root.join(LEDGER)) else {
+        return false;
+    };
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .any(|v| {
+            let a = &v["answer"];
+            a["id"].as_str() == Some(id) && a["n"].as_u64() == Some(u64::from(n))
+        })
+}
+
+/// As `check_ledger`; the line has, after `note`, the object of `answer`.
+pub fn check_ledger_with(
+    root: &Path,
+    kind: &str,
+    key: &str,
+    note: &str,
+    importer: Option<&str>,
+    answer: Option<&AnswerRef>,
+) -> Result<LedgerRecord, String> {
     if !KINDS.contains(&kind) {
         return Err(format!("--kind must be one of {}", KINDS.join(", ")));
     }
@@ -927,8 +1000,9 @@ pub fn check_ledger(
     let at = &crate::time::now_rfc3339()[..10];
     let text = |s: &str| serde_json::to_string(s).expect("a string is JSON");
     let imported = importer.map_or(String::new(), |i| format!(",\"imported_by\":{i}"));
+    let answered = answer.map_or(String::new(), |a| format!(",\"answer\":{}", a.json()));
     let line = format!(
-        "{{\"v\":1,\"at\":\"{at}\",\"kind\":{},\"ticket\":{},\"note\":{}{imported}}}",
+        "{{\"v\":1,\"at\":\"{at}\",\"kind\":{},\"ticket\":{},\"note\":{}{answered}{imported}}}",
         text(kind),
         text(key),
         text(note)

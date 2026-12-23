@@ -3,13 +3,24 @@
 
 use crate::fail::{AGENT_SHELL, Fail, MISMATCH};
 use crate::repo;
-use stapel_core::dialog::ledger_facts;
-use stapel_core::grant::consume_with;
+use stapel_core::dialog::{answer_facts, ledger_facts};
+use stapel_core::grant::{consume_payload, consume_with};
 use stapel_core::identity::{in_agent_shell, user_name};
 use stapel_core::journal::append_all;
-use stapel_core::records::{LEDGER, importer_json, plan_ledger};
+use stapel_core::records::{
+    AnswerRef, LEDGER, answer_used, check_ledger_with, importer_json, plan_ledger,
+};
 
-pub fn add(kind: &str, note: &str, key: Option<&str>, grant: Option<&str>) -> Result<(), Fail> {
+pub fn add(
+    kind: &str,
+    note: &str,
+    key: Option<&str>,
+    grant: Option<&str>,
+    answer: Option<&str>,
+) -> Result<(), Fail> {
+    if let Some(n) = answer {
+        return add_answered(kind, note, key, grant, n);
+    }
     if kind == "decision" && in_agent_shell() && grant.is_none() {
         return Err(Fail::failed(AGENT_SHELL));
     }
@@ -27,6 +38,44 @@ pub fn add(kind: &str, note: &str, key: Option<&str>, grant: Option<&str>) -> Re
         consume_with(&root, token, &ledger_facts(&plan), MISMATCH).map_err(Fail::failed)?;
     }
     append_all(&root.join(LEDGER), &[plan.record.line]).map_err(Fail::refused)?;
+    say!("recorded: {kind} for {}", plan.key);
+    Ok(())
+}
+
+/// `ledger add --kind decision --answer N` with the grant of the guard (STP-76): the grant carries the
+/// answer that the guard judged; the record holds it.
+fn add_answered(
+    kind: &str,
+    note: &str,
+    key: Option<&str>,
+    grant: Option<&str>,
+    n: &str,
+) -> Result<(), Fail> {
+    let n: u32 = n
+        .parse()
+        .map_err(|_| Fail::refused("--answer must be a whole number from 1 to 99"))?;
+    let Some(token) = grant else {
+        return Err(Fail::failed(
+            "--answer comes only with the grant of the permission hook",
+        ));
+    };
+    let (root, _config) = repo::open().map_err(Fail::failed)?;
+    let plan = plan_ledger(&root, kind, note, key, None).map_err(Fail::refused)?;
+    let payload = consume_payload(&root, token, &answer_facts(&plan, n), MISMATCH)
+        .map_err(Fail::failed)?;
+    let answer = payload
+        .as_deref()
+        .and_then(AnswerRef::from_json)
+        .filter(|a| a.n == n)
+        .ok_or_else(|| Fail::failed(MISMATCH))?;
+    if answer_used(&root, &answer.id, n) {
+        return Err(Fail::failed(format!(
+            "question {n} is already recorded; run the command again without --answer"
+        )));
+    }
+    let record = check_ledger_with(&root, kind, &plan.key, note, None, Some(&answer))
+        .map_err(Fail::refused)?;
+    append_all(&root.join(LEDGER), &[record.line]).map_err(Fail::refused)?;
     say!("recorded: {kind} for {}", plan.key);
     Ok(())
 }

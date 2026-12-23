@@ -22,6 +22,9 @@ pub struct HookInput {
     /// Present only inside a subagent (Claude Code); absent in the main session.
     #[serde(default)]
     pub agent_id: Option<String>,
+    /// The session record of the main agent (STP-76: the guard reads the person's answer there).
+    #[serde(default)]
+    pub transcript_path: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -291,6 +294,7 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
                         cwd,
                         input.permission_mode.as_deref(),
                         input.agent_id.as_deref(),
+                        input.transcript_path.as_deref(),
                     )
                 }
                 None => Decision::Allow,
