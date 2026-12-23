@@ -731,6 +731,77 @@ fn code_kind_waits_for_the_merge() {
     assert!(!said.contains("merge-main"), "{said}");
     assert!(!stop.exists(), "the stop stayed after the merge");
     write_hook(b, "crates/x.rs").success();
+
+    // The close on the base branch and an open step: `merge-main`, not `wait`, also when the
+    // worktree and the branch of the earlier ticket are removed; the open step is a `build-step`
+    // or, after its RED, a `green-step`.
+    for stage in ["build-step", "green-step"] {
+        let pair = two_ticket_worktrees();
+        at_stage(&pair, "build-step");
+        let b = &pair.b;
+        let base = base_name(&pair);
+        if stage == "green-step" {
+            let path = b.join("crates/tiny/tests/t1.rs");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "#[test]\nfn t() {\n    assert!(true);\n}\n").unwrap();
+            git_in(b, &["add", "-A"]);
+            git_in(b, &["commit", "-q", "-m", "ABC-2 step 1 RED: test"]);
+        }
+        let said = next(b, None);
+        assert!(said.lines().any(|l| l.starts_with(&format!("next: {stage}"))), "{stage}: {said}");
+        let stop = put_dependency_stop(&pair, &code_stop_body());
+        // Before the close on the base branch: `wait`.
+        let said = next(b, None);
+        assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{stage}: {said}");
+        commit_on_base(&pair, ".stapel/tickets/ABC-1/state.json", &closed);
+        let merge_main = format!("next: merge-main — git merge {base}");
+        for removed in [false, true] {
+            if removed {
+                git_in(
+                    pair.repo.path(),
+                    &["worktree", "remove", "--force", pair.a.to_str().unwrap()],
+                );
+                git_in(pair.repo.path(), &["branch", "-D", "ABC-1"]);
+            }
+            let said = next(b, None);
+            assert!(said.lines().any(|l| l == CODE_WAIT), "{stage} {removed}: {said}");
+            assert!(said.lines().any(|l| l == merge_main), "{stage} {removed}: {said}");
+            assert!(!said.contains("next: wait"), "{stage} {removed}: {said}");
+            assert!(stop.is_file(), "{stage} {removed}: the stop was removed");
+            write_hook(b, "crates/x.rs").code(2);
+        }
+    }
+
+    // A `spec` and a `code` entry of one pair, the earlier Spec stale: two Stops, two lines.
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    dependency_asked_and_done(&pair);
+    spec_confirmation(&pair.a, "ABC-1", false);
+    dependency_done(&pair);
+    put_dependency_stop(&pair, &spec_and_code_stop_body());
+    let said = next(&pair.b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert!(
+        said.lines().any(|l| l == "blocked: ABC-2 waits for ABC-1 (spec of ABC-1 is stale)"),
+        "{said}"
+    );
+    assert_eq!(said.matches("waits for").count(), 2, "{said}");
+
+    // A `code` entry that names no Plan step (a record without `waits` steps, `import` refuses a
+    // record without `waits` itself) stops the whole ticket, in every stage.
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    dependency_asked_and_done(&pair);
+    let body = serde_json::json!({
+        "stops": [{"kind": "code", "claim": "it needs the code of the earlier ticket"}],
+        "files": [],
+        "at": "2026-01-01T10:00:00Z",
+    })
+    .to_string();
+    put_dependency_stop(&pair, &body);
+    let said = next(&pair.b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    write_hook(&pair.b, "crates/x.rs").code(2);
 }
 
 // ---- STP-79 AC-7 to AC-9: a Warning stops nothing ----
