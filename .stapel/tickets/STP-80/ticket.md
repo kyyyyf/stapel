@@ -55,7 +55,7 @@ folder.
 be split and the Plan passes 12 steps, items 6 to 8 move to a ticket of their own by a ledger decision.
 
 <!-- stapel:places:begin -->
-- places: 26 indexed, 0 unknown, 5 new, 1 not indexed
+- places: 27 indexed, 0 unknown, 5 new, 1 not indexed
 - place: crates/stapel-core/src/guard.rs
 - place: crates/stapel-core/src/dialog.rs
 - place: crates/stapel-core/src/answer.rs
@@ -85,10 +85,11 @@ be split and the Plan passes 12 steps, items 6 to 8 move to a ticket of their ow
 - place: crates/stapel-cli/src/export.rs
 - place: crates/stapel-cli/src/upkeep.rs
 - place: crates/stapel-cli/src/tokens.rs
+- place: crates/stapel-cli/src/index.rs
 - place: crates/stapel-cli/src/main.rs
 - new: crates/stapel-cli/src/trust.rs
 - place: crates/stapel-cli/assets/skill.md
-- radius: 37 dependent, 1 unit, 15 test, 95 system
+- radius: 36 dependent, 1 unit, 15 test, 95 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -132,7 +133,7 @@ system crates/stapel-cli/tests/hook_guards.rs
 system crates/stapel-cli/tests/hook_post.rs
 system crates/stapel-cli/tests/hook_session.rs
 ```
-- left out: 108 of 148 lines
+- left out: 107 of 147 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -184,8 +185,8 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
   `touch`; the sources and the destination of `mv`; the destination of `cp`, `ln` and `install`, also after `-t`; `of=` of
   `dd`; each argument that is an existing file of `sed` and `perl` with `-i` alone, in a cluster (`-Ei`, `-pi`, `-0pi`), with
   a suffix (`-i.bak`) or as `--in-place`. A destination that is a folder stands for the file of the same name in it. The
-  words of `[[ … ]]` and `(( … ))` give none. A script of `sh -c`, `eval` and `$( )` and a heredoc body that a shell reads
-  do; another heredoc body does not.
+  words of `[[ … ]]` and `(( … ))` give none. A script of `sh -c`, `eval` and `$( )` does, and so does a heredoc body when
+  a program of its pipeline is `sh`, `bash`, `zsh`, `dash` or `ksh`, also behind `env` or `sudo`; another body does not.
 - **Open path**: a path with `$`, `*`, `?`, `[`, `{` or a first `~`, or a relative path after a `cd` to such a folder or
   to `-`. It is not judged.
 - **Protected file**: a file whose write the guard denies in every state of a ticket, as today, and
@@ -207,10 +208,10 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
 | AC-2 | WHEN a command has a heredoc THE guard reads its body apart from the text after it, so a quote in the body hides no later command; the commands in the body are checked as today. | `guard_forms::heredoc_hides_nothing` |
 | AC-3 | WHEN a word has `$'…'` THE guard reads it as Bash does, with the escapes of one letter, `\'`, `\\`, octal, `\xHH`, `\uHHHH` and `\UHHHHHHHH`; `$"…"` is read as `"…"`. | `guard_forms::ansi_quotes` |
 | AC-4 | IF a redirection writes a path for which the Write tool is denied THEN the guard denies the command with the same reason. | `guard_forms::redirections_are_writes` |
-| AC-5 | IF the path of a Shell write is `.stapel/stapel.toml` or in the guards folder THEN the guard denies the command, whatever the content, the mode and the agent, with `a shell command writes <path>; use the Edit tool, which asks the person`. | `guard_forms::asked_paths_need_the_edit_tool` |
+| AC-5 | IF the path of a Shell write is `.stapel/stapel.toml` or in the guards folder THEN the guard denies the command, whatever the content, with `a shell command writes <path>; use the Edit tool, which asks the person`; a subagent and a mode without dialogs get the reason of the Write tool. | `guard_forms::asked_paths_need_the_edit_tool` |
 | AC-6 | WHEN `cd <folder>` with a folder that is no Open path comes before a Shell write in the same command THE guard judges a relative path from that folder. | `guard_forms::cd_moves_the_paths` |
 | AC-7 | WHEN a Shell write has an Open path, or a path for which the Write tool is allowed, THE guard judges the command as without it. | `guard_forms::allowed_shell_writes` |
-| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason; a command with 500 paths gets its answer within 3 seconds. | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast` |
+| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason; a command with 500 paths starts `git` as often as one with one path. | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast` |
 | AC-9 | IF `rm`, `rmdir` or `mv` takes a folder that is or holds `.git`, `.claude`, `.stapel/tickets`, a ticket folder or the guards folder THEN the guard denies the command with `<path> holds files that only stapel or the person writes`. | `guard_programs::folders_with_protected_files` |
 | AC-10 | IF the Write tool or a Shell write names `.stapel/spec-hashes.jsonl` THEN the guard denies it as another Protected file. | `guard_programs::spec_hashes_are_protected` |
 | AC-11 | WHEN the tool is Monitor or PowerShell THE guard judges its `command` as one of Bash; IF that command is a `stapel` call that needs a grant THEN it is denied with `run it with the Bash tool`; a Monitor call without `command` is allowed. | `hook_failures::other_shell_tools` |
@@ -222,13 +223,13 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
 | AC-17 | IF the Commands are not Trusted and `stapel page` runs in an Agent's shell THEN it writes the page, starts no editor and warns with `warning: editor: not started: ` and the text of AC-15; the exit code stays. | `trust::page_starts_no_editor` |
 | AC-18 | WHEN `stapel trust` runs outside an Agent's shell THE command prints the Commands as Shown, makes them Trusted and prints `trusted: <n> commands`; without Commands it prints `nothing to trust` and writes nothing. | `trust::person_trusts` |
 | AC-19 | WHEN an agent runs `stapel trust` as one plain command THE guard asks with a reason that has every line of the Commands as Shown, and the command then runs with a grant bound to their SHA-256. | `trust::dialog_shows_every_command` |
-| AC-20 | IF the lines of the Commands have more than 4000 characters THEN the guard denies `stapel trust` with `the commands are too long for the dialog; run stapel trust in your own terminal`. | `trust::long_commands_need_a_terminal` |
+| AC-20 | IF the lines of the Commands as Shown have more than 4000 characters THEN the guard denies `stapel trust` with `the commands are too long for the dialog; run stapel trust in your own terminal`. | `trust::long_commands_need_a_terminal` |
 | AC-21 | IF `stapel trust` runs in an Agent's shell without a grant, or the Commands changed after the dialog, THEN it exits 1 and nothing is Trusted. | `trust::grant_is_needed` |
 | AC-22 | IF a file that `stapel` writes in the working tree, or a folder on the way to it below the top folder, is a symbolic link THEN the write fails with `<path> is a symbolic link`, and the target of the link stays as it was. | `safe_writes::links_are_not_followed`, `safe_writes::records_follow_no_link`, `safe_writes::init_follows_no_link` |
 | AC-23 | WHEN an agent of the type `stapel-reviewer`, `stapel-external-reviewer` or `stapel-spec-reviewer` stops and its transcript has a Read of `.stapel/scratch/review/<name>/pack.md` THE hook `subagent-stop` adds one Seen review for each such pack; any fault adds none and exits 0. | `seen_reviews::hook_records_the_pack` |
 | AC-24 | IF a Counted review has no Seen review THEN `stapel close` asks as for an open finding, with `no reviewer agent read the pack of <names>; ` in the reason; WHEN each has one THE close is judged as today. | `seen_reviews::close_asks_without_a_seen_review` |
 | AC-25 | IF the question of a Permitting answer does not hold the key of the ticket as a whole word, in any case, THEN the dialog comes with the reason `question <n> does not name <KEY>`. | `answer_permit::question_names_the_ticket` |
-| AC-26 | IF the label of the answer starts with one of `no`, `not`, `do not`, `don't`, `cancel`, `skip`, `нет`, `не`, `отмена` as whole words, in any case, THEN the dialog comes with the reason `the answer declines: <label>`. | `answer_permit::declining_answer_asks` |
+| AC-26 | IF the label of the answer starts with one of `no`, `not`, `do not`, `don't`, `cancel`, `skip`, `нет`, `не`, `отмена` as whole words, in any case, with `'` or `’`, THEN the dialog comes with `the answer declines: <label>`. | `answer_permit::declining_answer_asks` |
 | AC-27 | IF the ticket of the decision is closed THEN the dialog comes with the reason `<KEY> is closed`. | `answer_permit::closed_ticket_asks` |
 | AC-28 | IF at the level `spec` `findings.jsonl` of the ticket exists and cannot be read, or has a line that is no record, THEN there is no build permit, and the guard denies code with `findings.jsonl of <KEY> cannot be read: <line or error>; the person repairs it`. | `build_permit::broken_findings_stop_the_build` |
 | AC-29 | IF at the level `spec` the Description lacks a required Contract part or has one twice, and a section outside `[build] requires` has no confirmation, such as the Plan, THEN there is no build permit. | `build_permit::broken_frame_stops_the_build` |
@@ -268,12 +269,12 @@ after goes in a commit of its own before the RED, with a `history:` line.
 | Comments | an apostrophe in a first line and after a command; a double quote; `a#b` and a quoted `#` are no comment; then a push, bare cargo, `git reset` of a subagent | `guard_forms::comments_hide_nothing` |
 | Heredocs | `<<EOF`, `<<'EOF'`, `<<-EOF`; an apostrophe in the body; two heredocs in one line; no end line; a push in the body (denied as today); `<<<` is no heredoc | `guard_forms::heredoc_hides_nothing` |
 | `$'…'` | the program name in it, in octal and in hex; `$"…"`; an escaped apostrophe before a push | `guard_forms::ansi_quotes` |
-| Redirections | each operator on `state.json`, `.claude/settings.json`, code with no permit, code of a stopped ticket, a file outside the worktree; in `sh -c`, `eval`, `$( )` and the body of `bash <<EOF`; the reason is that of the Write tool | `guard_forms::redirections_are_writes` |
+| Redirections | each operator on `state.json`, `.claude/settings.json`, code with no permit, code of a stopped ticket, a file outside the worktree; in `sh -c`, `eval`, `$( )` and the bodies of `bash <<EOF`, `env sh <<EOF` and `cat <<EOF | bash`; the reason is that of the Write tool | `guard_forms::redirections_are_writes` |
 | Asked paths | `.stapel/stapel.toml`; a file of the guards folder; a subagent; a mode without dialogs | `guard_forms::asked_paths_need_the_edit_tool` |
 | `cd` | into a ticket folder; two in a row; to an Open path (not judged); in `( … )` it ends with the group | `guard_forms::cd_moves_the_paths` |
 | Allowed | code with a permit; `docs/`; `/dev/null`; `2>&1`; a folder outside the repository; `$F`, `*.rs`, `~/x`; `[[ a > b ]]`; `(( a > 3 ))`; `a -> b` in a heredoc body; no stapel repository | `guard_forms::allowed_shell_writes` |
 | Programs | each program of the term on `state.json` and on code with no permit; `cp -t`; a folder as the destination; `sed -i ''`, `sed -i.bak`, `sed -Ei`, `sed --in-place`, `sed -i -e s/a/b/`, `perl -pi -e`, `perl -0pi`; `sed` without `-i` (allowed) | `guard_programs::programs_are_writes` |
-| Many paths | `touch` with 500 paths under `docs/` | `guard_programs::many_paths_are_fast` |
+| Many paths | `touch` with 1 and with 500 paths under `docs/`; a `git` first on `PATH` counts its starts, so load does not matter | `guard_programs::many_paths_are_fast` |
 | Folders | `rm -r .stapel`, `.git/stapel/stops`, the top folder; `mv` of a ticket folder; `rm -r .stapel/scratch` (allowed) | `guard_programs::folders_with_protected_files` |
 | Hash file | the four write tools; `>` | `guard_programs::spec_hashes_are_protected` |
 | Other tools | Monitor and PowerShell with a push, a denied write, `stapel ok`, `git status`; Monitor with `ws` | `hook_failures::other_shell_tools` |
@@ -285,15 +286,15 @@ after goes in a commit of its own before the RED, with a `history:` line.
 | Page | an editor command not trusted and trusted | `trust::page_starts_no_editor` |
 | Trust | two Commands, none; a second run adds no line | `trust::person_trusts` |
 | Dialog | every key; an escape character, a line end, U+202E; a compound command (exit 1); a mode without dialogs (denied) | `trust::dialog_shows_every_command` |
-| Long list | 4000 and 4001 characters | `trust::long_commands_need_a_terminal` |
+| Long list | 4000 and 4001 characters; fewer raw characters whose escapes pass 4000 | `trust::long_commands_need_a_terminal` |
 | Grant | none; one of the agent; the file changed after the dialog; used twice | `trust::grant_is_needed` |
 | Links | the page, the packs of the spec, criteria, code and dependency reviews, `ticket.md` by `stapel places`, `inbox.md`, `.stapel/scratch` as a link, `.claude` as a link for `stapel new`; a top folder reached through a link (written) | `safe_writes::links_are_not_followed` |
-| Links of records | `state.json`, `findings.jsonl`, `tokens.jsonl`, the ledger, `report.md`, a baseline, the stored precise index, a ticket folder as a link | `safe_writes::records_follow_no_link` |
+| Links of records | `state.json`, `findings.jsonl`, `tokens.jsonl`, the ledger, `report.md`, `merge-request.md`, `spec-hashes.jsonl`, `stapel.toml` by `stapel pyramid set`, a baseline, `index.json`, the stored precise index, a ticket folder as a link | `safe_writes::records_follow_no_link` |
 | Links of init | `.gitignore`, `.claude/settings.json` and `.github` as links; nothing else is written | `safe_writes::init_follows_no_link` |
 | Seen review | one and two packs; the three types; another type; a `Grep` of the pack; a pack that is gone; an unreadable transcript | `seen_reviews::hook_records_the_pack` |
 | Close | no Seen review of the code round, of the Criteria round, of the merge round; round 1 seen and round 2 not; a merge pack of an older merge; a record that the main agent wrote; all seen | `seen_reviews::close_asks_without_a_seen_review` |
 | Question | the key in another case; `STP-8` for `STP-80`; no key | `answer_permit::question_names_the_ticket` |
-| Declining | each word; `Nothing changes` and `Notes` (no decline) | `answer_permit::declining_answer_asks` |
+| Declining | each word; `Don’t`; `Nothing changes` and `Notes` (no decline) | `answer_permit::declining_answer_asks` |
 | Closed ticket | a closed and an open ticket | `answer_permit::closed_ticket_asks` |
 | Broken findings | a cut line, no permission to read, no file (permit), the level `all` (as today) | `build_permit::broken_findings_stop_the_build` |
 | Broken Frame | no and two promises, the Plan alone not confirmed; the level `close` (as today) | `build_permit::broken_frame_stops_the_build` |
@@ -372,7 +373,7 @@ command that is now denied by mistake (`guard_forms::allowed_shell_writes`); a r
 number (its old Seen review counts; not promised); a clone whose `.git` is a file (`trust::new_waits_for_trust` in a
 worktree); the hook of an earlier `stapel` that is still installed (`hooks_install::earlier_pre_entry_is_upgraded`).
 
-**Author self-check.** Done on 2026-12-23, again after spec review round 1: each promise item maps to criteria in Guarantees, each criterion to a test in
+**Author self-check.** Done on 2026-12-23, again after spec review rounds 1 and 2: each promise item maps to criteria in Guarantees, each criterion to a test in
 the Test plan, the Proof and the Plan.
 
 ## Design
@@ -417,7 +418,9 @@ is outside the working tree); the paths of `[guards]`, `[spec]` and `[check] rep
   `crates/stapel-cli/src/page.rs`. `crates/stapel-cli/src/trust.rs` (new): the command. `crates/stapel-core/src/dialog.rs` and
   `plain_invocation` learn the action.
 - `crates/stapel-core/src/safe_write.rs` (new): one function that checks each part of the path below the top folder and
-  then writes; every write in the working tree goes through it. Files of the git folder and of the check copy do not.
+  then writes; every write in the working tree goes through it. Files of the git folder (the suite lists, locks, grants,
+  stops), of the check copy and of the grammar folder do not. The LSP server writes `inbox.md` only after `stapel inbox`
+  wrote it in the same call, so the refusal of step 8 stops it too.
 - `crates/stapel-core/src/seen.rs` (new): the Seen reviews and the Counted reviews; `judge_close` in
   `crates/stapel-core/src/dialog.rs` gets their missing names, so the dialog and `stapel close` ask the same.
 - `crates/stapel-core/src/stage.rs`: `build_permit` takes `strict_records` and `broken_facts`.
@@ -504,7 +507,8 @@ merged into the branch.
    `crates/stapel-core/src/state.rs`, `crates/stapel-core/src/journal.rs`, `crates/stapel-core/src/review_block.rs`,
    `crates/stapel-core/src/spec_delta.rs`, `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/close.rs`,
    `crates/stapel-cli/src/export.rs`, `crates/stapel-cli/src/pyramid.rs`, `crates/stapel-cli/src/precise.rs`,
-   `crates/stapel-cli/src/upkeep.rs`, `crates/stapel-cli/src/tokens.rs` and `crates/stapel-cli/src/init.rs`.
+   `crates/stapel-cli/src/upkeep.rs`, `crates/stapel-cli/src/tokens.rs`, `crates/stapel-cli/src/index.rs` and
+   `crates/stapel-cli/src/init.rs`.
 10. Seen reviews (AC-23, AC-24; tests `seen_reviews::hook_records_the_pack`,
    `seen_reviews::close_asks_without_a_seen_review`): RED in `crates/stapel-cli/tests/seen_reviews.rs` and
    `crates/stapel-cli/tests/close_agent.rs`; GREEN in `crates/stapel-core/src/seen.rs`, `crates/stapel-core/src/lib.rs`,
@@ -530,6 +534,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 9 | 12 | 0 | defer 1, patch 21 |
+| spec-review | 2 | external | 0 | 1 | 5 | 0 | patch 6 |
 
 Check runs: none
 <!-- stapel:review:end -->
