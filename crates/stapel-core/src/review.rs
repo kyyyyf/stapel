@@ -139,22 +139,24 @@ fn round_name(round: &Value) -> Option<String> {
 }
 
 /// The code review round that is due at the level `spec` (STP-75 AC-26). Only the finding records of
-/// the stage `code-review` count; a pack is no review. 1 when there is no such record. Else the
-/// newest round is the round of the last such record in file order, a whole round or `merge:<sha>`;
-/// while a finding of that round has the current severity HIGH or MEDIUM, the fate `patch` and a
-/// verdict other than `false`, the due round is the highest whole round of the records plus 1; else
-/// none.
+/// the stage `code-review` count; a pack is no review. 1 when there is no such record. Else a finding
+/// with the current severity HIGH or MEDIUM, the fate `patch` and a verdict other than `false` is open
+/// until a record of another whole round stands after it in file order; while one is open, the due
+/// round is the highest whole round of the records plus 1; else none.
 pub fn due_round(records: &[Map<String, Value>]) -> Option<u64> {
     let reviews = || {
         records
             .iter()
             .filter(|m| !m.contains_key("kind") && text(m, "stage") == Some("code-review"))
     };
-    let Some(newest) = reviews().last().and_then(|m| m.get("round")).and_then(round_name) else {
-        return reviews().next().map_or(Some(1), |_| None);
-    };
+    if reviews().next().is_none() {
+        return Some(1);
+    }
     let mut seen: Vec<&str> = Vec::new();
-    for m in reviews() {
+    for (i, m) in records.iter().enumerate() {
+        if m.contains_key("kind") || text(m, "stage") != Some("code-review") {
+            continue;
+        }
         let Some(id) = text(m, "id") else { continue };
         if seen.contains(&id) {
             continue;
@@ -164,12 +166,21 @@ pub fn due_round(records: &[Map<String, Value>]) -> Option<u64> {
         let Some(finding) = &state.finding else {
             continue;
         };
-        if text(finding, "stage") == Some("code-review")
-            && finding.get("round").and_then(round_name).as_deref() == Some(newest.as_str())
-            && state.fate.as_deref() == Some("patch")
-            && state.verdict.as_deref() != Some("false")
-            && matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+        if text(finding, "stage") != Some("code-review")
+            || state.fate.as_deref() != Some("patch")
+            || state.verdict.as_deref() == Some("false")
+            || !matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
         {
+            continue;
+        }
+        let round = m.get("round").and_then(round_name);
+        let answered = records[i + 1..].iter().any(|r| {
+            !r.contains_key("kind")
+                && text(r, "stage") == Some("code-review")
+                && r.get("round").and_then(whole_round).is_some()
+                && r.get("round").and_then(round_name) != round
+        });
+        if !answered {
             return Some(finding_round(records) + 1);
         }
     }
@@ -266,17 +277,21 @@ pub fn merge_pack_text(p: &MergePack) -> String {
     )
 }
 
-const KNOWN_TAGS: [&str; 5] = ["security", "guard", "data", "migration", "interface"];
+/// The label of the Contract part of the risk tags, whatever follows it (`:**`, `.**`, `**`); the same
+/// text as in the table of `contract.rs`.
+const RISK_TAGS_LABEL: &str = "**Risk tags";
+
+const KNOWN_TAGS:[&str; 5] = ["security", "guard", "data", "migration", "interface"];
 
 /// The known risk tags in the backtick spans of the paragraph of the Frame that starts with
-/// `**Risk tags:**`. The paragraph ends at a blank line, a heading line or a line that starts a
+/// `**Risk tags` (the label of the Contract part). The paragraph ends at a blank line, a heading line or a line that starts a
 /// new bold label (`**`).
 pub fn frame_tags(description: &str) -> Vec<&'static str> {
     let lines = description
         .lines()
         .skip_while(|l| l.trim_end() != "### Frame")
         .skip(1)
-        .skip_while(|l| !l.starts_with("**Risk tags:**"));
+        .skip_while(|l| !l.starts_with(RISK_TAGS_LABEL));
     let mut tags = Vec::new();
     let mut first = true;
     for line in lines {
