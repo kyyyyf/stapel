@@ -1064,6 +1064,12 @@ documents, not the orchestrator).
   into a folder of its own, so 260 tests did not find the grammar libraries. The crate for tests
   `stapel-testkit` finds them in the old and in the new folder and holds the one fake `cargo` of the tests;
   it takes the newest library that is not newer than the test. Rust is pinned to 1.100.1.
+- 3b-6a, b, c, e and f one approval per ticket (STP-75): `[process] dialogs = "spec"`, the level of this repository
+  and of the starter. The person confirms the contract (the promise, what is not promised, the risk tags); after
+  that only a change of the contract or a weaker criterion stops the build, and an independent criteria review
+  reads each changed criterion. `stapel close` needs no dialog when the work is finished and reviewed; it asks and
+  names the reason when an important finding is open or deferred, work is left or a step of the confirmed Plan is
+  gone. Each close at this level writes `report.md`. The build took 23 steps, 12 of them from code review.
 - 6.3a the wider runner data of the test marks (STP-73; ledger 2026-12-21; taken right after STP-71, before the
   trace): the cargo data of `.stapel/config/test-marks/` marks tests with `#[tokio::test]`, `#[rstest]`
   and other attributes that end in `test]`, defined with `pub(crate) fn` and the other visibilities, and
