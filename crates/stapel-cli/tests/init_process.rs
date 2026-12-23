@@ -1182,6 +1182,24 @@ fn this_repository_has_the_current_files() {
     }
 }
 
+// STP-76 AC-7: the Rules file of this repository is the one that `init` writes in a new repository.
+#[test]
+fn this_repository_has_the_rules_file() {
+    const RULES: &str = ".stapel/config/process-rules.toml";
+    let repo = git_repo();
+    let dir = repo.path();
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let ours = std::fs::read(repo_root().join(RULES))
+        .unwrap_or_else(|e| panic!("this repository has no {RULES}: {e}"));
+    assert!(
+        ours == std::fs::read(dir.join(RULES)).unwrap(),
+        "{RULES} differs from what init writes"
+    );
+}
+
 // AC-22: both catalogues are created equal to this repository's files; an edited one stays, with no
 // label.
 #[test]
