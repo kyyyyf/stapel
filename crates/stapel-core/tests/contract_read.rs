@@ -130,3 +130,90 @@ fn parts_and_changes() {
     );
     assert!(named(&with_delta, &with_delta.replace("works.", "works.\n")).is_empty());
 }
+
+#[test]
+fn comments_and_other_headings() {
+    let old = base();
+    let with_promise = |promise: &str| description("`guard`.", "None.", promise, "");
+
+    // A comment of one line with text behind it inside the promise: added and changed.
+    let one_line = with_promise("Items 1 to 2.\n<!-- note --> Extra words.");
+    assert_eq!(named(&old, &one_line), ["promise changed"]);
+    assert_eq!(named(&one_line, &old), ["promise changed"]);
+    assert!(named(&one_line, &one_line).is_empty());
+    let one_line_changed = with_promise("Items 1 to 2.\n<!-- note --> Other words.");
+    assert_eq!(named(&one_line, &one_line_changed), ["promise changed"]);
+    // The comment text itself belongs to the part.
+    let one_line_text = with_promise("Items 1 to 2.\n<!-- other --> Extra words.");
+    assert_eq!(named(&one_line, &one_line_text), ["promise changed"]);
+
+    // The last line of a longer comment with text behind it, and the comment text.
+    let long = with_promise("Items 1 to 2.\n<!--\nnote\nend --> tail words.");
+    assert_eq!(named(&old, &long), ["promise changed"]);
+    assert!(named(&long, &long).is_empty());
+    let long_tail = with_promise("Items 1 to 2.\n<!--\nnote\nend --> other words.");
+    assert_eq!(named(&long, &long_tail), ["promise changed"]);
+    let long_text = with_promise("Items 1 to 2.\n<!--\nother\nend --> tail words.");
+    assert_eq!(named(&long, &long_text), ["promise changed"]);
+
+    // A label inside a comment is no label; a heading inside a comment ends nothing.
+    let label = with_promise("Items 1 to 2.\n<!--\n**Non-goals.** Other.\n-->");
+    assert_eq!(named(&old, &label), ["promise changed"]);
+    let label_changed = with_promise("Items 1 to 2.\n<!--\n**Non-goals.** Else.\n-->");
+    assert_eq!(named(&label, &label_changed), ["promise changed"]);
+    let heading_one = with_promise("Items 1 to 2.\n<!--\n### Hidden\n-->\nTail one.");
+    let heading_two = with_promise("Items 1 to 2.\n<!--\n### Hidden\n-->\nTail two.");
+    assert_eq!(named(&heading_one, &heading_two), ["promise changed"]);
+    let heading_text = with_promise("Items 1 to 2.\n<!--\n### Shown\n-->\nTail one.");
+    assert_eq!(named(&heading_one, &heading_text), ["promise changed"]);
+
+    // The places block ends the part and stays out of the text, beside a comment too.
+    let comment = old.replace("**Size.** Small.", "<!-- note --> Extra words.\n\n**Size.** Small.");
+    let block = |place: &str| {
+        comment.replace(
+            "**Size.** Small.",
+            &format!(
+                "<!-- stapel:places:begin -->\n- place: {place}\n<!-- stapel:places:end -->\n\n**Size.** Small."
+            ),
+        )
+    };
+    let with_block = block("a.rs");
+    assert!(named(&comment, &with_block).is_empty());
+    assert!(named(&with_block, &block("b.rs")).is_empty());
+    let after_comment = with_promise("Items 1 to 2.\n<!-- note --> Extra words.");
+    let promise_block = after_comment.replace(
+        "**Size.** Small.",
+        "<!-- stapel:places:begin -->\n- place: a.rs\n<!-- stapel:places:end -->\n\n**Size.** Small.",
+    );
+    assert!(named(&after_comment, &promise_block).is_empty());
+    assert!(named(&promise_block, &promise_block.replace("a.rs", "b.rs")).is_empty());
+
+    // A comment that is the same in both texts gives no name.
+    assert!(named(&one_line, &one_line.replace("Small.", "Large.")).is_empty());
+
+    // A line that starts with a Frame label in Decisions or in the Delta is no part.
+    let decisions = format!("{old}\n## Decisions\n\n**Promise.** A decision.\n\n**Risk tags:** none.\n");
+    assert!(named(&old, &decisions).is_empty());
+    assert!(named(&decisions, &decisions).is_empty());
+    assert!(named(&decisions, &old).is_empty());
+    let delta = format!("{old}\n### Spec delta\n\n**Promise.** In the delta.\n");
+    assert_eq!(named(&old, &delta), ["spec delta changed"]);
+    assert!(named(&delta, &delta).is_empty());
+    assert_eq!(
+        named(&delta, &delta.replace("In the delta", "Still in the delta")),
+        ["spec delta changed"]
+    );
+    // It does not replace a missing part.
+    let gone = old.replace("**Promise (closed list).** Items 1 to 2.", "");
+    let gone_decisions = format!("{gone}\n## Decisions\n\n**Promise.** A decision.\n");
+    assert!(named(&old, &gone_decisions).contains(&"promise missing".to_string()));
+    let gone_delta = format!("{gone}\n### Spec delta\n\n**Promise.** In the delta.\n");
+    assert!(named(&old, &gone_delta).contains(&"promise missing".to_string()));
+
+    // The comment lines of a part and of the Delta are in the text the reviewer reads.
+    let text = stapel_core::contract::contract_text(&long);
+    assert!(text.contains("note") && text.contains("tail words"));
+    let delta_comment = format!("{old}\n### Spec delta\n\n<!-- delta note --> Words.\n");
+    assert_eq!(named(&delta, &delta_comment), ["spec delta changed"]);
+    assert!(stapel_core::contract::contract_text(&delta_comment).contains("delta note"));
+}
