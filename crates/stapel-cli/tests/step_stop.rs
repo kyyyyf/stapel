@@ -400,6 +400,35 @@ fn whole_ticket_stops() {
         assert_eq!(action(&said(b)), WAIT, "{name}");
     }
 
+    // A Plan section with another title in `stapel.toml`: a stop with steps stays one of these steps,
+    // in `stapel next` and in the guard.
+    let pair = ticket(PLAN3, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    let toml = b.join(".stapel/stapel.toml");
+    let config = std::fs::read_to_string(&toml).unwrap();
+    assert!(config.contains("title = \"Plan\""), "{config}");
+    std::fs::write(&toml, config.replacen("title = \"Plan\"", "title = \"Delivery\"", 1)).unwrap();
+    let note = b.join(".stapel/tickets/ABC-2/ticket.md");
+    let text = std::fs::read_to_string(&note).unwrap();
+    assert!(text.contains("## Plan\n"), "{text}");
+    std::fs::write(&note, text.replacen("## Plan\n", "## Delivery\n", 1)).unwrap();
+    for section in ["spec", "design", "proof", "plan"] {
+        stapel(b).args(["ok", section]).assert().success();
+    }
+    git_in(b, &["add", "-A"]);
+    git_in(b, &["commit", "-q", "--allow-empty", "-m", "ABC-2: another title"]);
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    let text = said(b);
+    assert!(text.lines().any(|l| l == STEP2_LINE), "another title: {text}");
+    assert!(!text.lines().any(|l| l == WHOLE_LINE), "another title: {text}");
+    assert_eq!(action(&text), BUILD_1, "another title: {text}");
+    denied(
+        b,
+        "src/two.rs",
+        &format!("writing src/two.rs is denied: {LINE2}; code of these steps waits"),
+    );
+    allowed(b, "src/one.rs");
+
     // Every step is done and a stop of step 1 holds: `wait` takes the place of `run-check` (the
     // review point) and of `code-review`.
     for (points, free) in [

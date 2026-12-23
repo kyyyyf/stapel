@@ -1012,6 +1012,30 @@ fn round_follows_contract_and_files() {
     let said = next(b);
     assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
 
+    // Another title of the Plan in `stapel.toml`: the files are read from that section, so the round
+    // stays with a new title and changes when a file is added to it.
+    let retitle = |from: &str, to: &str| {
+        let toml = b.join(".stapel/stapel.toml");
+        let config = std::fs::read_to_string(&toml).unwrap();
+        let old = format!("title = \"{from}\"");
+        assert!(config.contains(&old), "{config}");
+        std::fs::write(&toml, config.replacen(&old, &format!("title = \"{to}\""), 1)).unwrap();
+        let ticket = b.join(".stapel/tickets/ABC-2/ticket.md");
+        let text = std::fs::read_to_string(&ticket).unwrap();
+        std::fs::write(&ticket, text.replacen(&format!("## {from}\n"), &format!("## {to}\n"), 1))
+            .unwrap();
+        reconfirm(b);
+    };
+    let kept = halves(b);
+    retitle("Plan", "Delivery");
+    assert_eq!(halves(b), kept, "the same files under another title");
+    change(b, "ABC-2", "Delivery", "Route: light, auto.\n\n1. Edit `src/a.rs`, `src/c.rs` and `src/d.rs`.");
+    assert_ne!(halves(b), kept, "a file added to a Plan with another title");
+    change(b, "ABC-2", "Delivery", "Route: light, auto.\n\n1. Edit `src/a.rs` and `src/c.rs`.");
+    assert_eq!(halves(b), kept, "the same files again");
+    retitle("Delivery", "Plan");
+    assert_eq!(halves(b), kept, "the title is back");
+
     // A Description with no Frame labels: its whole text is the Contract.
     set_section(b, "ABC-2", "Description", "Plain words.");
     confirm_description(b);
