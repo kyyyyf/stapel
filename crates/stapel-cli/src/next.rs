@@ -676,7 +676,13 @@ fn lines_inner(
     if !foreign
         && matches!(
             decision.action.name,
-            "build-step" | "green-step" | "run-check" | "code-review" | "close" | "merge-main"
+            "build-step"
+                | "green-step"
+                | "run-check"
+                | "code-review"
+                | "close"
+                | "merge-main"
+                | "wait"
         )
         && stapel_core::parallel::merge_lifts_stop(&root)
     {
