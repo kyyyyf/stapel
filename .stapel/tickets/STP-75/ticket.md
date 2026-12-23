@@ -611,7 +611,7 @@ GREEN
     `.claude/skills/stapel/SKILL.md`.
 23. A removed step asks the person (AC-28; test `close_agent::removed_steps_ask`): RED in
     `crates/stapel-cli/tests/close_agent.rs`; GREEN in `crates/stapel-core/src/dialog.rs`,
-    `crates/stapel-cli/src/close.rs`, `crates/stapel-cli/assets/skill.md` and `.claude/skills/stapel/SKILL.md`.
+    `crates/stapel-cli/assets/skill.md` and `.claude/skills/stapel/SKILL.md`.
 
 ## Review
 
