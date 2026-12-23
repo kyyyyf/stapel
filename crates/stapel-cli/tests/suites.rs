@@ -104,6 +104,7 @@ fn suite_stdout(dir: &Path, home: &Path, name: &str, code: i32) -> String {
         .args(["suite", name])
         .env("HOME", home)
         .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .env_remove("GITHUB_ACTIONS")
         .assert()
         .code(code);
     String::from_utf8(out.get_output().stdout.clone()).unwrap()
@@ -145,7 +146,7 @@ fn runs_members() {
     // One run of the stand-in, with `--exact` and the two unit tests, none of the system test.
     assert_eq!(
         log_lines(folder),
-        ["test --workspace --locked -j 3 -- --test-threads=2 --exact u v"]
+        ["test --workspace --locked --no-fail-fast -j 3 -- --test-threads=2 --exact u v"]
     );
 
     // A linked worktree: the list file is in the git dir of that worktree.
@@ -716,6 +717,183 @@ fn run_faults() {
     let stdout = suite_stdout(dir, &home, "push", 1);
     assert_eq!(tail(&stdout), ["result: no member"]);
     assert!(log_lines(folder).is_empty());
+}
+
+#[test]
+fn cargo_words_in_a_test() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    // The lines of the output after the line `list: <path>`, for a stand-in with the body `body`.
+    let tail = |body: &str| -> Vec<String> {
+        std::fs::write(&cargo, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        suite_stdout(dir, &home, "push", 1)
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    let passed = [
+        "result: 2 passed, 0 failed, 0 ignored, 0 not run".to_string(),
+        "cargo exited with status 101, but no test failed".to_string(),
+    ];
+    let ok = "echo 'test u ... ok'\necho 'test v ... ok'\n";
+
+    // Both texts on the standard output of a Run with results.
+    let compile = "error: could not compile `pkg`";
+    let locked = "error: the lock file needs to be updated but --locked was passed to prevent this";
+    assert_eq!(tail(&format!("{ok}echo '{compile}'\nexit 101\n")), passed);
+    assert_eq!(tail(&format!("{ok}echo '{locked}'\nexit 101\n")), passed);
+    // Both texts on the standard error of a Run with results.
+    assert_eq!(tail(&format!("{ok}echo '{compile}' >&2\nexit 101\n")), passed);
+    assert_eq!(tail(&format!("{ok}echo '{locked}' >&2\nexit 101\n")), passed);
+    // A failing test with the text: no cargo line.
+    assert_eq!(
+        tail(&format!(
+            "echo 'test u ... ok'\necho 'test v ... FAILED'\necho '{compile}'\necho '{locked}' >&2\nexit 101\n"
+        )),
+        ["result: 1 passed, 1 failed, 0 ignored, 0 not run", "failing: v"]
+    );
+}
+
+#[test]
+fn status_without_a_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    let set_script = |body: &str| {
+        std::fs::write(&cargo, format!("#!/bin/sh\n{body}")).unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    // The standard output and error of `stapel suite push` that exits 1.
+    let run = |dir: &Path| -> (String, String) {
+        let out = stapel(dir)
+            .args(["suite", "push"])
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .env_remove("GITHUB_ACTIONS")
+            .assert()
+            .code(1);
+        (
+            String::from_utf8(out.get_output().stdout.clone()).unwrap(),
+            String::from_utf8(out.get_output().stderr.clone()).unwrap(),
+        )
+    };
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    let ok = "echo 'test u ... ok'\necho 'test v ... ok'\n";
+
+    // Status 101 with every Member passed.
+    set_script(&format!("{ok}exit 101\n"));
+    let (stdout, stderr) = run(dir);
+    assert_eq!(
+        tail(&stdout),
+        [
+            "result: 2 passed, 0 failed, 0 ignored, 0 not run",
+            "cargo exited with status 101, but no test failed"
+        ]
+    );
+    assert!(stderr.contains("suite push: not every member passed"), "{stderr}");
+
+    // A signal.
+    set_script(&format!("{ok}kill -9 $$\n"));
+    let (stdout, stderr) = run(dir);
+    assert_eq!(
+        tail(&stdout),
+        [
+            "result: 2 passed, 0 failed, 0 ignored, 0 not run",
+            "cargo was stopped by a signal, but no test failed"
+        ]
+    );
+    assert!(stderr.contains("suite push: not every member passed"), "{stderr}");
+
+    // A Member did not run: `not run:` comes before the line of cargo.
+    set_script("echo 'test u ... ok'\nexit 101\n");
+    let (stdout, _) = run(dir);
+    assert_eq!(
+        tail(&stdout),
+        [
+            "result: 1 passed, 0 failed, 0 ignored, 1 not run",
+            "not run: v",
+            "cargo exited with status 101, but no test failed"
+        ]
+    );
+
+    // Status 101 with a failed Member: no such line.
+    set_script("echo 'test u ... ok'\necho 'test v ... FAILED'\nexit 101\n");
+    let (stdout, _) = run(dir);
+    assert_eq!(
+        tail(&stdout),
+        ["result: 1 passed, 1 failed, 0 ignored, 0 not run", "failing: v"]
+    );
+
+    // Two Runs: the first ends with 101, the second with 102; both run, one line for the first.
+    let names: Vec<String> = (0..=500).map(|n| format!("m{n:03}")).collect();
+    let lib: String = names
+        .iter()
+        .map(|n| format!("#[test]\nfn {n}() {{}}\n"))
+        .collect();
+    write(dir, "src/lib.rs", &lib);
+    let two_runs = |first: &str, second: &str| {
+        format!(
+            "echo \"$*\" >> '{d}/log'\n\
+             S=0\n\
+             for a in \"$@\"; do\n\
+             \x20 if [ \"$S\" = 1 ]; then echo \"test $a ... $R\"; fi\n\
+             \x20 if [ \"$a\" = --exact ]; then S=1; fi\n\
+             done\n\
+             case \"$*\" in *m000*) exit {first} ;; *) exit {second} ;; esac\n",
+            d = folder.display()
+        )
+    };
+    set_script(&format!("R=ok\n{}", two_runs("101", "102")));
+    let (stdout, _) = run(dir);
+    assert_eq!(log_lines(folder).len(), 2);
+    assert_eq!(
+        tail(&stdout),
+        [
+            "result: 501 passed, 0 failed, 0 ignored, 0 not run",
+            "cargo exited with status 101, but no test failed"
+        ]
+    );
+
+    // Two Runs: the first ends with 0, the second with 102: the line holds 102.
+    set_script(&format!("R=ok\n{}", two_runs("0", "102")));
+    let (stdout, _) = run(dir);
+    assert_eq!(
+        tail(&stdout),
+        [
+            "result: 501 passed, 0 failed, 0 ignored, 0 not run",
+            "cargo exited with status 102, but no test failed"
+        ]
+    );
+
+    // Two Runs: a Member fails in the second, the first ends with 101: no line, every Run is done.
+    set_script(&format!(
+        "R=ok\ncase \"$*\" in *m000*) ;; *) R=FAILED ;; esac\n{}",
+        two_runs("101", "101")
+    ));
+    let before = log_lines(folder).len();
+    let (stdout, _) = run(dir);
+    assert_eq!(log_lines(folder).len(), before + 2);
+    assert_eq!(
+        tail(&stdout),
+        [
+            "result: 500 passed, 1 failed, 0 ignored, 0 not run",
+            "failing: m500"
+        ]
+    );
 }
 
 #[test]
@@ -1369,6 +1547,11 @@ fn many_members() {
         format!("test --workspace --locked -j 3 -- --test-threads=2 --exact {first}"),
         "test --workspace --locked -j 3 -- --test-threads=2 --exact m500".to_string(),
     ];
+    // `stapel suite` adds `--no-fail-fast`; `stapel check` does not.
+    let suite_runs = [
+        format!("test --workspace --locked --no-fail-fast -j 3 -- --test-threads=2 --exact {first}"),
+        "test --workspace --locked --no-fail-fast -j 3 -- --test-threads=2 --exact m500".to_string(),
+    ];
 
     // `stapel suite push`: two runs of 500 and 1 names, 501 results.
     let stdout = suite_stdout(dir, &home, "push", 0);
@@ -1377,7 +1560,7 @@ fn many_members() {
         stdout.contains("result: 501 passed, 0 failed, 0 ignored, 0 not run\n"),
         "{stdout}"
     );
-    assert_eq!(log_lines(folder), expected);
+    assert_eq!(log_lines(folder), suite_runs);
     assert_eq!(
         std::fs::read_to_string(list_path(&stdout)).unwrap().lines().count(),
         501
