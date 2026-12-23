@@ -76,11 +76,26 @@ fn list_with(rest: &[&str], name: &str) -> bool {
     listed.contains(&name) && result_follows(&rest[listed.len()..])
 }
 
-/// Whether an exact closing list of `failed` follows in `rest`, at a line `failures:`.
-fn exact_list_follows(rest: &[&str], failed: &[String]) -> bool {
-    rest.iter()
-        .enumerate()
-        .any(|(j, l)| *l == "failures:" && closing_list(&rest[j + 1..], failed))
+/// Whether a line opens a test file: `running <n> test` or `running <n> tests`.
+fn running_line(line: &str) -> bool {
+    line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test"))
+}
+
+/// Whether an exact closing list of `failed` follows in `rest`, at a line `failures:`. The search stops
+/// with the answer no at the heading of `open` after a line `running <n> test(s)`: an exact list after
+/// that heading belongs to a later test file in which a test with the same name failed.
+fn exact_list_follows(rest: &[&str], failed: &[String], open: &str) -> bool {
+    let mut later_file = false;
+    for (j, l) in rest.iter().enumerate() {
+        if running_line(l) {
+            later_file = true;
+        } else if later_file && heading(l) == Some(open) {
+            return false;
+        } else if *l == "failures:" && closing_list(&rest[j + 1..], failed) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Applies the limits to a Message: control characters other than the tab go first, then the blank
@@ -116,7 +131,9 @@ fn trimmed(lines: Vec<String>) -> Message {
 /// the failing names of the file and `test result: FAILED`. When a result line was lost (the text of a
 /// child process before it, or a line that libtest did not capture), no such exact list exists: then the
 /// first `failures:` with a list that holds the name of the open Message and `test result: FAILED` after it
-/// ends the Message. Everything else, nested test output included, is part of the Message.
+/// ends the Message, unless an exact list of the failing names follows later in the output of the same
+/// test file; the search for that list stops at the heading of the open name after a line `running <n>
+/// test(s)`, because the list after it belongs to a later test file. Everything else, nested test output included, is part of the Message.
 pub(crate) fn parse(stdout: &str) -> Parsed {
     let lines: Vec<&str> = stdout.lines().collect();
     let mut parsed = Parsed::default();
@@ -135,7 +152,7 @@ pub(crate) fn parse(stdout: &str) -> Parsed {
             let closes = *line == "failures:" && {
                 let rest = &lines[i + 1..];
                 closing_list(rest, &failed)
-                    || (list_with(rest, name) && !exact_list_follows(rest, &failed))
+                    || (list_with(rest, name) && !exact_list_follows(rest, &failed, name))
             };
             if !later && !closes {
                 text.push((*line).to_string());
@@ -156,7 +173,7 @@ pub(crate) fn parse(stdout: &str) -> Parsed {
             part = Part::Failures;
             continue;
         }
-        if line.starts_with("running ") && (line.ends_with(" tests") || line.ends_with(" test")) {
+        if running_line(line) {
             part = Part::Results;
             failed.clear();
         } else if let Some((name, result)) = crate::suites::result_line(line) {
