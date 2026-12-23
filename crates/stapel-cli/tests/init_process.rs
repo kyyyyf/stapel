@@ -2640,3 +2640,27 @@ fn this_repository_has_the_marks_data() {
     let fresh = std::fs::read(repo.path().join(rel)).unwrap();
     assert!(ours == fresh, "{rel} differs from what init writes");
 }
+
+// AC-14: each ledger bullet of the skill is whole: its continuation line follows it, before the next bullet.
+#[test]
+fn ledger_bullets_are_whole() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let body = body_of(dir, SKILL);
+    let lines: Vec<&str> = body.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("- Collect the findings of several reviews"))
+        .expect("the Collect bullet");
+    assert!(
+        lines[at + 1].starts_with("  Write stapel ledger add --kind <kind> first"),
+        "after the Collect bullet: {:?}",
+        lines[at + 1]
+    );
+    assert!(
+        lines[at + 2].starts_with("- Ask the person for a decision"),
+        "after the continuation line: {:?}",
+        lines[at + 2]
+    );
+}
