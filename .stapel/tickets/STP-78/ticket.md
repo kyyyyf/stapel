@@ -46,7 +46,7 @@ the heading of a later failing test of its own file, or the same closing list, m
 **Prior art.** STP-63 (`stapel suite`, the suite workflows), STP-74 (`[ci] install`, the CI trial), STP-53
 (`own_lines` of `crates/stapel-core/src/runner.rs`, the captured output of one test file).
 
-**Size.** About 200 source and 550 test lines; 9 Plan steps; code review round 1 added two. Route: full, auto (risk tag).
+**Size.** About 200 source and 550 test lines; 9 Plan steps; code review round 1 added two and round 2 one. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 13 indexed, 0 unknown, 1 new, 10 not indexed
@@ -168,12 +168,12 @@ Terms:
 | AC-5 | WHEN `stapel init` creates `stapel.toml` THE file names `check_install` in a comment line under `# [ci]` and loads with no Check command. | `init::starter_names_check_install` |
 | AC-6 | WHEN the Check command is set THE `stapel init` writes `stapel-check.yml`, in the cargo and in the junit form, with that exact command as the single-quoted `run` of the step `Install stapel`; the push, release and schedule workflows keep `install`. | `init_workflow::check_install` |
 | AC-7 | WHEN the Check command is added, changed or removed and `stapel init` runs again THE unchanged `stapel-check.yml` is rewritten with `updated:`, no other workflow changes, and a removed key gives the text with `install`. | `init_workflow::check_install_changes` |
-| AC-8 | WHEN `stapel suite` runs THE cargo call has `--no-fail-fast`, so the results of the test files after a failing one are counted. | `suites::runs_members`, `suites::many_members`, `suites::broken_result_line`, `e2e_cargo::suite_prints_failures` |
+| AC-8 | WHEN `stapel suite` runs THE cargo call has `--no-fail-fast`, so the results of the test files after a failing one are counted. | `suites::runs_members`, `suites::many_members`, `suites::broken_result_line`, `suites::shared_name_after_a_broken_line`, `e2e_cargo::suite_prints_failures` |
 | AC-9 | WHEN a Run printed a result line THE text `error: could not compile` or `--locked was passed` in its output is not taken as a fault of cargo; with no result line the causes of today stay. | `suites::cargo_words_in_a_test`, `suites::run_faults` |
 | AC-10 | IF cargo ends a Run that printed a result line with another status than 0 and no Member failed in any Run THEN `stapel suite` still does every Run, prints the lines `result:` and `not run:` as today, then once `cargo exited with status <n>, but no test failed` or `cargo was stopped by a signal, but no test failed` for the first such Run, and exits 1 with the error of a failed suite of today. | `suites::status_without_a_failure` |
 | AC-11 | WHEN a Member fails and has a Message THE `stapel suite` prints, between the lines `list:` and `result:` and in Member order, `failed: <path>:<line> <name>` and then each line of the Message after a bar and a blank; a Shared name has the line `failed: <name>` and one block for each Message, in the order of the output; a failing Member with no Message is only in `failing:`. | `suites::failing_messages`, `suites::messages_in_finish_order`, `e2e_cargo::suite_prints_failures`, `e2e_cargo::failures_of_one_file` |
 | AC-12 | WHEN a Message is over 50 lines or a line of it over 1000 characters THE printed block is cut as the term says; the line `<n> earlier lines left out` has no bar, and the bar is not counted. | `suites::message_limits` |
-| AC-13 | WHEN a Message itself holds the output of another test run THE Message is whole, with the limit of the Frame, and result lines inside it are not counted. | `suites::nested_output`, `e2e_cargo::suite_prints_failures` |
+| AC-13 | WHEN a Message itself holds the output of another test run THE Message is whole, with the limit of the Frame, and result lines inside it are not counted. | `suites::nested_output`, `suites::nested_list_with_the_own_name`, `e2e_cargo::suite_prints_failures` |
 | AC-14 | WHEN `GITHUB_ACTIONS` is `true` THE `stapel suite` prints, after the blocks of AC-11 and before `result:`, one line `::error file=<path>,line=<line>,title=<name>::<text>` for each of the first 10 failing names in Member order; the text is the first Message of the name with no bars, the line of AC-12 included, or `no output`; a Shared name has only `title`. | `suites::annotations` |
 | AC-15 | THE annotation is one line: it has `%`, CR and LF as `%25`, `%0D` and `%0A`, and in `file` and `title` also `:` and `,` as `%3A` and `%2C`; IF `GITHUB_ACTIONS` is absent or another value THEN no annotation is printed. | `suites::annotations` |
 | AC-16 | THE `stapel.toml` of this repository has the Check command that installs `stapel` from the branch `main` of its GitHub repository, and its workflows check, push and release are what `stapel init` writes; `docs/install.md` names `check_install`. | `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
@@ -216,6 +216,8 @@ that golden file, and the tests of `crates/stapel-cli/tests/init_workflow.rs` th
 | Nested output | a heading of an unknown name and of an earlier failing name; a closing list of other names; `test <member> ... ok` | `suites::nested_output` |
 | Order of the headings | three failing tests of one file that end in another order than their names; a Message that holds the heading of a test that failed before it | `suites::messages_in_finish_order` |
 | Broken result line | text of a child process before `test <name>` and before `FAILED`; a line `running 3 tests` between the result lines; a file after it with a passing and a failing test | `suites::broken_result_line` |
+| Broken result line, Shared name | a broken line in the first file, a second file that passes, and a third file in which only a test with the name of the open Message fails | `suites::shared_name_after_a_broken_line` |
+| Nested output, own name | whole result lines, and a Message with a nested closing list that holds the name of its own test and another name; the same with a nested run of a second file after that list | `suites::nested_list_with_the_own_name` |
 | Annotations | `true`, absent, `false`; 11 failing tests; the escapes; a name in two files; no output | `suites::annotations` |
 | Real cargo, one file | a slow failing test whose name sorts first and a fast one | `e2e_cargo::failures_of_one_file` |
 | Real cargo | two failing test files and one passing after them; one Message with a nested test run | `e2e_cargo::suite_prints_failures` |
@@ -228,7 +230,7 @@ of an annotation have no test here; the Review section records what the person s
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `init_suites::first_run_reads_the_rules`, `init_suites::push_runs_on_the_default_branch`, `init_workflow::check_builds_the_grammars`, `cli_config::ci_check_install`, `init::starter_names_check_install`, `init_workflow::check_install_changes`, `suites::many_members`, `suites::cargo_words_in_a_test`, `suites::run_faults`, `suites::status_without_a_failure`, `suites::failing_messages`, `suites::message_limits`, `suites::nested_output`, `suites::messages_in_finish_order`, `suites::broken_result_line`, `suites::annotations`, `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
+| system | example | `init_suites::first_run_reads_the_rules`, `init_suites::push_runs_on_the_default_branch`, `init_workflow::check_builds_the_grammars`, `cli_config::ci_check_install`, `init::starter_names_check_install`, `init_workflow::check_install_changes`, `suites::many_members`, `suites::cargo_words_in_a_test`, `suites::run_faults`, `suites::status_without_a_failure`, `suites::failing_messages`, `suites::message_limits`, `suites::nested_output`, `suites::messages_in_finish_order`, `suites::broken_result_line`, `suites::shared_name_after_a_broken_line`, `suites::nested_list_with_the_own_name`, `suites::annotations`, `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
 | system | golden | `init_suites::first_run`, `init_workflow::check_install`, `suites::runs_members` |
 | e2e | example | `e2e_cargo::suite_prints_failures`, `e2e_cargo::failures_of_one_file` |
 
@@ -318,9 +320,11 @@ AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-17; 8: AC-16). D
   that failed in this file opens its Message. libtest prints the headings in the order
   of the result lines (F-8), so only the heading of a name whose result line failed later ends a Message, and so
   does `failures:` followed by exactly the failing names of the file and `test result: FAILED`.
-- Fix (step 11): when no exact closing list follows in the Run, a result line of the file was broken. Then the first
+- Fix (steps 11 and 12): when no exact closing list follows for the same test file, a result line of the file was broken. Then the first
   closing list that holds the name of the open Message and is followed by `test result: FAILED` ends the Message, so
   that the later test files are read. The Message may then hold the block of the test with the broken line.
+  An exact list belongs to a later file when a line `running <n> test` and then the heading of the open name stand
+  before it: a Shared name failed there too.
 - `crates/stapel-cli/src/suites.rs`: the argument, the causes only for a Run with no result line, the status, the
   printing of Messages and annotations.
 - `.stapel/stapel.toml` of this repository:
@@ -353,12 +357,12 @@ lose its runs with no message).
 | AC-5 | `init::starter_names_check_install` |
 | AC-6 | `init_workflow::check_install` |
 | AC-7 | `init_workflow::check_install_changes` |
-| AC-8 | `suites::runs_members`, `suites::many_members`, `suites::broken_result_line`, `e2e_cargo::suite_prints_failures` |
+| AC-8 | `suites::runs_members`, `suites::many_members`, `suites::broken_result_line`, `suites::shared_name_after_a_broken_line`, `e2e_cargo::suite_prints_failures` |
 | AC-9 | `suites::cargo_words_in_a_test`, `suites::run_faults` |
 | AC-10 | `suites::status_without_a_failure` |
 | AC-11 | `suites::failing_messages`, `suites::messages_in_finish_order`, `e2e_cargo::suite_prints_failures`, `e2e_cargo::failures_of_one_file` |
 | AC-12 | `suites::message_limits` |
-| AC-13 | `suites::nested_output`, `e2e_cargo::suite_prints_failures` |
+| AC-13 | `suites::nested_output`, `suites::nested_list_with_the_own_name`, `e2e_cargo::suite_prints_failures` |
 | AC-14 | `suites::annotations` |
 | AC-15 | `suites::annotations` |
 | AC-16 | `pilot::check_installs_from_main`, `init_process::this_repository_has_the_workflow` |
@@ -405,6 +409,9 @@ Route: full (tag `interface`), auto. The build starts when STP-77 is on `main` a
     `crates/stapel-cli/src/libtest_output.rs`.
 11. A broken result line (AC-8; test `suites::broken_result_line`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN in
     `crates/stapel-cli/src/libtest_output.rs`.
+12. A Shared name after a broken line (AC-8; test `suites::shared_name_after_a_broken_line`): RED in
+    `crates/stapel-cli/tests/suites.rs`; GREEN in `crates/stapel-cli/src/libtest_output.rs`. A coverage commit
+    `step 12 coverage:` adds `suites::nested_list_with_the_own_name` (AC-13).
 
 ## Review
 
@@ -419,6 +426,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 5 | 6 | 0 | defer 2, patch 9 |
 | code-review | 1 | drift, external, reviewer | 1 | 1 | 3 | 0 | defer 1, no-change 2, patch 2 |
+| code-review | 2 | drift, external, reviewer | 0 | 1 | 5 | 0 | no-change 2, patch 4 |
 | criteria-review | c-5f7b0b9c511d | external | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:7d92132e:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:f37e9d90:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |
