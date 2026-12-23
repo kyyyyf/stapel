@@ -1917,3 +1917,94 @@ fn nested_output() {
         ]
     );
 }
+
+// AC-12: the limits of a Message: control characters, blank ends, 1000 characters, 50 lines.
+#[test]
+fn message_limits() {
+    use std::os::unix::fs::PermissionsExt;
+    // The lines `line <from>` to `line <to>`.
+    fn numbered(from: usize, to: usize) -> Vec<String> {
+        (from..=to).map(|n| format!("line {n}")).collect()
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.push]\nlevels = [\"unit\"]\n",
+    );
+    let dir = repo.path();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn a() {}\n#[test]\nfn b() {}\n#[test]\nfn c() {}\n#[test]\nfn d() {}\n#[test]\nfn e() {}\n#[test]\nfn f() {}\n",
+    );
+    let e1000 = "é".repeat(1000);
+    let e1001 = "é".repeat(1001);
+    let with_escape = format!("{}\u{1b}{}", "é".repeat(500), "é".repeat(500));
+    let bodies = [
+        // 50 lines: whole.
+        ("a", numbered(1, 50).join("\n")),
+        // 51 lines: the last 50 stay.
+        ("b", numbered(1, 51).join("\n")),
+        // 1000 characters stay whole; 1001 are cut to 1000 and `…`; an escape is not counted.
+        ("c", format!("{e1000}\n{e1001}\n{with_escape}")),
+        // Blank lines at both ends, a line of only control characters at the end, a blank inside.
+        ("d", "\n\n  \nfirst\n\nlast\n\u{1b}\n \n\n".to_string()),
+        // An escape character is left out, a tab stays.
+        ("e", "a\u{1b}[31mred\u{1b}[0m\tb\u{7}".to_string()),
+        // Control characters go first: a first line of only an escape is blank, so 50 lines stay whole.
+        ("f", format!("\u{1b}\n{}", numbered(1, 50).join("\n"))),
+    ];
+    let mut output = String::from("\nrunning 6 tests\n");
+    for (name, _) in &bodies {
+        output.push_str(&format!("test {name} ... FAILED\n"));
+    }
+    output.push_str("\nfailures:\n\n");
+    for (name, body) in &bodies {
+        output.push_str(&format!("---- {name} stdout ----\n{body}\n"));
+    }
+    output.push_str("\nfailures:\n");
+    for (name, _) in &bodies {
+        output.push_str(&format!("    {name}\n"));
+    }
+    output.push_str("\ntest result: FAILED. 0 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+    write(scratch.path(), "libtest.txt", &output);
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    let tail: Vec<String> = stdout
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .map(str::to_string)
+        .collect();
+    let barred = |lines: Vec<String>| lines.into_iter().map(|l| format!("| {l}"));
+    let mut expected: Vec<String> = Vec::new();
+    // `a`: 50 lines, nothing left out.
+    expected.push("failed: src/lib.rs:2 a".to_string());
+    expected.extend(barred(numbered(1, 50)));
+    // `b`: 51 lines, one left out; the line of the cut has no bar.
+    expected.push("failed: src/lib.rs:4 b".to_string());
+    expected.push("1 earlier lines left out".to_string());
+    expected.extend(barred(numbered(2, 51)));
+    // `c`: 1000 characters whole, 1001 cut with `…`, 1001 with an escape whole.
+    expected.push("failed: src/lib.rs:6 c".to_string());
+    expected.push(format!("| {e1000}"));
+    expected.push(format!("| {e1000}…"));
+    expected.push(format!("| {e1000}"));
+    // `d`: the blank ends and the control-only line are gone, the blank inside stays.
+    expected.push("failed: src/lib.rs:8 d".to_string());
+    expected.extend(barred(vec!["first".to_string(), String::new(), "last".to_string()]));
+    // `e`: no escape, no bell, the tab stays.
+    expected.push("failed: src/lib.rs:10 e".to_string());
+    expected.push("| a[31mred[0m\tb".to_string());
+    // `f`: control characters first, then blank ends, then the count of lines.
+    expected.push("failed: src/lib.rs:12 f".to_string());
+    expected.extend(barred(numbered(1, 50)));
+    expected.push("result: 0 passed, 6 failed, 0 ignored, 0 not run".to_string());
+    expected.push("failing: a, b, c, d, e, f".to_string());
+    assert_eq!(tail, expected, "{stdout}");
+}
