@@ -355,9 +355,12 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
     // Each result line of a member name, in the order of the lines.
     let mut results: Vec<(String, String)> = Vec::new();
+    // The words for the first Run that had results and a status other than 0.
+    let mut odd_status: Option<String> = None;
     for chunk in names.chunks(NAMES_PER_RUN) {
         let mut cmd = std::process::Command::new(&cargo);
-        cmd.args(["test", "--workspace", "--locked"]).current_dir(&top);
+        cmd.args(["test", "--workspace", "--locked", "--no-fail-fast"])
+            .current_dir(&top);
         if let Some(jobs) = check.jobs {
             cmd.arg("-j").arg(jobs.to_string());
         }
@@ -401,21 +404,28 @@ pub fn run(name: &str) -> Result<(), Fail> {
         }
         if !status.success() {
             let both = format!("{stdout}\n{stderr}");
-            let cause = if both.contains("--locked was passed") {
+            // A Run with a result line is a Run of tests: the texts of cargo may come from a test.
+            let cause = if ran {
+                None
+            } else if both.contains("--locked was passed") {
                 Some("Cargo.lock is out of date".to_string())
             } else if both.lines().any(|l| l.starts_with("error: could not compile")) {
                 Some("the workspace does not compile".to_string())
-            } else if !ran {
+            } else {
                 Some(match status.code() {
                     Some(code) => format!("cargo exited with status {code}"),
                     None => "cargo was stopped by a signal".to_string(),
                 })
-            } else {
-                None
             };
             if let Some(cause) = cause {
                 say!("result: cargo failed: {cause}");
                 return Err(Fail::failed(format!("suite {name}: cargo failed")));
+            }
+            if odd_status.is_none() {
+                odd_status = Some(match status.code() {
+                    Some(code) => format!("cargo exited with status {code}, but no test failed"),
+                    None => "cargo was stopped by a signal, but no test failed".to_string(),
+                });
             }
         }
     }
@@ -453,6 +463,11 @@ pub fn run(name: &str) -> Result<(), Fail> {
     if not_run > 0 {
         say!("not run: {}", missing.join(", "));
     }
+    // No Member failed, yet cargo ended a Run with a status other than 0: the suite fails.
+    let odd_status = odd_status.filter(|_| failing.is_empty());
+    if let Some(words) = &odd_status {
+        say!("{words}");
+    }
     if name == "release" || name == "schedule" {
         crate::pyramid::run(false, false)?;
         crate::pyramid::guard_run_warned(&top);
@@ -461,7 +476,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
         }
     }
     let guard_passes = name != "push" || crate::pyramid::guard_run(&top);
-    if failed == 0 && not_run == 0 && guard_passes {
+    if failed == 0 && not_run == 0 && guard_passes && odd_status.is_none() {
         Ok(())
     } else {
         Err(Fail::failed(format!("suite {name}: not every member passed")))
