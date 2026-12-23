@@ -305,6 +305,16 @@ pub(crate) fn ticket_members(
     }))
 }
 
+/// The text of an annotation on one line: `%` first, then CR and LF.
+fn escape_data(text: &str) -> String {
+    text.replace('%', "%25").replace('\r', "%0D").replace('\n', "%0A")
+}
+
+/// A `file` or `title` value of an annotation: as the text, and `:` and `,` too.
+fn escape_property(text: &str) -> String {
+    escape_data(text).replace(':', "%3A").replace(',', "%2C")
+}
+
 /// Runs the suite `name`.
 pub fn run(name: &str) -> Result<(), Fail> {
     let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
@@ -457,14 +467,41 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let not_run = missing.len();
     // The Messages of the failing Members, in Member order: a name that no other test of the
     // repository has shows its place, a Shared name shows the name only.
+    // The annotation lines of GitHub Actions: one for each of the first 10 failing names.
+    let on_github = std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true");
+    let mut annotations: Vec<String> = Vec::new();
     for name in &failing {
         let shared = found.iter().filter(|t| t.libtest == *name).count() > 1;
-        let head = match members.iter().find(|m| m.0.libtest == *name) {
-            Some((test, _, _)) if !shared => {
-                format!("failed: {} {name}", crate::pyramid::shown(test))
-            }
-            _ => format!("failed: {name}"),
+        let place = match members.iter().find(|m| m.0.libtest == *name) {
+            Some((test, _, _)) if !shared => Some(test),
+            _ => None,
         };
+        let head = match place {
+            Some(test) => format!("failed: {} {name}", crate::pyramid::shown(test)),
+            None => format!("failed: {name}"),
+        };
+        if on_github && annotations.len() < 10 {
+            let text = match messages.iter().find(|(n, _)| n.as_str() == *name) {
+                Some((_, message)) => message
+                    .cut_line()
+                    .into_iter()
+                    .chain(message.lines.iter().cloned())
+                    .collect::<Vec<String>>()
+                    .join("\n"),
+                None => "no output".to_string(),
+            };
+            let place = match place {
+                Some(test) if !test.path.is_empty() && test.line != 0 => {
+                    format!("file={},line={},", escape_property(&test.path), test.line)
+                }
+                _ => String::new(),
+            };
+            annotations.push(format!(
+                "::error {place}title={}::{}",
+                escape_property(name),
+                escape_data(&text)
+            ));
+        }
         for (_, message) in messages.iter().filter(|(n, _)| n.as_str() == *name) {
             say!("{head}");
             if let Some(cut) = message.cut_line() {
@@ -474,6 +511,9 @@ pub fn run(name: &str) -> Result<(), Fail> {
                 say!("| {line}");
             }
         }
+    }
+    for line in &annotations {
+        say!("{line}");
     }
     say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
     if failed > 0 {
