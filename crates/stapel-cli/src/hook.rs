@@ -131,7 +131,7 @@ pub fn post_tool_use() -> ExitCode {
                     earlier,
                     files,
                 } => lines.push(format!(
-                    "stapel: {later} conflicts with {earlier} in {}; {later} waits for {earlier}",
+                    "stapel: {later} conflicts with {earlier} in {}; the one merged second solves it",
                     files.join(", ")
                 )),
                 stapel_core::parallel::Trial::StopNotWritten(why) => {

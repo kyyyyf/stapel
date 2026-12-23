@@ -214,38 +214,90 @@ impl Wait {
 /// The largest stop file that is read; a bigger one is an unreadable stop.
 const STOP_LIMIT: u64 = 4096;
 
-enum StopKind {
-    Merge,
-    Spec,
+/// A note that does not stop the branch ticket: a `merge` dependency or a conflict of the trial merge
+/// (STP-79 AC-8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    pub text: String,
 }
 
-/// What a stop file says: its kind and the reason text; an unreadable file is a `merge` stop.
-fn read_stop(path: &Path, reason: &str) -> (StopKind, String) {
-    let unreadable = || (StopKind::Merge, "unreadable stop file".to_string());
-    let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= STOP_LIMIT);
-    let Some(v) = small
+impl Warning {
+    /// `warning: <text>`.
+    pub fn line(&self) -> String {
+        format!("warning: {}", self.text)
+    }
+}
+
+/// The longest claim in a warning line, in characters.
+const CLAIM_LIMIT: usize = 200;
+
+/// The first line of `claim` cut to `CLAIM_LIMIT` characters; `(no text)` when it has none.
+pub(crate) fn one_line_claim(claim: Option<&str>) -> String {
+    let line = claim
+        .and_then(|c| c.lines().next())
+        .map(str::trim)
+        .unwrap_or_default();
+    if line.is_empty() {
+        "(no text)".to_string()
+    } else {
+        line.chars().take(CLAIM_LIMIT).collect()
+    }
+}
+
+/// One dependency of a stop file.
+enum StopEntry {
+    Merge(Option<String>),
+    Spec,
+    Code,
+    Unreadable,
+}
+
+/// The JSON of a stop file; none when it is too big or cannot be read or parsed.
+fn read_stop(path: &Path) -> Option<serde_json::Value> {
+    std::fs::metadata(path)
+        .is_ok_and(|m| m.len() <= STOP_LIMIT)
         .then(|| std::fs::read_to_string(path).ok())
         .flatten()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-    else {
-        return unreadable();
-    };
-    match v.get("kind").and_then(|k| k.as_str()) {
-        Some("spec") => (StopKind::Spec, reason.to_string()),
-        Some("merge") => {
-            let files: Vec<&str> = v
-                .get("files")
-                .and_then(|f| f.as_array())
-                .map(|a| a.iter().filter_map(|f| f.as_str()).collect())
-                .unwrap_or_default();
-            if reason == "conflict" && !files.is_empty() {
-                (StopKind::Merge, format!("conflict in {}", files.join(", ")))
-            } else {
-                (StopKind::Merge, reason.to_string())
-            }
-        }
-        _ => unreadable(),
+}
+
+fn entry_of(kind: Option<&str>, claim: Option<&str>) -> StopEntry {
+    match kind {
+        Some("merge") => StopEntry::Merge(claim.map(String::from)),
+        Some("spec") => StopEntry::Spec,
+        Some("code") => StopEntry::Code,
+        _ => StopEntry::Unreadable,
     }
+}
+
+/// The dependencies a dependency stop file lists: its `stops` list, or, in a file of an older
+/// `stapel`, its one `kind` with no claim; a file that cannot be read gives one unreadable entry.
+fn stop_entries_of(v: Option<serde_json::Value>) -> Vec<StopEntry> {
+    let Some(v) = v else {
+        return vec![StopEntry::Unreadable];
+    };
+    fn text<'a>(e: &'a serde_json::Value, name: &str) -> Option<&'a str> {
+        e.get(name).and_then(|k| k.as_str())
+    }
+    match v.get("stops").and_then(|s| s.as_array()) {
+        Some(list) if !list.is_empty() => list
+            .iter()
+            .map(|e| entry_of(text(e, "kind"), text(e, "claim")))
+            .collect(),
+        _ => vec![entry_of(text(&v, "kind"), None)],
+    }
+}
+
+/// The files of a conflict stop file; none when it cannot be read or names no file.
+fn conflict_files(v: Option<&serde_json::Value>) -> Option<Vec<String>> {
+    let v = v.filter(|v| v.get("kind").and_then(|k| k.as_str()) == Some("merge"))?;
+    let files: Vec<String> = v
+        .get("files")?
+        .as_array()?
+        .iter()
+        .filter_map(|f| f.as_str().map(String::from))
+        .collect();
+    (!files.is_empty()).then_some(files)
 }
 
 /// Whether the `spec` confirmation of the parallel ticket `earlier` is fresh. A ticket that no
@@ -335,16 +387,32 @@ pub fn prune_stops(root: &Path) {
 /// otherwise; a `spec` stop blocks while the earlier spec is stale. A ticket whose `state.json` or
 /// stops folder cannot be read waits, so the guard denies code.
 pub fn waits(root: &Path) -> Vec<Wait> {
+    scan(root).0
+}
+
+/// The warnings of the branch ticket at `root` (STP-79 AC-8): its `merge` dependencies and its
+/// conflicts of the trial merge, whose earlier ticket is not closed in `HEAD` or on the base branch.
+/// It only reads.
+pub fn warnings(root: &Path) -> Vec<Warning> {
+    scan(root).1
+}
+
+/// The stops and the warnings of the branch ticket at `root`.
+fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
     let mut found = Vec::new();
+    let mut notes: Vec<Warning> = Vec::new();
     let Some(own) = branch_ticket(root) else {
-        return found;
+        return (found, notes);
     };
     let unreadable = |why: &str| {
-        vec![Wait {
-            later: own.key.clone(),
-            earlier: "unknown".to_string(),
-            reason: why.to_string(),
-        }]
+        (
+            vec![Wait {
+                later: own.key.clone(),
+                earlier: "unknown".to_string(),
+                reason: why.to_string(),
+            }],
+            Vec::new(),
+        )
     };
     if matches!(own.status, Status::Unreadable(_)) {
         return unreadable("its state.json cannot be read");
@@ -379,19 +447,59 @@ pub fn waits(root: &Path) -> Vec<Wait> {
         {
             continue;
         }
-        let (kind, reason) = read_stop(&path, reason);
-        let reason = match kind {
-            StopKind::Merge => reason,
-            StopKind::Spec if earlier_spec_fresh(root, &own, earlier) => continue,
-            StopKind::Spec => format!("spec of {earlier} is stale"),
-        };
-        found.push(Wait {
-            later: own.key.clone(),
-            earlier: earlier.to_string(),
-            reason,
-        });
+        let json = read_stop(&path);
+        if reason == "conflict" {
+            let files = conflict_files(json.as_ref())
+                .map_or_else(|| "(unknown files)".to_string(), |f| f.join(", "));
+            notes.push(Warning {
+                text: format!(
+                    "{} conflicts with {earlier} in {files}; the one merged second solves it",
+                    own.key
+                ),
+            });
+            continue;
+        }
+        // Each kind of wait is named once for the pair.
+        let mut named: Vec<&str> = Vec::new();
+        for entry in stop_entries_of(json) {
+            let why = match entry {
+                StopEntry::Merge(claim) => {
+                    notes.push(Warning {
+                        text: format!(
+                            "{} and {earlier}: {}",
+                            own.key,
+                            one_line_claim(claim.as_deref())
+                        ),
+                    });
+                    continue;
+                }
+                StopEntry::Spec if named.contains(&"spec") => continue,
+                StopEntry::Spec => {
+                    named.push("spec");
+                    if earlier_spec_fresh(root, &own, earlier) {
+                        continue;
+                    }
+                    format!("spec of {earlier} is stale")
+                }
+                StopEntry::Code if named.contains(&"code") => continue,
+                StopEntry::Code => {
+                    named.push("code");
+                    reason.to_string()
+                }
+                StopEntry::Unreadable if named.contains(&"unreadable") => continue,
+                StopEntry::Unreadable => {
+                    named.push("unreadable");
+                    "unreadable stop file".to_string()
+                }
+            };
+            found.push(Wait {
+                later: own.key.clone(),
+                earlier: earlier.to_string(),
+                reason: why,
+            });
+        }
     }
-    found
+    (found, notes)
 }
 
 /// What a closed branch ticket still needs (STP-27 AC-23).
@@ -568,15 +676,41 @@ fn write_stop(path: &Path, files: &[String]) -> std::io::Result<()> {
 
 /// Writes a stop file of `kind` (`merge` or `spec`) to a temporary file and renames it.
 pub(crate) fn write_stop_kind(path: &Path, kind: &str, files: &[String]) -> std::io::Result<()> {
-    let dir = path.parent().expect("stop folder");
-    std::fs::create_dir_all(dir)?;
-    let name = path.file_name().expect("stop name").to_string_lossy();
-    let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
     let body = serde_json::json!({
         "kind": kind,
         "files": files,
         "at": crate::time::now_rfc3339(),
     });
+    write_body(path, &body)
+}
+
+/// Writes a dependency stop file: `kind` is the strongest kind of `stops`, a list of (kind, claim)
+/// pairs; each claim is cut to one line of at most 200 characters.
+pub(crate) fn write_stop_list(
+    path: &Path,
+    kind: &str,
+    stops: &[(String, String)],
+) -> std::io::Result<()> {
+    let list: Vec<serde_json::Value> = stops
+        .iter()
+        .map(|(k, claim)| {
+            serde_json::json!({"kind": k, "claim": one_line_claim(Some(claim.as_str()))})
+        })
+        .collect();
+    let body = serde_json::json!({
+        "kind": kind,
+        "files": Vec::<String>::new(),
+        "at": crate::time::now_rfc3339(),
+        "stops": list,
+    });
+    write_body(path, &body)
+}
+
+fn write_body(path: &Path, body: &serde_json::Value) -> std::io::Result<()> {
+    let dir = path.parent().expect("stop folder");
+    std::fs::create_dir_all(dir)?;
+    let name = path.file_name().expect("stop name").to_string_lossy();
+    let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
     std::fs::write(&tmp, body.to_string())?;
     std::fs::rename(&tmp, path)
 }

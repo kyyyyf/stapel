@@ -3,7 +3,7 @@
 //! gives.
 
 use crate::journal::{self, Entry};
-use crate::parallel::{key_order, parallel_tickets, spec_time, stops_dir, write_stop_kind};
+use crate::parallel::{key_order, parallel_tickets, spec_time, stops_dir, write_stop_list};
 use crate::records::spec_hash8;
 use crate::state::State;
 use crate::tickets::{Status, Ticket, branch_ticket};
@@ -174,9 +174,9 @@ pub fn pending(root: &Path) -> Vec<Pending> {
 }
 
 /// Writes or removes the dependency stop of each done round of `own` (AC-22): the stop of a pair
-/// holds the HIGH or MEDIUM records of its round whose verdict is not `false`; its kind is that of
-/// their `waits`, `merge` when both kinds are present. With no such record the stop is removed. A
-/// round with no record is left as it is.
+/// lists the HIGH or MEDIUM records of its round whose verdict is not `false`, each with its kind
+/// (`waits`, `code` when missing) and claim; the kind of the file is the strongest one. With no such
+/// record the stop is removed. A round with no record is left as it is.
 pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
     let Some(stops) = stops_dir(root) else {
         return Ok(());
@@ -190,7 +190,7 @@ pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
         let path = stops
             .join(&own.key)
             .join(format!("{}-dependency.json", pair.earlier.key));
-        let (mut spec, mut merge) = (false, false);
+        let mut listed: Vec<(String, String)> = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
         for m in records.iter().filter(|m| !m.contains_key("kind")) {
             let Some(id) = text(m, "id") else { continue };
@@ -209,21 +209,22 @@ pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
             {
                 continue;
             }
-            match text(finding, "waits") {
-                Some("spec") => spec = true,
-                Some("merge") => merge = true,
-                _ => merge = true,
-            }
+            // A record without `waits` counts as `code`.
+            let kind = match text(finding, "waits") {
+                Some(k @ ("spec" | "merge")) => k,
+                _ => "code",
+            };
+            listed.push((
+                kind.to_string(),
+                text(finding, "claim").unwrap_or_default().to_string(),
+            ));
         }
-        let kind = if merge {
-            Some("merge")
-        } else if spec {
-            Some("spec")
-        } else {
-            None
-        };
+        // The strongest kind of the pair: `code`, then `spec`, then `merge`.
+        let kind = ["code", "spec", "merge"]
+            .into_iter()
+            .find(|k| listed.iter().any(|(l, _)| l == k));
         let done = match kind {
-            Some(kind) => write_stop_kind(&path, kind, &[]),
+            Some(kind) => write_stop_list(&path, kind, &listed),
             None => match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),

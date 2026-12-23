@@ -609,6 +609,12 @@ fn lines_inner(
     // (STP-27 AC-17). `next` removes the stops that are obsolete.
     if !foreign {
         stapel_core::parallel::prune_stops(&root);
+        // A warning stops nothing; it only names the pair (STP-79 AC-7, AC-8).
+        decision.facts.extend(
+            stapel_core::parallel::warnings(&root)
+                .iter()
+                .map(stapel_core::parallel::Warning::line),
+        );
         let waits = stapel_core::parallel::waits(&root);
         if let Some(first) = waits.first() {
             decision
