@@ -610,3 +610,44 @@ fn system_lines_of_the_person() {
     );
     assert_eq!(record(&p).id, "toolu_1");
 }
+
+#[test]
+fn origins_and_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+
+    fn human_user() -> String {
+        json!({
+            "type": "user",
+            "isSidechain": false,
+            "origin": {"kind": "human"},
+            "timestamp": "2026-12-23T10:01:00.000Z",
+            "message": {"role": "user", "content": "an invented plain text"}
+        })
+        .to_string()
+    }
+    fn queued(mode: Option<&str>, origin: Option<&str>) -> String {
+        let mut attachment = json!({
+            "type": "queued_command",
+            "prompt": "an invented queued text"
+        });
+        if let Some(m) = mode {
+            attachment["commandMode"] = json!(m);
+        }
+        if let Some(kind) = origin {
+            attachment["origin"] = json!({ "kind": kind });
+        }
+        json!({"type": "attachment", "isSidechain": false, "attachment": attachment}).to_string()
+    }
+
+    let cases: Vec<(&str, String)> = vec![
+        ("user_human", human_user()),
+        ("queued_no_mode_human", queued(None, Some("human"))),
+        ("queued_later_mode_human", queued(Some("later-mode"), Some("human"))),
+        ("queued_no_mode_no_origin", queued(None, None)),
+    ];
+    for (name, line) in cases {
+        let p = write(d, &format!("{name}.jsonl"), &[simple("toolu_1", "Which?", "Red"), line]);
+        assert_eq!(reason(&p), TYPED, "{name}");
+    }
+}
