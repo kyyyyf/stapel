@@ -226,8 +226,22 @@ fn check_record(dir: &Path, result: &str) {
     .unwrap();
 }
 
-/// A Settled ticket at the level `spec` in a project with `[check]` and a passing check of HEAD.
+/// A Settled and Finished ticket at the level `spec` in a project with `[check]`: its step is built as
+/// RED and GREEN, the Review and the Summary are written, everything is committed, and a passing check
+/// stands at HEAD.
 fn quiet_ticket() -> tempfile::TempDir {
+    ticket_without(None)
+}
+
+/// The ticket of `quiet_ticket` with one piece of work left: `what` is `green` (the step has no GREEN),
+/// `review` (no Review), `summary` (no Summary) or `commit` (a file that is not committed); `None`
+/// leaves nothing.
+fn ticket_without(what: Option<&str>) -> tempfile::TempDir {
+    ticket_with_tests(what, 1)
+}
+
+/// `ticket_without` whose RED step changes `tests` test files.
+fn ticket_with_tests(what: Option<&str>, tests: usize) -> tempfile::TempDir {
     let repo = spec_ticket();
     let dir = repo.path();
     let toml = dir.join(".stapel/stapel.toml");
@@ -235,7 +249,33 @@ fn quiet_ticket() -> tempfile::TempDir {
     text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
     std::fs::write(&toml, text).unwrap();
     commit(dir, "the check");
+    let folder = dir.join("crates/tiny/tests");
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 1..=tests {
+        std::fs::write(
+            folder.join(format!("t{n}.rs")),
+            "#[test]\nfn t() {\n    assert!(true);\n}\n",
+        )
+        .unwrap();
+    }
+    commit(dir, "ABC-1 step 1 RED: test");
+    if what != Some("green") {
+        let src = dir.join("crates/tiny/src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("lib.rs"), "// one\n").unwrap();
+        commit(dir, "ABC-1 step 1 GREEN: code");
+    }
+    if what != Some("review") {
+        set_section(dir, "ABC-1", "Review", "Reviewed: no findings.");
+    }
+    if what != Some("summary") {
+        set_section(dir, "ABC-1", "Summary", "Done.");
+    }
+    commit(dir, "ABC-1: review and summary");
     check_record(dir, "pass");
+    if what == Some("commit") {
+        std::fs::write(dir.join("notes.txt"), "work\n").unwrap();
+    }
     repo
 }
 
@@ -531,4 +571,121 @@ fn judged_again() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("already closed"));
     assert_eq!(common::state_json(dir, "ABC-1"), first);
     assert_eq!(close_decisions(dir).len(), 1);
+}
+
+/// The action line of `stapel next ABC-1`, without `next: `.
+fn next_action(dir: &Path) -> String {
+    let out = stapel(dir).args(["next", "ABC-1"]).output().unwrap();
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("next: ").map(str::to_string))
+        .expect("no action line")
+}
+
+// AC-15, AC-16
+#[test]
+fn unfinished_work_asks() {
+    // Each piece of work left: the dialog names it, and the close after the dialog records no `via`.
+    let cases = [
+        ("a step with no GREEN", "green", "green-step"),
+        ("no code review", "review", "code-review"),
+        ("no Summary", "summary", "write-summary"),
+    ];
+    for (name, what, action) in cases {
+        let repo = ticket_without(Some(what));
+        let dir = repo.path();
+        let left = next_action(dir);
+        assert!(left.starts_with(action), "{name}: next names {left}");
+        let (reason, token) = asked_grant(dir, None);
+        assert!(reason.contains(&format!("work left: {left}")), "{name}: {reason}");
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let state = common::state_json(dir, "ABC-1");
+        assert!(state["closed"].get("via").is_none(), "{name}: {state}");
+        let decisions = close_decisions(dir);
+        assert_eq!(decisions.len(), 1, "{name}: {decisions:?}");
+        assert!(decisions[0].get("via").is_none(), "{name}: {decisions:?}");
+    }
+
+    // A file that is not committed makes the check stale: the dialog names the check and no work
+    // left, and the close refuses with the text of the check.
+    let repo = ticket_without(Some("commit"));
+    let dir = repo.path();
+    let (reason, token) = asked_grant(dir, None);
+    assert!(reason.contains("check: stale"), "{reason}");
+    assert!(!reason.contains("work left"), "{reason}");
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains("close needs a current passing check"), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_none());
+
+    // With a current pass the hook does not judge the history of the steps again: the git processes
+    // of the hook do not grow with the changed test files of the steps.
+    let git_processes = |tests: usize| {
+        let repo = ticket_with_tests(None, tests);
+        let dir = repo.path();
+        let outside = tempfile::tempdir().unwrap();
+        let trace = outside.path().join("git-trace.txt");
+        let payload = serde_json::json!({
+            "tool_name": "Bash", "cwd": dir, "permission_mode": "default",
+            "tool_input": { "command": CLOSE, "description": "test" },
+        });
+        let out = stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .env("GIT_TRACE", &trace)
+            .write_stdin(payload.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(answer(&out)["permissionDecision"], "allow");
+        std::fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains("trace: built-in:") || l.contains("trace: exec:"))
+            .count()
+    };
+    let (small, large) = (git_processes(1), git_processes(8));
+    assert!(small > 0, "the hook ran no git");
+    assert_eq!(small, large, "git processes of the hook: {small} and {large}");
+
+    // A Finished ticket has no work left in the reason.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    assert!(next_action(dir).starts_with("close"), "{}", next_action(dir));
+    let (reason, _) = asked_grant(dir, Some("agent-1"));
+    assert!(!reason.contains("work left"), "{reason}");
+
+    // The level `all` does not compute the action: no `work left` there.
+    let repo = common::confirmed_repo_with_ticket();
+    let dir = repo.path();
+    let (reason, _) = asked_grant(dir, None);
+    assert!(!reason.contains("work left"), "{reason}");
+
+    // Work added between the hook and the command: refused, nothing written.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    // An unanswered finding outside the promise: no Open finding, the check stays current, and
+    // `stapel next` asks the person.
+    put_findings(dir, &[finding("F1", "MEDIUM", "outside", "open")]);
+    assert!(next_action(dir).starts_with("ask-human"), "{}", next_action(dir));
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains(NEEDS_PERSON), "{err}");
+    assert!(!err.contains("stapel: stapel:"), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_none());
+    assert!(close_decisions(dir).is_empty());
+    assert!(!dir.join(".stapel/process-ledger.jsonl").exists());
+    assert!(!dir.join(".stapel/tickets/ABC-1/report.md").exists());
+
+    // A failing check keeps its own text, though the ticket is also unfinished.
+    let repo = ticket_without(Some("commit"));
+    let dir = repo.path();
+    check_record(dir, "fail");
+    let (_, token) = asked_grant(dir, None);
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("close needs a current passing check"), "{err}");
 }
