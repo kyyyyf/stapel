@@ -49,7 +49,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `close`: run the command that stapel next prints, with `<text>` replaced by one sentence of why the
   ticket is done; the person answers its permission dialog. At the level `spec` the close runs with no dialog
   when the ticket is Settled, has no open or deferred HIGH or MEDIUM finding inside the promise, and the
-  project has `[check]`, and only when `stapel next` names `close`; otherwise the dialog names the findings or the work left. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
+  project has `[check]`, and only when `stapel next` names `close`; every step of the confirmed Plan must still be in the Plan; otherwise the dialog names the findings or the work left. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
   the merged tree and `.stapel/spec-hashes.jsonl`; commit them with `state.json` in the close commit.
 - The other actions of stapel next name their own command or file; do what they name.
 

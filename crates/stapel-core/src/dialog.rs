@@ -93,6 +93,8 @@ pub struct CloseJudgment {
     pub quiet: bool,
     /// The Open findings as `<id> (<severity>, <fate>)`, in file order.
     pub open: Vec<String>,
+    /// The step labels of the Confirmed Plan that the Plan has not, at the level `spec` (STP-75 AC-28).
+    pub gone: Vec<String>,
     /// The ticket is Held at the level `spec`: the work left is judged for it (STP-75 AC-15).
     pub held: bool,
 }
@@ -175,20 +177,60 @@ pub fn judge_close(
     let open = open_findings(&current);
     let standing = crate::contract::standing(config, sections, state, &records);
     let settled = matches!(standing, crate::contract::Standing::Held { settled: true });
+    let gone = if crate::contract::is_spec_level(config) {
+        gone_steps(config, sections, state)
+    } else {
+        Vec::new()
+    };
     CloseJudgment {
-        quiet: settled && open.is_empty() && config.check.is_some(),
+        quiet: settled && open.is_empty() && gone.is_empty() && config.check.is_some(),
         open,
+        gone,
         held: matches!(standing, crate::contract::Standing::Held { .. }),
     }
 }
 
-/// `open findings: <id> (<severity>, <fate>), …`: at most five, then ` and <n> more`.
-fn open_findings_text(open: &[String]) -> String {
-    let mut text = format!("open findings: {}", open[..open.len().min(5)].join(", "));
-    if open.len() > 5 {
-        text.push_str(&format!(" and {} more", open.len() - 5));
+/// `<head>: <item>, …`: at most five items, then ` and <n> more`.
+fn listed(head: &str, items: &[String]) -> String {
+    let mut text = format!("{head}: {}", items[..items.len().min(5)].join(", "));
+    if items.len() > 5 {
+        text.push_str(&format!(" and {} more", items.len() - 5));
     }
     text
+}
+
+/// `open findings: <id> (<severity>, <fate>), …`: at most five, then ` and <n> more`.
+fn open_findings_text(open: &[String]) -> String {
+    listed("open findings", open)
+}
+
+/// `steps gone from the plan: <label>, …` (STP-75 AC-28).
+fn gone_steps_text(gone: &[String]) -> String {
+    listed("steps gone from the plan", gone)
+}
+
+/// The step labels of the Confirmed Plan that the current Plan has not, as the Plan shows them (`4`, not
+/// `step 4`). No confirmation of the Plan, or one with no text, gives none (STP-75 AC-28).
+fn gone_steps(config: &Config, sections: &[crate::ticket::Section], state: &crate::state::State) -> Vec<String> {
+    let Some(def) = config.section("plan") else {
+        return Vec::new();
+    };
+    let Some(confirmed) = crate::stage::latest(state, &def.id).and_then(|c| c.text.as_deref()) else {
+        return Vec::new();
+    };
+    let current = match find(sections, &def.title) {
+        crate::ticket::Lookup::Found(body) => crate::next::plan_steps(body),
+        _ => Vec::new(),
+    };
+    let mut gone: Vec<String> = Vec::new();
+    for label in crate::next::plan_steps(confirmed) {
+        if !current.contains(&label) && !gone.contains(&label) {
+            gone.push(label);
+        }
+    }
+    gone.into_iter()
+        .map(|l| l.strip_prefix("step ").unwrap_or(&l).to_string())
+        .collect()
 }
 
 pub fn ask(inv: &Invocation, cwd: &Path, mode: Option<&str>, agent_id: Option<&str>) -> Decision {
@@ -334,6 +376,11 @@ fn prepare_ask(
             format!("{}; ", open_findings_text(&judged.open))
         } else {
             String::new()
+        };
+        let open = if !judged.gone.is_empty() {
+            format!("{open}{}; ", gone_steps_text(&judged.gone))
+        } else {
+            open
         };
         // The work left, asked of `stapel next` before the grant is written (STP-75 AC-15).
         // Only with a current pass of `head` or `full`: without one the reason names the check.

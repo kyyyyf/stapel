@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:1a905b62be6cdaaa9ae9c8ecbf9a875bff02e1f2230da7342d4eee71a6bda0e9
+# stapel: 0.1.0 sha256:33c74676c5f594b462eb6239861f5b9b7ea6bddd284dd68b4759fb45e215f1c5
 ---
 # The stapel process
 
@@ -54,7 +54,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `close`: run the command that stapel next prints, with `<text>` replaced by one sentence of why the
   ticket is done; the person answers its permission dialog. At the level `spec` the close runs with no dialog
   when the ticket is Settled, has no open or deferred HIGH or MEDIUM finding inside the promise, and the
-  project has `[check]`, and only when `stapel next` names `close`; otherwise the dialog names the findings or the work left. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
+  project has `[check]`, and only when `stapel next` names `close`; every step of the confirmed Plan must still be in the Plan; otherwise the dialog names the findings or the work left. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
   the merged tree and `.stapel/spec-hashes.jsonl`; commit them with `state.json` in the close commit.
 - The other actions of stapel next name their own command or file; do what they name.
 
