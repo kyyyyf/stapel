@@ -488,8 +488,11 @@ fn write_pack(root: &Path, own: &Ticket, pair: &Pair, relative: &str) -> Result<
          Find what {later} needs from {earlier} or what the two change together: a shared file, \
          a changed signature, a changed rule, an order of merges. Return the records of stage \
          `dependency`, role `depends`; a HIGH or MEDIUM record names `waits` as `spec` (the \
-         later spec must wait for the earlier one) or `merge` (the later code needs the earlier \
-         code merged). With none, return one LOW record with the claim `no dependency found`.\n\n",
+         later spec waits until the earlier Spec is confirmed), `code` (a step of the later \
+         ticket needs the merged code of the earlier one) or `merge` (only a conflict of text; \
+         it warns and stops nothing), and `steps`, the labels of the later Plan that it \
+         concerns, each once, with each later step that needs a stopped step; leave `steps` out \
+         when the whole ticket depends. With none, return one LOW record with the claim `no dependency found`.\n\n",
         later = own.key,
         earlier = pair.earlier.key,
         round = pair.round,

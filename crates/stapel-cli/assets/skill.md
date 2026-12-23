@@ -22,7 +22,8 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `code-review`: run `stapel review start KEY --round N` and give every reviewer it prints the path of pack.md; a clean review is imported as one LOW record with the claim `no finding`, because at the level `spec` a pack alone is no review; before each next round, add a fix step to the Plan for each finding with the fate patch.
 - `criteria-review`: run `stapel review start KEY --stage criteria`, give the pack to `stapel-spec-reviewer`, import its records; it appears only at the level `spec`. A HIGH or MEDIUM record waits for the person (`ask-human`); an answer that keeps the change is `no-change` with a note.
 - `accept-pyramid`: the pyramid guard is the only failure of the check. Ask the person in the chat for the reason, then run the command it prints with that reason; the person answers its dialog.
-- `run-check`: `stapel check KEY`; no other cargo or test run while it runs.
+- `run-check`: `stapel check KEY`; no other cargo or test run while it runs. A second `stapel check` waits for the first one (`waiting for stapel check: ...`) with no limit, so run the check in the background, since the time limit of a Bash call ends a waiting check, and do not start it again.
+- `merge-main`: merge the base branch into the ticket branch, also in the middle of the build; a stopped step with an open RED gets this merge between its RED and its GREEN; the commit of the merge comes before any other step.
 - Start a new session for each ticket; during the build do not read briefs or reviewer reports yourself
   beyond their findings.
 - `[worktree] setup` runs after `stapel new` in the new worktree; the files it makes belong in the
@@ -38,9 +39,10 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - For a ticket that has an earlier parallel ticket, run `stapel depends KEY`, then start the agent
   `stapel-depends` and give it the pack and the round that command printed, before the build; the agent reads the pack
   and returns, when it finds no dependency, one LOW record with the claim `no dependency found` and no `waits`,
-  and it gives `waits` only to HIGH and MEDIUM records; import its findings and triage them. A confirmed dependency of kind `spec` or `merge` stops the later ticket, and a stopped ticket waits: do
-  not build it. When the base branch holds the close of the other ticket, merge the
-  base branch into the ticket branch, resolve the conflicts, run `stapel check` again and run the combined
+  and it gives `waits` only to HIGH and MEDIUM records, and `steps` only there too; import its findings and triage them.
+  When the two tickets have nothing in common, `stapel depends` records `no dependency found` itself
+  (`recorded:`) and no agent runs; with a `pack:` line start the agent `stapel-depends`. Three kinds: `spec` waits until the Spec of the earlier ticket is confirmed; `code` waits until its close is merged into the branch; `merge` and a conflict of the trial merge only warn (`warning:` in `stapel next` and in the brief, `## Parallel tickets`), and the ticket merged second solves the conflict. With `steps`, only the named steps stop: `stapel next` gives the first free step and the guard denies the files of the stopped steps; without `steps` the whole ticket stops, and a stopped ticket waits: do
+  not build it. A new review is asked only when the confirmed contract or the files of a Plan change. When the base branch holds the close of the other ticket, follow `merge-main` and merge the base branch into the ticket branch, resolve the conflicts, run `stapel check` again and run the combined
   review before the close. After the close, merge the branch into main locally and remove the worktree.
 - `triage`: an open HIGH or MEDIUM finding inside the promise has no fate yet. Write a triage file and run
   `stapel findings triage FILE KEY`; the fate is one of patch, bad_plan, intent_gap, defer or no-change.
