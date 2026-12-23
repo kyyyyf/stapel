@@ -625,8 +625,9 @@ promise (CR4-1) accepted by the person. Code review:
 | 3 | steps 17 to 19 | reviewer, external |
 | 4 | steps 20 and 21 | external |
 | 5 | steps 22 and 23 | external |
+| merge | the merge 14d6b635 of STP-77; the criteria against the code | reviewer, external, drift |
 
-Round 5 has no HIGH and no MEDIUM finding. CR5X-1 is no defect: the pack made again with the branch build lists the
+Round 5 has no HIGH and no MEDIUM finding. The merge round has no finding. CR5X-1 is no defect: the pack made again with the branch build lists the
 finding; the first pack came from an older installed build.
 
 The full check at `0f5e17be` passes: 23 steps, 1786 tests, 0 failed, the pyramid holds; the tests ran 1043 s.
@@ -648,6 +649,7 @@ Findings:
 | code-review | 3 | external, reviewer | 0 | 3 | 6 | 0 | defer 3, patch 6 |
 | code-review | 4 | external | 0 | 3 | 4 | 0 | defer 1, patch 6 |
 | code-review | 5 | external | 0 | 0 | 5 | 0 | defer 4, no-change 1 |
+| code-review | merge:14d6b635 | drift, external, reviewer | 0 | 0 | 4 | 0 | no-change 4 |
 | criteria-review | c-29ba59d25362 | external | 0 | 1 | 4 | 0 | no-change 5 |
 | criteria-review | c-452dc1cd3a58 | external | 0 | 0 | 3 | 0 | no-change 3 |
 | criteria-review | c-71081daa5169 | external | 0 | 0 | 1 | 0 | no-change 1 |
