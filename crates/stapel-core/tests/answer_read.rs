@@ -396,3 +396,118 @@ fn newest_answer() {
     }
     assert_eq!(reason(&path), UNREADABLE);
 }
+
+#[test]
+fn each_line_of_the_person() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+
+    // A `user` line with the given content and extra fields.
+    fn user_line(content: Value, extra: Value) -> String {
+        let mut v = json!({
+            "type": "user",
+            "timestamp": "2026-12-22T10:01:00.000Z",
+            "message": {"role": "user", "content": content}
+        });
+        for (k, f) in extra.as_object().unwrap() {
+            v[k] = f.clone();
+        }
+        v.to_string()
+    }
+    fn text_items(text: &str) -> Value {
+        json!([{"type": "text", "text": text}])
+    }
+    let after = |name: &str, line: String| {
+        write(d, name, &[simple("toolu_1", "Which?", "Red"), line])
+    };
+
+    // Each of these after the record gives the typed reason.
+    let typed: Vec<(&str, String)> = vec![
+        ("command", user_line(json!("<command-name>/clear</command-name>"), json!({}))),
+        ("bash_input", user_line(json!("<bash-input>ls</bash-input>"), json!({}))),
+        (
+            "picture_only",
+            user_line(
+                json!([{"type": "image", "source": {"type": "base64", "data": "AAAA"}}]),
+                json!({}),
+            ),
+        ),
+        ("interrupt", user_line(text_items("[Request interrupted by user]"), json!({}))),
+        (
+            "interrupt_tool",
+            user_line(text_items("[Request interrupted by user for tool use]"), json!({})),
+        ),
+        ("other_tag", user_line(json!("<b>stop</b>"), json!({}))),
+        ("other_tag_items", user_line(text_items("<b>stop</b>"), json!({}))),
+        (
+            "queued_origin_no_kind",
+            json!({
+                "type": "attachment",
+                "isSidechain": false,
+                "attachment": {
+                    "type": "queued_command",
+                    "commandMode": "prompt",
+                    "prompt": "an invented queued message",
+                    "origin": {}
+                }
+            })
+            .to_string(),
+        ),
+    ];
+    for (name, line) in typed {
+        let p = after(&format!("{name}.jsonl"), line);
+        assert_eq!(reason(&p), TYPED, "{name}");
+    }
+
+    // Each of these after the record is no input: the record is returned.
+    let none: Vec<(&str, String)> = vec![
+        ("meta", user_line(json!("an invented text"), json!({"isMeta": true}))),
+        (
+            "compaction",
+            user_line(json!("an invented summary"), json!({"isCompactSummary": true})),
+        ),
+        (
+            "sidechain_command",
+            user_line(
+                json!("<command-name>/clear</command-name>"),
+                json!({"isSidechain": true}),
+            ),
+        ),
+        ("task_start", user_line(json!("<task-notification>x</task-notification>"), json!({}))),
+        ("stdout", user_line(json!("<local-command-stdout>x</local-command-stdout>"), json!({}))),
+        ("stderr", user_line(json!("<local-command-stderr>x</local-command-stderr>"), json!({}))),
+        ("bash_stdout", user_line(json!("<bash-stdout>x</bash-stdout>"), json!({}))),
+        ("bash_stderr", user_line(json!("<bash-stderr>x</bash-stderr>"), json!({}))),
+        (
+            "peer",
+            user_line(json!("an invented plain text"), json!({"origin": {"kind": "peer"}})),
+        ),
+        (
+            "task_origin",
+            user_line(
+                json!("an invented plain text"),
+                json!({"origin": {"kind": "task-notification"}}),
+            ),
+        ),
+        ("empty_list", user_line(json!([]), json!({}))),
+        (
+            "no_message",
+            json!({"type": "user", "timestamp": "2026-12-22T10:01:00.000Z"}).to_string(),
+        ),
+    ];
+    for (name, line) in none {
+        let p = after(&format!("{name}.jsonl"), line);
+        assert_eq!(record(&p).id, "toolu_1", "{name}");
+    }
+
+    // Before the record a command line changes nothing.
+    let p = write(
+        d,
+        "command_before.jsonl",
+        &[
+            user_line(json!("<command-name>/clear</command-name>"), json!({})),
+            simple("toolu_1", "Which?", "Red"),
+        ],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+}
