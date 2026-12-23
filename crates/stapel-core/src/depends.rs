@@ -28,6 +28,43 @@ fn state(ticket: &Ticket) -> Option<&State> {
     }
 }
 
+/// The text that stands for the Confirmed Contract of a Description: its Contract text, or its whole
+/// text when a required part is missing or a part stands twice.
+fn contract_of(description: &str) -> String {
+    use crate::contract::{contract_text, part_texts};
+    let broken = ["risk tags", "non-goals", "promise"]
+        .iter()
+        .any(|p| part_texts(description, p).len() != 1)
+        || part_texts(description, "not promised").len() > 1;
+    if broken {
+        description.to_string()
+    } else {
+        contract_text(description)
+    }
+}
+
+/// The Half of a ticket (STP-79 AC-1): the first 8 hex digits of a SHA-256 over the Confirmed Contract
+/// and the sorted set of the Named files of the current Plan; the Spec hash when the confirmation of
+/// the Description holds no text.
+fn half(ticket: &Ticket, state: &State) -> Option<String> {
+    use crate::ticket::{Lookup, find, parse};
+    use sha2::{Digest, Sha256};
+    let Some(text) = crate::stage::latest(state, "description").and_then(|c| c.text.as_deref())
+    else {
+        return spec_hash8(state);
+    };
+    let plan = std::fs::read_to_string(ticket.dir.join("ticket.md")).unwrap_or_default();
+    let sections = parse(&plan);
+    let mut files = match find(&sections, "Plan") {
+        Lookup::Found(body) => named_files(body),
+        _ => Vec::new(),
+    };
+    files.sort();
+    let joined = format!("{}\n\n{}", contract_of(text), files.join("\n"));
+    let digest = Sha256::digest(joined.as_bytes());
+    Some(digest.iter().take(4).map(|b| format!("{b:02x}")).collect())
+}
+
 /// The earlier parallel tickets of `own`, each with its current round: the parallel tickets whose
 /// spec time ranks before that of `own` (the order of AC-15). A ticket without a spec time and
 /// hash takes no part.
@@ -35,7 +72,9 @@ pub fn earlier_pairs(root: &Path, own: &Ticket) -> Vec<Pair> {
     let Some(own_state) = state(own) else {
         return Vec::new();
     };
-    let (Some(own_at), Some(own_hash)) = (spec_time(own_state), spec_hash8(own_state)) else {
+    let (Some(own_at), Some(_), Some(own_hash)) =
+        (spec_time(own_state), spec_hash8(own_state), half(own, own_state))
+    else {
         return Vec::new();
     };
     let rank = |at: &str, key: &str| (crate::time::parse_utc(at), key_order(key));
@@ -44,8 +83,11 @@ pub fn earlier_pairs(root: &Path, own: &Ticket) -> Vec<Pair> {
         let Some(other_state) = state(&other) else {
             continue;
         };
-        let (Some(other_at), Some(other_hash)) = (spec_time(other_state), spec_hash8(other_state))
-        else {
+        let (Some(other_at), Some(_), Some(other_hash)) = (
+            spec_time(other_state),
+            spec_hash8(other_state),
+            half(&other, other_state),
+        ) else {
             continue;
         };
         if rank(other_at, &other.key) < rank(own_at, &own.key) {
