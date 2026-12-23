@@ -521,6 +521,11 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
         if closed_at(root, "HEAD", earlier) {
             continue;
         }
+        // A merge in progress whose `MERGE_HEAD` holds the close lifts the Stop, so that its
+        // conflicts can be solved (STP-79 AC-21). A linked worktree has its own `MERGE_HEAD`.
+        if closed_at(root, "MERGE_HEAD", earlier) {
+            continue;
+        }
         // A close on the base branch ends every stop but a `code` one: that one waits for the close
         // in `HEAD` (STP-79 AC-11).
         let on_base = base
