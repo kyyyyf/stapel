@@ -2,8 +2,8 @@
 //! there is none.
 //!
 //! A Transcript is the session record of the main agent (`transcript_path` of the hook payload), one
-//! JSON object a line. The newest Person's input counts: a Question record, a typed message or a
-//! refusal. The file is read from its end, block by block, over at most `MAX_READ` bytes.
+//! JSON object a line. The newest Person's input counts: a Question record, a typed message (a
+//! `user` line, a local command of a `system` line, a queued message) or a refusal. The file is read from its end, block by block, over at most `MAX_READ` bytes.
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -148,14 +148,24 @@ fn is_typed_line(v: &Value) -> bool {
     text.map_or(true, |t| !EXCLUDED.iter().any(|e| t.starts_with(e)))
 }
 
-/// A message the person typed while the agent worked: a queued command in prompt mode that is not
-/// from a peer or a task notification.
+/// A message the person typed while the agent worked: a queued command of any mode but
+/// `task-notification` (an absent mode counts, the safe side) whose origin is human or absent.
 fn is_queued_prompt(v: &Value) -> bool {
     let a = &v["attachment"];
     a.get("type").and_then(Value::as_str) == Some("queued_command")
-        && a.get("commandMode").and_then(Value::as_str) == Some("prompt")
+        && a.get("commandMode").and_then(Value::as_str) != Some("task-notification")
         && a.pointer("/origin/kind")
             .map_or(true, |k| k.as_str() == Some("human"))
+}
+
+/// A local command of the person: a `system` line, no meta line, of the subtype `local_command`,
+/// whose content starts with `<command-name>` or `<command-message>`.
+fn is_local_command(v: &Value) -> bool {
+    v.get("isMeta").and_then(Value::as_bool) != Some(true)
+        && v.get("subtype").and_then(Value::as_str) == Some("local_command")
+        && v.get("content")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.starts_with("<command-name>") || c.starts_with("<command-message>"))
 }
 
 fn classify(v: &Value, pending: &mut HashSet<String>) -> Option<Input> {
@@ -182,6 +192,7 @@ fn classify(v: &Value, pending: &mut HashSet<String>) -> Option<Input> {
             return asked.then_some(Input::Refusal);
         }
         Some("attachment") => return is_queued_prompt(v).then_some(Input::Typed),
+        Some("system") => return is_local_command(v).then_some(Input::Typed),
         Some("user") => {}
         _ => return None,
     }
