@@ -424,12 +424,11 @@ fn decide_write(target: &Path) -> Decision {
             open.later
         ));
     }
-    if let Some(wait) = crate::parallel::waits(&root).first() {
-        return Decision::Deny(format!(
-            "writing {} is denied: {}; code waits until the earlier ticket is merged",
-            rel.display(),
-            wait.line()
-        ));
+    let waits = crate::parallel::waits(&root);
+    if !waits.is_empty()
+        && let Some(deny) = wait_denial(&root, rel, &waits)
+    {
+        return Decision::Deny(deny);
     }
     if crate::stage::build_permit(&root, config.as_ref()).is_some() {
         return Decision::Allow;
@@ -443,6 +442,50 @@ fn decide_write(target: &Path) -> Decision {
          not confirmed or are stale — {report}; `stapel status` shows what is waiting",
         rel.display()
     ))
+}
+
+/// The reason to deny the write of `rel` while the Stops `waits` hold (STP-79 AC-14); none when the
+/// file is judged as without them. A Stop of the whole ticket, or a Plan that cannot be read, denies
+/// every file; otherwise only a file that a Stopped step names and no free step names.
+fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Option<String> {
+    let shown = rel.display();
+    let whole = |w: &crate::parallel::Wait| {
+        let ending = match &w.close_on_base {
+            Some(base) => format!("merge {base} into the branch first"),
+            None => "code waits until the earlier ticket is merged".to_string(),
+        };
+        Some(format!("writing {shown} is denied: {}; {ending}", w.line()))
+    };
+    if let Some(w) = waits.iter().find(|w| w.steps.is_empty()) {
+        return whole(w);
+    }
+    let plan = crate::tickets::branch_ticket(root).and_then(|own| own.plan_body());
+    let Some(plan) = plan else {
+        return whole(&waits[0]);
+    };
+    // A name without `/` stands for each file of that name; a word with `/` also covers the files
+    // below it, by path parts; the words are the same for a Folder, one on disk or not there yet.
+    let names = |name: &str| crate::depends::word_names(name, rel);
+    let stopped: Vec<&String> = waits.iter().flat_map(|w| w.steps.iter()).collect();
+    let free_names = crate::next::plan_steps(&plan)
+        .iter()
+        .filter_map(|l| l.strip_prefix("step ").map(str::to_string))
+        .filter(|l| !stopped.contains(&l))
+        .flat_map(|l| crate::depends::step_names(&plan, &l))
+        .any(|f| names(&f));
+    if free_names {
+        return None;
+    }
+    let wait = waits.iter().find(|w| {
+        w.steps
+            .iter()
+            .any(|s| crate::depends::step_names(&plan, s).iter().any(|f| names(f)))
+    })?;
+    let ending = match &wait.close_on_base {
+        Some(base) => format!("merge {base} into the branch first"),
+        None => "code of these steps waits".to_string(),
+    };
+    Some(format!("writing {shown} is denied: {}; {ending}", wait.line()))
 }
 
 /// Machine files, compared without case so that case-insensitive file systems are covered.

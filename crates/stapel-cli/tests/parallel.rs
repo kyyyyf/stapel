@@ -68,7 +68,7 @@ fn both_change(pair: &Pair, rel: &str, a: &str, b: &str, env: &[(&str, String)])
 }
 
 fn conflict_line() -> &'static str {
-    "stapel: ABC-2 conflicts with ABC-1 in src/shared.txt; ABC-2 waits for ABC-1"
+    "stapel: ABC-2 conflicts with ABC-1 in src/shared.txt; the one merged second solves it"
 }
 
 #[test]
@@ -122,7 +122,9 @@ fn conflict_stops_the_later() {
     let lock = |v: &str| format!("# lock\nname = \"x\"\nversion = \"{v}\"\nchecksum = \"c\"\n");
     let said = both_change(&pair, "Cargo.lock", &lock("2"), &lock("3"), &[]);
     assert!(
-        said.contains("stapel: ABC-2 conflicts with ABC-1 in Cargo.lock; ABC-2 waits for ABC-1"),
+        said.contains(
+            "stapel: ABC-2 conflicts with ABC-1 in Cargo.lock; the one merged second solves it"
+        ),
         "{said}"
     );
     assert!(stop_path(&pair, "ABC-2", "ABC-1").is_file());
@@ -169,7 +171,7 @@ fn conflict_stops_the_later() {
     );
     assert!(
         said.contains(
-            "stapel: ABC-1 conflicts with ABC-2 in src/shared.txt; ABC-1 waits for ABC-2"
+            "stapel: ABC-1 conflicts with ABC-2 in src/shared.txt; the one merged second solves it"
         ),
         "{said}"
     );
@@ -443,6 +445,10 @@ fn spec_stop_body() -> String {
     serde_json::json!({"kind": "spec", "files": [], "at": "2026-01-01T10:00:00Z"}).to_string()
 }
 
+fn code_stop_body() -> String {
+    serde_json::json!({"kind": "code", "files": [], "at": "2026-01-01T10:00:00Z"}).to_string()
+}
+
 /// The pre-tool-use hook for a Write of `rel` in `dir`: the assertion on its answer.
 fn write_hook(dir: &Path, rel: &str) -> assert_cmd::assert::Assert {
     let payload = serde_json::json!({
@@ -490,10 +496,10 @@ fn stopped_ticket_waits() {
     assert!(!said.contains("waits for"), "{said}");
     write_hook(b, "crates/x.rs").success();
 
-    // A `merge` stop, the earlier ticket not closed on the base branch: the fact and the action.
-    put_dependency_stop(&pair, &merge_stop_body());
+    // A `code` stop, the earlier ticket not closed on the base branch: the fact and the action.
+    put_dependency_stop(&pair, &code_stop_body());
     let said = next(b, None);
-    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (dependency)"), "{said}");
+    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (needs its code)"), "{said}");
     assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
     assert!(!said.contains("run-check"), "{said}");
     let json = {
@@ -509,14 +515,16 @@ fn stopped_ticket_waits() {
     write_hook(b, ".stapel/note.md").success();
     write_hook(b, "docs/note.md").success();
 
-    // A stop file that is not JSON, and one over 4 KiB: the same wait, the earlier key from the name.
-    let big = serde_json::json!({
-        "kind": "merge",
-        "files": ["x".repeat(5 * 1024)],
-        "at": "2026-01-01T10:00:00Z",
-    })
-    .to_string();
-    for body in ["{".to_string(), big] {
+    // A stop file that is not JSON, and one over 64 KiB: the same wait, the earlier key from the name.
+    let stop_of = |size: usize| {
+        serde_json::json!({
+            "kind": "merge",
+            "files": ["x".repeat(size)],
+            "at": "2026-01-01T10:00:00Z",
+        })
+        .to_string()
+    };
+    for body in ["{".to_string(), stop_of(65 * 1024)] {
         put_dependency_stop(&pair, &body);
         let said = next(b, None);
         assert!(
@@ -526,9 +534,14 @@ fn stopped_ticket_waits() {
         assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
         write_hook(b, "crates/x.rs").code(2);
     }
+    // A valid file of 5 KiB is read: its kind `merge` is a warning (STP-79 AC-15).
+    put_dependency_stop(&pair, &stop_of(5 * 1024));
+    let said = next(b, None);
+    assert!(!said.contains("unreadable stop file"), "{said}");
+    assert!(said.lines().any(|l| l == "warning: ABC-2 and ABC-1: (no text)"), "{said}");
 
     // A real conflict stop and a `spec` dependency stop of one pair, the earlier spec fresh: the
-    // conflict still waits.
+    // conflict is a warning and stops nothing.
     std::fs::remove_file(pair.repo.path().join(".git/stapel/stops/ABC-2/ABC-1-dependency.json"))
         .unwrap();
     spec_confirmation(&pair.a, "ABC-1", true);
@@ -538,12 +551,14 @@ fn stopped_ticket_waits() {
     let said = next(b, None);
     assert!(stop_path(&pair, "ABC-2", "ABC-1").is_file(), "{said}");
     assert!(
-        said.contains("blocked: ABC-2 waits for ABC-1 (conflict in src/shared.txt)"),
+        said.contains(
+            "warning: ABC-2 conflicts with ABC-1 in src/shared.txt; the one merged second solves it"
+        ),
         "{said}"
     );
-    assert_eq!(said.matches(WAIT_LINE).count(), 1, "{said}");
-    assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
-    write_hook(b, "crates/x.rs").code(2);
+    assert_eq!(said.matches(WAIT_LINE).count(), 0, "{said}");
+    assert!(!said.contains("next: wait"), "{said}");
+    write_hook(b, "crates/x.rs").success();
 
     // Wait fixes (D12-3): the stops folder of the ticket cannot be read: code writes are denied.
     let pair = two_ticket_worktrees();
@@ -597,17 +612,17 @@ fn stopped_ticket_waits() {
     build_ready(&pair.b, "ABC-2");
     dependency_asked_and_done(&pair);
     std::fs::write(pair.b.join("src/dirty.txt"), "dirty\n").unwrap();
-    put_dependency_stop(&pair, &merge_stop_body());
+    put_dependency_stop(&pair, &code_stop_body());
     let said = next(&pair.b, None);
-    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (dependency)"), "{said}");
+    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (needs its code)"), "{said}");
     assert!(said.lines().any(|l| l.starts_with("next: commit")), "{said}");
     assert!(!said.contains("next: wait"), "{said}");
 
     // Wait fixes (D12-6): a stopped ticket in the spec stage shows the blocked line.
     let pair = two_ticket_worktrees();
-    put_dependency_stop(&pair, &merge_stop_body());
+    put_dependency_stop(&pair, &code_stop_body());
     let said = next(&pair.b, None);
-    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (dependency)"), "{said}");
+    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (needs its code)"), "{said}");
     assert!(!said.contains("next: wait"), "{said}");
 }
 
@@ -647,6 +662,384 @@ fn spec_kind_waits_for_the_spec() {
     spec_confirmation(&pair.a, "ABC-1", true);
     let said = next(b, None);
     assert!(!said.contains("waits for"), "{said}");
+}
+
+const CODE_WAIT: &str = "blocked: ABC-2 waits for ABC-1 (needs its code)";
+
+/// The stop file of a `spec` and a `code` record of one pair.
+fn spec_and_code_stop_body() -> String {
+    serde_json::json!({
+        "stops": [{"kind": "spec"}, {"kind": "code"}],
+        "files": [],
+        "at": "2026-01-01T10:00:00Z",
+    })
+    .to_string()
+}
+
+#[test]
+fn code_kind_waits_for_the_merge() {
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    let b = &pair.b;
+    let base = base_name(&pair);
+    dependency_asked_and_done(&pair);
+
+    // The earlier Spec is confirmed, and then stale: the `code` stop stays with its own reason.
+    for fresh in [true, false] {
+        spec_confirmation(&pair.a, "ABC-1", fresh);
+        // Each new confirmation of the earlier Spec is a new dependency round.
+        dependency_done(&pair);
+        put_dependency_stop(&pair, &code_stop_body());
+        let said = next(b, None);
+        assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+        assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
+        assert_eq!(said.matches("waits for").count(), 1, "{said}");
+        write_hook(b, "crates/x.rs").code(2);
+    }
+
+    // A `spec` and a `code` record of one pair, the Spec fresh: one wait, the `code` one.
+    spec_confirmation(&pair.a, "ABC-1", true);
+    put_dependency_stop(&pair, &spec_and_code_stop_body());
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert_eq!(said.matches("waits for").count(), 1, "{said}");
+    write_hook(b, "crates/x.rs").code(2);
+
+    // The base branch holds the close and `HEAD` does not: the stop stays, `merge-main` takes the
+    // place of `wait`; the worktree and the branch of the earlier ticket are there.
+    let stop = put_dependency_stop(&pair, &code_stop_body());
+    let closed = serde_json::json!({
+        "key": "ABC-1",
+        "closed": {"by": "test-user", "at": "2026-01-02T10:00:00Z", "reason": "done"},
+    })
+    .to_string();
+    commit_on_base(&pair, ".stapel/tickets/ABC-1/state.json", &closed);
+    let merge_main = format!("next: merge-main — git merge {base}");
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert!(said.lines().any(|l| l == merge_main), "{said}");
+    assert!(!said.contains("next: wait"), "{said}");
+    assert!(stop.is_file(), "the stop was removed");
+    write_hook(b, "crates/x.rs").code(2);
+
+    // The worktree and the branch of the earlier ticket are removed: the stop stays.
+    git_in(pair.repo.path(), &["worktree", "remove", "--force", pair.a.to_str().unwrap()]);
+    git_in(pair.repo.path(), &["branch", "-D", "ABC-1"]);
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert!(said.lines().any(|l| l == merge_main), "{said}");
+    assert!(stop.is_file(), "the stop was removed");
+    write_hook(b, "crates/x.rs").code(2);
+
+    // `HEAD` holds the close: the stop is gone.
+    git_in(b, &["merge", "-q", "--no-edit", &base]);
+    let said = next(b, None);
+    assert!(!said.contains("waits for"), "{said}");
+    assert!(!said.contains("merge-main"), "{said}");
+    assert!(!stop.exists(), "the stop stayed after the merge");
+    write_hook(b, "crates/x.rs").success();
+
+    // The close on the base branch and an open step: `merge-main`, not `wait`, also when the
+    // worktree and the branch of the earlier ticket are removed; the open step is a `build-step`
+    // or, after its RED, a `green-step`.
+    for stage in ["build-step", "green-step"] {
+        let pair = two_ticket_worktrees();
+        at_stage(&pair, "build-step");
+        let b = &pair.b;
+        let base = base_name(&pair);
+        if stage == "green-step" {
+            let path = b.join("crates/tiny/tests/t1.rs");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "#[test]\nfn t() {\n    assert!(true);\n}\n").unwrap();
+            git_in(b, &["add", "-A"]);
+            git_in(b, &["commit", "-q", "-m", "ABC-2 step 1 RED: test"]);
+        }
+        let said = next(b, None);
+        assert!(said.lines().any(|l| l.starts_with(&format!("next: {stage}"))), "{stage}: {said}");
+        let stop = put_dependency_stop(&pair, &code_stop_body());
+        // Before the close on the base branch: `wait`.
+        let said = next(b, None);
+        assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{stage}: {said}");
+        commit_on_base(&pair, ".stapel/tickets/ABC-1/state.json", &closed);
+        let merge_main = format!("next: merge-main — git merge {base}");
+        for removed in [false, true] {
+            if removed {
+                git_in(
+                    pair.repo.path(),
+                    &["worktree", "remove", "--force", pair.a.to_str().unwrap()],
+                );
+                git_in(pair.repo.path(), &["branch", "-D", "ABC-1"]);
+            }
+            let said = next(b, None);
+            assert!(said.lines().any(|l| l == CODE_WAIT), "{stage} {removed}: {said}");
+            assert!(said.lines().any(|l| l == merge_main), "{stage} {removed}: {said}");
+            assert!(!said.contains("next: wait"), "{stage} {removed}: {said}");
+            assert!(stop.is_file(), "{stage} {removed}: the stop was removed");
+            write_hook(b, "crates/x.rs").code(2);
+        }
+    }
+
+    // A `spec` and a `code` entry of one pair, the earlier Spec stale: two Stops, two lines.
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    dependency_asked_and_done(&pair);
+    spec_confirmation(&pair.a, "ABC-1", false);
+    dependency_done(&pair);
+    put_dependency_stop(&pair, &spec_and_code_stop_body());
+    let said = next(&pair.b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert!(
+        said.lines().any(|l| l == "blocked: ABC-2 waits for ABC-1 (spec of ABC-1 is stale)"),
+        "{said}"
+    );
+    assert_eq!(said.matches("waits for").count(), 2, "{said}");
+
+    // A `code` entry that names no Plan step (a record without `waits` steps, `import` refuses a
+    // record without `waits` itself) stops the whole ticket, in every stage.
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    dependency_asked_and_done(&pair);
+    let body = serde_json::json!({
+        "stops": [{"kind": "code", "claim": "it needs the code of the earlier ticket"}],
+        "files": [],
+        "at": "2026-01-01T10:00:00Z",
+    })
+    .to_string();
+    put_dependency_stop(&pair, &body);
+    let said = next(&pair.b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    write_hook(&pair.b, "crates/x.rs").code(2);
+}
+
+// ---- STP-79 AC-7 to AC-9: a Warning stops nothing ----
+
+/// Writes and confirms the five sections of `key` in `dir`; the config has `[check]` when `check`.
+fn confirm_plan(dir: &Path, key: &str, check: bool) {
+    set_section(dir, key, "Description", "### Frame\n\nThe problem.");
+    set_section(
+        dir,
+        key,
+        "Spec",
+        "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | The spec. | t |",
+    );
+    set_section(dir, key, "Design", "The design.");
+    set_section(dir, key, "Proof", "The proof.");
+    set_section(dir, key, "Plan", "Route: light, auto.\n\n1. One (AC-1).");
+    if check {
+        let toml = dir.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&toml).unwrap();
+        text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
+        std::fs::write(&toml, text).unwrap();
+    }
+    for section in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", section]).assert().success();
+    }
+}
+
+/// Puts ABC-2 at the build stage `stage` (`build-step`, `run-check`, `code-review` or `close`) with its
+/// dependency round done; the stage names the action of `stapel next`.
+fn at_stage(pair: &Pair, stage: &str) {
+    let b = pair.b.as_path();
+    confirm_plan(b, "ABC-2", matches!(stage, "build-step" | "run-check"));
+    if stage != "build-step" {
+        write_commit(b, "src/note.txt", "note\n");
+        git_in(b, &["commit", "-q", "--allow-empty", "-m", "ABC-2 step 1 skip: nothing"]);
+    }
+    dependency_asked_and_done(pair);
+    if stage == "close" {
+        set_section(b, "ABC-2", "Review", "Reviewed: no findings.");
+        set_section(b, "ABC-2", "Summary", "Done.");
+        git_in(b, &["add", "-A"]);
+        git_in(b, &["commit", "-q", "-m", "ABC-2: review and summary"]);
+        let record = serde_json::json!({
+            "id": "R-1",
+            "ticket": "ABC-2",
+            "stage": "code-review",
+            "round": "1",
+            "role": "reviewer",
+            "severity": "LOW",
+            "promise": "inside",
+            "claim": "no finding",
+            "catchable_at": "spec",
+            "fate": "defer",
+        });
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("in.jsonl");
+        std::fs::write(&file, format!("{record}\n")).unwrap();
+        stapel(b).args(["findings", "import"]).arg(&file).assert().success();
+    }
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l.starts_with(&format!("next: {stage}"))), "{stage}: {said}");
+}
+
+/// Imports a MEDIUM record of ABC-2 with `waits: merge` into the current dependency round.
+fn merge_record(pair: &Pair, claim: &str) {
+    let out = stapel(&pair.b).arg("depends").assert().success().get_output().stdout.clone();
+    let text = String::from_utf8(out).unwrap();
+    let round = text
+        .lines()
+        .find_map(|l| l.strip_prefix("round: "))
+        .unwrap_or_else(|| panic!("no round line: {text}"))
+        .to_string();
+    let record = serde_json::json!({
+        "id": "D-M1",
+        "ticket": "ABC-2",
+        "stage": "dependency",
+        "round": round,
+        "role": "depends",
+        "severity": "MEDIUM",
+        "promise": "inside",
+        "claim": claim,
+        "catchable_at": "spec",
+        "fate": "defer",
+        "waits": "merge",
+    });
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("in.jsonl");
+    std::fs::write(&file, format!("{record}\n")).unwrap();
+    stapel(&pair.b).args(["findings", "import"]).arg(&file).assert().success();
+}
+
+const SHARED_WARNING: &str =
+    "warning: ABC-2 conflicts with ABC-1 in src/shared.txt; the one merged second solves it";
+
+#[test]
+fn warning_stops_nothing() {
+    // A `merge` record, a conflict and both, at each stage: the action is the one of the stage, the
+    // facts hold no `blocked:` line, and the guard allows a code write.
+    for stage in ["build-step", "run-check", "code-review", "close"] {
+        for (merge, conflict) in [(true, false), (false, true), (true, true)] {
+            let pair = two_ticket_worktrees();
+            if conflict {
+                conflicting_commits(&pair);
+            }
+            at_stage(&pair, stage);
+            if merge {
+                merge_record(&pair, "the code of ABC-1 is useful");
+            }
+            let said = next(&pair.b, None);
+            let label = format!("{stage}, merge {merge}, conflict {conflict}");
+            let action = said
+                .lines()
+                .find(|l| l.starts_with("next: "))
+                .unwrap_or_else(|| panic!("{label}: no action: {said}"));
+            assert!(action.starts_with(&format!("next: {stage}")), "{label}: {said}");
+            assert!(!said.contains("blocked:"), "{label}: {said}");
+            assert!(!said.contains("next: wait"), "{label}: {said}");
+            assert_eq!(said.contains(SHARED_WARNING), conflict, "{label}: {said}");
+            assert_eq!(
+                said.contains("warning: ABC-2 and ABC-1: the code of ABC-1 is useful"),
+                merge,
+                "{label}: {said}"
+            );
+            write_hook(&pair.b, "crates/x.rs").success();
+        }
+    }
+}
+
+#[test]
+fn warning_lines() {
+    let warnings = |said: &str| -> Vec<String> {
+        said.lines().filter(|l| l.starts_with("warning: ")).map(String::from).collect()
+    };
+
+    // One file and two files: the line of the conflict.
+    let pair = two_ticket_worktrees();
+    conflicting_commits(&pair);
+    let said = next(&pair.b, None);
+    assert_eq!(warnings(&said), vec![SHARED_WARNING.to_string()], "{said}");
+    write_commit(&pair.a, "src/main.rs", &lines_with(20, 2, "from a"));
+    write_commit(&pair.b, "src/main.rs", &lines_with(20, 2, "from b"));
+    let said = next(&pair.b, None);
+    assert_eq!(
+        warnings(&said),
+        vec![
+            "warning: ABC-2 conflicts with ABC-1 in src/main.rs, src/shared.txt; \
+             the one merged second solves it"
+                .to_string()
+        ],
+        "{said}"
+    );
+    // The earlier ticket has no such line.
+    let said = next(&pair.a, None);
+    assert!(warnings(&said).is_empty(), "{said}");
+
+    // `--json` has the lines in `facts`, with their `warning: `.
+    let out = stapel(&pair.b).args(["next", "--json"]).assert().success().get_output().stdout.clone();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let facts: Vec<&str> = v["facts"].as_array().unwrap().iter().filter_map(|f| f.as_str()).collect();
+    assert!(
+        facts.contains(
+            &"warning: ABC-2 conflicts with ABC-1 in src/main.rs, src/shared.txt; \
+              the one merged second solves it"
+        ),
+        "{v}"
+    );
+
+    // The claim of a `merge` record: one line of at most 200 characters.
+    let pair = two_ticket_worktrees();
+    at_stage(&pair, "run-check");
+    merge_record(&pair, "the code of ABC-1 is useful");
+    let said = next(&pair.b, None);
+    assert_eq!(
+        warnings(&said),
+        vec!["warning: ABC-2 and ABC-1: the code of ABC-1 is useful".to_string()],
+        "{said}"
+    );
+    let pair = two_ticket_worktrees();
+    at_stage(&pair, "run-check");
+    merge_record(&pair, &format!("{}y\nsecond line", "x".repeat(200)));
+    let said = next(&pair.b, None);
+    assert_eq!(
+        warnings(&said),
+        vec![format!("warning: ABC-2 and ABC-1: {}", "x".repeat(200))],
+        "{said}"
+    );
+    assert!(!said.contains("second line"), "{said}");
+
+    // An old stop file with no claim and no list: `(no text)`.
+    let pair = two_ticket_worktrees();
+    put_dependency_stop(&pair, &merge_stop_body());
+    let said = next(&pair.b, None);
+    assert_eq!(
+        warnings(&said),
+        vec!["warning: ABC-2 and ABC-1: (no text)".to_string()],
+        "{said}"
+    );
+    assert!(!said.contains("blocked:"), "{said}");
+
+    // A conflict file that cannot be read: `(unknown files)`. The earlier ticket has no spec time,
+    // so no trial merge rewrites the file.
+    let pair = two_ticket_worktrees();
+    set_spec_time(&pair.a, "ABC-1", None);
+    let path = stop_path(&pair, "ABC-2", "ABC-1");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{").unwrap();
+    let said = next(&pair.b, None);
+    assert_eq!(
+        warnings(&said),
+        vec![
+            "warning: ABC-2 conflicts with ABC-1 in (unknown files); \
+             the one merged second solves it"
+                .to_string()
+        ],
+        "{said}"
+    );
+    assert!(!said.contains("blocked:"), "{said}");
+
+    // The base branch holds the close of the earlier ticket: the lines are gone.
+    let pair = two_ticket_worktrees();
+    put_dependency_stop(&pair, &merge_stop_body());
+    let said = next(&pair.b, None);
+    assert_eq!(warnings(&said).len(), 1, "{said}");
+    let closed = serde_json::json!({
+        "key": "ABC-1",
+        "closed": {"by": "test-user", "at": "2026-01-02T10:00:00Z", "reason": "done"},
+    })
+    .to_string();
+    commit_on_base(&pair, ".stapel/tickets/ABC-1/state.json", &closed);
+    let said = next(&pair.b, None);
+    assert!(warnings(&said).is_empty(), "{said}");
 }
 
 /// The branch checked out in the main checkout.
@@ -955,7 +1348,7 @@ fn trial_merge_edges() {
     assert!(
         said.contains(
             "stapel: ABC-2 conflicts with ABC-1 in src/main.rs, src/shared.txt; \
-             ABC-2 waits for ABC-1"
+             the one merged second solves it"
         ),
         "{said}"
     );
@@ -977,11 +1370,15 @@ fn trial_merge_edges() {
     write_commit(&c, "src/shared.txt", &lines_with(10, 2, "from c"));
     let said = hook(&c, &[]);
     assert!(
-        said.contains("stapel: ABC-3 conflicts with ABC-1 in src/shared.txt; ABC-3 waits for ABC-1"),
+        said.contains(
+            "stapel: ABC-3 conflicts with ABC-1 in src/shared.txt; the one merged second solves it"
+        ),
         "{said}"
     );
     assert!(
-        said.contains("stapel: ABC-3 conflicts with ABC-2 in src/shared.txt; ABC-3 waits for ABC-2"),
+        said.contains(
+            "stapel: ABC-3 conflicts with ABC-2 in src/shared.txt; the one merged second solves it"
+        ),
         "{said}"
     );
     next(&pair.b, None);

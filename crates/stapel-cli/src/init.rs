@@ -577,7 +577,7 @@ const AGENT_FILES: [AgentFile; 6] = [
     AgentFile {
         name: "depends",
         role: "depends",
-        description: "Compares two parallel tickets before the build and reports a dependency of kind spec or merge without changing anything.",
+        description: "Compares two parallel tickets before the build and reports a dependency of kind spec, code or merge without changing anything.",
         tools: READ_ONLY_TOOLS,
         default_mode: "default",
         body: include_str!("../assets/agents/depends.md"),
