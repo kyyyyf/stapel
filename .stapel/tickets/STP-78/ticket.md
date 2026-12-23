@@ -139,6 +139,12 @@ system crates/stapel-cli/tests/inbox.rs
   also after blanks, as a command.
 - 2026-12-22, agent: a cargo run that fails with no failing test fails the suite. Without the early stop of cargo
   nothing else would show a test file with its own `main`, or a killed one.
+- 2026-12-23, Decision (agent): a Shared name prints its line `failed: <name>` before each of its Messages, not once,
+  so that each block has a heading (AC-11).
+- 2026-12-23, Decision (agent): a Message that is empty after the cut counts as no Message; a blank line inside a
+  Message prints as a bar and a blank (AC-11).
+- 2026-12-23, Decision (agent): the order of the cut is control characters, blank lines at both ends, 1000
+  characters, 50 lines (AC-12).
 
 ## Spec
 
@@ -310,6 +316,13 @@ AC-10; 4: AC-11 to AC-13; 5: AC-14, AC-15; 6: AC-1, AC-2; 7: AC-17; 8: AC-16). D
 - `.stapel/stapel.toml` of this repository:
   `check_install = "cargo install --git https://github.com/kyyyyf/stapel --branch main --locked stapel-cli"`.
 - `docs/install.md`: a paragraph on `check_install` and its limit for a ticket that changes the format.
+- As built: `load_with` and `refuse_bad_with` take the shipped text of the rule file; a file on the disk wins, and a
+  file that is there but cannot be read is refused.
+- As built: `valid_ci_command` of `crates/stapel-core/src/config.rs` is the one rule of both commands; `install` is
+  looked at first. `install_text` keeps its form: the plan of the check workflow takes `check_install` before it.
+- As built: `parse` of `crates/stapel-cli/src/libtest_output.rs` gives the result lines and the Messages of one Run,
+  cut already; the place of a test is found in `crates/stapel-cli/src/suites.rs`, which also escapes the annotations.
+- As built: the test of the real cargo removes `GITHUB_ACTIONS` from the environment too, because it runs on GitHub.
 
 Common files with the open tickets: `crates/stapel-core/src/config.rs`, `.stapel/stapel.toml` and
 `crates/stapel-cli/tests/cli_config.rs` with STP-75; the test files that look for the grammar libraries, such as
