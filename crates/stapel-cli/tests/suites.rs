@@ -2108,6 +2108,59 @@ fn broken_result_line() {
     }
 }
 
+// AC-8: a result line that was lost in the first file, a second file that passes, and a third file in which
+// a test with the name of the open Message fails: the exact closing list of the third file does not end
+// the Message of the first file.
+#[test]
+fn shared_name_after_a_broken_line() {
+    use std::os::unix::fs::PermissionsExt;
+    const FINISH: &str = "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.push]\nlevels = [\"unit\", \"library-api\"]\n",
+    );
+    let dir = repo.path();
+    // `b` is a Shared name: a test of `src/lib.rs` and of `tests/third.rs`.
+    write(dir, "src/lib.rs", "#[test]\nfn a() {}\n#[test]\nfn b() {}\n");
+    write(dir, "tests/second.rs", "#[test]\nfn p() {}\n");
+    write(dir, "tests/third.rs", "#[test]\nfn b() {}\n#[test]\nfn q() {}\n");
+    let output = format!(
+        "\nrunning 2 tests\nxyztest a ... FAILED\ntest b ... FAILED\n\
+         \nfailures:\n\n---- a stdout ----\na broke\n\n---- b stdout ----\nfirst b broke\n\n\
+         failures:\n\x20   a\n\x20   b\n\n{FINISH}\n\n\
+         running 1 test\ntest p ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\
+         running 2 tests\ntest b ... FAILED\ntest q ... ok\n\nfailures:\n\n---- b stdout ----\nthird b broke\n\n\
+         failures:\n\x20   b\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+    );
+    write(scratch.path(), "libtest.txt", &output);
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    let tail: Vec<&str> = stdout
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            "failed: b",
+            "| first b broke",
+            "failed: b",
+            "| third b broke",
+            "result: 2 passed, 2 failed, 0 ignored, 1 not run",
+            "failing: b",
+            "not run: a",
+        ],
+        "{stdout}"
+    );
+}
+
 // AC-12: the limits of a Message: control characters, blank ends, 1000 characters, 50 lines.
 #[test]
 fn message_limits() {
