@@ -2138,15 +2138,13 @@ fn this_repository_has_the_workflow() {
         dir.join(".stapel/stapel.toml"),
     )
     .unwrap();
-    // No build commit: the files of this repository depend on no commit. The first run writes the rule
-    // file of the test kinds, which the suite workflows need; the second run writes those workflows.
-    for _ in 0..2 {
-        stapel(dir)
-            .env_remove("STAPEL_TEST_BUILD_COMMIT")
-            .arg("init")
-            .assert()
-            .success();
-    }
+    // No build commit: the files of this repository depend on no commit. The first run writes all the
+    // workflows (STP-78 AC-1).
+    stapel(dir)
+        .env_remove("STAPEL_TEST_BUILD_COMMIT")
+        .arg("init")
+        .assert()
+        .success();
     for name in ["stapel-check.yml", "stapel-push.yml", "stapel-release.yml"] {
         let rel = format!(".github/workflows/{name}");
         let ours = std::fs::read(root.join(&rel))
