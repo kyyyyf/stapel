@@ -399,7 +399,8 @@ Route: full (tag `interface`), auto. The build starts when STP-77 is on `main` a
    in `docs/install.md`, `.stapel/stapel.toml` and, written by `stapel init` of the branch, `.github/workflows/stapel-check.yml`. Before
    the GREEN the orchestrator installs `stapel` from this branch, when no `stapel check` runs in another worktree,
    and edits `.stapel/stapel.toml` through its dialog.
-10. The order of the headings (AC-11; tests `suites::messages_in_finish_order`, `e2e_cargo::failures_of_one_file`): RED in
+10. The order of the headings (AC-11; tests `suites::messages_in_finish_order`, `suites::failing_messages`,
+    `e2e_cargo::failures_of_one_file`): RED in the text that `suites::failing_messages` gives to the suite, in
     `crates/stapel-cli/tests/suites.rs` and `crates/stapel-cli/tests/e2e_cargo.rs`; GREEN in
     `crates/stapel-cli/src/libtest_output.rs`.
 11. A broken result line (AC-8; test `suites::broken_result_line`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN in
@@ -418,6 +419,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | reviewer | 0 | 5 | 6 | 0 | defer 2, patch 9 |
 | code-review | 1 | drift, external, reviewer | 1 | 1 | 3 | 0 | defer 1, no-change 2, patch 2 |
+| criteria-review | c-5f7b0b9c511d | external | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:7d92132e:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:f37e9d90:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-76:5303397d:bd68ab0d | depends | 0 | 0 | 1 | 0 | open 1 |
