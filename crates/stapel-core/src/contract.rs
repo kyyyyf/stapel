@@ -51,11 +51,22 @@ pub fn part_texts(description: &str, part: &str) -> Vec<String> {
             && (PARTS.iter().any(|p| s.line.starts_with(p.1))
                 || OTHER_LABELS.iter().any(|l| s.line.starts_with(l)))
     };
+    // A part is read only in the Frame: from `### Frame` to the next heading.
+    let mut in_frame = false;
+    let frame: Vec<bool> = scanned
+        .iter()
+        .map(|s| {
+            if let Some((n, title)) = &s.heading {
+                in_frame = *n == 3 && title == "Frame";
+            }
+            in_frame
+        })
+        .collect();
     let mut found = Vec::new();
     let mut at = 0;
     while at < scanned.len() {
         let s = &scanned[at];
-        if s.in_block || !s.line.starts_with(label) {
+        if !frame[at] || s.in_block || !s.line.starts_with(label) {
             at += 1;
             continue;
         }
@@ -67,9 +78,7 @@ pub fn part_texts(description: &str, part: &str) -> Vec<String> {
             if t.heading.is_some() || t.line.trim() == PLACES_BEGIN || is_label(t) {
                 break;
             }
-            if !t.comment {
-                lines.push(t.line.as_str());
-            }
+            lines.push(t.line.as_str());
             next += 1;
         }
         found.push(normal(&lines));
@@ -89,9 +98,7 @@ pub fn delta_text(description: &str) -> Option<String> {
         if !lines.is_empty() && s.heading.as_ref().is_some_and(|(n, _)| *n <= 3) {
             break;
         }
-        if !s.comment {
-            lines.push(s.line.as_str());
-        }
+        lines.push(s.line.as_str());
     }
     Some(normal(&lines))
 }
