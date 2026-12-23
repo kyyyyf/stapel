@@ -15,6 +15,15 @@ const SPEC: &str = "| № | Criterion | Test |\n|---|---|---|\n\
 /// A ticket at the level `spec` with a Description section, every section confirmed once and the
 /// Plan `plan`.
 fn spec_ticket(plan: &str) -> tempfile::TempDir {
+    let repo = unconfirmed_ticket(plan);
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(repo.path()).args(["ok", s]).assert().success();
+    }
+    repo
+}
+
+/// `spec_ticket` before the first `stapel ok`.
+fn unconfirmed_ticket(plan: &str) -> tempfile::TempDir {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let toml = dir.join(".stapel/stapel.toml");
@@ -34,9 +43,6 @@ fn spec_ticket(plan: &str) -> tempfile::TempDir {
     set_section(dir, "ABC-1", "Description", FRAME);
     set_section(dir, "ABC-1", "Spec", SPEC);
     set_section(dir, "ABC-1", "Plan", plan);
-    for s in ["description", "spec", "design", "proof", "plan"] {
-        stapel(dir).args(["ok", s]).assert().success();
-    }
     repo
 }
 
@@ -218,6 +224,15 @@ fn change_stops_the_build() {
         assert!(!write_allowed(dir), "{name}: write denied");
         let text = next_text(dir);
         let action = action_line(&text);
+        // A missing or doubled part is written first, not confirmed (AC-5).
+        if name.starts_with("the promise") {
+            assert!(action.starts_with("next: write-section Description"), "{name}: {text}");
+            assert!(
+                text.lines().any(|l| l == format!("blocked: {fact}")),
+                "{name}: no fact {fact} in: {text}"
+            );
+            continue;
+        }
         assert!(
             action.starts_with("next: write-page") || action.starts_with("next: confirm"),
             "{name}: {text}"
@@ -270,10 +285,7 @@ fn change_stops_the_build() {
         assert!(!write_allowed(dir), "{name}: write denied with every section fresh");
         let text = next_text(dir);
         let action = action_line(&text);
-        assert!(
-            action.starts_with("next: write-page") || action.starts_with("next: confirm"),
-            "{name}: {text}"
-        );
+        assert!(action.starts_with("next: write-section Description"), "{name}: {text}");
         assert!(
             text.lines().any(|l| l == format!("blocked: {fact}")),
             "{name}: no fact {fact} in: {text}"
@@ -739,4 +751,205 @@ fn other_readers() {
     };
     assert!(!blocked(true), "held: the Spec of the earlier ticket counts as confirmed");
     assert!(blocked(false), "changed Contract: the earlier Spec waits");
+}
+
+/// The stderr of the guard for a Write of `src/x.rs`; empty when the write is allowed.
+fn denial(dir: &Path) -> String {
+    let payload = serde_json::json!({
+        "session_id": "test",
+        "hook_event_name": "PreToolUse",
+        "cwd": dir,
+        "tool_name": "Write",
+        "tool_input": { "file_path": dir.join("src/x.rs"), "content": "x" },
+    });
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
+// AC-5
+#[test]
+fn broken_part_is_written_first() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    // (name, broken Frame, fact of the broken part, fact of the repaired part after the confirmation)
+    let cases: [(&str, String, &str, &str); 2] = [
+        (
+            "no non-goals",
+            FRAME.replace("**Non-goals.** None.\n\n", ""),
+            "contract: non-goals missing",
+            "contract: non-goals changed since confirmed",
+        ),
+        (
+            "the promise twice",
+            format!("{FRAME}\n\n**Promise (closed list).** Again."),
+            "contract: promise stands twice",
+            "contract: promise changed since confirmed",
+        ),
+    ];
+    for (name, body, fact, repaired) in cases {
+        for confirmed in [false, true] {
+            let stage = if confirmed { "after the ok" } else { "before the ok" };
+            let repo = unconfirmed_ticket(plan);
+            let dir = repo.path();
+            set_section(dir, "ABC-1", "Description", &body);
+            if confirmed {
+                for s in ["description", "spec", "design", "proof", "plan"] {
+                    stapel(dir).args(["ok", s]).assert().success();
+                }
+            }
+            assert!(!write_allowed(dir), "{name} {stage}: write denied");
+            let text = next_text(dir);
+            assert!(
+                action_line(&text).starts_with("next: write-section Description"),
+                "{name} {stage}: {text}"
+            );
+            assert!(
+                text.lines().any(|l| l == format!("blocked: {fact}")),
+                "{name} {stage}: no fact {fact} in: {text}"
+            );
+
+            // The repair of the Frame.
+            set_section(dir, "ABC-1", "Description", FRAME);
+            let text = next_text(dir);
+            let action = action_line(&text);
+            assert!(!text.contains("missing") && !text.contains("stands twice"), "{name} {stage}: {text}");
+            if confirmed {
+                // The repaired part differs from the confirmed one: the person confirms it.
+                assert!(
+                    action.starts_with("next: write-page") || action.starts_with("next: confirm"),
+                    "{name} {stage}: {text}"
+                );
+                assert!(
+                    text.lines().any(|l| l == format!("blocked: {repaired}")),
+                    "{name} {stage}: no fact {repaired} in: {text}"
+                );
+                assert!(!write_allowed(dir), "{name} {stage}: write denied until the ok");
+                stapel(dir).args(["ok", "description"]).assert().success();
+            } else {
+                assert!(action.starts_with("next: spec-review"), "{name} {stage}: {text}");
+                for s in ["description", "spec", "design", "proof", "plan"] {
+                    stapel(dir).args(["ok", s]).assert().success();
+                }
+            }
+            assert!(write_allowed(dir), "{name} {stage}: write allowed after the repair");
+            let text = next_text(dir);
+            let action = action_line(&text);
+            assert!(
+                !action.starts_with("next: write-section Description")
+                    && !action.starts_with("next: write-page")
+                    && !action.starts_with("next: confirm"),
+                "{name} {stage}: {text}"
+            );
+            assert!(!text.contains("contract:"), "{name} {stage}: {text}");
+        }
+    }
+}
+
+// AC-25
+#[test]
+fn the_denial_names_the_facts() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    /// The Spec of `ready` after the change.
+    fn changed_spec() -> String {
+        SPEC.replace("does it.", "does it, always.")
+    }
+    /// A ticket with the changed Spec and a HIGH Criteria record of its round, and the triage `fate`
+    /// of it when there is one.
+    fn rejected(plan: &str, fate: Option<&str>) -> tempfile::TempDir {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Spec", &changed_spec());
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        let round = common::read(dir, ".stapel/scratch/review/ABC-1-criteria/pack.md")
+            .lines()
+            .find_map(|l| l.strip_prefix("round: "))
+            .expect("no round line in the pack")
+            .to_string();
+        let mut records = vec![("import", serde_json::json!({
+            "id": "CR1-1", "ticket": "ABC-1", "stage": "criteria-review", "round": round,
+            "role": "external", "severity": "HIGH", "promise": "inside", "claim": "weaker",
+            "catchable_at": "spec", "fate": "open", "rule": "none"
+        }))];
+        if let Some(fate) = fate {
+            records.push((
+                "triage",
+                serde_json::json!({"id": "CR1-1", "ticket": "ABC-1", "fate": fate, "note": "fix it"}),
+            ));
+        }
+        for (verb, record) in records {
+            let outside = tempfile::tempdir().unwrap();
+            let file = outside.path().join("in.jsonl");
+            std::fs::write(&file, format!("{record}\n")).unwrap();
+            stapel(dir)
+                .args(["findings", verb])
+                .arg(&file)
+                .arg("ABC-1")
+                .assert()
+                .success();
+            commit(dir, &[], &format!("findings {verb}"));
+        }
+        repo
+    }
+
+    // (name, the ticket, the facts that the denial and the status name, the facts that `next` prints)
+    let two_rows = {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Spec", TWO_ROWS);
+        for s in ["spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        set_section(dir, "ABC-1", "Spec", SPEC);
+        repo
+    };
+    let changed = {
+        let repo = spec_ticket(plan);
+        set_section(repo.path(), "ABC-1", "Description", &FRAME.replace("One item.", "Two items."));
+        repo
+    };
+    let cases: [(&str, tempfile::TempDir, &str, bool); 4] = [
+        ("a changed contract", changed, "contract: promise changed since confirmed", true),
+        ("a removed criterion", two_rows, "criterion AC-2 removed since confirmed", true),
+        ("a Rejected change open", rejected(plan, None), "criteria finding CR1-1: open", false),
+        ("a Rejected change patch", rejected(plan, Some("patch")), "criteria finding CR1-1: patch", true),
+    ];
+    for (name, repo, fact, in_next) in cases {
+        let dir = repo.path();
+        assert!(!write_allowed(dir), "{name}: write denied");
+        let reason = denial(dir);
+        assert!(reason.contains(fact), "{name}: the denial does not name `{fact}`: {reason}");
+        if in_next {
+            let text = next_text(dir);
+            assert!(
+                text.lines().any(|l| l == format!("blocked: {fact}")),
+                "{name}: no fact {fact} in: {text}"
+            );
+        }
+        let out = stapel(dir).arg("status").output().unwrap();
+        let status = String::from_utf8(out.stdout).unwrap();
+        let lines: Vec<&str> = status.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| l.starts_with("waiting for:"))
+            .unwrap_or_else(|| panic!("{name}: no waiting line in: {status}"));
+        let expected = format!("waits: {fact}");
+        assert_eq!(lines.get(at + 1).copied(), Some(expected.as_str()), "{name}: {status}");
+    }
+
+    // A ticket that is Held waits for nothing: no denial of a contract, no `waits:` line.
+    let repo = spec_ticket(plan);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Design", "The design, changed.");
+    let out = stapel(dir).arg("status").output().unwrap();
+    assert!(
+        !String::from_utf8(out.stdout).unwrap().lines().any(|l| l.starts_with("waits:")),
+        "a Held ticket has no waits line"
+    );
+    assert!(write_allowed(dir), "a Held ticket: write allowed");
 }
