@@ -463,20 +463,15 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     let Some(plan) = plan else {
         return whole(&waits[0]);
     };
-    // A name without `/` stands for each file of that name.
-    let names = |name: &str| {
-        if name.contains('/') {
-            rel == Path::new(name)
-        } else {
-            rel.file_name().is_some_and(|f| f == std::ffi::OsStr::new(name))
-        }
-    };
+    // A name without `/` stands for each file of that name; a word with `/` also covers the files
+    // below it, by path parts; the words are the same for a Folder, one on disk or not there yet.
+    let names = |name: &str| crate::depends::word_names(name, rel);
     let stopped: Vec<&String> = waits.iter().flat_map(|w| w.steps.iter()).collect();
     let free_names = crate::next::plan_steps(&plan)
         .iter()
         .filter_map(|l| l.strip_prefix("step ").map(str::to_string))
         .filter(|l| !stopped.contains(&l))
-        .flat_map(|l| crate::depends::step_files(&plan, &l))
+        .flat_map(|l| crate::depends::step_names(&plan, &l))
         .any(|f| names(&f));
     if free_names {
         return None;
@@ -484,7 +479,7 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     let wait = waits.iter().find(|w| {
         w.steps
             .iter()
-            .any(|s| crate::depends::step_files(&plan, s).iter().any(|f| names(f)))
+            .any(|s| crate::depends::step_names(&plan, s).iter().any(|f| names(f)))
     })?;
     let ending = match &wait.close_on_base {
         Some(base) => format!("merge {base} into the branch first"),

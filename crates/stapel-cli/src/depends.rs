@@ -6,7 +6,7 @@
 use crate::fail::Fail;
 use crate::repo;
 use stapel_core::brief::frame_of;
-use stapel_core::depends::{Pair, earlier_pairs, named_files};
+use stapel_core::depends::{Pair, drop_dot, earlier_pairs, is_directory, named_files};
 use stapel_core::review::criteria;
 use stapel_core::ticket::{Lookup, Section, find, parse, read};
 use stapel_core::tickets::{Status, Ticket, match_branch, resolve};
@@ -139,8 +139,10 @@ fn side(ticket: &Ticket) -> Result<Side, Fail> {
             let words = block
                 .split('`')
                 .enumerate()
-                .filter(|(i, span)| i % 2 == 1 && (folder(span) || bare(span)))
-                .map(|(_, span)| span.to_string())
+                .filter(|(i, _)| i % 2 == 1)
+                .map(|(_, span)| drop_dot(span))
+                .filter(|word| folder(word) || named_files(&format!("`{word}`")).len() == 1)
+                .map(str::to_string)
                 .collect();
             Step {
                 label,
@@ -166,11 +168,6 @@ fn folder(span: &str) -> bool {
         && !span.contains(':')
         && !span.starts_with('/')
         && !inner.split('/').any(|part| part == ".." || part.is_empty())
-}
-
-/// Whether the backtick word `span` is a Named file without a `/`.
-fn bare(span: &str) -> bool {
-    !span.contains('/') && named_files(&format!("`{span}`")).len() == 1
 }
 
 fn base_name(path: &str) -> &str {
@@ -278,15 +275,6 @@ fn judge(root: &Path, own: &Ticket, pair: &Pair) -> Result<Verdict, Fail> {
             return agent(format!("{} has no Plan step", s.key));
         }
     }
-    for s in &sides {
-        if let Some(step) = s.steps.iter().find(|st| st.files.is_empty()) {
-            return agent(format!(
-                "{} {} names no file",
-                s.key,
-                step.label
-            ));
-        }
-    }
     let theirs = changed(root, &format!("refs/heads/{base}...refs/heads/{}", pair.branch))?;
     let ours = changed(root, &format!("refs/heads/{base}...HEAD"))?;
     let listing = paths(&git_out(
@@ -301,12 +289,33 @@ fn judge(root: &Path, own: &Ticket, pair: &Pair) -> Result<Verdict, Fail> {
             .chain(everything.iter())
             .any(|f| base_name(f) == name)
     };
+    // A Folder: a word with a final `/`, or a word with a `/` that is a directory in this checkout or
+    // the parent of a file that one of the two branches changed.
+    let is_folder = |word: &str| {
+        word.ends_with('/')
+            || is_directory(root, word)
+            || (word.contains('/')
+                && everything.iter().any(|f| {
+                    f.strip_prefix(word).is_some_and(|rest| rest.starts_with('/'))
+                }))
+    };
+    for s in &sides {
+        if let Some(step) = s
+            .steps
+            .iter()
+            .find(|st| !st.files.iter().any(|f| !is_folder(f)))
+        {
+            return agent(format!("{} {} names no file", s.key, step.label));
+        }
+    }
     for (n, s) in sides.iter().enumerate() {
         let other = &sides[1 - n];
         for step in &s.steps {
             for word in &step.words {
-                let no_file = if word.ends_with('/') {
+                let no_file = if is_folder(word) {
                     true
+                } else if word.contains('/') {
+                    false
                 } else {
                     !has_file(word) && !other.named.iter().any(|f| f == word)
                 };

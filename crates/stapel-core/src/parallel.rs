@@ -312,7 +312,8 @@ fn plan_of<'a>(own: &Ticket, cache: &'a mut Option<Option<String>>) -> Option<&'
 
 /// The labels of `raw` when each is a step of the Plan that has a Named file, each once; none when
 /// `raw` is empty or one label is not usable, so that the whole ticket stops (STP-79 AC-13).
-fn usable_steps(plan: Option<&str>, raw: &[String]) -> Vec<String> {
+/// A word that is a directory in `checkout` is a Folder and no Named file.
+fn usable_steps(plan: Option<&str>, raw: &[String], checkout: Option<&Path>) -> Vec<String> {
     let Some(plan) = plan.filter(|_| !raw.is_empty()) else {
         return Vec::new();
     };
@@ -320,7 +321,9 @@ fn usable_steps(plan: Option<&str>, raw: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for label in raw {
         let usable = labels.iter().any(|l| l.strip_prefix("step ") == Some(label.as_str()))
-            && !crate::depends::step_files(plan, label).is_empty();
+            && crate::depends::step_files(plan, label)
+                .iter()
+                .any(|f| !checkout.is_some_and(|c| crate::depends::is_directory(c, f)));
         if !usable {
             return Vec::new();
         }
@@ -587,7 +590,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
             let steps = if raw.is_empty() {
                 Vec::new()
             } else {
-                usable_steps(plan_of(&own, &mut plan), &raw)
+                usable_steps(plan_of(&own, &mut plan), &raw, own.dir.ancestors().nth(3))
             };
             if let Some((_, place)) = named.iter().find(|(k, _)| *k == kind) {
                 if let Some(wait) = place.and_then(|i| found.get_mut(i)) {

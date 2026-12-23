@@ -244,6 +244,11 @@ pub fn sync_stops(root: &Path, own: &Ticket) -> Result<(), String> {
 /// The named files of the Plan step `label` (such as `5` or `5a`): the text of the step line up to the
 /// next step line. Empty when the Plan has no such step.
 pub fn step_files(plan: &str, label: &str) -> Vec<String> {
+    named_files(&step_block(plan, label))
+}
+
+/// The text of the Plan step `label`, up to the next step line.
+fn step_block(plan: &str, label: &str) -> String {
     let want = format!("step {label}");
     let mut block = String::new();
     let mut inside = false;
@@ -256,7 +261,64 @@ pub fn step_files(plan: &str, label: &str) -> Vec<String> {
             block.push('\n');
         }
     }
-    named_files(&block)
+    block
+}
+
+/// A word without its leading `./` (STP-79 Named files): the one place that drops it.
+pub fn drop_dot(word: &str) -> &str {
+    let mut word = word;
+    while let Some(rest) = word.strip_prefix("./") {
+        word = rest;
+    }
+    word
+}
+
+/// The words in backticks that end in `/` and have no other fault, once each, in Plan order, a
+/// leading `./` dropped: the Folders that a Plan spells as such.
+pub fn folder_words(plan: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for (i, span) in plan.split('`').enumerate() {
+        let span = drop_dot(span);
+        let Some(inner) = span.strip_suffix('/') else {
+            continue;
+        };
+        let plain = i % 2 == 1
+            && !inner.is_empty()
+            && !span.contains(char::is_whitespace)
+            && !span.contains(':')
+            && !span.starts_with('/')
+            && !inner.split('/').any(|part| part == ".." || part.is_empty());
+        if plain && !words.iter().any(|w| w == span) {
+            words.push(span.to_string());
+        }
+    }
+    words
+}
+
+/// Whether the Named file `word` is a Folder on disk: it holds a `/` and is a directory in `checkout`.
+pub fn is_directory(checkout: &Path, word: &str) -> bool {
+    word.contains('/') && checkout.join(word).is_dir()
+}
+
+/// Every word of the Plan step `label` that names a path: its Named files and its Folders with a
+/// final `/`, each as the guard compares it. Empty when the Plan has no such step.
+pub fn step_names(plan: &str, label: &str) -> Vec<String> {
+    let block = step_block(plan, label);
+    let mut names = named_files(&block);
+    names.extend(folder_words(&block));
+    names
+}
+
+/// Whether `word` of a Plan names the file `rel`: a word with a `/`, or with a final `/`, names every
+/// file below it, compared by path parts; a name without `/` names each file of that name.
+pub fn word_names(word: &str, rel: &Path) -> bool {
+    let folder = word.ends_with('/');
+    let word = word.trim_end_matches('/');
+    if folder || word.contains('/') {
+        rel.starts_with(word)
+    } else {
+        rel.file_name().is_some_and(|f| f == std::ffi::OsStr::new(word))
+    }
 }
 
 /// The named files of a Plan: the words in backticks that hold a `/` or a file extension, once
@@ -265,6 +327,7 @@ pub fn step_files(plan: &str, label: &str) -> Vec<String> {
 pub fn named_files(plan: &str) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
     for (i, span) in plan.split('`').enumerate() {
+        let span = drop_dot(span);
         if i % 2 == 0 || span.is_empty() {
             continue;
         }
