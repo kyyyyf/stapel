@@ -137,7 +137,15 @@ fn built_ticket(plan: &str) -> tempfile::TempDir {
         &[("crates/tiny/tests/t1.rs", "#[test]\nfn t() {\n    assert!(true);\n}\n")],
         "ABC-1 step 1 RED: test",
     );
-    commit(dir, &[("crates/tiny/src/lib.rs", "// one\n")], "ABC-1 step 1 GREEN: code");
+    // A code review round 1 ran (STP-75 AC-26): its pack stands.
+    commit(
+        dir,
+        &[
+            ("crates/tiny/src/lib.rs", "// one\n"),
+            (".stapel/scratch/review/ABC-1-r1/pack.md", "round: 1\n"),
+        ],
+        "ABC-1 step 1 GREEN: code",
+    );
     repo
 }
 

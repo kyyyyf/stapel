@@ -208,7 +208,14 @@ fn finding(id: &str, severity: &str, promise: &str, fate: &str) -> serde_json::V
 
 /// Writes `lines` as the `findings.jsonl` of ABC-1.
 fn put_findings(dir: &Path, lines: &[serde_json::Value]) {
-    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let mut text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    // A `patch` finding of round 1 is repaired by a code review round 2 (STP-75 AC-26): a LOW
+    // record of round 2 stands for it.
+    if lines.iter().any(|l| l["fate"] == "patch") {
+        let mut second = finding("R2", "LOW", "inside", "open");
+        second["round"] = serde_json::json!(2);
+        text.push_str(&format!("{second}\n"));
+    }
     std::fs::write(dir.join(FINDINGS), text).unwrap();
 }
 
@@ -238,6 +245,13 @@ fn quiet_ticket() -> tempfile::TempDir {
 /// leaves nothing.
 fn ticket_without(what: Option<&str>) -> tempfile::TempDir {
     ticket_with_tests(what, 1)
+}
+
+/// The pack of the code review round `round` of ABC-1.
+fn put_pack(dir: &Path, round: u64) {
+    let folder = dir.join(format!(".stapel/scratch/review/ABC-1-r{round}"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("pack.md"), format!("round: {round}\n")).unwrap();
 }
 
 /// `ticket_without` whose RED step changes `tests` test files.
@@ -270,6 +284,10 @@ fn ticket_with_tests(what: Option<&str>, tests: usize) -> tempfile::TempDir {
     }
     if what != Some("summary") {
         set_section(dir, "ABC-1", "Summary", "Done.");
+    }
+    // A code review round 1 ran (STP-75 AC-26): its pack stands, unless the work left is the review.
+    if what != Some("review") {
+        put_pack(dir, 1);
     }
     commit(dir, "ABC-1: review and summary");
     check_record(dir, "pass");
@@ -688,4 +706,107 @@ fn unfinished_work_asks() {
     let out = close_with(dir, &token, "merged");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("close needs a current passing check"), "{err}");
+}
+
+// AC-26
+#[test]
+fn review_text_is_no_review() {
+    // A finding record of code review round `round`.
+    let record = |id: &str, severity: &str, fate: &str, round: u64| {
+        let mut r = finding(id, severity, "inside", fate);
+        r["round"] = serde_json::json!(round);
+        r
+    };
+    let write = |dir: &Path, lines: &[serde_json::Value]| {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(dir.join(FINDINGS), text).unwrap();
+    };
+    // The ticket has a written Review and a Summary, and no pack.
+    let bare = || {
+        let repo = quiet_ticket();
+        let dir = repo.path();
+        std::fs::remove_dir_all(dir.join(".stapel/scratch/review")).unwrap();
+        commit(dir, "no pack");
+        check_record(dir, "pass");
+        repo
+    };
+    // `stapel next` names the code review of `round`, and the dialog of the close names the work left.
+    let due = |name: &str, dir: &Path, round: u64| {
+        let left = next_action(dir);
+        assert!(left.starts_with("code-review"), "{name}: next names {left}");
+        assert!(
+            left.contains(&format!("stapel review start ABC-1 --round {round}")),
+            "{name}: {left}"
+        );
+        let (reason, token) = asked_grant(dir, None);
+        assert!(reason.contains("work left: code-review"), "{name}: {reason}");
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            common::state_json(dir, "ABC-1")["closed"].get("via").is_none(),
+            "{name}"
+        );
+    };
+    // `stapel next` names the close, and the close needs no dialog.
+    let finished = |name: &str, dir: &Path| {
+        let left = next_action(dir);
+        assert!(left.starts_with("close"), "{name}: next names {left}");
+        let token = quiet_grant(dir);
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent", "{name}");
+    };
+
+    // A written Review with no record and no pack: round 1 is due.
+    let repo = bare();
+    due("no record and no pack", repo.path(), 1);
+
+    // A pack with no finding: finished.
+    let repo = quiet_ticket();
+    finished("a pack with no finding", repo.path());
+
+    // Round 1 with a MEDIUM `patch` and no round 2: round 2 is due.
+    let repo = quiet_ticket();
+    write(repo.path(), &[record("F1", "MEDIUM", "patch", 1)]);
+    due("a MEDIUM patch in round 1", repo.path(), 2);
+
+    // Round 2 after it: finished.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[record("F1", "MEDIUM", "patch", 1), record("F2", "LOW", "open", 2)],
+    );
+    finished("round 2 after the patch", repo.path());
+
+    // Round 2 with a HIGH `patch` and no round 3: round 3 is due.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[record("F1", "MEDIUM", "patch", 1), record("F2", "HIGH", "patch", 2)],
+    );
+    due("a HIGH patch in round 2", repo.path(), 3);
+
+    // A LOW `patch` in round 2: finished.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[record("F1", "MEDIUM", "patch", 1), record("F2", "LOW", "patch", 2)],
+    );
+    finished("a LOW patch in round 2", repo.path());
+
+    // A finding record of round 1 with no pack stands for the round: a LOW one is finished.
+    let repo = bare();
+    write(repo.path(), &[record("F1", "LOW", "open", 1)]);
+    finished("a LOW record of round 1", repo.path());
+
+    // The level `all` as before: a written Review with no round does not name the code review.
+    let repo = bare();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    assert!(text.contains("dialogs = \"spec\""), "{text}");
+    std::fs::write(&toml, text.replace("dialogs = \"spec\"", "dialogs = \"all\"")).unwrap();
+    commit(dir, "the level all");
+    let left = next_action(dir);
+    assert!(!left.starts_with("code-review"), "level all: next names {left}");
 }
