@@ -202,6 +202,9 @@ pub struct Wait {
     pub later: String,
     pub earlier: String,
     pub reason: String,
+    /// The base branch when `earlier` is closed on it and `HEAD` lacks the close: the wait ends
+    /// with a merge of that branch (STP-79 AC-11).
+    pub close_on_base: Option<String>,
 }
 
 impl Wait {
@@ -422,6 +425,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                 later: own.key.clone(),
                 earlier: "unknown".to_string(),
                 reason: why.to_string(),
+                close_on_base: None,
             }],
             Vec::new(),
         )
@@ -513,6 +517,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                 later: own.key.clone(),
                 earlier: earlier.to_string(),
                 reason: why,
+                close_on_base: if on_base { base.clone() } else { None },
             });
         }
     }

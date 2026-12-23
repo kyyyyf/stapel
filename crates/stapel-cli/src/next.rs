@@ -625,10 +625,18 @@ fn lines_inner(
                 "build-step" | "green-step" | "run-check" | "code-review" | "close"
             );
             if build && !reviewing {
-                decision.action = Action {
-                    name: "wait",
-                    subject: None,
-                    target: Some(Target::Command(first.earlier.clone())),
+                // A close on the base branch ends the wait with a merge of that branch (AC-11).
+                decision.action = match waits.iter().find_map(|w| w.close_on_base.as_ref()) {
+                    Some(base) => Action {
+                        name: "merge-main",
+                        subject: None,
+                        target: Some(Target::Command(format!("git merge {base}"))),
+                    },
+                    None => Action {
+                        name: "wait",
+                        subject: None,
+                        target: Some(Target::Command(first.earlier.clone())),
+                    },
                 };
             }
         }
