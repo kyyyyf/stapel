@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:bd608a1e635bdd7d2378352aff2a2a593178156fcff832e166d162e1ba2a8d91
+# stapel: 0.1.0 sha256:1a905b62be6cdaaa9ae9c8ecbf9a875bff02e1f2230da7342d4eee71a6bda0e9
 ---
 # The stapel process
 
@@ -188,7 +188,7 @@ list must not only grow.
 - Code review rounds: two by default. A third round runs without a question when round 2 left no HIGH
   finding inside the promise; a HIGH finding after round 2 goes to the person. `stapel review start KEY
   --round 3` (any whole N of 1 or more after round N-1) starts the round. At the level `spec` `stapel next`
-  names a next round while the newest round has a HIGH or MEDIUM finding with the fate `patch`.
+  names a next round while a HIGH or MEDIUM finding with the fate `patch`, of a merge round too, has no later whole round.
 - A commit that must change its step's test file or a build input after a RED says so in a line of its
   message: `history: <reason>`; stapel check then judges the step by its runs.
 - The guards folder `[guards] dir` holds the machine checks; an agent's write into it asks the person in a dialog.

@@ -591,7 +591,9 @@ fn write_pack(
         stapel_core::ticket::Lookup::Found(body) => body,
         _ => "",
     };
-    let findings = if round >= 2 {
+    // The findings of round N-1 with the fate patch, and each open patch that is not among them (merge
+    // rounds and older rounds), with its round (STP-75 AC-26).
+    let findings = {
         let entries = journal::read(&ticket_dir.join("findings.jsonl")).map_err(Fail::failed)?;
         let records: Vec<_> = entries
             .into_iter()
@@ -600,9 +602,23 @@ fn write_pack(
                 Entry::Problem(_) => None,
             })
             .collect();
-        Some(stapel_core::review::patch_findings_of(&records, round - 1))
-    } else {
-        None
+        let mut list = if round >= 2 {
+            stapel_core::review::patch_findings_of(&records, round - 1)
+        } else {
+            Vec::new()
+        };
+        let listed = list.len();
+        for open in stapel_core::review::open_patches(&records) {
+            if !list.iter().any(|f| f.id == open.id) {
+                list.push(stapel_core::review::PatchFinding {
+                    id: open.id,
+                    severity: open.severity,
+                    claim: open.claim,
+                    round: Some(open.round),
+                });
+            }
+        }
+        (round >= 2 || list.len() > listed).then_some(list)
     };
     let pack = stapel_core::review::pack_text(&stapel_core::review::Pack {
         key,

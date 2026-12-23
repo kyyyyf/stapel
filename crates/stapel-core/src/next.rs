@@ -463,8 +463,9 @@ fn after_the_steps(
             )
         }
     };
-    // At the level `spec` a written Review is no code review: a round must exist, and a HIGH or
-    // MEDIUM `patch` finding needs the next round (STP-75 AC-26).
+    // At the level `spec` a written Review is no code review: a record of a whole round must exist
+    // (a merge round alone is none), and a HIGH or MEDIUM `patch` finding, of a merge round too, needs
+    // a later whole round (STP-75 AC-26).
     let due = crate::contract::is_spec_level(f.config)
         .then(|| crate::review::due_round(f.records))
         .flatten();

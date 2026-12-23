@@ -183,7 +183,7 @@ list must not only grow.
 - Code review rounds: two by default. A third round runs without a question when round 2 left no HIGH
   finding inside the promise; a HIGH finding after round 2 goes to the person. `stapel review start KEY
   --round 3` (any whole N of 1 or more after round N-1) starts the round. At the level `spec` `stapel next`
-  names a next round while the newest round has a HIGH or MEDIUM finding with the fate `patch`.
+  names a next round while a HIGH or MEDIUM finding with the fate `patch`, of a merge round too, has no later whole round.
 - A commit that must change its step's test file or a build input after a RED says so in a line of its
   message: `history: <reason>`; stapel check then judges the step by its runs.
 - The guards folder `[guards] dir` holds the machine checks; an agent's write into it asks the person in a dialog.
