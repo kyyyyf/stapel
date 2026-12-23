@@ -234,7 +234,7 @@ passes today, so it is a coverage test: it guards the new wait against a check t
 | Category | Cases | Tests |
 |---|---|---|
 | Round stays | a changed criterion, Design, Proof; a Plan with other words and the same files, in another order; a file named twice; an edited promise before its ok | `depends::round_follows_contract_and_files` |
-| Round changes | a confirmed new promise, in the earlier and in the later ticket; a file added to a Plan and one taken out; a Description with no Frame labels that changed; a confirmation with no text (the Spec hash) | `depends::round_follows_contract_and_files` |
+| Round changes | a confirmed new promise, in the earlier and in the later ticket; a file added to a Plan and one taken out; a Folder with a final `/` added; a Description with no Frame labels that changed; a confirmation with no text (the Spec hash) | `depends::round_follows_contract_and_files` |
 | No agent | two Plans with other files and no common dependent; a common `system` test only (still recorded); two earlier tickets, one disjoint and one not (one record, one pack); a stop file of an older round (removed) | `depends::disjoint_pair_needs_no_agent` |
 | Agent | one file in both Plans; `lint.rs` in one Plan and its full path in the other; a file of one in the radius of the other; two files with one common dependent; a file changed on the branch and in no Plan; a step without a file; a step with a file and a folder; a folder without a final `/`, with files in the checkout and with files of a branch only; the same new file by its bare name in both Plans; no Plan steps; no grammar library; six common files | `depends::agent_for_a_common_area` |
 | Second run | after the record of `stapel`; after a record of the agent | `depends::second_run_records_nothing` |
@@ -356,7 +356,8 @@ the Test plan, the Proof and the Plan.
 
 As built, beyond the lines above:
 
-- Half: the Contract, an empty line and the sorted Named files, one in a line, are hashed.
+- Half: the Contract, an empty line and the sorted Named files and Folders, one in a line, are hashed. A `.` part of a
+  word is dropped at every place.
 - Stops: the entries of one kind and one pair are one Stop with the steps of all; one entry without a usable step makes it
   a Stop of the whole ticket. A Stop has `close_on_base`, the name of the base branch. A Warning has its steps too.
 - `merge_lifts_stop` in parallel.rs says that a merge in progress holds the close of an earlier ticket with a stop file.
@@ -458,6 +459,8 @@ merged into the branch.
     `step_stop::guard_denies_the_files_of_stopped_steps`): RED in `crates/stapel-cli/tests/depends.rs` and
     `crates/stapel-cli/tests/step_stop.rs`; GREEN in `crates/stapel-cli/src/depends.rs`,
     `crates/stapel-core/src/depends.rs`, `crates/stapel-core/src/parallel.rs` and `crates/stapel-core/src/guard.rs`.
+14. The Folder in the round (CX2-1, CX2-4; test `depends::round_follows_contract_and_files`): RED in
+    `crates/stapel-cli/tests/depends.rs`; GREEN in `crates/stapel-core/src/depends.rs` and `crates/stapel-cli/src/depends.rs`.
 
 ## Review
 
@@ -473,6 +476,7 @@ Findings:
 | spec-review | 1 | external | 3 | 11 | 9 | 0 | defer 1, patch 22 |
 | spec-review | 2 | external | 0 | 4 | 3 | 0 | patch 7 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 3, no-change 4, patch 3 |
+| code-review | 2 | external, reviewer | 0 | 2 | 5 | 0 | defer 2, no-change 3, patch 2 |
 | criteria-review | c-702cad3badc9 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 | criteria-review | c-c325a97fba48 | external | 0 | 0 | 2 | 0 | no-change 2 |
 
@@ -480,7 +484,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| head | pass | 9879785 | 2026-12-23T19:32:22Z | pass 13 |
+| head | pass | f487b82 | 2026-12-23T20:53:05Z | cached 13, pass 2 |
 <!-- stapel:review:end -->
 
 ## Summary
