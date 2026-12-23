@@ -472,10 +472,11 @@ review:
 | 1 | steps 1 to 11 | reviewer, external, drift |
 | 2 | steps 12 and 13, the whole ticket | reviewer, external |
 | 3 | step 14, the whole ticket | external |
+| merge | the merge b976b94a of STP-75, STP-76 and STP-78 | reviewer |
 
 Round 1 found that a folder without a final `/` counted as a file, so that `stapel depends` could miss a dependency and the
 guard could allow a write; and that the new readers of the Plan took a fixed title. Round 2 found that a folder with a final
-`/` was not in the round. Round 3 has no HIGH and no MEDIUM finding.
+`/` was not in the round. Round 3 has no HIGH and no MEDIUM finding, and the merge round has no finding.
 
 The first criteria review said that the repair of round 1 was wider than the promise. The person decided on 2026-12-23: a
 folder of a stopped step stops only the files of that folder.
@@ -494,6 +495,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 3, no-change 4, patch 3 |
 | code-review | 2 | external, reviewer | 0 | 2 | 5 | 0 | defer 2, no-change 3, patch 2 |
 | code-review | 3 | external | 0 | 0 | 1 | 0 | defer 1 |
+| code-review | merge:b976b94a | reviewer | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-702cad3badc9 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 | criteria-review | c-c325a97fba48 | external | 0 | 0 | 2 | 0 | no-change 2 |
 
