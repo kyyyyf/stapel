@@ -832,3 +832,59 @@ fn close_keeps_its_reason() {
         );
     }
 }
+
+// AC-2: a label full of quotes whose answer object is just under 16 KiB is permitted and recorded word for word.
+#[test]
+fn long_answer_is_recorded() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let text = "Which?";
+    let object_of = |label: &str| {
+        json!({"id": "toolu_long", "n": 1, "question": text, "answer": label}).to_string()
+    };
+    let empty = object_of("").len();
+    let quotes = (16_300 - empty - 2) / 2;
+    let label = format!("a{}z", "\"".repeat(quotes));
+    assert!(
+        (16_000..=16_384).contains(&object_of(&label).len()),
+        "{}",
+        object_of(&label).len()
+    );
+
+    let transcript = transcript(
+        files.path(),
+        &[record_line(
+            "toolu_long",
+            vec![question(text, &[&label, "Other"], false)],
+            json!({ text: label }),
+        )],
+    );
+    let command = "stapel ledger add --kind decision --answer 1 --note 'chose it' ABC-1";
+    let replaced = allowed(&judged(dir, command, &transcript), command);
+    assert_eq!(grant_files(dir), 1);
+    let biggest = std::fs::read_dir(common::grants_dir(dir))
+        .unwrap()
+        .map(|e| e.unwrap().metadata().unwrap().len())
+        .max()
+        .unwrap();
+    assert!(biggest > 4096, "the grant file holds {biggest} bytes");
+
+    let token = common::token_of(&replaced);
+    run(
+        dir,
+        &["--kind", "decision", "--answer", "1", "--note", "chose it", "ABC-1"],
+        &token,
+    )
+    .success()
+    .stdout("recorded: decision for ABC-1\n")
+    .stderr("");
+
+    let record = ledger(dir).unwrap();
+    assert_eq!(record.lines().count(), 1);
+    let v: Value = serde_json::from_str(record.trim_end()).unwrap();
+    assert_eq!(v["answer"]["answer"], label.as_str());
+    assert_eq!(v["answer"]["question"], text);
+    let size = serde_json::to_string(&v["answer"]).unwrap().len();
+    assert!((16_000..=16_384).contains(&size), "the answer object holds {size} bytes");
+}
