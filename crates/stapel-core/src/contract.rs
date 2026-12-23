@@ -127,6 +127,28 @@ pub fn changes(confirmed: &str, current: &str) -> Vec<Change> {
     out
 }
 
+/// The facts of the Description in `sections` about the required parts that are missing or the parts that
+/// stand twice, at the level `spec` only; none when the Description is not there once.
+pub fn broken_facts(config: &Config, sections: &[Section]) -> Vec<String> {
+    if !is_spec_level(config) {
+        return Vec::new();
+    }
+    let Some(Lookup::Found(description)) = config.section("description").map(|d| find(sections, &d.title))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (part, _, required) in PARTS {
+        let kind = match part_texts(description, part).len() {
+            0 if required => Kind::Missing,
+            0 | 1 => continue,
+            _ => Kind::Twice,
+        };
+        out.push(fact(&Change { part, kind }));
+    }
+    out
+}
+
 /// The one judgment of the level `spec` that every reader asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {

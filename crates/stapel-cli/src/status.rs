@@ -27,20 +27,26 @@ pub fn run(key: Option<&str>) -> Result<ExitCode, String> {
                     let sections = parse(&text);
                     if state.closed.is_some() {
                         say!("waiting for: none (closed)");
-                    } else if matches!(
-                        stapel_core::contract::standing(
+                    } else {
+                        let standing = stapel_core::contract::standing(
                             &config,
                             &sections,
                             state,
                             &stapel_core::triage::ticket_records(&ticket.dir),
-                        ),
-                        stapel_core::contract::Standing::Held { .. }
-                    ) {
-                        say!("waiting for: none");
-                    } else {
-                        match waiting_for(&config, &sections, state) {
-                            Some(s) => say!("waiting for: {} (owner: {})", s.id, s.owner),
-                            None => say!("waiting for: none"),
+                        );
+                        if matches!(standing, stapel_core::contract::Standing::Held { .. }) {
+                            say!("waiting for: none");
+                        } else {
+                            match waiting_for(&config, &sections, state) {
+                                Some(s) => say!("waiting for: {} (owner: {})", s.id, s.owner),
+                                None => say!("waiting for: none"),
+                            }
+                        }
+                        // The facts of a ticket that waits at the level `spec` (STP-75 AC-25).
+                        if let stapel_core::contract::Standing::Waits(facts) = standing {
+                            for fact in facts {
+                                say!("waits: {fact}");
+                            }
                         }
                     }
                     for def in &config.sections {

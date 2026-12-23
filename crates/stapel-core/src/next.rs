@@ -616,6 +616,7 @@ pub fn decide(f: &Facts) -> Decision {
         .section("plan")
         .and_then(|def| find(f.sections, &def.title).found());
     let plan_is_light = plan.is_some_and(is_light);
+    let broken = crate::contract::broken_facts(f.config, f.sections);
     let mut needs_history = false;
     let mut notes: Vec<String> = Vec::new();
     let action = if !written(f.sections, "Description")
@@ -631,6 +632,11 @@ pub fn decide(f: &Facts) -> Decision {
             "description: the spec delta has findings; run stapel lint {}",
             f.key
         ));
+        Action::new("write-section", Some("Description".to_string()), Some(Target::Path(path)))
+    } else if !broken.is_empty() {
+        // A missing or doubled Contract part is written first, before and after the first `stapel ok`
+        // (STP-75 AC-5): a confirmation or a page cannot repair it.
+        facts.extend(broken);
         Action::new("write-section", Some("Description".to_string()), Some(Target::Path(path)))
     } else if !plan_is_light
         && f.state.confirmations.is_empty()

@@ -320,7 +320,7 @@ pub fn permit_report(root: &Path, config: &Config) -> String {
             continue;
         };
         let sections = parse(&text);
-        let missing: Vec<String> = config
+        let mut missing: Vec<String> = config
             .build
             .requires
             .iter()
@@ -332,6 +332,13 @@ pub fn permit_report(root: &Path, config: &Config) -> String {
                 Some(_) => None,
             })
             .collect();
+        // At the level `spec` a ticket that waits names its facts (STP-75 AC-25).
+        let records = crate::triage::ticket_records(&ticket.dir);
+        if let crate::contract::Standing::Waits(facts) =
+            crate::contract::standing(config, &sections, state, &records)
+        {
+            missing.extend(facts);
+        }
         parts.push(format!("{}: {}", ticket.key, missing.join(", ")));
     }
     if parts.is_empty() {
