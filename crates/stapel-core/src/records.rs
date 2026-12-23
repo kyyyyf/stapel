@@ -135,6 +135,7 @@ pub fn plan_findings(
     let label = format!(".stapel/tickets/{}/findings.jsonl", ticket.key);
     let rounds = dependency_rounds(root, &ticket);
     let criteria = criteria_round_now(root, &ticket);
+    let rules = crate::process_rules::load(root)?;
     let findings = check_findings(
         file,
         &text,
@@ -144,6 +145,7 @@ pub fn plan_findings(
         importer,
         &rounds,
         criteria.as_ref(),
+        rules.as_deref(),
     )?;
     Ok(FindingsPlan {
         closed: matches!(ticket.status, Status::Closed(_)),
@@ -1128,6 +1130,7 @@ fn check_record(
     key: &str,
     rounds: &[String],
     criteria: Option<&crate::contract::Round>,
+    rules: Option<&[crate::process_rules::Rule]>,
 ) -> Result<(), String> {
     if m.contains_key("imported_by") {
         return Err("imported_by: written by stapel, not by the file".into());
@@ -1226,6 +1229,30 @@ fn check_record(
     if m.contains_key("rule") {
         text_field(m, "rule")?;
     }
+    if let Some(rules) = rules {
+        // The project has a Rules file: `rule` is a known id or `none`, `rule_note` a short text.
+        if let Some(Value::String(rule)) = m.get("rule")
+            && rule != "none"
+        {
+            match rules.iter().find(|r| r.id == *rule) {
+                Some(r) if r.retired => return Err(format!("rule: {rule} is retired")),
+                Some(_) => {}
+                None => {
+                    return Err(format!(
+                        "rule: unknown id {rule}; the ids are in {}",
+                        crate::process_rules::RULES_FILE
+                    ));
+                }
+            }
+        }
+        match m.get("rule_note") {
+            None => {}
+            Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= 500 => {}
+            Some(_) => {
+                return Err("rule_note: must be a text of at most 500 characters".into());
+            }
+        }
+    }
     if m.contains_key("kind") {
         return Err(
             "kind: a finding has no kind; triage records go through stapel findings triage"
@@ -1251,6 +1278,7 @@ pub fn check_findings(
     importer: &str,
     rounds: &[String],
     criteria: Option<&crate::contract::Round>,
+    rules: Option<&[crate::process_rules::Rule]>,
 ) -> Result<Findings, String> {
     let mut lines: Vec<String> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
@@ -1286,7 +1314,7 @@ pub fn check_findings(
                 "{file}:{n}: more than {MAX_RECORDS} records; split the file"
             ));
         }
-        check_record(&map, key, rounds, criteria).map_err(|reason| format!("{file}:{n}: {reason}"))?;
+        check_record(&map, key, rounds, criteria, rules).map_err(|reason| format!("{file}:{n}: {reason}"))?;
         // A Criteria record carries the hash of the Confirmed Spec it was imported under.
         let marked = match criteria {
             Some(round) if map.get("stage").and_then(Value::as_str) == Some("criteria-review") => {

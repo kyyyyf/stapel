@@ -100,6 +100,7 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         },
     };
     let (root, _config) = repo::open().map_err(Fail::failed)?;
+    stapel_core::process_rules::load(&root).map_err(Fail::refused)?;
     // Per ticket with findings: the counts per rule.
     let mut tickets: Vec<(String, BTreeMap<String, u64>)> = Vec::new();
     let mut skipped = 0;

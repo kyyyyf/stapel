@@ -46,7 +46,7 @@ pub fn parse(text: &str) -> Result<Vec<Rule>, String> {
             return Err(format!("rule id {id} stands twice"));
         }
         seen.push(id);
-        if rule.text.trim().is_empty() || rule.text.contains('\n') {
+        if rule.text.trim().is_empty() || rule.text.contains(['\n', '\r']) {
             return Err(format!("rule {id}: text must be one line and not empty"));
         }
     }
@@ -56,7 +56,10 @@ pub fn parse(text: &str) -> Result<Vec<Rule>, String> {
 /// The Rules file of the project at `root`: `Ok(None)` when it is missing.
 pub fn load(root: &Path) -> Result<Option<Vec<Rule>>, String> {
     let path = root.join(RULES_FILE);
-    if !path.is_file() {
+    // Only a path that does not exist is a missing file; a folder or a broken link is a bad file.
+    if let Err(e) = std::fs::symlink_metadata(&path)
+        && e.kind() == std::io::ErrorKind::NotFound
+    {
         return Ok(None);
     }
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{RULES_FILE}: {e}"))?;
