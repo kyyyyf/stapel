@@ -469,9 +469,13 @@ Findings:
 | spec-review | 1 | external | 3 | 11 | 9 | 0 | defer 1, patch 22 |
 | spec-review | 2 | external | 0 | 4 | 3 | 0 | patch 7 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 3, no-change 4, patch 3 |
-| criteria-review | c-702cad3badc9 | external | 0 | 1 | 2 | 0 | open 3 |
+| criteria-review | c-702cad3badc9 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 9879785 | 2026-12-23T19:32:22Z | pass 13 |
 <!-- stapel:review:end -->
 
 ## Summary
