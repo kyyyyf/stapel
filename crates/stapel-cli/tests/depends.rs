@@ -1488,6 +1488,37 @@ fn agent_for_a_common_area() {
     let pair = crate_pair();
     name_files(&pair, &["src/m/x.rs"], &["src/m/y.rs"]);
     assert_agent(&pair, "agent: in common: src/m.rs");
+
+    // A Folder without a final `/` that is a directory in the checkout: alone it is no file; beside a
+    // file it is named as no file. The same for the later ticket.
+    let pair = crate_pair();
+    name_files(&pair, &["src/m"], &["src/e.rs"]);
+    assert_agent(&pair, "agent: ABC-1 step 1 names no file");
+    let pair = crate_pair();
+    name_files(&pair, &["src/e.rs"], &["src/m"]);
+    assert_agent(&pair, "agent: ABC-2 step 1 names no file");
+    let pair = crate_pair();
+    name_files(&pair, &["src/e.rs", "src/m"], &["src/f.rs"]);
+    assert_agent(&pair, "agent: ABC-1 step 1 names src/m, which is no file");
+    let pair = crate_pair();
+    name_files(&pair, &["src/e.rs"], &["src/f.rs", "./src/m"]);
+    assert_agent(&pair, "agent: ABC-2 step 1 names src/m, which is no file");
+
+    // A Folder that is no directory in the checkout, with a file that a branch changed: the one of
+    // the earlier ticket, and the one of the later ticket.
+    let pair = crate_pair();
+    write_commit(&pair.a, "lib/inner/f.txt", "f\n");
+    name_files(&pair, &["lib/inner"], &["src/e.rs"]);
+    assert_agent(&pair, "agent: ABC-1 step 1 names no file");
+    let pair = crate_pair();
+    write_commit(&pair.b, "lib/inner/f.txt", "f\n");
+    name_files(&pair, &["src/e.rs"], &["src/f.rs", "lib/inner"]);
+    assert_agent(&pair, "agent: ABC-2 step 1 names lib/inner, which is no file");
+
+    // A leading `./` is dropped: the same file by two spellings is a common file.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["./src/shared.txt"], &["src/shared.txt"]);
+    assert_agent(&pair, "agent: in common: src/shared.txt");
 }
 
 /// AC-4: a Round that has a record gets the pack and no second record.

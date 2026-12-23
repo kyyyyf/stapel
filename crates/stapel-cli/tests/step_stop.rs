@@ -400,6 +400,41 @@ fn whole_ticket_stops() {
         assert_eq!(action(&said(b)), WAIT, "{name}");
     }
 
+    // A stopped step with only a Folder stops the whole ticket: with the final `/`, without it where
+    // the directory is in the checkout, and with a leading `./`.
+    for (name, word) in [
+        ("a final slash", "`lib/inner/`"),
+        ("a folder on disk", "`lib/inner`"),
+        ("a leading ./", "`./lib/inner`"),
+    ] {
+        let plan = format!(
+            "Route: light, auto.\n\n\
+             1. One (AC-1): GREEN in `src/one.rs`.\n\
+             2. Two (AC-1): GREEN in {word}.\n\
+             3. Three (AC-1): GREEN in `src/three.rs`."
+        );
+        let pair = ticket(&plan, Some("[\"close\"]"));
+        let b = pair.b.as_path();
+        commit(b, "lib/inner/keep.txt", "keep\n", "ABC-2: a folder");
+        put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+        let text = said(b);
+        assert!(text.lines().any(|l| l == WHOLE_LINE), "{name}: {text}");
+        assert!(!text.contains(" step 2 waits"), "{name}: {text}");
+        assert_eq!(action(&text), WAIT, "{name}: {text}");
+    }
+    // A Folder beside a file stays a Stop of the step.
+    let plan = "Route: light, auto.\n\n\
+        1. One (AC-1): GREEN in `src/one.rs`.\n\
+        2. Two (AC-1): GREEN in `src/two.rs` and `lib/inner`.\n\
+        3. Three (AC-1): GREEN in `src/three.rs`.";
+    let pair = ticket(plan, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    commit(b, "lib/inner/keep.txt", "keep\n", "ABC-2: a folder");
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    let text = said(b);
+    assert!(text.lines().any(|l| l == STEP2_LINE), "{text}");
+    assert_eq!(action(&text), BUILD_1, "{text}");
+
     // A Plan section with another title in `stapel.toml`: a stop with steps stays one of these steps,
     // in `stapel next` and in the guard.
     let pair = ticket(PLAN3, Some("[\"close\"]"));
@@ -734,6 +769,90 @@ fn guard_denies_the_files_of_stopped_steps() {
         &format!("writing src/one.rs is denied: ABC-2 waits for ABC-1 (needs its code){merge}"),
     );
     allowed(b, "docs/guide.md");
+
+    // A Folder beside a file in the stopped step, with and without the final `/`, on disk or not
+    // there yet: its files are denied, by path parts; a `./` is dropped.
+    for (name, word) in [
+        ("a final slash", "`lib/inner/`"),
+        ("a folder on disk", "`lib/inner`"),
+        ("a leading ./", "`./lib/inner`"),
+        ("a folder not there yet", "`lib/inner/new`"),
+    ] {
+        let plan = format!(
+            "Route: light, auto.\n\n\
+             1. One (AC-1): GREEN in `src/one.rs`.\n\
+             2. Two (AC-1): GREEN in `src/two.rs` and {word}.\n\
+             3. Three (AC-1): GREEN in `src/three.rs`."
+        );
+        let pair = ticket(&plan, Some("[\"close\"]"));
+        let b = pair.b.as_path();
+        commit(b, "lib/inner/keep.txt", "keep\n", "ABC-2: a folder");
+        put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+        let dir = if word.ends_with("new`") { "lib/inner/new" } else { "lib/inner" };
+        for rel in [format!("{dir}/x.rs"), format!("{dir}/deep/y.rs")] {
+            denied(
+                b,
+                &rel,
+                &format!("writing {rel} is denied: {LINE2}{STEP_END}"),
+            );
+        }
+        for rel in [format!("{dir}er/x.rs"), "lib/other.rs".to_string(), "src/one.rs".to_string()] {
+            allowed(b, &rel);
+        }
+        allowed(b, "src/three.rs");
+        denied(b, "src/two.rs", &format!("writing src/two.rs is denied: {LINE2}{STEP_END}"));
+        let text = said(b);
+        assert!(text.lines().any(|l| l == STEP2_LINE), "{name}: {text}");
+    }
+
+    // A free step that names the Folder, or a file in it, keeps those files writable.
+    let plan = "Route: light, auto.\n\n\
+        1. One (AC-1): GREEN in `src/one.rs` and `lib/inner/free.rs`.\n\
+        2. Two (AC-1): GREEN in `src/two.rs` and `lib/inner/`.\n\
+        3. Three (AC-1): GREEN in `src/three.rs`.";
+    let pair = ticket(plan, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    allowed(b, "lib/inner/free.rs");
+    denied(
+        b,
+        "lib/inner/other.rs",
+        &format!("writing lib/inner/other.rs is denied: {LINE2}{STEP_END}"),
+    );
+    let plan = "Route: light, auto.\n\n\
+        1. One (AC-1): GREEN in `src/one.rs` and `./lib/inner/`.\n\
+        2. Two (AC-1): GREEN in `src/two.rs` and `lib/inner/`.\n\
+        3. Three (AC-1): GREEN in `src/three.rs`.";
+    let pair = ticket(plan, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    allowed(b, "lib/inner/other.rs");
+    denied(b, "src/two.rs", &format!("writing src/two.rs is denied: {LINE2}{STEP_END}"));
+
+    // A leading `./` of a file in the stopped step.
+    let plan = "Route: light, auto.\n\n\
+        1. One (AC-1): GREEN in `src/one.rs`.\n\
+        2. Two (AC-1): GREEN in `./src/two.rs`.\n\
+        3. Three (AC-1): GREEN in `src/three.rs`.";
+    let pair = ticket(plan, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    denied(b, "src/two.rs", &format!("writing src/two.rs is denied: {LINE2}{STEP_END}"));
+    allowed(b, "src/one.rs");
+
+    // A stopped step with only a Folder stops the whole ticket: each code file is denied.
+    let plan = "Route: light, auto.\n\n\
+        1. One (AC-1): GREEN in `src/one.rs`.\n\
+        2. Two (AC-1): GREEN in `lib/inner/`.\n\
+        3. Three (AC-1): GREEN in `src/three.rs`.";
+    let pair = ticket(plan, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    denied(
+        b,
+        "src/one.rs",
+        &format!("writing src/one.rs is denied: ABC-2 waits for ABC-1 (needs its code){WHOLE_END}"),
+    );
 }
 
 /// A merge in progress whose `MERGE_HEAD` holds the close lifts the Stop, so that conflicts can be
