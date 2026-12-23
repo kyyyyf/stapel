@@ -839,3 +839,170 @@ fn foreign_key_no_merge_review() {
     assert!(!said.contains("merge-main"), "{said}");
     assert!(!said.contains("ABC-2"), "{said}");
 }
+
+/// The Frame of a Description with `promise` as the closed list.
+fn frame(promise: &str) -> String {
+    format!(
+        "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n**Risk tags:** `guard`.\n\n\
+         **Non-goals.** None.\n\n**Promise (closed list).** {promise}\n\n**Size.** Small."
+    )
+}
+
+/// Gives the `stapel.toml` of `dir` a Description section, as the starter has it.
+fn with_description(dir: &Path) {
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"spec\"";
+    assert!(text.contains(entry), "no spec section in: {text}");
+    let text = text
+        .replacen(
+            entry,
+            &format!(
+                "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+            ),
+            1,
+        )
+        .replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+    std::fs::write(&toml, text).unwrap();
+}
+
+/// Confirms the sections of `dir` that the Description does not stand for, and commits the tree.
+fn reconfirm(dir: &Path) {
+    for section in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", section]).assert().success();
+    }
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "--allow-empty", "-m", "wip"]);
+}
+
+/// Confirms the Description of `dir`, then the sections that wait for it.
+fn confirm_description(dir: &Path) {
+    stapel(dir).args(["ok", "description"]).assert().success();
+    reconfirm(dir);
+}
+
+/// Sets a section of `key` in `dir`, confirms the others and commits.
+fn change(dir: &Path, key: &str, title: &str, body: &str) {
+    set_section(dir, key, title, body);
+    reconfirm(dir);
+}
+
+/// The Half of the earlier ticket and that of the later ticket in the round of ABC-2.
+fn halves(dir: &Path) -> (String, String) {
+    let round = round_of(dir);
+    let parts: Vec<&str> = round.split(':').collect();
+    assert_eq!(parts.len(), 3, "{round}");
+    (parts[1].to_string(), parts[2].to_string())
+}
+
+// AC-1
+#[test]
+fn round_follows_contract_and_files() {
+    let pair = two_ticket_worktrees();
+    let (a, b) = (pair.a.as_path(), pair.b.as_path());
+    for (dir, key) in [(a, "ABC-1"), (b, "ABC-2")] {
+        with_description(dir);
+        set_section(dir, key, "Description", &frame("One item."));
+        set_section(dir, key, "Spec", "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | The spec. | t |");
+        set_section(dir, key, "Design", "The design.");
+        set_section(dir, key, "Proof", "The proof.");
+        set_section(dir, key, "Plan", "Route: light, auto.\n\n1. One.");
+    }
+    let toml = b.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
+    std::fs::write(&toml, text).unwrap();
+    for dir in [a, b] {
+        stapel(dir).args(["ok", "description"]).assert().success();
+    }
+    for dir in [a, b] {
+        reconfirm(dir);
+    }
+    git_in(b, &["commit", "-q", "--allow-empty", "-m", "ABC-2 step 1 skip: nothing"]);
+
+    // A round with a record of the review: no new review is asked.
+    let (half_a, half_b) = halves(b);
+    let round = round_of(b);
+    review_returns(&pair, &[nothing_found("D-1", &round)]);
+    let said = next(b);
+    assert!(said.lines().any(|l| l == RUN_CHECK_B), "{said}");
+
+    // Round stays: a changed criterion, Design, Proof and Plan words, in the later and in the earlier
+    // ticket, and a promise that is edited and not confirmed.
+    let table = "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | Another criterion. | t |";
+    change(b, "ABC-2", "Spec", table);
+    change(b, "ABC-2", "Design", "Another design.");
+    change(b, "ABC-2", "Proof", "Another proof.");
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Other words.");
+    change(a, "ABC-1", "Spec", table);
+    change(a, "ABC-1", "Design", "Another design.");
+    set_section(b, "ABC-2", "Description", &frame("An edited promise."));
+    git_in(b, &["add", "-A"]);
+    git_in(b, &["commit", "-q", "--allow-empty", "-m", "wip"]);
+    assert_eq!(halves(b), (half_a.clone(), half_b.clone()), "the round stays");
+
+    // Round changes: a new promise, confirmed, in the later and in the earlier ticket.
+    confirm_description(b);
+    let (_, new_b) = halves(b);
+    assert_ne!(new_b, half_b, "a new promise of the later ticket");
+    let said = next(b);
+    assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
+    review_returns(&pair, &[nothing_found("D-2", &round_of(b))]);
+    set_section(a, "ABC-1", "Description", &frame("An earlier promise."));
+    confirm_description(a);
+    let (new_a, same_b) = halves(b);
+    assert_ne!(new_a, half_a, "a new promise of the earlier ticket");
+    assert_eq!(same_b, new_b);
+    let said = next(b);
+    assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
+
+    // Files: a file in the Plan changes the round, the same set in another order and with a file
+    // named twice does not, a file taken out or added does.
+    let before = halves(b);
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/a.rs` and `src/b.rs`.");
+    let two = halves(b);
+    assert_ne!(two, before, "a file added to a Plan");
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/b.rs`, `src/a.rs`, `src/b.rs`.");
+    assert_eq!(halves(b), two, "the same files in another order, one twice");
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/a.rs`.");
+    let one = halves(b);
+    assert_ne!(one, two, "a file taken out of a Plan");
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/a.rs` and `src/c.rs`.");
+    assert_ne!(halves(b), one, "a file added to a Plan");
+    let (_, files_b) = halves(b);
+    let (files_a, _) = halves(b);
+    let said = next(b);
+    assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
+
+    // A Description with no Frame labels: its whole text is the Contract.
+    set_section(b, "ABC-2", "Description", "Plain words.");
+    confirm_description(b);
+    let plain = halves(b);
+    assert_ne!(plain.1, files_b, "a Description with no labels");
+    assert_eq!(plain.0, files_a);
+    set_section(b, "ABC-2", "Description", "Other plain words.");
+    confirm_description(b);
+    assert_ne!(halves(b).1, plain.1, "the whole text changed");
+
+    // A confirmation with no text: the Half is the Spec hash of today.
+    let path = b.join(".stapel/tickets/ABC-2/state.json");
+    let mut state: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for c in state["confirmations"].as_array_mut().unwrap() {
+        if c["section"] == "description" {
+            c.as_object_mut().unwrap().remove("text");
+        }
+    }
+    std::fs::write(&path, state.to_string()).unwrap();
+    let state = common::state_json(b, "ABC-2");
+    let hash = state["confirmations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|c| c["section"] == "spec")
+        .unwrap()["hash"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("sha256:")
+        .to_string();
+    assert_eq!(halves(b).1, hash[..8], "the Spec hash");
+}
