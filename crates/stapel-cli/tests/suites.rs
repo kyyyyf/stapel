@@ -2008,3 +2008,150 @@ fn message_limits() {
     expected.push("failing: a, b, c, d, e, f".to_string());
     assert_eq!(tail, expected, "{stdout}");
 }
+
+// AC-14, AC-15: the error annotations of GitHub Actions: the first 10 failing names, the escapes.
+#[test]
+fn annotations() {
+    use std::os::unix::fs::PermissionsExt;
+    // The standard output of `stapel suite push` with `GITHUB_ACTIONS` set to `value`, or removed.
+    fn run_with(dir: &Path, home: &Path, value: Option<&str>) -> String {
+        let mut cmd = stapel(dir);
+        cmd.args(["suite", "push"])
+            .env("HOME", home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .env_remove("GITHUB_ACTIONS");
+        if let Some(value) = value {
+            cmd.env("GITHUB_ACTIONS", value);
+        }
+        let out = cmd.assert().code(1);
+        String::from_utf8(out.get_output().stdout.clone()).unwrap()
+    }
+    // The text of one test file as libtest prints it when every listed test failed.
+    fn failing_file(bodies: &[(&str, &str)]) -> String {
+        let mut t = format!("\nrunning {} tests\n", bodies.len());
+        for (name, _) in bodies {
+            t.push_str(&format!("test {name} ... FAILED\n"));
+        }
+        t.push_str("\nfailures:\n\n");
+        for (name, body) in bodies.iter().filter(|(_, b)| !b.is_empty()) {
+            t.push_str(&format!("---- {name} stdout ----\n{body}\n"));
+        }
+        t.push_str("\nfailures:\n");
+        for (name, _) in bodies {
+            t.push_str(&format!("    {name}\n"));
+        }
+        t.push_str(&format!(
+            "\ntest result: FAILED. 0 passed; {} failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n",
+            bodies.len()
+        ));
+        t
+    }
+    fn install(scratch: &Path, cargo: &Path, output: &str) {
+        write(scratch, "libtest.txt", output);
+        std::fs::write(
+            cargo,
+            format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let annotations = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .filter(|l| l.starts_with("::error "))
+            .map(str::to_string)
+            .collect()
+    };
+
+    // One file, 11 failing tests t01..t11. `t01` has escapes in its text, `t02` has no output, `t03`
+    // has 51 lines, so a line is left out.
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    let lib: String = (1..=11).map(|n| format!("#[test]\nfn t{n:02}() {{}}\n")).collect();
+    write(dir, "src/lib.rs", &lib);
+    let lines51: Vec<String> = (1..=51).map(|n| format!("line {n}")).collect();
+    let mut bodies: Vec<(String, String)> = vec![
+        ("t01".to_string(), "100% a: b, c\nsecond".to_string()),
+        ("t02".to_string(), String::new()),
+        ("t03".to_string(), lines51.join("\n")),
+    ];
+    for n in 4..=11 {
+        bodies.push((format!("t{n:02}"), format!("t{n:02} broke")));
+    }
+    let refs: Vec<(&str, &str)> = bodies.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    install(scratch.path(), &cargo, &failing_file(&refs));
+    let on = run_with(dir, &home, Some("true"));
+    // `true`: 10 annotations of the 11 failing names, in Member order, after the blocks and before
+    // `result:`; the text of a Message has no bars and `%`, LF escaped; `:` and `,` stay in the text.
+    let mut expected: Vec<String> = vec![
+        "::error file=src/lib.rs,line=2,title=t01::100%25 a: b, c%0Asecond".to_string(),
+        "::error file=src/lib.rs,line=4,title=t02::no output".to_string(),
+        format!(
+            "::error file=src/lib.rs,line=6,title=t03::1 earlier lines left out%0A{}",
+            lines51[1..].join("%0A")
+        ),
+    ];
+    for n in 4..=10 {
+        expected.push(format!(
+            "::error file=src/lib.rs,line={},title=t{n:02}::t{n:02} broke",
+            2 * n
+        ));
+    }
+    assert_eq!(annotations(&on), expected, "{on}");
+    let all: Vec<&str> = on.lines().collect();
+    let first = all.iter().position(|l| l.starts_with("::error ")).unwrap();
+    assert_eq!(all[first - 1], "| t11 broke", "{on}");
+    assert_eq!(all[first + 10], "result: 0 passed, 11 failed, 0 ignored, 0 not run", "{on}");
+    // `false` and no value: no annotation, and the other lines are those of `true`.
+    let without: Vec<&str> = all.iter().copied().filter(|l| !l.starts_with("::error ")).collect();
+    for value in [Some("false"), None] {
+        let off = run_with(dir, &home, value);
+        assert!(annotations(&off).is_empty(), "{off}");
+        assert_eq!(off.lines().collect::<Vec<_>>(), without, "{value:?}");
+    }
+
+    // A Shared name has only `title`, one annotation for its first Message; a member path with a
+    // comma, a colon and a percent sign is escaped in `file`, the colons of a test name in `title`.
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.push]\nlevels = [\"unit\", \"library-api\"]\n",
+    );
+    let dir = repo.path();
+    write(dir, "src/lib.rs", "#[test]\nfn dup() {}\n");
+    write(dir, "tests/a.rs", "#[test]\nfn twin() {}\n");
+    write(dir, "tests/b.rs", "#[test]\nfn twin() {}\n");
+    write(dir, "tests/a,b:c%d.rs", "mod m {\n    #[test]\n    fn weird() {}\n}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn dup() {}\n",
+    );
+    let output = [
+        failing_file(&[("dup", "lib dup broke")]),
+        failing_file(&[("twin", "a twin broke")]),
+        failing_file(&[("twin", "b twin broke")]),
+        failing_file(&[("m::weird", "weird broke")]),
+        failing_file(&[("dup", "sys dup broke")]),
+    ]
+    .concat();
+    install(scratch.path(), &cargo, &output);
+    let shared = run_with(dir, &home, Some("true"));
+    let names: Vec<&str> = shared
+        .lines()
+        .find_map(|l| l.strip_prefix("failing: "))
+        .unwrap_or_else(|| panic!("no failing line in: {shared}"))
+        .split(", ")
+        .collect();
+    let text_of = |name: &str| match name {
+        "dup" => "::error title=dup::lib dup broke",
+        "twin" => "::error title=twin::a twin broke",
+        _ => "::error file=tests/a%2Cb%3Ac%25d.rs,line=3,title=m%3A%3Aweird::weird broke",
+    };
+    let expected: Vec<String> = names.iter().map(|n| text_of(n).to_string()).collect();
+    assert_eq!(names.len(), 3, "{shared}");
+    assert_eq!(annotations(&shared), expected, "{shared}");
+    let before: Vec<&str> = shared.lines().take_while(|l| !l.starts_with("result: ")).collect();
+    assert!(before.iter().rev().take(3).all(|l| l.starts_with("::error ")), "{shared}");
+}
