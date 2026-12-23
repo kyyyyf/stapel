@@ -100,7 +100,8 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         },
     };
     let (root, _config) = repo::open().map_err(Fail::failed)?;
-    stapel_core::process_rules::load(&root).map_err(Fail::refused)?;
+    let rules_file = stapel_core::process_rules::load(&root).map_err(Fail::refused)?;
+    const FREE: &str = "(free text)";
     // Per ticket with findings: the counts per rule.
     let mut tickets: Vec<(String, BTreeMap<String, u64>)> = Vec::new();
     let mut skipped = 0;
@@ -129,6 +130,13 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
                 Some(r) if !r.is_empty() => r.to_string(),
                 _ => "none".to_string(),
             };
+            // With a Rules file: an id, `none` or all other text as one row.
+            let rule = match &rules_file {
+                Some(file) if rule != "none" && !file.iter().any(|r| r.id == rule) => {
+                    FREE.to_string()
+                }
+                _ => rule,
+            };
             let state = state_of(&records, id);
             let inside = state
                 .finding
@@ -152,25 +160,68 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         return Ok(());
     }
     tickets.sort_by_key(|(k, _)| key_order(k));
-    let mut rules: Vec<&String> = tickets.iter().flat_map(|(_, c)| c.keys()).collect();
-    rules.sort();
-    rules.dedup();
+    let total_of =
+        |rule: &str| -> u64 { tickets.iter().map(|(_, c)| c.get(rule).copied().unwrap_or(0)).sum() };
+    // The rows: the name and whether the row is a retired id.
+    let mut rules: Vec<(String, bool)> = Vec::new();
+    // With a Rules file: the newest three tickets with findings judge the quiet rows.
+    let mut judged = true;
+    let mut note = String::new();
+    match &rules_file {
+        None => {
+            let mut names: Vec<&String> = tickets.iter().flat_map(|(_, c)| c.keys()).collect();
+            names.sort();
+            names.dedup();
+            rules.extend(names.into_iter().map(|n| (n.clone(), false)));
+        }
+        Some(file) => {
+            rules.extend(file.iter().filter(|r| !r.retired).map(|r| (r.id.clone(), false)));
+            rules.extend(
+                file.iter()
+                    .filter(|r| r.retired && total_of(&r.id) > 0)
+                    .map(|r| (r.id.clone(), true)),
+            );
+            rules.push(("none".to_string(), false));
+            rules.push((FREE.to_string(), false));
+            let newest = &tickets[tickets.len().saturating_sub(3)..];
+            if tickets.len() < 3 {
+                judged = false;
+                note = "quiet: not judged, fewer than three tickets with findings".to_string();
+            } else if let Some((key, _)) = newest
+                .iter()
+                .rev()
+                .find(|(_, c)| c.get(FREE).copied().unwrap_or(0) > 0)
+            {
+                judged = false;
+                note = format!("quiet: not judged, {key} has free-text rules");
+            }
+        }
+    }
     let shown = &tickets[tickets.len().saturating_sub(last)..];
     let mut header = vec!["rule".to_string()];
     header.extend(shown.iter().map(|(k, _)| k.clone()));
     header.push("total".to_string());
     let mut rows = vec![header];
-    for rule in rules {
+    for (rule, retired) in &rules {
         let cell = |c: &BTreeMap<String, u64>| c.get(rule).copied().unwrap_or(0);
         let mut row = vec![rule.clone()];
         row.extend(shown.iter().map(|(_, c)| cell(c).to_string()));
-        let total: u64 = tickets.iter().map(|(_, c)| cell(c)).sum();
-        row.push(total.to_string());
-        // Quiet: no count in any of the newest three columns (needs three columns).
-        if shown.len() >= 3
+        row.push(total_of(rule).to_string());
+        if rules_file.is_some() {
+            if *retired {
+                row.push("retired".to_string());
+            } else if judged
+                && rule != "none"
+                && rule != FREE
+                && tickets[tickets.len() - 3..].iter().all(|(_, c)| cell(c) == 0)
+            {
+                row.push("quiet".to_string());
+            }
+        } else if shown.len() >= 3
             && rule != "none"
             && shown[shown.len() - 3..].iter().all(|(_, c)| cell(c) == 0)
         {
+            // Quiet: no count in any of the newest three columns (needs three columns).
             row.push("quiet".to_string());
         }
         rows.push(row);
@@ -199,5 +250,8 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         })
         .collect();
     say!("{}", lines.join("\n"));
+    if !note.is_empty() {
+        say!("{note}");
+    }
     Ok(())
 }
