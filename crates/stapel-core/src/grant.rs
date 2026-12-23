@@ -103,6 +103,12 @@ pub fn issue(root: &Path, facts: &Facts) -> Result<String, String> {
     Ok(token)
 }
 
+/// Whether a grant file for `token` and `facts` exists; nothing is removed (STP-75 AC-16: the close finds
+/// out the action of a grant from the grant itself).
+pub fn present(root: &Path, token: &str, facts: &Facts) -> bool {
+    grants_dir(root).is_ok_and(|dir| std::fs::symlink_metadata(dir.join(file_name(token, facts))).is_ok())
+}
+
 /// Checks and removes the grant for `token` and `facts`; it is removed whatever the outcome.
 pub fn consume(root: &Path, token: &str, facts: &Facts) -> Result<(), String> {
     consume_with(

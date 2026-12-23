@@ -58,7 +58,7 @@ const GUARDS_COMMENT: &str = "\n# [guards]   # a guard's scripts and configs bel
 
 const PROJECT_COMMENT: &str = "# project = [\"npx prettier --check {files}\"]   # shell commands run after the suite; {files} is the ticket's changed files\n";
 
-const PROCESS_COMMENT: &str = "\n# [process]\n# dialogs = \"all\"   # \"close\": a light ticket asks for one stapel ok before the close, after the first\n\n# [worktree]\n# setup = \"...\"   # a shell command that `stapel new` runs in the new worktree\n";
+const PROCESS_COMMENT: &str = "\n[process]\ndialogs = \"spec\"   # \"spec\": one stapel ok, after the spec review; \"close\": a light ticket asks for one stapel ok before the close; \"all\": the default when the key is absent\n\n# [worktree]\n# setup = \"...\"   # a shell command that `stapel new` runs in the new worktree\n";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Config {
@@ -302,7 +302,7 @@ pub struct Worktree {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Process {
-    /// The dialog level: `all` (the default) or `close`.
+    /// The dialog level: `all` (the default), `close` or `spec`.
     #[serde(default = "default_dialogs")]
     pub dialogs: String,
 }
@@ -639,9 +639,9 @@ impl Config {
             }
         }
         if let Some(process) = &self.process {
-            if process.dialogs != "all" && process.dialogs != "close" {
+            if !matches!(process.dialogs.as_str(), "all" | "close" | "spec") {
                 return Err(format!(
-                    "process.dialogs must be all or close: {}",
+                    "process.dialogs must be all, close or spec: {}",
                     process.dialogs
                 ));
             }

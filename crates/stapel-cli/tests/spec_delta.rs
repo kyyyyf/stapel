@@ -408,6 +408,7 @@ fn page_repo(description: &str) -> tempfile::TempDir {
     let dir = repo.path();
     git_config(dir, "user.email", "test-user.invalid");
     stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    common::keep_level_all(dir);
     let ignore = dir.join(".gitignore");
     let mut lines = std::fs::read_to_string(&ignore).unwrap_or_default();
     if !lines.contains("/.stapel/tickets/*/page.md") {

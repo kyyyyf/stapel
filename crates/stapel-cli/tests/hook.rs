@@ -2261,7 +2261,7 @@ fn stapel_toml_edit_refusals() {
 
     // A result that does not load is denied with the load error.
     let loads_not = "would not load: ";
-    let bad_dialogs = original.replace("[guard]", "[process]\ndialogs = \"x\"\n\n[guard]");
+    let bad_dialogs = common::replace_process_table(&original, Some("x"));
     assert_ne!(bad_dialogs, original);
     for input in [
         json!({ "file_path": path, "content": bad_dialogs }),

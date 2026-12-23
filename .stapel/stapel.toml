@@ -74,6 +74,10 @@ slots = 3
 [build]
 requires = ["description", "spec", "design", "proof"]
 
+# STP-75: one `stapel ok` per ticket, after the spec review; a change of the contract asks again.
+[process]
+dialogs = "spec"
+
 # Write guard: agents may always change these paths; the rest only while a build is allowed.
 [guard]
 always_writable = [".stapel/", "docs/"]

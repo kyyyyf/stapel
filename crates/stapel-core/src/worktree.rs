@@ -6,8 +6,9 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 /// Files of a ticket that tools write; their changes do not make a tree dirty or a check stale.
-pub const MACHINE_FILES: [&str; 6] = [
+pub const MACHINE_FILES: [&str; 7] = [
     "merge-request.md",
+    "report.md",
     "state.json",
     "decisions.jsonl",
     "findings.jsonl",

@@ -101,16 +101,30 @@ pub fn waiting_for<'a>(
 
 /// The refusal of a close while a section waits for its confirmation (STP-36 AC-5): `None`
 /// when every section whose owner is not `generated` is fresh, or when the ticket has no
-/// confirmation at all (dropped before its first `stapel ok`).
+/// confirmation at all (dropped before its first `stapel ok`). At the level `spec` (STP-75 AC-17) a
+/// Held ticket that is Settled has no refusal from here, and one that is not Settled needs the
+/// criteria review; `dir` is the ticket folder with its findings.
 pub fn close_refusal(
     config: &Config,
     sections: &[Section],
     state: &State,
     key: &str,
+    dir: &Path,
 ) -> Option<String> {
     if state.confirmations.is_empty() {
         return None;
     }
+    let records = crate::triage::ticket_records(dir);
+    let waits = match crate::contract::standing(config, sections, state, &records) {
+        crate::contract::Standing::Held { settled: true } => return None,
+        crate::contract::Standing::Held { settled: false } => {
+            return Some(format!(
+                "close needs the criteria review: run stapel review start {key} --stage criteria"
+            ));
+        }
+        crate::contract::Standing::Waits(_) => true,
+        crate::contract::Standing::NotSpec => false,
+    };
     let ids: Vec<&str> = config
         .sections
         .iter()
@@ -119,7 +133,10 @@ pub fn close_refusal(
         .map(|s| s.id.as_str())
         .collect();
     if ids.is_empty() {
-        None
+        // A ticket that waits with every section fresh (the Description was confirmed without a
+        // required Contract part): the Description waits.
+        let description = config.section("description").filter(|_| waits)?;
+        Some(format!("{} wait for stapel ok {key}", description.id))
     } else {
         Some(format!("{} wait for stapel ok {key}", ids.join(", ")))
     }
@@ -154,6 +171,9 @@ pub enum Permit {
     /// a light ticket.
     Provisional(String),
     ByHand(String),
+    /// The level is `spec` and the ticket is Held (STP-75): the build goes on while a required
+    /// section waits.
+    Contract(String),
 }
 
 /// Whether `current` is an appended Plan of the confirmed text `confirmed`: every normal-form line
@@ -300,7 +320,7 @@ pub fn permit_report(root: &Path, config: &Config) -> String {
             continue;
         };
         let sections = parse(&text);
-        let missing: Vec<String> = config
+        let mut missing: Vec<String> = config
             .build
             .requires
             .iter()
@@ -312,6 +332,13 @@ pub fn permit_report(root: &Path, config: &Config) -> String {
                 Some(_) => None,
             })
             .collect();
+        // At the level `spec` a ticket that waits names its facts (STP-75 AC-25).
+        let records = crate::triage::ticket_records(&ticket.dir);
+        if let crate::contract::Standing::Waits(facts) =
+            crate::contract::standing(config, &sections, state, &records)
+        {
+            missing.extend(facts);
+        }
         parts.push(format!("{}: {}", ticket.key, missing.join(", ")));
     }
     if parts.is_empty() {
@@ -346,6 +373,13 @@ pub fn build_permit(root: &Path, config: Option<&Config>) -> Option<Permit> {
                 continue;
             };
             let sections = parse(&text);
+            let records = crate::triage::ticket_records(&ticket.dir);
+            match crate::contract::standing(config, &sections, state, &records) {
+                crate::contract::Standing::Held { .. } => return Some(Permit::Contract(ticket.key)),
+                // A ticket that waits gives no Computed and no Provisional permit.
+                crate::contract::Standing::Waits(_) => continue,
+                crate::contract::Standing::NotSpec => {}
+            }
             if ticket_permits(config, &sections, state) {
                 return Some(Permit::Computed(ticket.key));
             }
