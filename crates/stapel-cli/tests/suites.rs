@@ -2007,6 +2007,107 @@ fn messages_in_finish_order() {
     assert!(!on.contains("no output"), "{on}");
 }
 
+// AC-8: a result line that a child process broke or that libtest did not capture is lost, as before;
+// the first file of failing tests does not swallow the results of the next file.
+#[test]
+fn broken_result_line() {
+    use std::os::unix::fs::PermissionsExt;
+    const FINISH: &str = "test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    // The closing part of the first file: the headings of `a` and `b`, the closing list, the result line.
+    let first_tail = format!(
+        "\nfailures:\n\n---- a stdout ----\na broke\n\n---- b stdout ----\nb broke\n\n\
+         failures:\n\x20   a\n\x20   b\n\n{FINISH}\n\n"
+    );
+    // The second file: `p` passes and `q` fails. `nested` is a text that the Message of `q` holds.
+    let second = |nested: &str| {
+        format!(
+            "running 2 tests\ntest p ... ok\ntest q ... FAILED\n\nfailures:\n\n---- q stdout ----\nq broke\n{nested}\n\
+             failures:\n\x20   q\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+        )
+    };
+    let nested = format!("failures:\n\x20   zzz\n\n{FINISH}\n");
+    let block = |name: &str, line: u32| vec![format!("failed: src/lib.rs:{line} {name}"), format!("| {name} broke")];
+    let q_block: Vec<String> = block("q", 8)
+        .into_iter()
+        .chain(
+            ["| failures:", "|     zzz", "| ", &format!("| {FINISH}")]
+                .map(String::from),
+        )
+        .collect();
+    let plain_q: Vec<String> = block("q", 8);
+    let cases: Vec<(&str, String, String, Vec<String>, &str, &str, &str)> = vec![
+        // 1: the text of a child process before `test a`; `a` has no result line.
+        (
+            "before test",
+            format!("\nrunning 2 tests\nxyztest a ... FAILED\ntest b ... FAILED\n{first_tail}"),
+            second(&nested),
+            [block("b", 4), q_block].concat(),
+            "result: 1 passed, 2 failed, 0 ignored, 1 not run",
+            "failing: b, q",
+            "not run: a",
+        ),
+        // 2: the text of a child process before `FAILED`; the result of `a` is `xyzFAILED`.
+        (
+            "before FAILED",
+            format!("\nrunning 2 tests\ntest a ... xyzFAILED\ntest b ... FAILED\n{first_tail}"),
+            second(""),
+            [block("b", 4), plain_q.clone()].concat(),
+            "result: 1 passed, 2 failed, 0 ignored, 0 not run",
+            "failing: b, q",
+            "",
+        ),
+        // 3: a line `running 3 tests` that libtest did not capture, between two result lines.
+        (
+            "running line",
+            format!("\nrunning 2 tests\ntest a ... FAILED\nrunning 3 tests\ntest b ... FAILED\n{first_tail}"),
+            second(""),
+            [block("b", 4), plain_q.clone()].concat(),
+            "result: 1 passed, 3 failed, 0 ignored, 0 not run",
+            "failing: a, b, q",
+            "",
+        ),
+        // 4: a result line of a name that is no Member, between two result lines.
+        (
+            "ghost line",
+            format!("\nrunning 2 tests\ntest a ... FAILED\ntest ghost ... FAILED\ntest b ... FAILED\n{first_tail}"),
+            second(""),
+            [block("a", 2), block("b", 4), plain_q.clone()].concat(),
+            "result: 1 passed, 3 failed, 0 ignored, 0 not run",
+            "failing: a, b, q",
+            "",
+        ),
+    ];
+    for (label, head, tail_text, blocks, result, failing, not_run) in cases {
+        let scratch = tempfile::tempdir().unwrap();
+        let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+        let dir = repo.path();
+        write(
+            dir,
+            "src/lib.rs",
+            "#[test]\nfn a() {}\n#[test]\nfn b() {}\n#[test]\nfn p() {}\n#[test]\nfn q() {}\n",
+        );
+        write(scratch.path(), "libtest.txt", &format!("{head}{tail_text}"));
+        std::fs::write(
+            &cargo,
+            format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        let tail: Vec<&str> = stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .collect();
+        let mut want: Vec<&str> = blocks.iter().map(String::as_str).collect();
+        want.extend([result, failing]);
+        if !not_run.is_empty() {
+            want.push(not_run);
+        }
+        assert_eq!(tail, want, "{label}\n{stdout}");
+    }
+}
+
 // AC-12: the limits of a Message: control characters, blank ends, 1000 characters, 50 lines.
 #[test]
 fn message_limits() {
