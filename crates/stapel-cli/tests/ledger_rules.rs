@@ -6,6 +6,15 @@ use common::{repo_with_ticket, snapshot, stapel};
 use serde_json::{Value, json};
 use std::path::Path;
 
+const RULES: &str = ".stapel/config/process-rules.toml";
+
+/// The fixture of the tests of the table before STP-76: a project without the Rules file.
+fn repo_without_rules() -> tempfile::TempDir {
+    let repo = repo_with_ticket();
+    std::fs::remove_file(repo.path().join(RULES)).unwrap();
+    repo
+}
+
 fn put(dir: &Path, rel: &str, text: &str) {
     let path = dir.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -45,7 +54,7 @@ fn rules_output(dir: &Path) -> String {
 
 #[test]
 fn counts_per_rule_and_ticket() {
-    let repo = repo_with_ticket();
+    let repo = repo_without_rules();
     let dir = repo.path();
     let file = |key: &str| format!(".stapel/tickets/{key}/findings.jsonl");
 
@@ -99,7 +108,18 @@ fn counts_per_rule_and_ticket() {
     );
 
     let before = snapshot(dir);
-    assert_eq!(rules_output(dir), include_str!("golden/ledger_rules.txt"));
+    assert_eq!(
+        rules_output(dir),
+        "rule    ABC-1  ABC-2  ABC-3  total\n\
+         Rule 3      0      0      1      1\n\
+         none        3      0      0      3\n\
+         rule 3      0      2      1      3\n\
+         rule 5      0      0      0      0  quiet\n\
+         rule 6      0      0      0      0  quiet\n\
+         rule 7      0      0      0      0  quiet\n\
+         rule 8      0      1      0      1\n\
+         rule 9      0      0      0      0  quiet\n"
+    );
     assert_eq!(snapshot(dir), before, "ledger rules writes nothing");
 
     // Seven tickets with findings: the newest five get a column, `total` counts all seven.
@@ -125,7 +145,7 @@ fn bad_lines_and_last() {
             .map(|l| l.split_whitespace().map(String::from).collect())
             .collect()
     }
-    let repo = repo_with_ticket();
+    let repo = repo_without_rules();
     let dir = repo.path();
     let file = ".stapel/tickets/ABC-1/findings.jsonl";
 
@@ -164,7 +184,7 @@ fn marks_quiet_rules() {
             .map(|l| l.split_whitespace().map(String::from).collect())
             .collect()
     }
-    let repo = repo_with_ticket();
+    let repo = repo_without_rules();
     let dir = repo.path();
     let file = |key: &str| format!(".stapel/tickets/{key}/findings.jsonl");
     let one = |key: &str, rule: &str, severity: &str| {
@@ -202,7 +222,7 @@ fn marks_quiet_rules() {
 // STP-38 AC-8: the columns come in key-number order, then prefix order, not lexical order.
 #[test]
 fn orders_keys_by_number() {
-    let repo = repo_with_ticket();
+    let repo = repo_without_rules();
     let dir = repo.path();
     for key in ["ABC-10", "XYZ-9", "ABC-9"] {
         put(
