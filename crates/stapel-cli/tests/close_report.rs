@@ -283,3 +283,148 @@ fn later_failure_puts_it_back() {
         assert_eq!(common::state_json(dir, "ABC-1"), before, "{old:?}");
     }
 }
+
+/// The PreToolUse answer of a write tool for the file `path`: its exit code and stderr.
+fn write_tool(dir: &Path, tool: &str, path: &Path) -> (Option<i32>, String) {
+    let input = match tool {
+        "NotebookEdit" => serde_json::json!({ "notebook_path": path, "new_source": "x" }),
+        "MultiEdit" => serde_json::json!({ "file_path": path, "edits": [] }),
+        _ => serde_json::json!({ "file_path": path, "content": "x", "old_string": "a", "new_string": "b" }),
+    };
+    let payload = serde_json::json!({
+        "session_id": "test", "hook_event_name": "PreToolUse", "cwd": dir,
+        "tool_name": tool, "tool_input": input,
+    });
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+// AC-24
+#[test]
+fn only_stapel_writes_it() {
+    let repo = ticket_at(Some("spec"), FRAME);
+    let dir = repo.path();
+    let tools = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+    // The file `report.md` of the ticket is no dirty path for `stapel next` and `stapel check`.
+    let next = |dir: &Path| {
+        let out = stapel(dir).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let check = |dir: &Path| {
+        let out = stapel(dir).args(["check", "ABC-1"]).output().unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    let clean_next = next(dir);
+    assert!(!clean_next.contains("report.md"), "{clean_next}");
+    std::fs::write(dir.join(REPORT), "a changed report\n").unwrap();
+    assert_eq!(next(dir), clean_next, "next as with a clean tree");
+    let said = check(dir);
+    assert!(
+        !said.contains("uncommitted changes") && !said.contains("report.md"),
+        "check as with a clean tree: {said}"
+    );
+    std::fs::remove_file(dir.join(REPORT)).unwrap();
+
+    // The guard denies every write tool, for an open and for a closed ticket, also with other case.
+    let denied = |dir: &Path, label: &str| {
+        for tool in tools {
+            for rel in [REPORT, ".stapel/tickets/ABC-1/REPORT.md", ".stapel/tickets/ABC-9/report.md"] {
+                let (code, err) = write_tool(dir, tool, &dir.join(rel));
+                assert_eq!(code, Some(2), "{label} {tool} {rel}: {err}");
+                assert!(err.contains("only stapel"), "{label} {tool} {rel}: {err}");
+            }
+        }
+    };
+    denied(dir, "open");
+
+    // Another `report.md` is an ordinary file.
+    for tool in tools {
+        for rel in [
+            ".stapel/report.md",
+            ".stapel/tickets/report.md",
+            ".stapel/tickets/ABC-1/notes/report.md",
+            ".stapel/tickets/ABC-1/report.md.txt",
+        ] {
+            let (code, err) = write_tool(dir, tool, &dir.join(rel));
+            assert_eq!(code, Some(0), "{tool} {rel}: {err}");
+        }
+    }
+
+    // `stapel close` still writes it; the guard denies a write of the closed ticket's file too.
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(dir.join(REPORT).is_file());
+    denied(dir, "closed");
+
+    // On a ticket branch: after the close `stapel next` names the close commit with the ticket folder,
+    // and after that commit no `report.md` is left in the tree.
+    let pair = common::two_ticket_worktrees();
+    let dir = pair.a.as_path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"spec\"";
+    assert!(text.contains(entry), "no spec section in: {text}");
+    let text = text
+        .replacen(
+            entry,
+            &format!(
+                "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+            ),
+            1,
+        )
+        .replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+    std::fs::write(&toml, common::replace_process_table(&text, Some("spec"))).unwrap();
+    set_section(dir, "ABC-1", "Description", FRAME);
+    set_section(dir, "ABC-1", "Spec", OLD_SPEC);
+    set_section(dir, "ABC-1", "Design", "The design.");
+    set_section(dir, "ABC-1", "Proof", "The proof.");
+    set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. One (AC-1).");
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    commit(dir, "initial");
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(dir.join(REPORT).is_file());
+    let said = next(dir);
+    let line = "next: commit-close — git commit .stapel/tickets/ABC-1";
+    assert!(said.lines().any(|l| l == line), "{said}");
+    common::git_in(dir, &["commit", "-q", "-m", "ABC-1 close", ".stapel/tickets/ABC-1"]);
+    let status = common::git_in(dir, &["status", "--porcelain", "--untracked-files=all"]);
+    assert!(!status.contains("report.md"), "{status}");
+    let files = common::git_in(dir, &["ls-files", ".stapel/tickets/ABC-1"]);
+    assert!(files.lines().any(|l| l.ends_with("/report.md")), "{files}");
+
+    // Outside a ticket branch with a committed `report.md`: the close overwrites it, the file stays
+    // tracked.
+    let repo = ticket_at(Some("spec"), FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join(REPORT), "an old report\n").unwrap();
+    commit(dir, "an old report");
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_ne!(common::read(dir, REPORT), "an old report\n");
+    let files = common::git_in(dir, &["ls-files", ".stapel/tickets/ABC-1"]);
+    assert!(files.lines().any(|l| l == REPORT), "{files}");
+
+    // A git that cannot take the file in (a lock on the index): the close still exits 0 with the
+    // report written, and prints no error of git.
+    let repo = ticket_at(Some("spec"), FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join(".git/index.lock"), "").unwrap();
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(dir.join(REPORT).is_file());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("index.lock") && !err.contains("fatal"), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_some());
+}
