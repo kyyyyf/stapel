@@ -4,6 +4,41 @@ use assert_cmd::Command;
 use std::path::Path;
 use tempfile::TempDir;
 
+/// The `stapel.toml` text `config` with its `[process]` table replaced: a table that is there (with the
+/// comment lines in it) is removed, then `dialogs` is appended as a new `[process]` table; `None` leaves
+/// no `[process]` table at all, which means the level `all`.
+pub fn replace_process_table(config: &str, dialogs: Option<&str>) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for line in config.split_inclusive('\n') {
+        let bare = line.trim();
+        if bare == "[process]" {
+            inside = true;
+            continue;
+        }
+        if inside && (bare.is_empty() || bare.starts_with('[')) {
+            inside = false;
+        }
+        if !inside {
+            out.push_str(line);
+        }
+    }
+    let mut out = out.trim_end().to_string();
+    out.push('\n');
+    if let Some(level) = dialogs {
+        out.push_str(&format!("\n[process]\ndialogs = \"{level}\"\n"));
+    }
+    out
+}
+
+/// Removes the `[process]` table from the `stapel.toml` that `init` wrote in `dir`, so that the fixture
+/// keeps the level `all` (the starter has the level `spec`, STP-75 AC-20).
+pub fn keep_level_all(dir: &Path) {
+    let path = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, replace_process_table(&text, None)).unwrap();
+}
+
 /// The `stapel.toml` text `config` with its `[spec]` table replaced: the starter table (if any) is
 /// removed, then `spec` is appended as a new `[spec]` table; `None` leaves no `[spec]` table at all.
 pub fn replace_spec_table(config: &str, spec: Option<&str>) -> String {
@@ -173,6 +208,8 @@ fn drop_description_section(dir: &Path) {
     let text = text
         .replacen(entry, "", 1)
         .replacen("[\"description\", \"spec\"", "[\"spec\"", 1);
+    // The fixtures keep the level `all`: the starter has the level `spec` (STP-75 AC-20).
+    let text = replace_process_table(&text, None);
     std::fs::write(&path, text).unwrap();
 }
 

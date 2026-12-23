@@ -998,6 +998,26 @@ fn agent_texts_hold_their_rules() {
     }
 }
 
+// AC-23: the spec reviewer judges the criteria pack with its own record.
+#[test]
+fn spec_reviewer_judges_the_criteria() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, AGENTS[3]));
+    for phrase in [
+        "The pack of `--stage criteria` is a different task from the spec review.",
+        "\"stage\":\"criteria-review\"",
+        "the round of the pack",
+        "\"role\":\"external\"",
+        "`HIGH` or `MEDIUM` only for a criterion that is weaker than the one it replaces or for a change outside the Contract",
+        "Otherwise return one LOW record with the claim `no departure found`.",
+        "You compare each changed criterion, each added criterion and the changed Terms and Guarantees (`## Rest of the Spec` of the pack) with the Contract",
+    ] {
+        assert!(flat.contains(phrase), "spec reviewer text lacks {phrase:?}");
+    }
+}
+
 // AC-20: the skill agrees with the process it describes.
 #[test]
 fn skill_text_is_consistent() {
@@ -1073,7 +1093,7 @@ fn skill_text_names_the_review_pack() {
     );
     assert!(
         flat_line.contains(
-            "before round 2, add a fix step to the Plan for each finding with the fate patch"
+            "before each next round, add a fix step to the Plan for each finding with the fate patch"
         ),
         "{flat_line:?}"
     );
@@ -2195,15 +2215,147 @@ fn names_dialogs_and_setup() {
         assert!(flat.contains(want), "the skill lacks {want}");
     }
     let starter = read(repo.path(), ".stapel/stapel.toml");
-    for want in ["# [process]", "# dialogs = \"all\"", "# [worktree]", "# setup = "] {
+    for want in ["# [worktree]", "# setup = "] {
         assert!(
             starter.lines().any(|l| l.starts_with(want)),
             "the starter lacks {want}"
         );
     }
+    // The `[process]` table is the commented example or, since STP-75, a live table.
+    assert!(
+        starter.lines().any(|l| l == "[process]" || l.starts_with("# [process]")),
+        "the starter lacks [process]"
+    );
 }
 
-/// STP-37 AC-18: the starter names `[check] project` with `{files}`; the skill names the history
+// STP-75 AC-20: a new `stapel.toml` has `[process]` with `dialogs = "spec"` and a comment that names
+// the levels; an existing file keeps its level, with `close` or with no `[process]` table.
+#[test]
+fn starter_has_the_spec_level() {
+    let fresh = git_repo();
+    stapel(fresh.path())
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    let text = read(fresh.path(), ".stapel/stapel.toml");
+    let config = stapel_core::config::Config::parse(&text).unwrap();
+    assert_eq!(config.process.map(|p| p.dialogs), Some("spec".to_string()), "{text}");
+    assert_eq!(text.matches("\n[process]\n").count(), 1, "{text}");
+    let table: Vec<&str> = text
+        .lines()
+        .skip_while(|l| *l != "[process]")
+        .take_while(|l| !l.trim().is_empty() && !l.starts_with("# [worktree]"))
+        .collect();
+    assert!(
+        table.iter().any(|l| l.starts_with("dialogs = \"spec\"")),
+        "{table:?}"
+    );
+    // The comment is a trailing one: `init.rs` strips the `# ` of every comment line after `# [check]`.
+    let comment = table
+        .iter()
+        .filter_map(|l| l.split_once('#').map(|(_, c)| c))
+        .collect::<Vec<_>>()
+        .join(" ");
+    for word in ["spec", "close", "all"] {
+        assert!(comment.contains(word), "the comment of [process] lacks {word}: {comment:?}");
+    }
+    assert!(
+        text.lines().any(|l| l.starts_with("# [worktree]")),
+        "[worktree] is no longer a comment: {text}"
+    );
+
+    // An existing file keeps its level: `close`, and no `[process]` table (the level `all`).
+    for level in [Some("close"), None] {
+        let repo = repo_with_config(|t| common::replace_process_table(&t, level));
+        let before = read(repo.path(), ".stapel/stapel.toml");
+        assert_eq!(before.contains("\n[process]\n"), level.is_some(), "{before}");
+        stapel(repo.path()).arg("init").assert().success();
+        let after = read(repo.path(), ".stapel/stapel.toml");
+        assert_eq!(after, before, "init changed the existing file");
+        let config = stapel_core::config::Config::parse(&after).unwrap();
+        assert_eq!(
+            config.process.map(|p| p.dialogs).unwrap_or_else(|| "all".to_string()),
+            level.unwrap_or("all")
+        );
+    }
+}
+
+// STP-75 AC-21: the `stapel.toml` of this repository has the level `spec`.
+#[test]
+fn this_repository_has_the_spec_level() {
+    let text = std::fs::read_to_string(repo_root().join(".stapel/stapel.toml")).unwrap();
+    let config = stapel_core::config::Config::parse(&text).unwrap();
+    assert_eq!(config.process.map(|p| p.dialogs), Some("spec".to_string()));
+}
+
+// STP-75 AC-22: the skill names the level `spec`, the Contract, the criteria review, the close with no
+// dialog, `report.md`, the one dialog of at most four questions and the assumptions of the agent; the
+// sentences of the levels `all` and `close` are marked as theirs.
+#[test]
+fn skill_names_the_spec_level() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, SKILL));
+    for phrase in [
+        "`criteria-review`: run `stapel review start KEY --stage criteria`",
+        "give the pack to `stapel-spec-reviewer`",
+        "A HIGH or MEDIUM record waits for the person (`ask-human`)",
+        "one dialog of at most four questions before the spec",
+        "a dated `Assumption (agent)` or `Decision (agent)` line in Decisions that the page shows",
+        "At the level `spec` there is one `stapel ok KEY`, after the spec review.",
+        "The Contract is the promise, the non-goals, the risk tags and the `### Spec delta`.",
+        "a change of the Contract or a removed criterion stops the build until `stapel ok KEY`",
+        "At the levels `all` and `close`, after the Frame is confirmed the orchestrator asks no question in the chat,",
+        "At the levels `all` and `close`, stapel ok runs at three points",
+        "At the levels `all` and `close`, stapel ok and stapel close run only as one plain command whose permission dialog the person answers.",
+        "At the level `spec` the close runs with no dialog",
+        "The close writes `report.md`; commit it with the close and name its path in the chat.",
+    ] {
+        assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
+    }
+    assert!(
+        !flat.contains(" After the Frame is confirmed the orchestrator asks no question in the chat,"),
+        "the rule 2 sentence of the level all is not marked as theirs"
+    );
+}
+
+/// STP-75 AC-22: the skill gives the labels of the required Contract parts and says that the close with no
+// dialog needs `close` as the next action.
+#[test]
+fn skill_names_the_labels() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, SKILL));
+    for phrase in [
+        "starts a line with its label: `**Risk tags`, `**Non-goals` and `**Promise`",
+        "`**Not promised`",
+        "only when `stapel next` names `close`",
+        "otherwise the dialog names the findings or the work left",
+    ] {
+        assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
+    }
+}
+
+/// STP-75 AC-22: the skill says that a clean code review is one LOW record, and when a next round is due.
+#[test]
+fn skill_names_the_clean_round() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, SKILL));
+    for phrase in [
+        "a clean review is imported as one LOW record with the claim `no finding`",
+        "at the level `spec` a pack alone is no review",
+        "before each next round, add a fix step to the Plan for each finding with the fate patch",
+        "At the level `spec` `stapel next` names a next round while a HIGH or MEDIUM finding with the fate `patch`, of a merge round too, has no later whole round",
+    ] {
+        assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
+    }
+}
+
+// STP-37 AC-18: the starter names `[check] project` with `{files}`; the skill names the history
 /// line, the round numbers and the ledger records of the close.
 #[test]
 fn starter_names_project_and_history() {

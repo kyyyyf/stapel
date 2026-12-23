@@ -21,6 +21,8 @@ pub struct PatchFinding {
     pub id: String,
     pub severity: String,
     pub claim: String,
+    /// The round of a finding that is not of the round before the pack; `None` for the others.
+    pub round: Option<String>,
 }
 
 fn text<'a>(m: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
@@ -59,6 +61,7 @@ pub fn patch_findings_of(records: &[Map<String, Value>], round: u64) -> Vec<Patc
             id: id.to_string(),
             severity: state.severity.clone().unwrap_or_default(),
             claim: text(finding, "claim").unwrap_or("").to_string(),
+            round: None,
         });
     }
     out
@@ -131,6 +134,102 @@ pub fn next_round(round: u64, patch_finding: bool) -> Option<u64> {
     }
 }
 
+/// The text of a `round` value: the whole number or the merge round name.
+fn round_name(round: &Value) -> Option<String> {
+    whole_round(round)
+        .map(|n| n.to_string())
+        .or_else(|| round.as_str().map(str::to_string))
+}
+
+/// A code review finding with the fate `patch` that no later whole round answers.
+pub struct OpenPatch {
+    pub id: String,
+    pub severity: String,
+    pub claim: String,
+    /// The round of the finding: a whole number or a merge round name.
+    pub round: String,
+}
+
+/// The open patches (STP-75 AC-26): each code review finding, of a whole round or a merge round, with
+/// the current severity HIGH or MEDIUM, the current fate `patch` and a verdict other than `false`,
+/// for which no finding record of a whole round stands in file order after the line that gave the
+/// current fate `patch` (the triage line, or the finding record itself when it was imported with that
+/// fate). Of a finding of a whole round only a higher whole round answers; of a finding of a merge
+/// round each whole round does. Of several triage lines in a row that give `patch`, the first of the
+/// last unbroken run counts.
+pub fn open_patches(records: &[Map<String, Value>]) -> Vec<OpenPatch> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for m in records.iter().filter(|m| !m.contains_key("kind")) {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let state = state_of(records, id);
+        let Some(finding) = &state.finding else {
+            continue;
+        };
+        if text(finding, "stage") != Some("code-review")
+            || state.fate.as_deref() != Some("patch")
+            || state.verdict.as_deref() == Some("false")
+            || !matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+        {
+            continue;
+        }
+        // The line that began the last unbroken run of `patch`.
+        let mut start = 0;
+        let mut run = false;
+        for (i, r) in records.iter().enumerate() {
+            let gives = text(r, "id") == Some(id)
+                && (!r.contains_key("kind") || text(r, "kind") == Some("triage"));
+            if !gives {
+                continue;
+            }
+            if text(r, "fate") == Some("patch") {
+                if !run {
+                    start = i;
+                    run = true;
+                }
+            } else {
+                run = false;
+            }
+        }
+        let own = finding.get("round").and_then(whole_round);
+        let answered = records[start + 1..].iter().any(|r| {
+            !r.contains_key("kind")
+                && text(r, "stage") == Some("code-review")
+                && r.get("round")
+                    .and_then(whole_round)
+                    .is_some_and(|n| own.is_none_or(|o| n > o))
+        });
+        if !answered {
+            out.push(OpenPatch {
+                id: id.to_string(),
+                severity: state.severity.clone().unwrap_or_default(),
+                claim: text(finding, "claim").unwrap_or("").to_string(),
+                round: finding
+                    .get("round")
+                    .and_then(round_name)
+                    .unwrap_or_default(),
+            });
+        }
+    }
+    out
+}
+
+/// The code review round that is due at the level `spec` (STP-75 AC-26). Only the finding records of
+/// the stage `code-review` count; a pack is no review, and a merge round alone is no round. 1 while
+/// there is no record of a whole round. Else, while an open patch (`open_patches`) exists, the
+/// highest whole round plus 1; else none.
+pub fn due_round(records: &[Map<String, Value>]) -> Option<u64> {
+    let round = finding_round(records);
+    if round == 0 {
+        return Some(1);
+    }
+    (!open_patches(records).is_empty()).then_some(round + 1)
+}
+
 /// What `pack.md` is made of. `folder` is the review folder, relative to the repository root, with
 /// no trailing slash; `findings` is `Some` in round 2.
 pub struct Pack<'a> {
@@ -168,16 +267,26 @@ pub fn pack_text(p: &Pack) -> String {
         spec = p.spec.trim(),
     );
     if let Some(findings) = p.findings {
-        out.push_str(&format!(
-            "\n## Findings of round {} with the fate patch\n\n",
-            p.round.saturating_sub(1)
-        ));
+        if p.round >= 2 {
+            out.push_str(&format!(
+                "\n## Findings of round {} with the fate patch\n\n",
+                p.round - 1
+            ));
+        } else {
+            out.push_str("\n## Open findings with the fate patch\n\n");
+        }
         if findings.is_empty() {
             out.push_str("- none\n");
         }
         for f in findings {
             let claim = f.claim.replace("\r\n", " ").replace(['\n', '\r'], " ");
-            out.push_str(&format!("- {} ({}): {}\n", f.id, f.severity, claim));
+            match &f.round {
+                Some(round) => out.push_str(&format!(
+                    "- {} ({}, round {}): {}\n",
+                    f.id, f.severity, round, claim
+                )),
+                None => out.push_str(&format!("- {} ({}): {}\n", f.id, f.severity, claim)),
+            }
         }
     }
     out.push_str(
@@ -221,17 +330,21 @@ pub fn merge_pack_text(p: &MergePack) -> String {
     )
 }
 
+/// The label of the Contract part of the risk tags, whatever follows it (`:**`, `.**`, `**`); the same
+/// text as in the table of `contract.rs`.
+const RISK_TAGS_LABEL: &str = "**Risk tags";
+
 const KNOWN_TAGS: [&str; 5] = ["security", "guard", "data", "migration", "interface"];
 
 /// The known risk tags in the backtick spans of the paragraph of the Frame that starts with
-/// `**Risk tags:**`. The paragraph ends at a blank line, a heading line or a line that starts a
+/// `**Risk tags` (the label of the Contract part). The paragraph ends at a blank line, a heading line or a line that starts a
 /// new bold label (`**`).
 pub fn frame_tags(description: &str) -> Vec<&'static str> {
     let lines = description
         .lines()
         .skip_while(|l| l.trim_end() != "### Frame")
         .skip(1)
-        .skip_while(|l| !l.starts_with("**Risk tags:**"));
+        .skip_while(|l| !l.starts_with(RISK_TAGS_LABEL));
     let mut tags = Vec::new();
     let mut first = true;
     for line in lines {

@@ -1390,6 +1390,7 @@ fn config_change_after_first_red() {
 fn fault_commit_is_the_blocking_change() {
     let repo = junit_repo();
     let dir = repo.dir();
+    common::keep_level_all(dir);
     // A configuration change before the first RED blocks no step.
     bump_config(dir, 61);
     commit(dir, "ABC-1: a configuration change");
@@ -2053,6 +2054,7 @@ fn report_kinds_are_named() {
 fn config_fault_commit() {
     let repo = junit_repo();
     let dir = repo.dir();
+    common::keep_level_all(dir);
     set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
     set_section(
         dir,

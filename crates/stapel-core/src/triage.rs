@@ -1,6 +1,7 @@
 //! STP-23: triage records of findings (`stapel findings triage FILE [KEY]`) and the current state
 //! of a finding that they define.
 
+use crate::contract::Round;
 use crate::journal::{self, Entry, MAX_LINE};
 use crate::records::{
     FATES, Findings, FindingsPlan, MAX_RECORDS, check_triage_fields, journal_ticket, listed,
@@ -99,6 +100,7 @@ impl State {
         };
         self.fate.as_deref() == Some("intent_gap")
             || text(finding, "promise") == Some("outside")
+            || text(finding, "stage") == Some("criteria-review")
             || (finding
                 .get("round")
                 .and_then(whole_round)
@@ -148,6 +150,121 @@ pub fn blocking_findings(records: &[Map<String, Value>]) -> Vec<Blocking> {
         });
     }
     out
+}
+
+/// The readable records of the `findings.jsonl` of a ticket folder; none when the file is missing or
+/// cannot be read.
+pub fn ticket_records(dir: &Path) -> Vec<Map<String, Value>> {
+    journal::read(&dir.join("findings.jsonl"))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(_, e)| match e {
+            Entry::V1(m) | Entry::Legacy(m) => Some(m),
+            Entry::Problem(_) => None,
+        })
+        .collect()
+}
+
+/// A finding record (no `kind`) of the stage `criteria-review`.
+fn is_criteria_finding(m: &Map<String, Value>) -> bool {
+    !m.contains_key("kind") && text(m, "stage") == Some("criteria-review")
+}
+
+/// Whether a Criteria record of the Criteria round `round` exists.
+pub fn has_criteria_record(records: &[Map<String, Value>], round: &str) -> bool {
+    records
+        .iter()
+        .any(|m| is_criteria_finding(m) && text(m, "round") == Some(round))
+}
+
+/// Whether a Criteria record of an older round, in its current `state`, is unanswered: its severity is
+/// `HIGH` or `MEDIUM`, its verdict is not `false` and its fate is `open` or `intent_gap`.
+fn is_unanswered(state: &State) -> bool {
+    matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+        && state.verdict.as_deref() != Some("false")
+        && matches!(state.fate.as_deref(), Some("open" | "intent_gap"))
+}
+
+/// The ids of the unanswered Criteria records of the rounds other than `round`, in file order. The one
+/// rule for `rejected_changes`, `without_old_criteria` and so for the standing, `stapel next`, the inbox
+/// and the close. With no Spec change (no `round`) no record waits.
+/// A record counts only when its `confirmed_spec` is the hash of the latest confirmation of the Spec
+/// now, or when it has none: a later `stapel ok` of the Spec has answered the others.
+pub fn unanswered_old(records: &[Map<String, Value>], round: Option<&Round>) -> Vec<String> {
+    let Some(round) = round else {
+        return Vec::new();
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for m in records.iter().filter(|m| {
+        is_criteria_finding(m)
+            && text(m, "round") != Some(round.id.as_str())
+            && text(m, "confirmed_spec").is_none_or(|h| h == round.confirmed_spec)
+    }) {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        if is_unanswered(&state_of(records, id)) {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
+/// The Rejected changes of the Criteria round `round` as `(id, fate)`, in file order of their ids: a
+/// Criteria record of that round whose current severity is `HIGH` or `MEDIUM`, whose verdict is not
+/// `false` and whose current fate is not `no-change`, and an unanswered record of an older round.
+pub fn rejected_changes(records: &[Map<String, Value>], round: &Round) -> Vec<(String, String)> {
+    let old = unanswered_old(records, Some(round));
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for m in records.iter().filter(|m| is_criteria_finding(m)) {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let state = state_of(records, id);
+        let Some(fate) = state.fate.as_deref() else {
+            continue;
+        };
+        let rejected = if text(m, "round") == Some(round.id.as_str()) {
+            matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+                && state.verdict.as_deref() != Some("false")
+                && fate != "no-change"
+        } else {
+            old.iter().any(|o| o == id)
+        };
+        if rejected {
+            out.push((id.to_string(), fate.to_string()));
+        }
+    }
+    out
+}
+
+/// `records` without the Criteria records of any other round than `round` and without the triage
+/// records of their ids, except the unanswered ones (`unanswered_old`): any other record of an older
+/// round stops nothing. With no round, every Criteria record goes.
+pub fn without_old_criteria(
+    records: &[Map<String, Value>],
+    round: Option<&Round>,
+) -> Vec<Map<String, Value>> {
+    let unanswered = unanswered_old(records, round);
+    let old: Vec<&str> = records
+        .iter()
+        .filter(|m| {
+            is_criteria_finding(m) && round.is_none_or(|r| text(m, "round") != Some(r.id.as_str()))
+        })
+        .filter_map(|m| text(m, "id"))
+        .filter(|id| !unanswered.iter().any(|u| u == id))
+        .collect();
+    records
+        .iter()
+        .filter(|m| text(m, "id").is_none_or(|id| !old.contains(&id)))
+        .cloned()
+        .collect()
 }
 
 /// The first rule a triage line breaks before the ticket's file is looked at.
@@ -229,7 +346,12 @@ pub fn plan_triage(
         if state.finding.is_none() {
             return Err(format!("{file}:{n}: id {id} is not a finding in {label}"));
         }
-        if state.is_persons() && !map.contains_key("note") {
+        // A Criteria record imported as HIGH or MEDIUM needs the person's answer, whatever it is now.
+        let criteria = state.finding.as_ref().is_some_and(|f| {
+            text(f, "stage") == Some("criteria-review")
+                && matches!(text(f, "severity"), Some("HIGH" | "MEDIUM"))
+        });
+        if (state.is_persons() || criteria) && !map.contains_key("note") {
             return Err(format!(
                 "{file}:{n}: note: missing; a finding for the person needs the person's answer"
             ));

@@ -28,29 +28,30 @@ fn bad_config_refused_by_every_command() {
     }
 }
 
-// STP-36 AC-7: `[process] dialogs` is `all` (the default) or `close`; another word is a load error.
+// STP-36 AC-7, STP-75 AC-1: `[process] dialogs` is `all` (the default), `close` or `spec`; another word
+// is a load error.
 #[test]
 fn process_dialogs() {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let path = dir.join(".stapel/stapel.toml");
     let base = std::fs::read_to_string(&path).unwrap();
-    for value in [None, Some("all"), Some("close")] {
+    for value in [None, Some("all"), Some("close"), Some("spec")] {
         let text = match value {
-            None => base.clone(),
-            Some(v) => format!("{base}\n[process]\ndialogs = \"{v}\"\n"),
+            None => common::replace_process_table(&base, None),
+            Some(v) => common::replace_process_table(&base, Some(v)),
         };
         std::fs::write(&path, text).unwrap();
         stapel(dir).arg("status").assert().success();
     }
-    for value in ["Close", "none", ""] {
-        std::fs::write(&path, format!("{base}\n[process]\ndialogs = \"{value}\"\n")).unwrap();
+    for value in ["Close", "Spec", "none", ""] {
+        std::fs::write(&path, common::replace_process_table(&base, Some(value))).unwrap();
         stapel(dir)
             .arg("status")
             .assert()
             .code(1)
             .stderr(contains(format!(
-                "process.dialogs must be all or close: {value}"
+                "process.dialogs must be all, close or spec: {value}"
             )));
     }
 }

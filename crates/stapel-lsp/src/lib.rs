@@ -93,6 +93,18 @@ fn waiting_diagnostics(doc: &TicketDoc, text: &str) -> Result<Option<Computed>, 
     let scanned = stapel_core::ticket::scan(text);
     let mut out = Vec::new();
     let mut logs = Vec::new();
+    // A Held ticket (STP-75) waits for no confirmation: its headings carry no warning.
+    let held = matches!(
+        stapel_core::contract::standing(
+            &config,
+            &sections,
+            &state,
+            &stapel_core::triage::ticket_records(
+                &doc.root.join(format!(".stapel/tickets/{}", doc.key))
+            ),
+        ),
+        stapel_core::contract::Standing::Held { .. }
+    );
     for def in config.sections.iter().filter(|s| s.owner != "generated") {
         if stapel_core::stage::is_fresh(&config, &sections, &state, &def.id) {
             continue;
@@ -100,6 +112,9 @@ fn waiting_diagnostics(doc: &TicketDoc, text: &str) -> Result<Option<Computed>, 
         if let Some(hints) = changed_lines(&scanned, &sections, &state, &def.id, &def.title, &mut logs)
         {
             out.extend(hints);
+        }
+        if held {
+            continue;
         }
         for (line, s) in scanned.iter().enumerate() {
             let Some((2, title)) = &s.heading else { continue };

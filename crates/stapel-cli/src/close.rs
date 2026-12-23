@@ -1,7 +1,7 @@
 //! `stapel close [KEY] --reason <text>`: a person closes a ticket (STP-2 AC-14).
 
 use crate::repo;
-use stapel_core::dialog::close_facts;
+use stapel_core::dialog::{close_agent_facts, close_facts, judge_close};
 use stapel_core::grant::consume;
 use stapel_core::identity::{in_agent_shell, user_name};
 use stapel_core::state::{Closed, save};
@@ -101,6 +101,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
                 .into(),
         );
     }
+    let _ = stapel_core::dialog::NEXT_ACTION.set(crate::next::action_of);
     let reason = reason.trim();
     if reason.is_empty() {
         return Err("a closing reason is required: --reason \"<why the ticket is done>\"".into());
@@ -128,12 +129,21 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     };
     let text = std::fs::read_to_string(ticket.dir.join("ticket.md"))
         .map_err(|e| format!("{}: ticket.md: {e}", ticket.key))?;
-    if let Some(r) = stapel_core::stage::close_refusal(
-        &config,
-        &stapel_core::ticket::parse(&text),
-        &state,
-        &ticket.key,
-    ) {
+    let sections = stapel_core::ticket::parse(&text);
+    // The action of a grant comes from the grant itself: a grant of a close with no dialog is judged
+    // again here, before the refusals whose text would hide that the person is needed (STP-75 AC-16).
+    let agent_grant = grant.is_some_and(|token| {
+        stapel_core::grant::present(&root, token, &close_agent_facts(&ticket.key, reason))
+    });
+    if agent_grant && !judge_close(&config, &sections, &state, &ticket.dir).quiet {
+        return Err(format!(
+            "the close of {} needs the person now; run the command again",
+            ticket.key
+        ));
+    }
+    if let Some(r) =
+        stapel_core::stage::close_refusal(&config, &sections, &state, &ticket.key, &ticket.dir)
+    {
         return Err(r);
     }
     if let Some(base) = stapel_core::parallel::merge_main_needed(&root) {
@@ -167,12 +177,42 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
             ticket.key
         ));
     }
+    // The second part of the judgment of a close with no dialog: the ticket is Finished, which only
+    // `stapel next` knows. It is asked after every check above, so that each keeps its own text, and
+    // before the grant is used (STP-75 AC-16).
+    if agent_grant && stapel_core::dialog::work_left(&root, &ticket.key).is_some() {
+        return Err(format!(
+            "the close of {} needs the person now; run the command again",
+            ticket.key
+        ));
+    }
     let ledger = stapel_core::close_ledger::close_records(&root, &ticket.dir, &ticket.key)?;
     let writes = delta_writes(&root, &config, &text, &state, &ticket.key)?;
     if let Some(token) = grant {
-        consume(&root, token, &close_facts(&ticket.key, reason))?;
+        let facts = if agent_grant {
+            close_agent_facts(&ticket.key, reason)
+        } else {
+            close_facts(&ticket.key, reason)
+        };
+        consume(&root, token, &facts)?;
     }
-    let undo = apply_writes(&root, &writes)?;
+    let mut undo = apply_writes(&root, &writes)?;
+    // At the level `spec` a close writes the report with the other files (STP-75 AC-18, AC-19), except
+    // when a section has no usable confirmation (`Standing::NotSpec`): AC-7 says that close is as at the
+    // level `all`, so it writes and prints nothing more.
+    let report_rel = format!(".stapel/tickets/{}/{}", ticket.key, stapel_core::report::FILE);
+    let records = stapel_core::triage::ticket_records(&ticket.dir);
+    let report = (stapel_core::contract::standing(&config, &sections, &state, &records)
+        != stapel_core::contract::Standing::NotSpec)
+        .then(|| stapel_core::report::text_of(&ticket.key, &config, &sections, &state, &records));
+    if let Some(report) = &report {
+        let old = std::fs::read(root.join(&report_rel)).ok();
+        if let Err(e) = put(&root, &report_rel, report, false) {
+            restore(&root, &undo);
+            return Err(e);
+        }
+        undo.push((report_rel.clone(), old));
+    }
     if let Err(e) = stapel_core::journal::append_all(&root.join(stapel_core::records::LEDGER), &ledger) {
         restore(&root, &undo);
         return Err(e);
@@ -181,20 +221,37 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         by,
         at: now_rfc3339(),
         reason: reason.to_string(),
+        via: agent_grant.then(|| "agent".to_string()),
     });
     let dropped_flag = state.extra.remove("build").is_some();
     if let Err(e) = save(&ticket.dir.join("state.json"), &state) {
         restore(&root, &undo);
         return Err(e);
     }
+    if report.is_some() {
+        // Intent to add: the close commit that `stapel next` names (`git commit <ticket folder>`) takes
+        // the new file in. Nothing is undone after this point, so a failure of git is no matter.
+        let _ = std::process::Command::new("git")
+            .args(["add", "--intent-to-add", "--"])
+            .arg(&report_rel)
+            .current_dir(&root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
     say!("closed: {}", ticket.key);
     say!("ledger: {} records", ledger.len());
+    if report.is_some() {
+        say!("report: {report_rel}");
+    }
     if dropped_flag {
         say!("removed: build.allowed (phase 0 hand permit)");
     }
     let c = state.closed.as_ref().expect("just set");
-    stapel_core::journal::record_decision(
-        &ticket.dir,
-        serde_json::json!({ "by": c.by, "action": "close", "reason": c.reason }),
-    )
+    let mut record = serde_json::json!({ "by": c.by, "action": "close", "reason": c.reason });
+    if let Some(via) = &c.via {
+        record["via"] = serde_json::Value::String(via.clone());
+    }
+    stapel_core::journal::record_decision(&ticket.dir, record)
 }

@@ -75,6 +75,9 @@ pub struct Closed {
     pub by: String,
     pub at: String,
     pub reason: String,
+    /// `agent` when the close ran with no dialog (STP-75 AC-14); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
 }
 
 #[derive(Debug)]

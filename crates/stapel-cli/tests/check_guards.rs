@@ -285,6 +285,7 @@ fn guards_repo(extra: &str, timeout: u32, guards: &str) -> (tempfile::TempDir, t
         .args(["init", "--prefix", "ABC"])
         .assert()
         .success();
+    common::keep_level_all(dir);
     stapel(dir).args(["new", "First"]).assert().success();
     commit(dir, "initial");
     write(
