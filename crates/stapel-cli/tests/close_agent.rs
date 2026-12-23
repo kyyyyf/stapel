@@ -906,4 +906,94 @@ fn newest_round_decides() {
         ],
     );
     due("a clean merge round after a HIGH patch", repo.path(), 2);
+
+    // A clean merge round and no whole round: a merge record is no round 1, so round 1 is due.
+    let repo = quiet_ticket();
+    write(repo.path(), &[record("M1", "LOW", "open", merge())]);
+    due("a clean merge round and no whole round", repo.path(), 1);
+}
+
+// AC-26
+#[test]
+fn late_patch_is_due() {
+    let record = |id: &str, severity: &str, fate: &str, round: u64| {
+        let mut r = finding(id, severity, "inside", fate);
+        r["round"] = serde_json::json!(round);
+        r
+    };
+    let triage = |id: &str, fate: &str| {
+        serde_json::json!({"v": 1, "kind": "triage", "id": id, "ticket": "ABC-1", "fate": fate})
+    };
+    let write = |dir: &Path, lines: &[serde_json::Value]| {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(dir.join(FINDINGS), text).unwrap();
+        commit(dir, "the findings");
+        check_record(dir, "pass");
+    };
+    let due = |name: &str, dir: &Path, round: u64| {
+        let left = next_action(dir);
+        assert!(left.starts_with("code-review"), "{name}: next names {left}");
+        assert!(
+            left.contains(&format!("stapel review start ABC-1 --round {round}")),
+            "{name}: {left}"
+        );
+        let (reason, _) = asked_grant(dir, None);
+        assert!(reason.contains("work left: code-review"), "{name}: {reason}");
+    };
+    let finished = |name: &str, dir: &Path| {
+        let left = next_action(dir);
+        assert!(left.starts_with("close"), "{name}: next names {left}");
+        let token = quiet_grant(dir);
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent", "{name}");
+    };
+
+    // A HIGH of round 1 deferred, round 2 clean, then the finding triaged to `patch`: round 3 is due.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("F1", "HIGH", "defer", 1),
+            record("R2", "LOW", "open", 2),
+            triage("F1", "patch"),
+        ],
+    );
+    due("a patch decided after round 2", repo.path(), 3);
+
+    // A late record of round 1 after a HIGH `patch` of round 2: round 3 is due.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("F2", "HIGH", "patch", 2),
+            record("R1", "LOW", "open", 1),
+        ],
+    );
+    due("a late record of round 1", repo.path(), 3);
+
+    // A patch triaged twice in a row after round 2 does not ask again.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("F1", "HIGH", "patch", 1),
+            record("R2", "LOW", "open", 2),
+            triage("F1", "patch"),
+        ],
+    );
+    finished("a repeated triage to patch", repo.path());
+
+    // A patch decided after round 2, and round 3 after the decision: finished.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("F1", "HIGH", "defer", 1),
+            record("R2", "LOW", "open", 2),
+            triage("F1", "patch"),
+            record("R3", "LOW", "open", 3),
+        ],
+    );
+    finished("round 3 after the decision", repo.path());
 }

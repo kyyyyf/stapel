@@ -2351,7 +2351,7 @@ fn skill_names_the_clean_round() {
         "a clean review is imported as one LOW record with the claim `no finding`",
         "at the level `spec` a pack alone is no review",
         "before each next round, add a fix step to the Plan for each finding with the fate patch",
-        "At the level `spec` `stapel next` names a next round while the newest round has a HIGH or MEDIUM finding with the fate `patch`",
+        "At the level `spec` `stapel next` names a next round while a HIGH or MEDIUM finding with the fate `patch`, of a merge round too, has no later whole round",
     ] {
         assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
     }
