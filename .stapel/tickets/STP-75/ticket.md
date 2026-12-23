@@ -243,7 +243,7 @@ test).
 Coverage tests, which pass when they are added: `contract::other_levels_as_before` and
 `close_report::later_failure_puts_it_back`. The RED of step 11 also changes the fixtures of `next_provisional.rs`,
 `cli_config.rs` and `hook.rs`, which add a `[process]` table, to replace one that is there, and the fixtures of
-`check.rs`, `check_guards.rs`, `check_history.rs`, `close_delta.rs`, `review_block.rs` and `spec_delta.rs`, which
+`check.rs`, `check_guards.rs`, `check_history.rs`, `check_junit.rs`, `close_delta.rs`, `review_block.rs` and `spec_delta.rs`, which
 start from the starter file, to keep the level `all`; those tests pass before and after, and the new tests of the
 step fail.
 
@@ -495,7 +495,8 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | fail | cf6e3b3 | 2026-12-22T22:06:23Z | no-red 1, pass 10 |
+| steps | pass | 8d1dc1a | 2026-12-23T05:45:15Z | pass 11 |
+| head | fail | 8d1dc1a | 2026-12-23T06:01:11Z | cached 11 |
 <!-- stapel:review:end -->
 
 ## Summary
