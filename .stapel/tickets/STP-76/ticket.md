@@ -415,9 +415,10 @@ STP-75 is on main and main is merged into the branch.
     `answer_read::system_lines_of_the_person`): RED in `crates/stapel-core/tests/answer_read.rs`; GREEN in
     `crates/stapel-core/src/answer.rs`.
 
-11. Tests only, for code review round 3 (AC-1, AC-2; tests `answer_read::origins_and_modes`,
-    `answer_permit::long_answer_is_recorded`): one coverage commit `step 11 coverage:` in
-    `crates/stapel-core/tests/answer_read.rs` and `crates/stapel-cli/tests/answer_permit.rs`; no code changes.
+11. The origins and modes, tests only, for code review round 3 (AC-1; test `answer_read::origins_and_modes`): one
+    coverage commit `step 11 coverage:` in `crates/stapel-core/tests/answer_read.rs`; no code changes.
+12. The long answer, tests only, for code review round 3 (AC-2; test `answer_permit::long_answer_is_recorded`): one
+    coverage commit `step 12 coverage:` in `crates/stapel-cli/tests/answer_permit.rs`; no code changes.
 
 ## Review
 
