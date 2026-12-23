@@ -138,6 +138,9 @@ system crates/stapel-cli/tests/inbox.rs
 - 2026-12-23: Decision (agent, SR1-17): when a stopped step already has an open RED, main is merged between this RED and
   its GREEN. It is the only exception from the rule of the plan: the GREEN needs the code that the merge brings.
 - 2026-12-23: Decision (agent, SR1-6): a folder or an unknown bare name in a Plan step sends the pair to the agent.
+- 2026-12-23: Decision (agent): while a merge that lifts a Stop is in progress, `stapel next` names `commit` in place of
+  every build action, also when a free step is open: a step built on an unfinished merge would get into the merge
+  commit.
 
 ## Spec
 
@@ -212,7 +215,8 @@ files, and `check_times`, `next`, `next_points`, `next_provisional`, `hook`, `ho
 `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
 Old tests that ask for the old behaviour change in the RED of their step (`depends::dependency_review_named` stays: its
-fixture confirms no Description text, so its Half is the Spec hash); `parallel::stopped_ticket_waits` again in step 4;
+fixture confirms no Description text, so its Half is the Spec hash); `parallel::stopped_ticket_waits` again in step 4 (the reason text)
+and in step 5 (a file of 5 KiB is now read);
 `depends::confirmed_dependency_stops` and `depends::false_verdict_lifts_the_stop` (step 3); `parallel::conflict_stops_the_later`,
 `parallel::stopped_ticket_waits`, `parallel::trial_merge_edges` and
 `hook_post::config_fault_with_parallel_conflict` (step 3);
@@ -237,7 +241,7 @@ passes today, so it is a coverage test: it guards the new wait against a check t
 | Free step | a stop of step 2 of three with step 1 open, done, and with an open RED; a stop of step 2 with its RED open; all free steps done; two stops of two earlier tickets (`wait` names the first, `merge-main` when one close is on the base branch); step 1 GREEN with the step point on (`run-check --level steps`, then step 3) and with a dirty tree (`commit`); the last free step GREEN with a dirty tree (`commit`, not `wait`); a Stopped step that is already GREEN | `step_stop::next_gives_the_free_step` |
 | Whole ticket | a stop of step 2 and a second one without steps (both lines, the first with its step); no `steps`; a step that left the Plan; a step without a file; every step done and a stop of step 1 | `step_stop::whole_ticket_stops` |
 | Guard files | a file of the stopped step only; of both; of no step; a new test file; a name without `/`; `.stapel/` and `docs/`; no build permit (denied as today); the whole ticket; the close on the base branch (the ending with `merge`) | `step_stop::guard_denies_the_files_of_stopped_steps` |
-| Merge in progress | a conflicted merge of the base branch: a file of the Stopped step and, with a whole-ticket stop, any file (both allowed, `next` names `commit`); a merge of another branch (denied) | `step_stop::merge_in_progress_lifts_the_denial` |
+| Merge in progress | a conflicted merge of the base branch: a file of the Stopped step and, with a whole-ticket stop, any file (both allowed, `next` names `commit`, with every step built, with an open step and with an open RED); a merge of another branch (denied) | `step_stop::merge_in_progress_lifts_the_denial` |
 | Stop files | a valid file of 10 KiB with steps (its steps count); not JSON; over 64 KiB; an unknown kind; not JSON with the close on the base branch and the earlier worktree and branch gone (still stopped); an old file of the kind `merge` (a Warning) and of the kind `spec` (the whole ticket) | `step_stop::unreadable_and_old_stop_files` |
 | Brief | a warning without steps; a warning and a stop of this step; of another step only (no part); a KEY that is not the branch ticket (no part); a brief at 1600 tokens with a warning (printed) | `brief::parallel_tickets_part` |
 | Queue | one holder; a second holder after the first (two lines); a holder file with a pid only and an empty one; an empty file that gets its text at once (one line); a commit made during the wait (the new `HEAD` is checked) | `check_queue::second_check_waits` |
@@ -401,7 +405,10 @@ merged into the branch.
 6. The guard (AC-14, AC-21; tests `step_stop::guard_denies_the_files_of_stopped_steps`,
    `step_stop::merge_in_progress_lifts_the_denial`): RED in
    `crates/stapel-cli/tests/step_stop.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
-   `crates/stapel-core/src/depends.rs`.
+   `crates/stapel-core/src/parallel.rs`.
+6a. The commit of a merge while a step is open (AC-21; test `step_stop::merge_in_progress_lifts_the_denial`): step 6 named
+   `commit` only after the last step. RED in `crates/stapel-cli/tests/step_stop.rs`; GREEN in
+   `crates/stapel-core/src/parallel.rs` and `crates/stapel-cli/src/next.rs`.
 7. The brief (AC-16; test `brief::parallel_tickets_part`): RED in `crates/stapel-cli/tests/brief.rs`; GREEN in
    `crates/stapel-cli/src/brief.rs`.
 8. First the commit with the `history:` line that the Test plan names. The record without an agent (AC-2, AC-3, AC-4; tests `depends::disjoint_pair_needs_no_agent`,
