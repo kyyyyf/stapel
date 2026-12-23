@@ -496,10 +496,10 @@ Deferred, for the person:
 
 Measures:
 
-- Better than STP-75: 12 steps against 23 (7 planned, 5 from code review against 12), no HIGH finding against several,
-  and `ticket.md` has about 41 KB against 63 KB.
+- Better than STP-75: 12 steps against 23 (7 planned, 5 from code review against 12), no HIGH finding against one,
+  and `ticket.md` has about 43 KB against 63 KB.
 - Two of the three MEDIUM findings that needed a repair were one fault, met twice: the Spec took over what
   `stapel_core::attention` counts as a message and did not list the line types of the real session records. A measurement
   of all line types before the Spec would have caught both.
 - The full check ran twice to its end, about 18 minutes each; the first run failed for the history of step 6.
-- Three builders appended to a file through the shell against their instructions; the results were read and kept.
+- Two builders appended to a file through the shell against their instructions; the results were read and kept.
