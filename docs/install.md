@@ -24,3 +24,10 @@ workflow it writes (check, push, release and schedule) in place of the pinned `c
 name no commit, so the build commit above is not needed, and `stapel init` writes them also from a binary
 with no build commit or a dirty one. After you add, change or remove `install`, run `stapel init` again to
 rewrite the workflows.
+
+The key `check_install` beside `install` gives the check workflow a command of its own, under the same rules; the
+push, release and schedule workflows keep `install`. Use it when `install` builds `stapel` from the checked-out
+code: the check of a ticket branch then runs a `stapel` that the branch did not change, for example the one of
+`main`. `check_install` needs `install`. Its limit: that `stapel` does not know what the branch adds. The check of
+a ticket that changes the format of `stapel.toml`, or that needs its own new `stapel`, fails until the change is on
+`main`.

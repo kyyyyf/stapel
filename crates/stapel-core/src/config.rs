@@ -37,7 +37,7 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     text
 }
 
-const CI_COMMENT: &str = "\n# [ci]\n# install = \"sh ci/install-stapel.sh\"   # the command of the step Install stapel in the CI workflows of `stapel init`, on one line; without it they install a pinned commit\n";
+const CI_COMMENT: &str = "\n# [ci]\n# install = \"sh ci/install-stapel.sh\"   # the command of the step Install stapel in the CI workflows of `stapel init`, on one line; without it they install a pinned commit\n# check_install = \"sh ci/install-stapel-main.sh\"   # the same for the check workflow only, on one line; without it the check workflow uses install\n";
 
 /// `[ci]` (STP-74 AC-1): the command that installs `stapel` in CI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +46,9 @@ pub struct CiSettings {
     /// Kept as read, so a number or a string with a line end is refused by `Config::validate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<toml::Value>,
+    /// STP-78 AC-4: the Install command of the check workflow only; kept as read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_install: Option<toml::Value>,
 }
 
 const SPEC_TABLE: &str = "\n[spec]\ndir = \"docs/spec\"\n";
@@ -167,6 +170,13 @@ impl Config {
                 .to_string(),
         )
     }
+}
+
+/// `[ci] install` and `[ci] check_install` are a non-empty command on one line.
+fn valid_ci_command(value: &toml::Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
+    })
 }
 
 /// `[spec] dir` is one or more names joined by `/`, none of them empty, `.`, `..` or with a backslash,
@@ -616,11 +626,11 @@ impl Config {
             }
         }
         if let Some(ci) = &self.ci {
-            let ok = ci.install.as_ref().and_then(|v| v.as_str()).is_some_and(|s| {
-                !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
-            });
-            if !ok {
+            if !ci.install.as_ref().is_some_and(valid_ci_command) {
                 return Err("ci.install must be a non-empty command on one line".into());
+            }
+            if ci.check_install.as_ref().is_some_and(|v| !valid_ci_command(v)) {
+                return Err("ci.check_install must be a non-empty command on one line".into());
             }
         }
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {

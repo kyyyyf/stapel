@@ -150,6 +150,12 @@ fn read_table(
 /// Refuses a bad `[suites]` of the project at `top`, with the cause of `stapel suite`; no `[suites]`
 /// is no fault. It runs before any cargo run of `stapel check`.
 pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
+    refuse_bad_with(top, None)
+}
+
+/// Like `refuse_bad`; `rules` is the text of the cargo rule file that `stapel init` is about to write
+/// when the file is not on disk yet.
+pub(crate) fn refuse_bad_with(top: &Path, rules: Option<&str>) -> Result<(), Fail> {
     let Some(suites) = crate::test_kinds::project_table(top)?.and_then(|mut t| t.remove("suites"))
     else {
         return Ok(());
@@ -166,7 +172,7 @@ pub(crate) fn refuse_bad(top: &Path) -> Result<(), Fail> {
             "suite {named}: the junit runner is not supported"
         )));
     }
-    let kinds = crate::test_kinds::load(top, "cargo")?;
+    let kinds = crate::test_kinds::load_with(top, "cargo", rules)?;
     // `read_table` checks every table and refuses an unknown name; `first` is a key, so it is found.
     read_table(table, first, &kinds).map(|_| ())
 }
@@ -299,6 +305,16 @@ pub(crate) fn ticket_members(
     }))
 }
 
+/// The text of an annotation on one line: `%` first, then CR and LF.
+fn escape_data(text: &str) -> String {
+    text.replace('%', "%25").replace('\r', "%0D").replace('\n', "%0A")
+}
+
+/// A `file` or `title` value of an annotation: as the text, and `:` and `,` too.
+fn escape_property(text: &str) -> String {
+    escape_data(text).replace(':', "%3A").replace(',', "%2C")
+}
+
 /// Runs the suite `name`.
 pub fn run(name: &str) -> Result<(), Fail> {
     let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;
@@ -349,9 +365,14 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
     // Each result line of a member name, in the order of the lines.
     let mut results: Vec<(String, String)> = Vec::new();
+    // Each Message of a failing test, in the order of the output.
+    let mut messages: Vec<(String, crate::libtest_output::Message)> = Vec::new();
+    // The words for the first Run that had results and a status other than 0.
+    let mut odd_status: Option<String> = None;
     for chunk in names.chunks(NAMES_PER_RUN) {
         let mut cmd = std::process::Command::new(&cargo);
-        cmd.args(["test", "--workspace", "--locked"]).current_dir(&top);
+        cmd.args(["test", "--workspace", "--locked", "--no-fail-fast"])
+            .current_dir(&top);
         if let Some(jobs) = check.jobs {
             cmd.arg("-j").arg(jobs.to_string());
         }
@@ -386,30 +407,34 @@ pub fn run(name: &str) -> Result<(), Fail> {
             say!("result: time limit after {} s", check.timeout_secs);
             return Err(Fail::failed(format!("suite {name}: time limit")));
         };
-        let mut ran = false;
-        for line in stdout.lines() {
-            if let Some((test, result)) = result_line(line) {
-                ran = true;
-                results.push((test.to_string(), result.to_string()));
-            }
-        }
+        let parsed = crate::libtest_output::parse(&stdout);
+        let ran = !parsed.results.is_empty();
+        results.extend(parsed.results);
+        messages.extend(parsed.messages);
         if !status.success() {
             let both = format!("{stdout}\n{stderr}");
-            let cause = if both.contains("--locked was passed") {
+            // A Run with a result line is a Run of tests: the texts of cargo may come from a test.
+            let cause = if ran {
+                None
+            } else if both.contains("--locked was passed") {
                 Some("Cargo.lock is out of date".to_string())
             } else if both.lines().any(|l| l.starts_with("error: could not compile")) {
                 Some("the workspace does not compile".to_string())
-            } else if !ran {
+            } else {
                 Some(match status.code() {
                     Some(code) => format!("cargo exited with status {code}"),
                     None => "cargo was stopped by a signal".to_string(),
                 })
-            } else {
-                None
             };
             if let Some(cause) = cause {
                 say!("result: cargo failed: {cause}");
                 return Err(Fail::failed(format!("suite {name}: cargo failed")));
+            }
+            if odd_status.is_none() {
+                odd_status = Some(match status.code() {
+                    Some(code) => format!("cargo exited with status {code}, but no test failed"),
+                    None => "cargo was stopped by a signal, but no test failed".to_string(),
+                });
             }
         }
     }
@@ -440,12 +465,67 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let failing = named(&|own| own.iter().any(|r| r.starts_with("FAILED")));
     let missing = named(&|own| own.is_empty());
     let not_run = missing.len();
+    // The Messages of the failing Members, in Member order: a name that no other test of the
+    // repository has shows its place, a Shared name shows the name only.
+    // The annotation lines of GitHub Actions: one for each of the first 10 failing names.
+    let on_github = std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true");
+    let mut annotations: Vec<String> = Vec::new();
+    for name in &failing {
+        let shared = found.iter().filter(|t| t.libtest == *name).count() > 1;
+        let place = match members.iter().find(|m| m.0.libtest == *name) {
+            Some((test, _, _)) if !shared => Some(test),
+            _ => None,
+        };
+        let head = match place {
+            Some(test) => format!("failed: {} {name}", crate::pyramid::shown(test)),
+            None => format!("failed: {name}"),
+        };
+        if on_github && annotations.len() < 10 {
+            let text = match messages.iter().find(|(n, _)| n.as_str() == *name) {
+                Some((_, message)) => message
+                    .cut_line()
+                    .into_iter()
+                    .chain(message.lines.iter().cloned())
+                    .collect::<Vec<String>>()
+                    .join("\n"),
+                None => "no output".to_string(),
+            };
+            let place = match place {
+                Some(test) if !test.path.is_empty() && test.line != 0 => {
+                    format!("file={},line={},", escape_property(&test.path), test.line)
+                }
+                _ => String::new(),
+            };
+            annotations.push(format!(
+                "::error {place}title={}::{}",
+                escape_property(name),
+                escape_data(&text)
+            ));
+        }
+        for (_, message) in messages.iter().filter(|(n, _)| n.as_str() == *name) {
+            say!("{head}");
+            if let Some(cut) = message.cut_line() {
+                say!("{cut}");
+            }
+            for line in &message.lines {
+                say!("| {line}");
+            }
+        }
+    }
+    for line in &annotations {
+        say!("{line}");
+    }
     say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
     if failed > 0 {
         say!("failing: {}", failing.join(", "));
     }
     if not_run > 0 {
         say!("not run: {}", missing.join(", "));
+    }
+    // No Member failed, yet cargo ended a Run with a status other than 0: the suite fails.
+    let odd_status = odd_status.filter(|_| failing.is_empty());
+    if let Some(words) = &odd_status {
+        say!("{words}");
     }
     if name == "release" || name == "schedule" {
         crate::pyramid::run(false, false)?;
@@ -455,7 +535,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
         }
     }
     let guard_passes = name != "push" || crate::pyramid::guard_run(&top);
-    if failed == 0 && not_run == 0 && guard_passes {
+    if failed == 0 && not_run == 0 && guard_passes && odd_status.is_none() {
         Ok(())
     } else {
         Err(Fail::failed(format!("suite {name}: not every member passed")))

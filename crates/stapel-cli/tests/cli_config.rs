@@ -140,6 +140,71 @@ fn precise_table() {
     }
 }
 
+// STP-78 AC-4: `[ci] check_install` is one non-empty line; anything else is a load error, and
+// `stapel init` then writes nothing.
+#[test]
+fn ci_check_install() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    for body in [
+        "install = \"x\"\ncheck_install = \"cargo install --path crates/stapel-cli --locked\"",
+        "install = \"x\"\ncheck_install = \"y\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[ci]\n{body}\n")).unwrap();
+        stapel(dir).arg("status").assert().success();
+    }
+    let message = "ci.check_install must be a non-empty command on one line";
+    let install_message = "ci.install must be a non-empty command on one line";
+    for value in [
+        "5",
+        "\"\"",
+        "\"   \"",
+        "\"a\\nb\"",
+        "\"a\\r\\nb\"",
+        "\"a\\tb\"",
+        "\"a\\u2028b\"",
+        "\"a\\u2029b\"",
+    ] {
+        let text = format!("{base}\n[ci]\ninstall = \"x\"\ncheck_install = {value}\n");
+        std::fs::write(&path, &text).unwrap();
+        let allowlist = dir.join(".stapel/allowlist.toml");
+        if allowlist.exists() {
+            std::fs::remove_file(&allowlist).unwrap();
+        }
+        stapel(dir)
+            .arg("status")
+            .assert()
+            .code(1)
+            .stderr(contains(message));
+        stapel(dir)
+            .arg("init")
+            .assert()
+            .code(1)
+            .stderr(contains(message));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        assert!(!allowlist.exists(), "init wrote a file for {value:?}");
+    }
+    // No `install`: the message on `ci.install` comes, also when the check command is bad too.
+    for value in ["\"y\"", "5"] {
+        let text = format!("{base}\n[ci]\ncheck_install = {value}\n");
+        std::fs::write(&path, &text).unwrap();
+        stapel(dir)
+            .arg("status")
+            .assert()
+            .code(1)
+            .stderr(contains(install_message));
+    }
+    let text = format!("{base}\n[ci]\ninstall = 5\ncheck_install = \"\"\n");
+    std::fs::write(&path, &text).unwrap();
+    stapel(dir)
+        .arg("status")
+        .assert()
+        .code(1)
+        .stderr(contains(install_message));
+}
+
 // STP-74 AC-1: `[ci] install` is one non-empty line; anything else is a load error, and
 // `stapel init` then writes nothing.
 #[test]
