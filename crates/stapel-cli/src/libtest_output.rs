@@ -87,9 +87,11 @@ fn trimmed(lines: Vec<String>) -> Message {
 ///
 /// A line `running <n> test` opens a test file. Result lines count when no Message is open. In the
 /// part `failures:` of a file, the heading of a name that failed in that file opens a Message. libtest
-/// prints the headings and the closing list in the order of the names, so only the heading of a later
-/// failing name ends a Message, and so does a `failures:` followed by exactly the failing names of the
-/// file and `test result: FAILED`. Everything else, nested test output included, is part of the Message.
+/// prints the headings in the order of the result lines, which is the order in which the tests end, and
+/// only the closing list in the order of the names. So only the heading of a name whose result line
+/// came later than the one of the open name ends a Message, and so does a `failures:` followed by exactly
+/// the failing names of the file and `test result: FAILED`. Everything else, nested test output included,
+/// is part of the Message.
 pub(crate) fn parse(stdout: &str) -> Parsed {
     let lines: Vec<&str> = stdout.lines().collect();
     let mut parsed = Parsed::default();
@@ -99,7 +101,10 @@ pub(crate) fn parse(stdout: &str) -> Parsed {
     let mut open: Option<(String, Vec<String>)> = None;
     for (i, line) in lines.iter().enumerate() {
         if let Some((name, text)) = &mut open {
-            let later = heading(line).is_some_and(|h| failed.iter().any(|f| f == h) && h > name.as_str());
+            let at = failed.iter().position(|f| f == name.as_str());
+            let later = heading(line).is_some_and(|h| {
+                at.is_some_and(|at| failed.iter().skip(at + 1).any(|f| f == h))
+            });
             let closes = *line == "failures:" && closing_list(&lines[i + 1..], &failed);
             if !later && !closes {
                 text.push((*line).to_string());
