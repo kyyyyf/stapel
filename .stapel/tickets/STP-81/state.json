@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-81",
+  "title": "Review records and the close: a fast hook, an honest close, answers that stay",
+  "base": "0aac09a590db06030b2cb9bfad8a29adcb53f366",
+  "base_branch": "main",
+  "confirmations": []
+}

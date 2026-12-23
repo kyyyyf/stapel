@@ -1,0 +1,363 @@
+# STP-81 — Review records and the close: a fast hook, an honest close, answers that stay
+
+## Description
+
+Source: `docs/PLAN.md`, phase 3b, item 3b-8 (ledger 2026-12-23): the deferred findings of STP-75 that disturb the daily work.
+Lane C: the spec is written while STP-79 builds and STP-80 waits. The build comes after both are closed and merged.
+
+### Frame
+
+**Problem.** `stapel next` judges the history of every step again when no passing check covers the newest step commit. On
+a copy of STP-75 (23 steps, 81 commits) that starts 6725 `git` processes and takes about a minute, against a hook limit of
+10 seconds. A close asks the person and then refuses over a broken `findings.jsonl`, or names a report that the close
+commit leaves out. A question about a criterion comes back after the criterion was put back, and a late record of an old
+review round hides a finding of a merge round. The ids of the second criteria review collide with those of the first.
+
+**Plan item:** 3b-8.
+
+**Risk tags:** `guard` (the denial of a close, the questions that stop code writes), `interface` (lines of the close, the
+pack, the agent text), `data` (two fields of a Criteria record).
+
+**Non-goals.** Another judgment of a step; a cache on the disk; fewer `git` processes in the parts of `stapel check` that
+run tests, in the trial merge or in the lint; a new dialog; the other deferred findings of STP-75.
+
+**Promise (closed list).**
+
+1. The history (3b-8a). `stapel next`, `stapel check --history` and the hooks judge the history of the steps with a number
+   of `git` processes that does not grow with the files and the tests of the commits. The result stays the same.
+2. The close (3b-8b). A `findings.jsonl` that the close refuses is refused before the dialog. The close does not name a
+   report as part of the close commit when `git` did not take it.
+3. The answers (3b-8c). A question about a criterion stops nothing while that criterion has its Confirmed text; a
+   confirmation of the Spec answers the earlier questions also when the text is an earlier one again; a late record of an
+   old round answers no finding of a merge round.
+4. The ids (3b-8d). The criteria pack names the first free finding id, and the reviewer agent uses it.
+
+**Not promised.** A time limit in seconds on a slow machine; a Criteria record that names no change (it waits as today); a
+reviewer that names the wrong criterion; ids of the other review stages; a late record of an old round for a finding of a
+whole round; a repair of a broken `findings.jsonl`; a close commit that the agent writes by hand with other paths.
+
+**Prior art.** STP-75 (the Criteria round, the mark `confirmed_spec`, the open patches, `covered` in `stapel next`, which
+stays), STP-14 (the commit hook), STP-28 and STP-30 (the merges of the base branch in the history).
+
+**Size.** About 450 source and 700 test lines; 9 Plan steps. Route: full, auto (risk tags).
+
+<!-- stapel:places:begin -->
+- places: 13 indexed, 0 unknown, 1 new, 1 not indexed
+- new: crates/stapel-core/src/git_read.rs
+- place: crates/stapel-core/src/lib.rs
+- place: crates/stapel-core/src/steps.rs
+- place: crates/stapel-core/src/includes.rs
+- place: crates/stapel-core/src/outcomes.rs
+- place: crates/stapel-core/src/build_inputs.rs
+- place: crates/stapel-core/src/review.rs
+- place: crates/stapel-core/src/contract.rs
+- place: crates/stapel-core/src/triage.rs
+- place: crates/stapel-core/src/records.rs
+- place: crates/stapel-core/src/dialog.rs
+- place: crates/stapel-cli/src/check.rs
+- place: crates/stapel-cli/src/review.rs
+- place: crates/stapel-cli/src/close.rs
+- place: crates/stapel-cli/assets/agents/spec-reviewer.md
+- radius: 50 dependent, 1 unit, 11 test, 97 system
+
+```
+unit crates/stapel-cli/src/table_props.rs
+system crates/stapel-cli/tests/answer.rs
+system crates/stapel-cli/tests/answer_permit.rs
+system crates/stapel-cli/tests/attention.rs
+system crates/stapel-cli/tests/brief.rs
+system crates/stapel-cli/tests/brief_places.rs
+system crates/stapel-cli/tests/cargo_lock.rs
+system crates/stapel-cli/tests/check.rs
+system crates/stapel-cli/tests/check_cache.rs
+system crates/stapel-cli/tests/check_failing.rs
+system crates/stapel-cli/tests/check_guards.rs
+system crates/stapel-cli/tests/check_history.rs
+system crates/stapel-cli/tests/check_history_reason.rs
+system crates/stapel-cli/tests/check_junit.rs
+system crates/stapel-cli/tests/check_levels.rs
+system crates/stapel-cli/tests/check_node.rs
+system crates/stapel-cli/tests/check_project.rs
+system crates/stapel-cli/tests/check_spec.rs
+system crates/stapel-cli/tests/check_target_change.rs
+system crates/stapel-cli/tests/check_times.rs
+system crates/stapel-cli/tests/cli.rs
+system crates/stapel-cli/tests/cli_config.rs
+system crates/stapel-cli/tests/close.rs
+system crates/stapel-cli/tests/close_agent.rs
+test crates/stapel-cli/tests/close_delta.rs
+system crates/stapel-cli/tests/close_ledger.rs
+system crates/stapel-cli/tests/close_report.rs
+system crates/stapel-cli/tests/closed_pipe.rs
+system crates/stapel-cli/tests/contract.rs
+system crates/stapel-cli/tests/criteria_review.rs
+system crates/stapel-cli/tests/decisions.rs
+system crates/stapel-cli/tests/depends.rs
+system crates/stapel-cli/tests/e2e_cargo.rs
+system crates/stapel-cli/tests/export.rs
+system crates/stapel-cli/tests/flow.rs
+system crates/stapel-cli/tests/grammar_build.rs
+system crates/stapel-cli/tests/hook.rs
+system crates/stapel-cli/tests/hook_guards.rs
+system crates/stapel-cli/tests/hook_post.rs
+system crates/stapel-cli/tests/hook_session.rs
+```
+- left out: 119 of 159 lines
+<!-- stapel:places:end -->
+
+### Decisions
+
+- 2026-12-23: Decision (agent): no question to the person before the spec: the plan item fixes what each part does, and
+  the choices below change no promise of it.
+- 2026-12-23: Decision (agent): the history is read with fewer processes and judged as before. Rejected: to judge only the
+  steps after the last passing check, because a later commit can change a protected test of an earlier step; a cache on
+  the disk, which can be stale. Measured on the copy of STP-75: one `git cat-file --batch` reads the 2409 different files in
+  0.4 s, and one `git log` over the range takes 0.07 s.
+- 2026-12-23: Decision (agent): the criterion counts processes and not seconds, because a time fails on a loaded machine.
+  The time is measured once on copies of closed tickets and written into the Review.
+- 2026-12-23: Decision (agent): a Criteria record names the changes it speaks of in a field `changes`. Rejected: to read
+  `AC-<n>` out of the claim, which may name other criteria too.
+- 2026-12-23: Decision (agent): a Criteria record of HIGH or MEDIUM without `changes` is imported and waits as today: one
+  question more is the safe side.
+- 2026-12-23: Decision (agent): when a criterion was put back and is then changed again, its unanswered question waits
+  again, because the person never answered it.
+- 2026-12-23: Decision (agent): the mark of a confirmation is the count of the Spec confirmations. `confirmed_spec` stays
+  for the records that were imported before.
+- 2026-12-23: Decision (agent): when `git` does not take the report, the ticket stays closed and the close warns with the
+  command to run. Rejected: to undo the close for a lock file of `git`.
+
+## Spec
+
+Terms (Criteria round, Criteria record, Confirmed Spec, Open patch and Held are those of STP-75):
+
+- **History judgment**: what `stapel check --history` prints about the steps of a ticket; `stapel next` and the hooks
+  `pre-tool-use`, `post-tool-use` and `session-start` use it too.
+- **Changes of a round**: `AC-<n>` for each criterion whose row differs between the Confirmed and the current Spec, an added
+  or removed one too, and `rest` when the section `## Rest of the Spec` of the criteria pack is not `none`.
+- **Unanswered record**: a Criteria record of another round than the current one, with the severity HIGH or MEDIUM, a
+  verdict other than `false` and the fate `open` or `intent_gap`; it stops the build and the close, as today.
+- **Late record**: a finding record of a whole round that is not higher than a whole round already in the file.
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN a step has more test files, or a commit has more changed files, THE number of `git` processes of `stapel check --history` and of `stapel next` stays the same. | `history_speed::files_start_no_git` |
+| AC-2 | WHEN the range has one more commit THE number of `git` processes of `stapel check --history` grows by at most 2, and for a merge of the base branch by at most 8, whatever number of files the merge brings. | `history_speed::commits_start_few` |
+| AC-3 | THE History judgment is the one of today, also for a path with a space, a line end or a byte that is not UTF-8, for a symbolic link, for a submodule, and for a file that a merge of the base branch changed or deleted. | `history_speed::same_judgment` |
+| AC-4 | WHEN a step commit that changes only `docs/` comes after the passing check and the agent runs `stapel close` THE hook asks with `work left: ` and the action of `stapel next`, and its number of `git` processes does not grow with the test files of the steps. | `close_agent::step_after_the_check` |
+| AC-5 | IF `findings.jsonl` has a line for which `stapel close` refuses, or cannot be read, THEN the guard denies `stapel close` with the text of that refusal, `.stapel/tickets/<KEY>/findings.jsonl:<n>: <reason>` for a line, and writes no grant; a line of an unknown version is passed over as today. | `close_agent::broken_findings_ask_nobody` |
+| AC-6 | IF `git` does not take `report.md` into the index THEN `stapel close` closes the ticket, exits 0 and prints, in place of the line `report: <path>`, `warning: report: <path> is not in the close commit: <first line of the error of git>; run git add -f <path>`. | `close_report::git_refuses_the_report` |
+| AC-7 | WHEN an Unanswered record has `changes` and none of them is a Change of the current round THE record stops nothing; IF one of them is THEN the record waits as today. | `criteria_review::put_back_change_asks_nothing` |
+| AC-8 | IF `changes` of an imported Criteria record is not a list of 1 or more different texts `AC-<n>` or `rest`, or names no Change of the current round, THEN `stapel findings import` exits 2 with `changes: must be a list of AC-<n> or rest` or `changes: <name> did not change in this round`; in a record of another stage it exits 2 with `changes: only the stage criteria-review has it`. | `criteria_review::changes_are_checked` |
+| AC-9 | WHEN an Unanswered record has no `changes` THE record waits as today. | `criteria_review::record_without_changes_waits` |
+| AC-10 | WHEN the person confirms the Spec THE records imported before it stop nothing, also when a later confirmation has the text under which they were imported. | `criteria_review::earlier_text_confirmed_again` |
+| AC-11 | WHEN `stapel findings import` writes a Criteria record THE record has `spec_confirmation`, the count of the confirmations of the Spec in `state.json`; IF the file has that field THEN it exits 2 with `spec_confirmation: written by stapel, not by the file`; a stored record without it is judged by `confirmed_spec` as today. | `criteria_review::mark_is_a_count` |
+| AC-12 | WHEN a merge round has an Open patch THE record of a whole round answers it only when that round is higher than every whole round in the file up to the line that gave the fate `patch`; else `stapel next` names the round after the highest one. | `close_agent::late_record_answers_no_merge_finding` |
+| AC-13 | WHEN `stapel review start <KEY> --stage criteria` writes the pack THE second line is `first id: CR<n>`, where `<n>` is 1 more than the highest number of an id `CR<number>` in `findings.jsonl`, and 1 when there is none. | `criteria_review::pack_names_the_first_id` |
+| AC-14 | THE agent `stapel-spec-reviewer` that `stapel init` writes numbers its Criteria records from the `first id` of the pack on, and puts into `changes` of each HIGH or MEDIUM one the criteria, or `rest`, that the claim is about. | `init_process::spec_reviewer_names_ids_and_changes` |
+
+The orders of records that decide AC-12 (R is a record of a whole round, M a HIGH finding of a merge round):
+
+| Order in `findings.jsonl` | Answer | Next |
+|---|---|---|
+| R1, M, `patch` of M, R1 (late) | none | round 2 |
+| R1, M, `patch` of M, R2 | R2 | no round |
+| R1, M, R2, `patch` of M, R2 (late) | none | round 3 |
+| M, `patch` of M, R1 | R1 | no round |
+| R1, M imported with the fate `patch`, R1 (late) | none | round 2 |
+
+### Guarantees
+
+- **Promised:** item 1 by AC-1 to AC-4; item 2 by AC-5 and AC-6; item 3 by AC-7 to AC-12; item 4 by AC-13 and AC-14.
+  Unchanged: the lines and exit codes of `stapel check --history`; the current Criteria round, which stops the build as
+  today; the rule of a finding of a whole round; the other lines of the close.
+- **Not promised:** the Frame's list.
+- **After the merge:** `stapel init` must run once in each project for the new agent text. An older agent text goes on
+  working: its records have no `changes`.
+
+## Test plan
+
+Test files in `crates/stapel-cli/tests/`: the new file `history_speed.rs`, and `close_agent.rs`, `close_report.rs`,
+`criteria_review.rs` and `init_process.rs`. The fixtures are temporary git repositories; the processes are counted from
+`GIT_TRACE`, as in `close_agent::unfinished_work_asks`. A name that the file system
+refuses comes into the index with `git update-index --cacheinfo`. Light tests through `stapel cargo` with `-j 4` and
+`--test-threads=4`: the targets of these files, and `check_history`, `check_history_reason`, `check_junit`, `check`,
+`hook_post`, `hook_session`, `next`, `parallel`, `review`, `records`, `contract`, `inbox` and `close_ledger` in
+the steps that change their code; before each GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data
+test).
+
+One old test changes in the RED of its step: `criteria_review::writes_the_pack` compares with
+`crates/stapel-cli/tests/golden/criteria_pack.md`, which gets the line `first id: CR1` (step 7).
+
+| Category | Cases | Tests |
+|---|---|---|
+| Files | 1 and 8 test files in a step; 1 and 8 changed files in a commit with no step; `stapel check --history` and `stapel next` with no check record | `history_speed::files_start_no_git` |
+| Commits | 2 and 6 steps; a merge of the base branch with 1 and with 8 files | `history_speed::commits_start_few` |
+| Same judgment | a data file with a space, a line end and a byte that is not UTF-8 in its name; a link and a submodule under `tests/`; a merge that changes and one that deletes a protected file; a changed protected test (`tests-changed`) | `history_speed::same_judgment` |
+| Step after the check | a RED that changes only `docs/`, with 1 and 8 test files in the steps before it | `close_agent::step_after_the_check` |
+| Broken findings | a cut line; a line that is no object; a folder in place of the file; the levels `spec` and `all`; a line with `"v":2` (the dialog as today) | `close_agent::broken_findings_ask_nobody` |
+| Report | `.git/index.lock` exists; the ticket folder is ignored; no fault (`report: <path>`) | `close_report::git_refuses_the_report` |
+| Put back | AC-1 reported and put back while AC-3 stays changed; the whole Spec put back and AC-3 changed later; AC-1 worded in a third way (waits); AC-1 put back and changed again (waits); two names, one put back (waits); `rest` | `criteria_review::put_back_change_asks_nothing` |
+| `changes` | a text, an empty list, `AC-x`, a name twice, a criterion with no change, `rest` with no change, a code review record | `criteria_review::changes_are_checked` |
+| No `changes` | the first two cases of "Put back" without the field | `criteria_review::record_without_changes_waits` |
+| Confirmed again | the texts A, B and A confirmed, a HIGH record imported between A and B, then another criterion changed | `criteria_review::earlier_text_confirmed_again` |
+| Mark | one and three confirmations; the field in the file; a stored record without it | `criteria_review::mark_is_a_count` |
+| Merge round | each row of the table of orders | `close_agent::late_record_answers_no_merge_finding` |
+| First id | no file; `CR1` and `CR3`; only `CR1R-1` and `SR1-2`; `CR9` and `CR10`; a number above 64 bits is passed over | `criteria_review::pack_names_the_first_id` |
+| Agent text | the two sentences; the installed file of this repository | `init_process::spec_reviewer_names_ids_and_changes` |
+
+### Kinds
+
+| Level | Technique | Tests |
+|---|---|---|
+| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::same_judgment`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_names_ids_and_changes` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| `changes` | list of texts | 1 / the Changes of the round | refused | refused | exact text | `criteria_review::changes_are_checked` |
+| `spec_confirmation` | whole number, written by `stapel` | 1 / not bounded | judged by `confirmed_spec` | refused in an import; a stored value that is no whole number: judged by `confirmed_spec` | exact | `criteria_review::mark_is_a_count` |
+| Ids in `findings.jsonl` | text | 0 / not bounded | `CR1` | an id of another form is passed over | digits only after `CR` | `criteria_review::pack_names_the_first_id` |
+| `findings.jsonl` at the close | JSON lines | 0 / 64 KiB a line, as today | no finding | denied before the dialog | the line number | `close_agent::broken_findings_ask_nobody` |
+| Path of a file in the history | bytes | — | — | a path with a line end is read with a process of its own | exact bytes, as today | `history_speed::same_judgment` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| git | history shape: merge commits | a merge of the base branch costs at most 8 processes | `history_speed::commits_start_few` |
+| git | history shape: rebased, squashed, amended | read anew at each run; nothing is kept on the disk | `history_speed::files_start_no_git` |
+| git | shallow clone | refused as today, before the history is read | not promised |
+| git | SHA-256 object format | ids of 40 and 64 digits are read alike | not promised |
+| git | detached HEAD; linked worktrees | as today | not promised |
+| git | submodules | an entry of a submodule is no file, as today | `history_speed::same_judgment` |
+| git | paths with spaces, newlines, glob characters or non-UTF-8 bytes; renames | the judgment of today | `history_speed::same_judgment` |
+| git | commit messages with control bytes | a message ends at NUL, as today | not promised |
+| git | dirty tree | the history is read from commits only | not promised |
+| git | configuration, hooks, GIT_* environment | as today; a lock file of the index stops `git add` | `close_report::git_refuses_the_report` |
+| cargo | every dimension | no cargo run changes | not promised |
+| claude-code | permission mode | the denial of AC-5 comes in the dialog modes; without dialogs the denial of today | `close_agent::broken_findings_ask_nobody` |
+| claude-code | hook environment, transcripts, settings, tool result | not read by this ticket | not promised |
+| scip-indexer | every dimension | not started | not promised |
+| os | file permissions | a `findings.jsonl` that cannot be read is refused before the dialog | `close_agent::broken_findings_ask_nobody` |
+| os | processes: the batch process ends early | the file is read with a process of its own | not promised |
+| os | case-insensitive names; symlinks; clock; time zones; WSL | not read, except a link in the history | `history_speed::same_judgment` |
+
+### Abuse
+
+| Attempt of a careless agent | Outcome | Test |
+|---|---|---|
+| words the reported criterion in another weak way to lose the question | the question waits | `criteria_review::put_back_change_asks_nothing` |
+| puts the criterion back, and changes it again later | the question waits again | `criteria_review::put_back_change_asks_nothing` |
+| names a criterion that did not change, so that the record never waits | the import refuses it | `criteria_review::changes_are_checked` |
+| writes `spec_confirmation` itself, so that the record counts as answered | the import refuses it | `criteria_review::mark_is_a_count` |
+| imports a late record of round 1 after a merge finding and closes | `stapel next` names round 2, and the close asks | `close_agent::late_record_answers_no_merge_finding` |
+| closes with a cut `findings.jsonl` | denied before the dialog | `close_agent::broken_findings_ask_nobody` |
+| commits a step after the check and closes at once | the dialog names the work left | `close_agent::step_after_the_check` |
+
+**Review Focus:** a second `git` process that waits for the first one and hangs (`history_speed::same_judgment`); a revision
+that is no full commit id, such as `HEAD`, kept in memory after it moved (`history_speed::same_judgment`); a record that
+names a removed criterion (`criteria_review::put_back_change_asks_nothing`); a merge round before the first whole round
+(`close_agent::late_record_answers_no_merge_finding`); a broken `findings.jsonl` together with a refusal that comes earlier
+in the close (`close_agent::broken_findings_ask_nobody`).
+
+**Author self-check.** Done on 2026-12-23: each promise item maps to criteria in Guarantees, each criterion to a test in the
+Test plan, the Proof and the Plan.
+
+## Design
+
+### Measured
+
+A copy of the repository at the commit before the close of STP-75, `stapel check --history` with a `git` that logs its calls:
+6725 processes, of them 3033 `show` (2409 different), 1985 `log` (1843 for one path each, 139 for one message each), 746
+`cat-file`, 465 `rev-parse`, 340 `ls-tree` (153 different), 92 `diff` and 58 `diff-tree`. The run took 62 s while another
+ticket built on the machine.
+
+### Shape
+
+- `crates/stapel-core/src/git_read.rs` (new): a reader of one repository that lives as long as one History judgment. It holds
+  one `git cat-file --batch` process for file contents, the first-parent walk of the range (parents, messages and raw
+  changes) from one read, and the tree of each commit it was asked for. Only answers for full commit ids are kept. A path
+  with a line end, an entry that is no blob, and a batch process that ended go to `git show`, as today.
+- `history_report` in `crates/stapel-cli/src/check.rs` opens the reader, so `stapel next` and the hooks get it with no change
+  of their own. `show`, `parent` and `changes` in `crates/stapel-core/src/steps.rs`, `Includes` in
+  `crates/stapel-core/src/includes.rs`, `touching` in `crates/stapel-core/src/outcomes.rs`, and the range, the messages, the
+  merge parents and the trees in `crates/stapel-core/src/build_inputs.rs` ask it. Outside a History judgment they start
+  `git` as today, so no process stays in a server.
+- `crates/stapel-core/src/contract.rs`: `Round` gets the Changes of the round and the count of the Spec confirmations;
+  `unanswered_old` in `crates/stapel-core/src/triage.rs` is the one place that reads them, so `stapel next`, the guard, the
+  inbox and the close agree. `crates/stapel-core/src/records.rs` checks and writes the fields.
+- `open_patches` in `crates/stapel-core/src/review.rs`: for a merge round the lower limit is the highest whole round up to the
+  line of the fate.
+- `crates/stapel-core/src/dialog.rs`: the close asks `close_records` for its refusal before the judgment.
+- `crates/stapel-cli/src/close.rs`: the result of `git add` decides between the two lines.
+
+Rejected: a library that reads git objects (a new dependency for one reader); the reader as an argument of every function
+(about 20 signatures, many of them used by the lint and the check too).
+
+## Proof
+
+| Criterion | Tests |
+|---|---|
+| AC-1 | `history_speed::files_start_no_git` |
+| AC-2 | `history_speed::commits_start_few` |
+| AC-3 | `history_speed::same_judgment` |
+| AC-4 | `close_agent::step_after_the_check` |
+| AC-5 | `close_agent::broken_findings_ask_nobody` |
+| AC-6 | `close_report::git_refuses_the_report` |
+| AC-7 | `criteria_review::put_back_change_asks_nothing` |
+| AC-8 | `criteria_review::changes_are_checked` |
+| AC-9 | `criteria_review::record_without_changes_waits` |
+| AC-10 | `criteria_review::earlier_text_confirmed_again` |
+| AC-11 | `criteria_review::mark_is_a_count` |
+| AC-12 | `close_agent::late_record_answers_no_merge_finding` |
+| AC-13 | `criteria_review::pack_names_the_first_id` |
+| AC-14 | `init_process::spec_reviewer_names_ids_and_changes` |
+
+Before code review, on copies of STP-75, STP-76 and STP-78 before their closes: the output of `stapel check --history` of the
+old and the new binary is the same byte for byte, and the Review gives the processes and the time of both.
+
+## Plan
+
+Route: full (tags `guard`, `interface`, `data`), auto. The build starts when STP-79 and STP-80 are on main and main is
+merged into the branch.
+
+1. File contents from one process (AC-1, AC-4; tests `history_speed::files_start_no_git`,
+   `close_agent::step_after_the_check`): RED in `crates/stapel-cli/tests/history_speed.rs` and
+   `crates/stapel-cli/tests/close_agent.rs`; GREEN in `crates/stapel-core/src/git_read.rs`, `crates/stapel-core/src/lib.rs`,
+   `crates/stapel-core/src/steps.rs`, `crates/stapel-core/src/includes.rs`, `crates/stapel-core/src/outcomes.rs`,
+   `crates/stapel-core/src/build_inputs.rs` and `crates/stapel-cli/src/check.rs`. The walk for `touching` is a part of this
+   step, because each test file starts a `git log` today.
+2. Commits and merges (AC-2, AC-3; test `history_speed::commits_start_few`): RED in
+   `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/git_read.rs`,
+   `crates/stapel-core/src/steps.rs` and `crates/stapel-core/src/build_inputs.rs`. After the GREEN, a coverage commit
+   `step 2 coverage:` adds only `history_speed::same_judgment` (AC-3), which passes before the code too.
+3. A late record and a merge finding (AC-12; test `close_agent::late_record_answers_no_merge_finding`): RED in
+   `crates/stapel-cli/tests/close_agent.rs`; GREEN in `crates/stapel-core/src/review.rs`.
+4. The mark is a count (AC-10, AC-11; tests `criteria_review::earlier_text_confirmed_again`,
+   `criteria_review::mark_is_a_count`): RED in `crates/stapel-cli/tests/criteria_review.rs`; GREEN in
+   `crates/stapel-core/src/contract.rs`, `crates/stapel-core/src/triage.rs` and `crates/stapel-core/src/records.rs`.
+5. The field `changes` (AC-8; test `criteria_review::changes_are_checked`): RED in
+   `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/contract.rs` and
+   `crates/stapel-core/src/records.rs`.
+6. A change that was put back (AC-7, AC-9; test `criteria_review::put_back_change_asks_nothing`): RED in
+   `crates/stapel-cli/tests/criteria_review.rs`; GREEN in `crates/stapel-core/src/triage.rs`. After the GREEN, a coverage
+   commit `step 6 coverage:` adds only `criteria_review::record_without_changes_waits` (AC-9).
+7. The first free id (AC-13; test `criteria_review::pack_names_the_first_id`): RED in
+   `crates/stapel-cli/tests/criteria_review.rs` and `crates/stapel-cli/tests/golden/criteria_pack.md`; GREEN in
+   `crates/stapel-cli/src/review.rs`.
+8. The agent text (AC-14; test `init_process::spec_reviewer_names_ids_and_changes`): RED in
+   `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/assets/agents/spec-reviewer.md` and the installed
+   file `.claude/agents/stapel-spec-reviewer.md` that `stapel init` of the branch writes.
+9. The honest close (AC-5, AC-6; tests `close_agent::broken_findings_ask_nobody`,
+   `close_report::git_refuses_the_report`): RED in `crates/stapel-cli/tests/close_agent.rs` and
+   `crates/stapel-cli/tests/close_report.rs`; GREEN in `crates/stapel-core/src/dialog.rs` and
+   `crates/stapel-cli/src/close.rs`.
+
+## Review
+
+TODO
+
+## Summary
+
+TODO
