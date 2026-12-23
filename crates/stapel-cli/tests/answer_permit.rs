@@ -760,3 +760,75 @@ fn refusals() {
     assert_eq!(denied_in(dir, with_answer, "bypassPermissions", Some(&good)), today);
     untouched("bypassPermissions");
 }
+
+// The reason of an `allow` of the close stays as before, also when its text holds ` ledger add `.
+#[test]
+fn close_keeps_its_reason() {
+    let commit = |dir: &Path, subject: &str| {
+        common::git_in(dir, &["add", "-A"]);
+        common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
+    };
+    let frame = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
+                 **Risk tags:** `guard`.\n\n**Non-goals.** None.\n\n\
+                 **Promise (closed list).** One item.\n\n**Size.** Small.";
+    let finding = json!({
+        "v": 1, "id": "R1", "ticket": "ABC-1", "stage": "code-review", "round": 1,
+        "role": "reviewer", "severity": "LOW", "promise": "inside",
+        "claim": "claim of R1", "catchable_at": "code", "fate": "open"
+    });
+
+    // A Settled and Finished ticket at the level `spec`, as the close at that level needs it.
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"spec\"";
+    assert!(text.contains(entry), "no spec section in: {text}");
+    let mut text = text.replacen(
+        entry,
+        &format!(
+            "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+        ),
+        1,
+    );
+    text = text.replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+    text.push_str("\n[process]\ndialogs = \"spec\"\n\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
+    std::fs::write(&toml, text).unwrap();
+    common::set_section(dir, "ABC-1", "Description", frame);
+    common::set_section(dir, "ABC-1", "Spec", "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |");
+    common::set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. One (AC-1).");
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    let tests = dir.join("crates/tiny/tests");
+    std::fs::create_dir_all(&tests).unwrap();
+    std::fs::write(tests.join("t1.rs"), "#[test]\nfn t() {\n    assert!(true);\n}\n").unwrap();
+    commit(dir, "ABC-1 step 1 RED: test");
+    let src = dir.join("crates/tiny/src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("lib.rs"), "// one\n").unwrap();
+    commit(dir, "ABC-1 step 1 GREEN: code");
+    common::set_section(dir, "ABC-1", "Review", "Reviewed: no findings.");
+    common::set_section(dir, "ABC-1", "Summary", "Done.");
+    std::fs::write(dir.join(".stapel/tickets/ABC-1/findings.jsonl"), format!("{finding}\n")).unwrap();
+    commit(dir, "ABC-1: review and summary");
+    let head = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let record = json!({
+        "v": 1, "kind": "check", "id": "c1", "at": "2026-12-22T10:00:00Z",
+        "ticket": "ABC-1", "head": head, "result": "pass", "steps": [], "level": "head",
+    });
+    std::fs::write(dir.join(".stapel/tickets/ABC-1/runs.jsonl"), format!("{record}\n")).unwrap();
+
+    for command in [
+        "stapel close --reason merged",
+        "stapel close --reason 'merged after a ledger add of the plan'",
+    ] {
+        let out = hook_out(dir, command, "default", None, None);
+        let h = hook_answer(&out);
+        assert_eq!(h["permissionDecision"], "allow", "{command}: {h}");
+        assert_eq!(
+            h["permissionDecisionReason"], "stapel: the close needs no dialog",
+            "{command}: {h}"
+        );
+    }
+}
