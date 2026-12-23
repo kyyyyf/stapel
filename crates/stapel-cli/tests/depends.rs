@@ -251,7 +251,7 @@ fn pack_holds_both_tickets() {
         b,
         "ABC-2",
         "Plan",
-        "Route: light, auto.\n\n1. Change `src/main.rs` (AC-1).",
+        "Route: light, auto.\n\n1. Change `src/main.rs` and `src/shared.txt` (AC-1).",
     );
     write_commit(
         a,
@@ -664,7 +664,12 @@ fn pack_cut() {
         "Route: light, auto.\n\n1. Change `src/big.txt`, `src/gone.txt` and `src/blob.bin` (AC-1).",
     );
     set_section(b, "ABC-2", "Description", "### Frame\n\nProblem of the second.");
-    set_section(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Change `src/main.rs` (AC-1).");
+    set_section(
+        b,
+        "ABC-2",
+        "Plan",
+        "Route: light, auto.\n\n1. Change `src/main.rs` and `src/big.txt` (AC-1).",
+    );
     // 70 KiB: the head is kept, the tail after 64 KiB is not.
     let mut big = String::from("HEADMARK\n");
     while big.len() < 70 * 1024 - 9 {
