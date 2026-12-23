@@ -38,14 +38,14 @@ fn process_dialogs() {
     let base = std::fs::read_to_string(&path).unwrap();
     for value in [None, Some("all"), Some("close"), Some("spec")] {
         let text = match value {
-            None => base.clone(),
-            Some(v) => format!("{base}\n[process]\ndialogs = \"{v}\"\n"),
+            None => common::replace_process_table(&base, None),
+            Some(v) => common::replace_process_table(&base, Some(v)),
         };
         std::fs::write(&path, text).unwrap();
         stapel(dir).arg("status").assert().success();
     }
     for value in ["Close", "Spec", "none", ""] {
-        std::fs::write(&path, format!("{base}\n[process]\ndialogs = \"{value}\"\n")).unwrap();
+        std::fs::write(&path, common::replace_process_table(&base, Some(value))).unwrap();
         stapel(dir)
             .arg("status")
             .assert()

@@ -2217,12 +2217,17 @@ fn names_dialogs_and_setup() {
         assert!(flat.contains(want), "the skill lacks {want}");
     }
     let starter = read(repo.path(), ".stapel/stapel.toml");
-    for want in ["# [process]", "# dialogs = \"all\"", "# [worktree]", "# setup = "] {
+    for want in ["# [worktree]", "# setup = "] {
         assert!(
             starter.lines().any(|l| l.starts_with(want)),
             "the starter lacks {want}"
         );
     }
+    // The `[process]` table is the commented example or, since STP-75, a live table.
+    assert!(
+        starter.lines().any(|l| l == "[process]" || l.starts_with("# [process]")),
+        "the starter lacks [process]"
+    );
 }
 
 // STP-75 AC-20: a new `stapel.toml` has `[process]` with `dialogs = "spec"` and a comment that names
