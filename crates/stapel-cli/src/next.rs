@@ -84,11 +84,31 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         base_branch: base_branch.as_deref(),
         closed: false,
     };
-    let report = history_report(root, key, &head, &steps, bounds).map_err(Fail::failed)?;
+    let line = checkstate::current(root, config, &ticket.dir);
+    // A current pass covers the history of the steps when the newest step commit is the commit of the
+    // record or its ancestor: `stapel check` judges the history of every step at each level, so the
+    // history is not judged again (STP-75 AC-15).
+    let covered = match (&line, &last) {
+        (CheckLine::Pass(at, _), Some(last)) => git_text(root, &["rev-parse", "--verify", at])
+            .is_ok_and(|full| {
+                std::process::Command::new("git")
+                    .args(["merge-base", "--is-ancestor", last, full.trim()])
+                    .current_dir(root)
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            }),
+        _ => false,
+    };
+    let report = if covered {
+        None
+    } else {
+        Some(history_report(root, key, &head, &steps, bounds).map_err(Fail::failed)?)
+    };
 
     let mut faults = Vec::new();
     let mut open_red_label = None;
-    for (step, s) in steps.iter().zip(&report.steps) {
+    let judged = report.as_ref().map_or(&[][..], |r| r.steps.as_slice());
+    for (step, s) in steps.iter().zip(judged) {
         let a = &s.analysis;
         // An open RED is the only commit of its step and the newest step commit: it is judged by
         // its own changes, and its `unpaired` is no fault.
@@ -142,7 +162,6 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         .lines()
         .map(String::from)
         .collect();
-    let line = checkstate::current(root, config, &ticket.dir);
     let check_configured = line != CheckLine::NotConfigured;
     let check_pass = matches!(line, CheckLine::Pass(..));
     let check_level = match &line {
@@ -204,6 +223,20 @@ pub fn run(key: Option<&str>, json: bool) -> Result<(), Fail> {
         say!("{line}");
     }
     refusal.map_or(Ok(()), Err)
+}
+
+/// The action line of `stapel next KEY` without `next: `, from the code that prints it (STP-75 AC-15);
+/// `dialog::NEXT_ACTION` is this function.
+pub fn action_of(root: &Path, key: &str) -> Result<String, String> {
+    let config = repo::load(root)?;
+    match lines_parts(root, &config, Some(key), false) {
+        (_, Some(fail)) => Err(fail.message),
+        (out, None) => out
+            .iter()
+            .rev()
+            .find_map(|l| l.strip_prefix("next: ").map(String::from))
+            .ok_or_else(|| "stapel next printed no action".to_string()),
+    }
 }
 
 /// The text of `stapel next` for the repository at `root`, one string per output line.

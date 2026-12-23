@@ -101,6 +101,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
                 .into(),
         );
     }
+    let _ = stapel_core::dialog::NEXT_ACTION.set(crate::next::action_of);
     let reason = reason.trim();
     if reason.is_empty() {
         return Err("a closing reason is required: --reason \"<why the ticket is done>\"".into());
@@ -173,6 +174,15 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         return Err(format!(
             "close needs the merge review of {round}: run stapel review start {} --round merge \
              and import its findings first",
+            ticket.key
+        ));
+    }
+    // The second part of the judgment of a close with no dialog: the ticket is Finished, which only
+    // `stapel next` knows. It is asked after every check above, so that each keeps its own text, and
+    // before the grant is used (STP-75 AC-16).
+    if agent_grant && stapel_core::dialog::work_left(&root, &ticket.key).is_some() {
+        return Err(format!(
+            "the close of {} needs the person now; run the command again",
             ticket.key
         ));
     }

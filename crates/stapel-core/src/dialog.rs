@@ -93,6 +93,25 @@ pub struct CloseJudgment {
     pub quiet: bool,
     /// The Open findings as `<id> (<severity>, <fate>)`, in file order.
     pub open: Vec<String>,
+    /// The ticket is Held at the level `spec`: the work left is judged for it (STP-75 AC-15).
+    pub held: bool,
+}
+
+/// The function that gives the action line of `stapel next KEY` without `next: `; the binary registers
+/// it, because the facts of the history are gathered there. No function, or an error of it, means that
+/// the ticket is not Finished.
+pub static NEXT_ACTION: std::sync::OnceLock<fn(&Path, &str) -> Result<String, String>> =
+    std::sync::OnceLock::new();
+
+/// The work left on the ticket `key`: `None` when `stapel next` names the action `close` (the ticket is
+/// Finished), else its action line, or `unknown` when it cannot be asked, so that the reason has
+/// `work left: unknown` (STP-75 AC-15).
+pub fn work_left(root: &Path, key: &str) -> Option<String> {
+    match NEXT_ACTION.get().map(|f| f(root, key)) {
+        Some(Ok(line)) if line.split_whitespace().next() == Some("close") => None,
+        Some(Ok(line)) => Some(line),
+        Some(Err(_)) | None => Some("unknown".into()),
+    }
 }
 
 /// The records of `findings.jsonl` in `dir`, or `None` when the file exists and cannot be read, or has a
@@ -154,13 +173,12 @@ pub fn judge_close(
     let round = crate::contract::current_round(config, sections, state);
     let current = crate::triage::without_old_criteria(&records, round.as_deref());
     let open = open_findings(&current);
-    let settled = matches!(
-        crate::contract::standing(config, sections, state, &records),
-        crate::contract::Standing::Held { settled: true }
-    );
+    let standing = crate::contract::standing(config, sections, state, &records);
+    let settled = matches!(standing, crate::contract::Standing::Held { settled: true });
     CloseJudgment {
         quiet: settled && open.is_empty() && config.check.is_some(),
         open,
+        held: matches!(standing, crate::contract::Standing::Held { .. }),
     }
 }
 
@@ -317,6 +335,18 @@ fn prepare_ask(
         } else {
             String::new()
         };
+        // The work left, asked of `stapel next` before the grant is written (STP-75 AC-15).
+        // Only with a current pass of `head` or `full`: without one the reason names the check.
+        let passing = matches!(&check, crate::checkstate::CheckLine::Pass(_, level) if level != "steps");
+        let left = if crate::contract::is_spec_level(&config) && judged.held && passing {
+            work_left(&root, &ticket.key)
+        } else {
+            None
+        };
+        let open = match &left {
+            Some(action) => format!("{open}work left: {action}; "),
+            None => open,
+        };
         let reason = format!(
             "stapel: close ticket {} with the reason \"{reason_text}\"; its confirmations stop \
              permitting code writes; {check}; {open}runs: {}. Answer Yes or No; do not choose \
@@ -329,7 +359,7 @@ fn prepare_ask(
             quote(&ticket.key),
             quote(&format!("--reason={reason_text}"))
         );
-        if judged.quiet && agent_id.is_none_or(str::is_empty) {
+        if judged.quiet && passing && left.is_none() && agent_id.is_none_or(str::is_empty) {
             let facts = close_agent_facts(&ticket.key, &reason_text);
             return finish_quiet(inv, &root, facts, tail);
         }
