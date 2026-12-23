@@ -422,9 +422,11 @@ Reviewers: spec review by `stapel-spec-reviewer`; two criteria reviews by `stape
 | 1 | steps 1 to 9, the merge of STP-75 included | reviewer, external, drift |
 | 2 | steps 10 and 11, the whole ticket | reviewer, external, drift |
 | 3 | step 12, the whole ticket | reviewer, external |
+| merge | the merge 9825cd4a of STP-75 | reviewer, external, drift |
 
 Round 1 found one HIGH and one MEDIUM fault, both in the reader of the libtest output; a trial with rustc 1.93.1
-confirmed them (F-8). Round 2 found a MEDIUM fault in the repair. Round 3 has no HIGH and no MEDIUM finding.
+confirmed them (F-8). Round 2 found a MEDIUM fault in the repair. Round 3 has no HIGH and no MEDIUM finding, and the merge
+round has no finding.
 
 The full check at `c7122142` passes: 12 steps, 1800 tests, 0 failed, the pyramid holds; the tests ran 1064 s. The
 end-to-end tests, which the check leaves out, pass too: 7 of 7 at `a9ead28e`. The tests of
@@ -444,6 +446,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 1 | 1 | 3 | 0 | defer 1, no-change 2, patch 2 |
 | code-review | 2 | drift, external, reviewer | 0 | 1 | 5 | 0 | no-change 2, patch 4 |
 | code-review | 3 | external, reviewer | 0 | 0 | 5 | 0 | defer 4, no-change 1 |
+| code-review | merge:9825cd4a | drift, external, reviewer | 0 | 0 | 3 | 0 | no-change 3 |
 | criteria-review | c-5f7b0b9c511d | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-6e85c05cc552 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:7d92132e:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |

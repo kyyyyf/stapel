@@ -63,3 +63,9 @@
 {"kind":"triage","id":"CX3-1","ticket":"STP-78","fate":"defer","note":"A test that prints two nested runs in which its own name fails; the suite still fails, only the text of the Message is shorter.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","id":"CX3-2","ticket":"STP-78","fate":"defer","note":"Four rare conditions at once; the suite still fails.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","id":"SR1-6","ticket":"STP-78","fate":"no-change","note":"The person answered on 2026-12-22 (Decisions): the check workflow gets the step. It is built as AC-17 in step 2.","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"CMR-1","ticket":"STP-78","stage":"code-review","round":"merge:9825cd4a","role":"reviewer","severity":"LOW","promise":"inside","claim":"no finding","catchable_at":"code","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"CMD-1","ticket":"STP-78","stage":"code-review","round":"merge:9825cd4a","role":"drift","severity":"LOW","promise":"inside","claim":"no finding","catchable_at":"code","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"CMX-1","ticket":"STP-78","stage":"code-review","round":"merge:9825cd4a","role":"external","severity":"LOW","promise":"inside","claim":"no finding","catchable_at":"code","fate":"open","rule":"none","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","id":"CMR-1","ticket":"STP-78","fate":"no-change","note":"a clean review","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","id":"CMD-1","ticket":"STP-78","fate":"no-change","note":"a clean review","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"kind":"triage","id":"CMX-1","ticket":"STP-78","fate":"no-change","note":"a clean review","imported_by":{"by":"agent","user":"kyyyyf"}}
