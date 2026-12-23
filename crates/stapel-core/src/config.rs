@@ -172,6 +172,13 @@ impl Config {
     }
 }
 
+/// `[ci] install` and `[ci] check_install` are a non-empty command on one line.
+fn valid_ci_command(value: &toml::Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
+    })
+}
+
 /// `[spec] dir` is one or more names joined by `/`, none of them empty, `.`, `..` or with a backslash,
 /// and the first is not `.git` or `.stapel`.
 fn valid_spec_dir(dir: &str) -> bool {
@@ -619,20 +626,11 @@ impl Config {
             }
         }
         if let Some(ci) = &self.ci {
-            let ok = ci.install.as_ref().and_then(|v| v.as_str()).is_some_and(|s| {
-                !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
-            });
-            if !ok {
+            if !ci.install.as_ref().is_some_and(valid_ci_command) {
                 return Err("ci.install must be a non-empty command on one line".into());
             }
-            if let Some(value) = &ci.check_install {
-                let ok = value.as_str().is_some_and(|s| {
-                    !s.trim().is_empty()
-                        && !s.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
-                });
-                if !ok {
-                    return Err("ci.check_install must be a non-empty command on one line".into());
-                }
+            if ci.check_install.as_ref().is_some_and(|v| !valid_ci_command(v)) {
+                return Err("ci.check_install must be a non-empty command on one line".into());
             }
         }
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {

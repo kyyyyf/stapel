@@ -327,7 +327,9 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         );
         return false;
     };
-    let install = match install_text(config) {
+    // The Check command of `[ci] check_install` takes the place of the install step of this workflow only.
+    let check_install = config.ci.as_ref().and_then(|c| c.check_install.as_ref()).and_then(|v| v.as_str());
+    let install = match check_install.map(quoted_yaml).map_or_else(|| install_text(config), Ok) {
         Ok(install) => install,
         Err(crate::build_commit::BuildCommit::Dirty(value)) => {
             warn!(
