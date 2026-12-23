@@ -1,0 +1,398 @@
+//! The reader of the answer (STP-76, step 1): the newest Question record of a Transcript, or the reason.
+
+use serde_json::{json, Value};
+use stapel_core::answer::{self, QuestionRecord};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const NO_DIALOG: &str = "no question dialog in this session";
+const TYPED: &str = "the person wrote a message after the question dialog";
+const REFUSED: &str = "the person refused a dialog after the question dialog";
+const UNREADABLE: &str = "the transcript cannot be read";
+
+fn question(text: &str, labels: &[&str], multi: bool) -> Value {
+    let options: Vec<Value> = labels
+        .iter()
+        .map(|l| json!({"label": l, "description": "an invented description"}))
+        .collect();
+    json!({"question": text, "header": "Pick", "options": options, "multiSelect": multi})
+}
+
+fn record_line(id: &str, questions: Vec<Value>, answers: Value, source: &str) -> String {
+    json!({
+        "type": "user",
+        "isSidechain": false,
+        "timestamp": "2026-12-22T10:00:00.000Z",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": "User has answered."}
+        ]},
+        "permissionDecision": {"decision": "accept", "source": source},
+        "toolUseResult": {"questions": questions, "answers": answers}
+    })
+    .to_string()
+}
+
+fn simple(id: &str, text: &str, answer: &str) -> String {
+    record_line(
+        id,
+        vec![question(text, &["Red", "Blue"], false)],
+        json!({ text: answer }),
+        "user_temporary",
+    )
+}
+
+fn typed_line(text: &str) -> String {
+    json!({
+        "type": "user",
+        "timestamp": "2026-12-22T10:01:00.000Z",
+        "message": {"role": "user", "content": text}
+    })
+    .to_string()
+}
+
+fn refusal_line(id: &str, source: &str) -> String {
+    json!({
+        "type": "user",
+        "timestamp": "2026-12-22T10:01:00.000Z",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": "refused", "is_error": true}
+        ]},
+        "permissionDecision": {"decision": "reject", "source": source}
+    })
+    .to_string()
+}
+
+fn dismissed_line(id: &str) -> String {
+    json!({
+        "type": "user",
+        "timestamp": "2026-12-22T10:01:00.000Z",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": "dismissed", "is_error": true}
+        ]},
+        "permissionDecision": {"decision": "accept", "source": "user_temporary"},
+        "toolUseResult": {"questions": [question("Which?", &["Red", "Blue"], false)]}
+    })
+    .to_string()
+}
+
+fn call_line(id: &str, name: &str) -> String {
+    json!({
+        "type": "assistant",
+        "isSidechain": false,
+        "timestamp": "2026-12-22T10:00:30.000Z",
+        "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": name, "input": {}}
+        ]}
+    })
+    .to_string()
+}
+
+fn string_result_line(id: &str) -> String {
+    json!({
+        "type": "user",
+        "isSidechain": false,
+        "timestamp": "2026-12-22T10:01:00.000Z",
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": "User rejected tool use", "is_error": true}
+        ]},
+        "toolUseResult": "User rejected tool use"
+    })
+    .to_string()
+}
+
+fn queued_line(origin: Option<&str>, sidechain: bool) -> String {
+    let mut attachment = json!({
+        "type": "queued_command",
+        "commandMode": "prompt",
+        "prompt": "an invented queued message"
+    });
+    if let Some(kind) = origin {
+        attachment["origin"] = json!({ "kind": kind });
+    }
+    json!({
+        "type": "attachment",
+        "isSidechain": sidechain,
+        "timestamp": "2026-12-22T10:01:00.000Z",
+        "attachment": attachment
+    })
+    .to_string()
+}
+
+fn filler_line(bytes: usize) -> String {
+    json!({"type": "assistant", "message": {"role": "assistant", "content": "x".repeat(bytes)}})
+        .to_string()
+}
+
+fn write(dir: &Path, name: &str, lines: &[String]) -> PathBuf {
+    let path = dir.join(name);
+    let mut text = lines.join("\n");
+    text.push('\n');
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn reason(path: &Path) -> String {
+    match answer::newest_answer(path) {
+        Ok(r) => panic!("expected a reason, got the record {}", r.id),
+        Err(e) => e.to_string(),
+    }
+}
+
+fn record(path: &Path) -> QuestionRecord {
+    match answer::newest_answer(path) {
+        Ok(r) => r,
+        Err(e) => panic!("expected a record, got: {e}"),
+    }
+}
+
+#[test]
+fn newest_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+
+    // A missing file and an empty file.
+    assert_eq!(reason(&d.join("missing.jsonl")), UNREADABLE);
+    std::fs::write(d.join("empty.jsonl"), "").unwrap();
+    assert_eq!(reason(&d.join("empty.jsonl")), NO_DIALOG);
+
+    // One record: id, questions, options and the Chosen answer.
+    let p = write(d, "one.jsonl", &[simple("toolu_1", "Which?", "Blue")]);
+    let r = record(&p);
+    assert_eq!(r.id, "toolu_1");
+    assert_eq!(r.questions.len(), 1);
+    let q = &r.questions[0];
+    assert_eq!(q.question, "Which?");
+    assert_eq!(q.options, vec!["Red".to_string(), "Blue".to_string()]);
+    assert!(!q.multi_select);
+    assert_eq!(q.answer.as_deref(), Some("Blue"));
+    assert_eq!(q.chosen.as_deref(), Some("Blue"));
+
+    // Two records: the newest counts.
+    let p = write(
+        d,
+        "two.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), simple("toolu_2", "Which?", "Blue")],
+    );
+    let r = record(&p);
+    assert_eq!(r.id, "toolu_2");
+    assert_eq!(r.questions[0].chosen.as_deref(), Some("Blue"));
+
+    // A typed message after the record gives its reason; before the record it does not matter.
+    let p = write(
+        d,
+        "typed_after.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), typed_line("an invented message")],
+    );
+    assert_eq!(reason(&p), TYPED);
+    let p = write(
+        d,
+        "typed_before.jsonl",
+        &[typed_line("an invented message"), simple("toolu_1", "Which?", "Red")],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+
+    // A task notification after the record is no input.
+    let p = write(
+        d,
+        "notification.jsonl",
+        &[
+            simple("toolu_1", "Which?", "Red"),
+            typed_line("<task-notification>done</task-notification>"),
+        ],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+
+    // A sidechain record is no Question record; a source `hook` is none either.
+    let mut side: Value = serde_json::from_str(&simple("toolu_9", "Which?", "Red")).unwrap();
+    side["isSidechain"] = json!(true);
+    let p = write(d, "side_only.jsonl", &[side.to_string()]);
+    assert_eq!(reason(&p), NO_DIALOG);
+    let p = write(
+        d,
+        "side_after.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), side.to_string()],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+    let hooked = record_line(
+        "toolu_8",
+        vec![question("Which?", &["Red", "Blue"], false)],
+        json!({"Which?": "Red"}),
+        "hook",
+    );
+    let p = write(d, "hook_only.jsonl", &[hooked]);
+    assert_eq!(reason(&p), NO_DIALOG);
+
+    // Another form of the record in a later version: no Question record is found.
+    let other = json!({
+        "type": "user",
+        "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t"}]},
+        "permissionDecision": {"decision": "accept", "source": "user"},
+        "toolUseResult": {"asked": [{"q": "Which?"}], "replies": {"Which?": "Red"}}
+    })
+    .to_string();
+    let p = write(d, "other_form.jsonl", &[other]);
+    assert_eq!(reason(&p), NO_DIALOG);
+
+    // A dismissed dialog (no `answers`) after an answered one is a refusal; alone it is too.
+    let p = write(
+        d,
+        "dismissed.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), dismissed_line("toolu_2")],
+    );
+    assert_eq!(reason(&p), REFUSED);
+
+    // A refused permission dialog after the record; a denial by a hook is no input.
+    let p = write(
+        d,
+        "refused.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), refusal_line("toolu_3", "user_reject")],
+    );
+    assert_eq!(reason(&p), REFUSED);
+    let p = write(
+        d,
+        "hook_denial.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), refusal_line("toolu_3", "hook")],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+
+    // A cut line after the record gives the dialog; before the record it does not matter.
+    let p = write(
+        d,
+        "cut_after.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), "{\"type\":\"user\",\"mess".to_string()],
+    );
+    assert_eq!(reason(&p), UNREADABLE);
+    let p = write(
+        d,
+        "cut_before.jsonl",
+        &["{\"type\":\"user\",\"mess".to_string(), simple("toolu_1", "Which?", "Red")],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+
+    // Answers in the person's own words, with a comma, and with `multiSelect`.
+    let own = record_line(
+        "toolu_4",
+        vec![
+            question("Which?", &["Red", "Blue"], false),
+            question("Go?", &["Yes, do it", "No"], false),
+            question("Many?", &["A", "B", "C"], true),
+            question("Many two?", &["A", "B", "C"], true),
+            question("Order?", &["A", "B", "C"], true),
+        ],
+        json!({
+            "Which?": "something else \"quoted\"\nline",
+            "Go?": "Yes, do it",
+            "Many?": "A",
+            "Many two?": "A, C",
+            "Order?": "C, A"
+        }),
+        "user_permanent",
+    );
+    let p = write(d, "own.jsonl", &[own]);
+    let r = record(&p);
+    assert_eq!(r.questions.len(), 5);
+    assert_eq!(r.questions[0].answer.as_deref(), Some("something else \"quoted\"\nline"));
+    assert_eq!(r.questions[0].chosen, None);
+    assert_eq!(r.questions[1].chosen.as_deref(), Some("Yes, do it"));
+    assert!(r.questions[2].multi_select);
+    assert_eq!(r.questions[2].chosen.as_deref(), Some("A"));
+    assert_eq!(r.questions[3].chosen.as_deref(), Some("A, C"));
+    assert_eq!(r.questions[4].chosen, None);
+
+    // A dismissed question dialog without a permissionDecision: found by the id of its call.
+    let ask = call_line("toolu_5", "AskUserQuestion");
+    let p = write(
+        d,
+        "rejected_string.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), ask.clone(), string_result_line("toolu_5")],
+    );
+    assert_eq!(reason(&p), REFUSED);
+    // The same string result of another tool is no input.
+    let p = write(
+        d,
+        "rejected_bash.jsonl",
+        &[
+            simple("toolu_1", "Which?", "Red"),
+            call_line("toolu_6", "Bash"),
+            string_result_line("toolu_6"),
+        ],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+    // The call and its result lie in two blocks.
+    let p = d.join("rejected_blocks.jsonl");
+    {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&p).unwrap());
+        writeln!(f, "{}", simple("toolu_1", "Which?", "Red")).unwrap();
+        writeln!(f, "{ask}").unwrap();
+        writeln!(f, "{}", filler_line(2 * 1024 * 1024)).unwrap();
+        writeln!(f, "{}", string_result_line("toolu_5")).unwrap();
+        f.flush().unwrap();
+    }
+    assert_eq!(reason(&p), REFUSED);
+
+    // A message typed while the agent worked: a queued command of the person.
+    let p = write(
+        d,
+        "queued_human_after.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), queued_line(Some("human"), false)],
+    );
+    assert_eq!(reason(&p), TYPED);
+    let p = write(
+        d,
+        "queued_human_before.jsonl",
+        &[queued_line(Some("human"), false), simple("toolu_1", "Which?", "Red")],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+    for kind in ["peer", "task-notification"] {
+        let p = write(
+            d,
+            "queued_other.jsonl",
+            &[simple("toolu_1", "Which?", "Red"), queued_line(Some(kind), false)],
+        );
+        assert_eq!(record(&p).id, "toolu_1", "{kind}");
+    }
+    let p = write(
+        d,
+        "queued_no_origin.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), queued_line(None, false)],
+    );
+    assert_eq!(reason(&p), TYPED);
+    let p = write(
+        d,
+        "queued_sidechain.jsonl",
+        &[simple("toolu_1", "Which?", "Red"), queued_line(Some("human"), true)],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+
+    // A file of 20 MiB with the record 1 MiB from its end is read within 2 seconds.
+    let path = d.join("big.jsonl");
+    {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let filler = filler_line(1024 * 1024);
+        for _ in 0..19 {
+            writeln!(f, "{filler}").unwrap();
+        }
+        writeln!(f, "{}", simple("toolu_big", "Which?", "Red")).unwrap();
+        writeln!(f, "{filler}").unwrap();
+        f.flush().unwrap();
+    }
+    assert!(std::fs::metadata(&path).unwrap().len() >= 20 * 1024 * 1024);
+    let start = Instant::now();
+    let r = record(&path);
+    assert_eq!(r.id, "toolu_big");
+    assert!(start.elapsed() < Duration::from_secs(2), "took {:?}", start.elapsed());
+
+    // The last 64 MiB hold no Person's input: the transcript cannot be read.
+    let path = d.join("no_input.jsonl");
+    {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let filler = filler_line(1024 * 1024);
+        writeln!(f, "{}", simple("toolu_old", "Which?", "Red")).unwrap();
+        for _ in 0..70 {
+            writeln!(f, "{filler}").unwrap();
+        }
+        f.flush().unwrap();
+    }
+    assert_eq!(reason(&path), UNREADABLE);
+}
