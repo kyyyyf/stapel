@@ -593,6 +593,7 @@ GREEN
     `crates/stapel-core/tests/contract_read.rs` and `crates/stapel-cli/tests/close_agent.rs`; GREEN in
     `crates/stapel-core/src/review.rs`.
 
+## Review
 
 TODO
 
