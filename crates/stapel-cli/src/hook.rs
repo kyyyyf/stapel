@@ -44,13 +44,20 @@ pub fn pre_tool_use() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Decision::AllowAs(command)) => {
+            // The word of the command comes right after the program, before any free text of it.
+            let first = |word: &str| command.find(word).unwrap_or(usize::MAX);
+            let reason = if first(" ledger add ") < first(" close ") {
+                "stapel: the person's answer permits this record"
+            } else {
+                "stapel: the close needs no dialog"
+            };
             let mut updated = input.tool_input.clone();
             updated["command"] = serde_json::Value::String(command);
             let answer = serde_json::json!({
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "allow",
-                    "permissionDecisionReason": "stapel: the close needs no dialog",
+                    "permissionDecisionReason": reason,
                     "updatedInput": updated,
                 }
             });

@@ -12,6 +12,20 @@ use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+/// The refusal of `--answer` with another kind than `decision`.
+pub const ONLY_DECISION: &str = "--answer: only --kind decision has it";
+
+/// The refusal of a value of `--answer` that is no whole number from 1 to 99.
+pub const BAD_NUMBER: &str = "--answer: must be a whole number from 1 to 99";
+
+/// The number of `--answer`: 1 to 99 in digits, with no sign and no leading zero.
+pub fn answer_number(text: &str) -> Option<u32> {
+    if text.is_empty() || text.len() > 2 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok().filter(|n| (1..=99).contains(n)).filter(|n| n.to_string() == text)
+}
+
 /// The most that is read from the end of a Transcript: 64 MiB.
 pub const MAX_READ: u64 = 64 * 1024 * 1024;
 

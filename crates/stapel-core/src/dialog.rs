@@ -493,42 +493,49 @@ struct Answering<'a> {
     transcript: Option<&'a Path>,
 }
 
-/// The decision for `ledger add --kind decision --answer N`: the command runs with no dialog when the
-/// answer permits it, else it is denied (STP-76).
+/// What the guard made of `ledger add --kind decision --answer N`.
+enum Answered {
+    /// The answer permits the record: the command runs with no dialog.
+    Permitted(Decision),
+    /// The answer does not permit it, for this reason: the dialog of today comes.
+    Unmet(String),
+}
+
+/// The judgment of `ledger add --kind decision --answer N`: the command runs with no dialog when the
+/// answer permits it, else the reason why it does not (STP-76).
 fn answer_decision(
     inv: &Invocation,
     root: &Path,
     answering: &Answering,
     (kind, note, key, n): (&str, &str, Option<&str>, &str),
-) -> Result<Decision, String> {
-    let n = n
-        .parse::<u32>()
-        .ok()
-        .filter(|n| (1..=99).contains(n))
-        .ok_or("--answer must be a whole number from 1 to 99")?;
+) -> Result<Answered, String> {
+    use crate::answer::{BAD_NUMBER, NoAnswer, ONLY_DECISION, answer_number};
     if kind != "decision" {
-        return Err("--answer works only with --kind decision".into());
+        return Err(ONLY_DECISION.into());
     }
-    let not = |reason: String| format!("the answer does not permit it: {reason}");
+    let n = answer_number(n).ok_or(BAD_NUMBER)?;
+    let unmet = |reason: String| Ok(Answered::Unmet(reason));
     if answering.agent {
-        return Err(not("a subagent runs it".into()));
+        return unmet("a subagent runs it".into());
     }
-    let path = answering
-        .transcript
-        .ok_or_else(|| not("the hook payload names no transcript".into()))?;
-    let record = crate::answer::newest_answer(path).map_err(|e| not(e.to_string()))?;
-    let question = record
-        .questions
-        .get(n as usize - 1)
-        .ok_or_else(|| not(format!("question {n} does not exist")))?;
+    let Some(path) = answering.transcript else {
+        return unmet(NoAnswer::Unreadable.to_string());
+    };
+    let record = match crate::answer::newest_answer(path) {
+        Ok(record) => record,
+        Err(e) => return unmet(e.to_string()),
+    };
+    let Some(question) = record.questions.get(n as usize - 1) else {
+        return unmet(format!("question {n} does not exist"));
+    };
     let Some(answer) = question.chosen.clone() else {
-        return Err(not(format!(
+        return unmet(format!(
             "question {n} was answered in the person's own words: {}",
             question.answer.as_deref().unwrap_or("")
-        )));
+        ));
     };
     if answer_used(root, &record.id, n) {
-        return Err(not(format!("question {n} is already recorded")));
+        return unmet(format!("question {n} is already recorded"));
     }
     let answer = AnswerRef {
         id: record.id.clone(),
@@ -538,7 +545,7 @@ fn answer_decision(
     };
     let object = answer.json();
     if object.len() > MAX_PAYLOAD {
-        return Err(not("the answer is longer than 16 KiB".into()));
+        return unmet("the answer is longer than 16 KiB".into());
     }
     let plan = plan_ledger_with(root, kind, note, key, None, Some(&answer))?;
     let tail = format!(
@@ -547,7 +554,7 @@ fn answer_decision(
         quote(&plan.note),
         quote(&plan.key)
     );
-    finish_quiet_with(inv, root, answer_facts(&plan, n), tail, Some(&object))
+    finish_quiet_with(inv, root, answer_facts(&plan, n), tail, Some(&object)).map(Answered::Permitted)
 }
 
 /// The grant facts of `pyramid accept`: the check run, and the hash of run, worse levels and reason.
@@ -785,11 +792,15 @@ fn prepare_records(
         let (Some(kind), Some(note)) = (kind, note) else {
             return Err("usage: stapel ledger add --kind KIND --note TEXT [KEY]".into());
         };
+        let mut unmet = None;
         if let Some(n) = &answer {
-            return answer_decision(inv, root, answering, (&kind, &note, key, n));
+            match answer_decision(inv, root, answering, (&kind, &note, key, n))? {
+                Answered::Permitted(decision) => return Ok(decision),
+                Answered::Unmet(why) => unmet = Some(why),
+            }
         }
         let plan = plan_ledger(root, &kind, &note, key, None)?;
-        let reason = format!(
+        let mut reason = format!(
             "stapel: add a ledger record for {}{}: {}: {}; runs: {program}. Answer Yes or No; do \
              not choose \"don't ask again\".",
             plan.key,
@@ -797,6 +808,9 @@ fn prepare_records(
             plan.kind,
             shown(&plan.note, 200),
         );
+        if let Some(why) = unmet {
+            reason.push_str(&format!("; the answer does not permit it: {why}"));
+        }
         let tail = format!(
             "ledger add --kind {} --note {} {}",
             quote(&plan.kind),

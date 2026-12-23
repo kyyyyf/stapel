@@ -3,6 +3,7 @@
 
 use crate::fail::{AGENT_SHELL, Fail, MISMATCH};
 use crate::repo;
+use stapel_core::answer::{BAD_NUMBER, ONLY_DECISION, answer_number};
 use stapel_core::dialog::{answer_facts, ledger_facts};
 use stapel_core::grant::{consume_payload, consume_with};
 use stapel_core::identity::{in_agent_shell, user_name};
@@ -51,13 +52,12 @@ fn add_answered(
     grant: Option<&str>,
     n: &str,
 ) -> Result<(), Fail> {
-    let n: u32 = n
-        .parse()
-        .map_err(|_| Fail::refused("--answer must be a whole number from 1 to 99"))?;
+    if kind != "decision" {
+        return Err(Fail::refused(ONLY_DECISION));
+    }
+    let n = answer_number(n).ok_or_else(|| Fail::refused(BAD_NUMBER))?;
     let Some(token) = grant else {
-        return Err(Fail::failed(
-            "--answer comes only with the grant of the permission hook",
-        ));
+        return Err(Fail::failed("--answer works only in Claude Code; leave it out"));
     };
     let (root, _config) = repo::open().map_err(Fail::failed)?;
     let plan = plan_ledger(&root, kind, note, key, None).map_err(Fail::refused)?;
