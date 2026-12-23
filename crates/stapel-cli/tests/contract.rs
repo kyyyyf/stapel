@@ -137,12 +137,17 @@ fn built_ticket(plan: &str) -> tempfile::TempDir {
         &[("crates/tiny/tests/t1.rs", "#[test]\nfn t() {\n    assert!(true);\n}\n")],
         "ABC-1 step 1 RED: test",
     );
-    // A code review round 1 ran (STP-75 AC-26): its pack stands.
+    // A code review round 1 ran (STP-75 AC-26): one LOW record of it stands.
+    let record = serde_json::json!({
+        "v": 1, "id": "R1", "ticket": "ABC-1", "stage": "code-review", "round": 1,
+        "role": "reviewer", "severity": "LOW", "promise": "inside",
+        "claim": "no finding", "catchable_at": "code", "fate": "open"
+    });
     commit(
         dir,
         &[
             ("crates/tiny/src/lib.rs", "// one\n"),
-            (".stapel/scratch/review/ABC-1-r1/pack.md", "round: 1\n"),
+            (".stapel/tickets/ABC-1/findings.jsonl", &format!("{record}\n")),
         ],
         "ABC-1 step 1 GREEN: code",
     );

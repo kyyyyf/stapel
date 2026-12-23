@@ -209,6 +209,10 @@ fn finding(id: &str, severity: &str, promise: &str, fate: &str) -> serde_json::V
 /// Writes `lines` as the `findings.jsonl` of ABC-1.
 fn put_findings(dir: &Path, lines: &[serde_json::Value]) {
     let mut text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    // A code review round 1 ran (STP-75 AC-26): with no finding, one LOW record stands for it.
+    if lines.is_empty() {
+        text.push_str(&format!("{}\n", finding("R1", "LOW", "inside", "open")));
+    }
     // A `patch` finding of round 1 is repaired by a code review round 2 (STP-75 AC-26): a LOW
     // record of round 2 stands for it.
     if lines.iter().any(|l| l["fate"] == "patch") {
@@ -247,11 +251,10 @@ fn ticket_without(what: Option<&str>) -> tempfile::TempDir {
     ticket_with_tests(what, 1)
 }
 
-/// The pack of the code review round `round` of ABC-1.
-fn put_pack(dir: &Path, round: u64) {
-    let folder = dir.join(format!(".stapel/scratch/review/ABC-1-r{round}"));
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("pack.md"), format!("round: {round}\n")).unwrap();
+/// The one LOW record of a clean code review round 1 of ABC-1 (STP-75 AC-26).
+fn put_round_one(dir: &Path) {
+    let line = finding("R1", "LOW", "inside", "open");
+    std::fs::write(dir.join(FINDINGS), format!("{line}\n")).unwrap();
 }
 
 /// `ticket_without` whose RED step changes `tests` test files.
@@ -285,9 +288,9 @@ fn ticket_with_tests(what: Option<&str>, tests: usize) -> tempfile::TempDir {
     if what != Some("summary") {
         set_section(dir, "ABC-1", "Summary", "Done.");
     }
-    // A code review round 1 ran (STP-75 AC-26): its pack stands, unless the work left is the review.
+    // A code review round 1 ran (STP-75 AC-26): its record stands, unless the work left is the review.
     if what != Some("review") {
-        put_pack(dir, 1);
+        put_round_one(dir);
     }
     commit(dir, "ABC-1: review and summary");
     check_record(dir, "pass");
@@ -720,13 +723,15 @@ fn review_text_is_no_review() {
     let write = |dir: &Path, lines: &[serde_json::Value]| {
         let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
         std::fs::write(dir.join(FINDINGS), text).unwrap();
+        commit(dir, "the findings");
+        check_record(dir, "pass");
     };
-    // The ticket has a written Review and a Summary, and no pack.
+    // The ticket has a written Review and a Summary, no record and no pack.
     let bare = || {
         let repo = quiet_ticket();
         let dir = repo.path();
-        std::fs::remove_dir_all(dir.join(".stapel/scratch/review")).unwrap();
-        commit(dir, "no pack");
+        std::fs::remove_file(dir.join(FINDINGS)).unwrap();
+        commit(dir, "no record");
         check_record(dir, "pass");
         repo
     };
@@ -761,9 +766,18 @@ fn review_text_is_no_review() {
     let repo = bare();
     due("no record and no pack", repo.path(), 1);
 
-    // A pack with no finding: finished.
+    // A pack with no finding is no review: round 1 is due.
+    let repo = bare();
+    let folder = repo.path().join(".stapel/scratch/review/ABC-1-r1");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("pack.md"), "round: 1\n").unwrap();
+    commit(repo.path(), "a pack");
+    check_record(repo.path(), "pass");
+    due("a pack with no finding", repo.path(), 1);
+
+    // One LOW record of round 1: finished.
     let repo = quiet_ticket();
-    finished("a pack with no finding", repo.path());
+    finished("one LOW record of round 1", repo.path());
 
     // Round 1 with a MEDIUM `patch` and no round 2: round 2 is due.
     let repo = quiet_ticket();
@@ -809,4 +823,87 @@ fn review_text_is_no_review() {
     commit(dir, "the level all");
     let left = next_action(dir);
     assert!(!left.starts_with("code-review"), "level all: next names {left}");
+}
+
+// AC-26
+#[test]
+fn newest_round_decides() {
+    // A finding record of code review round `round` (a whole round or a merge round name).
+    let record = |id: &str, severity: &str, fate: &str, round: serde_json::Value| {
+        let mut r = finding(id, severity, "inside", fate);
+        r["round"] = round;
+        r
+    };
+    let write = |dir: &Path, lines: &[serde_json::Value]| {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(dir.join(FINDINGS), text).unwrap();
+        commit(dir, "the findings");
+        check_record(dir, "pass");
+    };
+    let merge =|| serde_json::json!("merge:abc1234");
+    // `stapel next` names the code review of `round`, and the dialog of the close names the work left.
+    let due = |name: &str, dir: &Path, round: u64| {
+        let left = next_action(dir);
+        assert!(left.starts_with("code-review"), "{name}: next names {left}");
+        assert!(
+            left.contains(&format!("stapel review start ABC-1 --round {round}")),
+            "{name}: {left}"
+        );
+        let (reason, _) = asked_grant(dir, None);
+        assert!(reason.contains("work left: code-review"), "{name}: {reason}");
+    };
+    // `stapel next` names the close, and the close needs no dialog.
+    let finished = |name: &str, dir: &Path| {
+        let left = next_action(dir);
+        assert!(left.starts_with("close"), "{name}: next names {left}");
+        let token = quiet_grant(dir);
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent", "{name}");
+    };
+
+    // A pack of round 2 with no record after a HIGH `patch` of round 1: round 2 is due.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    write(dir, &[record("F1", "HIGH", "patch", serde_json::json!(1))]);
+    let folder = dir.join(".stapel/scratch/review/ABC-1-r2");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("pack.md"), "round: 2\n").unwrap();
+    commit(dir, "a pack");
+    check_record(dir, "pass");
+    due("a pack of round 2", dir, 2);
+
+    // A merge round with a HIGH `patch` after a clean round 1: round 2 is due.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", serde_json::json!(1)),
+            record("M1", "HIGH", "patch", merge()),
+        ],
+    );
+    due("a merge round with a HIGH patch", repo.path(), 2);
+
+    // A record of round 2 after it: finished.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", serde_json::json!(1)),
+            record("M1", "HIGH", "patch", merge()),
+            record("R2", "LOW", "open", serde_json::json!(2)),
+        ],
+    );
+    finished("a record of round 2 after the merge round", repo.path());
+
+    // A clean merge round after a HIGH `patch` of round 1 is the newest round: finished.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("F1", "HIGH", "patch", serde_json::json!(1)),
+            record("M1", "LOW", "open", merge()),
+        ],
+    );
+    finished("a clean merge round is the newest", repo.path());
 }

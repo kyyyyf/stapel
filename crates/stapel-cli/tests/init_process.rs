@@ -1093,7 +1093,7 @@ fn skill_text_names_the_review_pack() {
     );
     assert!(
         flat_line.contains(
-            "before round 2, add a fix step to the Plan for each finding with the fate patch"
+            "before each next round, add a fix step to the Plan for each finding with the fate patch"
         ),
         "{flat_line:?}"
     );
@@ -2335,6 +2335,23 @@ fn skill_names_the_labels() {
         "`**Not promised`",
         "only when `stapel next` names `close`",
         "otherwise the dialog names the findings or the work left",
+    ] {
+        assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
+    }
+}
+
+/// STP-75 AC-22: the skill says that a clean code review is one LOW record, and when a next round is due.
+#[test]
+fn skill_names_the_clean_round() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, SKILL));
+    for phrase in [
+        "a clean review is imported as one LOW record with the claim `no finding`",
+        "at the level `spec` a pack alone is no review",
+        "before each next round, add a fix step to the Plan for each finding with the fate patch",
+        "At the level `spec` `stapel next` names a next round while the newest round has a HIGH or MEDIUM finding with the fate `patch`",
     ] {
         assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
     }
