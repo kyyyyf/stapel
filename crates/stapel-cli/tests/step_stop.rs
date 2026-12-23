@@ -534,3 +534,236 @@ fn unreadable_and_old_stop_files() {
     assert!(text.lines().any(|l| l == WHOLE_LINE), "{text}");
     assert_eq!(action(&text), WAIT, "{text}");
 }
+
+/// A Plan whose steps name files: `src/both.rs` is named by steps 1 and 2, `util.rs` by step 2 only
+/// and without a folder.
+const PLAN_FILES: &str = "Route: light, auto.\n\n\
+1. One (AC-1): GREEN in `src/one.rs` and `src/both.rs`.\n\
+2. Two (AC-1): GREEN in `src/two.rs`, `src/both.rs` and `util.rs`.\n\
+3. Three (AC-1): GREEN in `src/three.rs`.";
+
+const STEP_END: &str = "; code of these steps waits";
+const WHOLE_END: &str = "; code waits until the earlier ticket is merged";
+const LINE2: &str = "ABC-2 step 2 waits for ABC-1 (needs its code)";
+
+/// The pre-tool-use hook for a Write of `rel` in `dir`: the assertion on its answer.
+fn write_hook(dir: &Path, rel: &str) -> assert_cmd::assert::Assert {
+    let payload = serde_json::json!({
+        "tool_name": "Write",
+        "cwd": dir,
+        "permission_mode": "auto",
+        "tool_input": { "file_path": dir.join(rel), "content": "x" },
+    });
+    stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .assert()
+}
+
+/// The write of `rel` is denied with exactly `text` in the reason.
+fn denied(dir: &Path, rel: &str, text: &str) {
+    write_hook(dir, rel)
+        .code(2)
+        .stderr(predicates::str::contains(text.to_string()));
+}
+
+/// The write of `rel` is allowed.
+fn allowed(dir: &Path, rel: &str) {
+    write_hook(dir, rel).success();
+}
+
+/// The base branch gets a change of `src/note.txt` that conflicts with the one of ABC-2, then the
+/// close of `key`.
+fn close_with_conflict(pair: &Pair, key: &str) {
+    commit(pair.repo.path(), "src/note.txt", "base\n", "base note");
+    close_on_base(pair, key);
+}
+
+/// `git merge --no-edit <branch>` in `dir` that must stop on a conflict; `MERGE_HEAD` is there.
+fn conflicted_merge(dir: &Path, branch: &str) {
+    let out = std::process::Command::new("git")
+        .args(["merge", "--no-edit", branch])
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "the merge did not conflict: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    git_in(dir, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+}
+
+/// The guard judges each file: a file that a Stopped step names and no free step names is denied.
+#[test]
+fn guard_denies_the_files_of_stopped_steps() {
+    // A Stop of step 2.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    let own = format!("writing src/two.rs is denied: {LINE2}{STEP_END}");
+    denied(b, "src/two.rs", &own);
+    // A name without `/` stands for each file of that name.
+    denied(
+        b,
+        "crates/x/util.rs",
+        &format!("writing crates/x/util.rs is denied: {LINE2}{STEP_END}"),
+    );
+    denied(
+        b,
+        "util.rs",
+        &format!("writing util.rs is denied: {LINE2}{STEP_END}"),
+    );
+    // A file of a free step, of both, of no step, a new test file, a longer name, the open folders.
+    for rel in [
+        "src/one.rs",
+        "src/three.rs",
+        "src/both.rs",
+        "src/other.rs",
+        "src/myutil.rs",
+        "crates/tiny/tests/new_case.rs",
+        ".stapel/notes.md",
+        "docs/guide.md",
+    ] {
+        allowed(b, rel);
+    }
+
+    // No build permit: a free file is denied as without the Stop, a stopped file by the Stop.
+    set_section(b, "ABC-2", "Design", "The design changed.");
+    denied(b, "src/one.rs", "writing src/one.rs is denied: the build is not allowed");
+    denied(b, "src/two.rs", &own);
+    allowed(b, "docs/guide.md");
+
+    // Steps 1 and 2 are stopped by two tickets: `src/both.rs` has no free step; step 3 is free.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    third_ticket(&pair);
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    put_stop(&pair, "ABC-3", &code_stop(Some(&["1"])));
+    denied(b, "src/two.rs", &own);
+    denied(
+        b,
+        "src/one.rs",
+        &format!("writing src/one.rs is denied: ABC-2 step 1 waits for ABC-3 (needs its code){STEP_END}"),
+    );
+    denied(
+        b,
+        "src/both.rs",
+        &format!("(needs its code){STEP_END}"),
+    );
+    allowed(b, "src/three.rs");
+    allowed(b, "src/other.rs");
+
+    // The whole ticket stops: each code file, a new one too; `.stapel/` and `docs/` stay open.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(None));
+    for rel in ["src/one.rs", "src/other.rs", "crates/tiny/tests/new_case.rs"] {
+        denied(
+            b,
+            rel,
+            &format!("writing {rel} is denied: ABC-2 waits for ABC-1 (needs its code){WHOLE_END}"),
+        );
+    }
+    allowed(b, ".stapel/notes.md");
+    allowed(b, "docs/guide.md");
+
+    // A Stop of the whole ticket wins over a Stop of a step.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    third_ticket(&pair);
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    put_stop(&pair, "ABC-3", &code_stop(None));
+    denied(
+        b,
+        "src/one.rs",
+        &format!("writing src/one.rs is denied: ABC-2 waits for ABC-3 (needs its code){WHOLE_END}"),
+    );
+    denied(b, "src/two.rs", &format!("(needs its code){WHOLE_END}"));
+
+    // The close is on the base branch: the ending names the merge, for a step and for the whole ticket.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    close_on_base(&pair, "ABC-1");
+    let merge = format!("; merge {} into the branch first", base_name(&pair));
+    denied(
+        b,
+        "src/two.rs",
+        &format!("writing src/two.rs is denied: {LINE2}{merge}"),
+    );
+    allowed(b, "src/one.rs");
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(None));
+    close_on_base(&pair, "ABC-1");
+    let merge = format!("; merge {} into the branch first", base_name(&pair));
+    denied(
+        b,
+        "src/one.rs",
+        &format!("writing src/one.rs is denied: ABC-2 waits for ABC-1 (needs its code){merge}"),
+    );
+    allowed(b, "docs/guide.md");
+}
+
+/// A merge in progress whose `MERGE_HEAD` holds the close lifts the Stop, so that conflicts can be
+/// solved; a merge of another branch does not.
+#[test]
+fn merge_in_progress_lifts_the_denial() {
+    // A Stop of step 2, all steps built, the close and a conflicting file on the base branch.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    built(b, 1);
+    built(b, 2);
+    built(b, 3);
+    close_with_conflict(&pair, "ABC-1");
+    let merge = format!("; merge {} into the branch first", base_name(&pair));
+    denied(
+        b,
+        "src/two.rs",
+        &format!("writing src/two.rs is denied: {LINE2}{merge}"),
+    );
+    assert_eq!(
+        action(&said(b)),
+        format!("next: merge-main — git merge {}", base_name(&pair))
+    );
+    conflicted_merge(b, &base_name(&pair));
+    allowed(b, "src/two.rs");
+    allowed(b, "src/note.txt");
+    let text = said(b);
+    assert_eq!(action(&text), COMMIT, "{text}");
+    assert!(!text.contains("merge-main"), "{text}");
+
+    // The whole ticket stops: any file is allowed while the merge is in progress.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(None));
+    built(b, 1);
+    built(b, 2);
+    built(b, 3);
+    close_with_conflict(&pair, "ABC-1");
+    denied(b, "src/one.rs", "; merge");
+    conflicted_merge(b, &base_name(&pair));
+    for rel in ["src/one.rs", "src/two.rs", "src/other.rs", "src/note.txt"] {
+        allowed(b, rel);
+    }
+    let text = said(b);
+    assert_eq!(action(&text), COMMIT, "{text}");
+
+    // A merge of another branch: the Stop of ABC-1 holds.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    git_in(b, &["checkout", "-q", "-b", "other", "HEAD~1"]);
+    commit(b, "src/note.txt", "theirs\n", "other note");
+    git_in(b, &["checkout", "-q", "ABC-2"]);
+    conflicted_merge(b, "other");
+    denied(
+        b,
+        "src/two.rs",
+        &format!("writing src/two.rs is denied: {LINE2}{STEP_END}"),
+    );
+    allowed(b, "src/one.rs");
+}
