@@ -5,7 +5,6 @@
 //! JSON object a line. The newest Person's input counts: a Question record, a typed message or a
 //! refusal. The file is read from its end, block by block, over at most `MAX_READ` bytes.
 
-use crate::attention::is_typed_message;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fmt;
@@ -118,6 +117,37 @@ fn tool_result_id(v: &Value) -> Option<&str> {
         .as_str()
 }
 
+/// Whether a `user` line is a typed line of the person: no meta line, no compaction summary, an
+/// `origin.kind` that is `human` or absent, content that is not empty, and a first text that does
+/// not start like a notice or an output of a command. Commands, interruptions and pictures count.
+fn is_typed_line(v: &Value) -> bool {
+    let flag = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
+    if flag("isMeta") || flag("isSidechain") || flag("isCompactSummary") {
+        return false;
+    }
+    if v.pointer("/origin/kind").is_some_and(|k| k.as_str() != Some("human")) {
+        return false;
+    }
+    let text = match v.pointer("/message/content") {
+        Some(Value::String(s)) if s.is_empty() => return false,
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(Value::Array(items)) if items.is_empty() => return false,
+        Some(Value::Array(items)) => items
+            .iter()
+            .find(|i| i.get("type").and_then(Value::as_str) == Some("text"))
+            .and_then(|i| i.get("text").and_then(Value::as_str)),
+        _ => return false,
+    };
+    const EXCLUDED: [&str; 5] = [
+        "<task-notification>",
+        "<local-command-stdout>",
+        "<local-command-stderr>",
+        "<bash-stdout>",
+        "<bash-stderr>",
+    ];
+    text.map_or(true, |t| !EXCLUDED.iter().any(|e| t.starts_with(e)))
+}
+
 /// A message the person typed while the agent worked: a queued command in prompt mode that is not
 /// from a peer or a task notification.
 fn is_queued_prompt(v: &Value) -> bool {
@@ -213,7 +243,7 @@ fn classify(v: &Value, pending: &mut HashSet<String>) -> Option<Input> {
         pending.insert(id.to_string());
         return None;
     }
-    if is_typed_message(v) {
+    if is_typed_line(v) {
         return Some(Input::Typed);
     }
     None
