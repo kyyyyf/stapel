@@ -834,3 +834,111 @@ fn import_is_unanswered() {
         "no Spec change: {err}"
     );
 }
+
+// AC-13
+#[test]
+fn ok_answers_older_records() {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let asks = format!("next: ask-human — {findings}");
+    let review = "next: criteria-review — stapel review start ABC-1 --stage criteria";
+    let again = NEW_SPEC.replace("does more.", "does much more.");
+    let third = NEW_SPEC.replace("does more.", "does even more.");
+    /// A built ticket with the changed Spec, the HIGH `open` record `CR1-1` of its round imported, and
+    /// the Spec confirmed by `stapel ok spec` with no other change; the repository.
+    fn answered() -> tempfile::TempDir {
+        let repo = built_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+        commit(dir, &[], "the Spec change");
+        let round = round_of(dir);
+        put_records(dir, "import", &[criteria_record("CR1-1", &round, "HIGH", "weaker")]);
+        stapel(dir).args(["ok", "spec"]).assert().success();
+        commit(dir, &[], "ok");
+        repo
+    }
+
+    // A HIGH `open` record, then `stapel ok`, then another criterion changed: no question, the guard
+    // allows, and a new pack is written.
+    let repo = answered();
+    let dir = repo.path();
+    let stored = common::read(dir, findings);
+    assert!(
+        stored.contains("\"confirmed_spec\":\""),
+        "the import marks the Confirmed Spec: {stored}"
+    );
+    set_section(dir, "ABC-1", "Spec", &again);
+    commit(dir, &[], "the second change");
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), review, "after ok: {text}");
+    assert!(write_allowed(dir), "after ok: write allowed");
+    let second = round_of(dir);
+
+    // The same with a record imported after the ok: it waits.
+    put_records(dir, "import", &[criteria_record("CR2-1", &second, "HIGH", "weaker")]);
+    set_section(dir, "ABC-1", "Spec", &third);
+    commit(dir, &[], "the third change");
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), asks, "after the ok: {text}");
+    assert!(
+        text.contains(&format!(
+            "blocked: finding CR2-1 (HIGH, inside, criteria-review round {second}): open"
+        )),
+        "after the ok: {text}"
+    );
+    assert!(!write_allowed(dir), "after the ok: write denied");
+
+    // A new confirmation of the Description only: the Spec hash is the same, the record goes on waiting.
+    stapel(dir).args(["ok", "description"]).assert().success();
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), asks, "Description confirmed: {text}");
+    assert!(!write_allowed(dir), "Description confirmed: write denied");
+
+    // A record without the mark waits: the mark is taken off the record of the older round.
+    let repo = built_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    commit(dir, &[], "the Spec change");
+    let round = round_of(dir);
+    put_records(dir, "import", &[criteria_record("CR1-1", &round, "HIGH", "weaker")]);
+    let stored = common::read(dir, findings);
+    let lines: Vec<String> = stored
+        .lines()
+        .map(|l| {
+            let mut v: serde_json::Value = serde_json::from_str(l).unwrap();
+            v.as_object_mut().unwrap().remove("confirmed_spec");
+            v.to_string()
+        })
+        .collect();
+    commit(dir, &[(findings, &format!("{}\n", lines.join("\n")))], "no mark");
+    stapel(dir).args(["ok", "spec"]).assert().success();
+    set_section(dir, "ABC-1", "Spec", &again);
+    commit(dir, &[], "the second change");
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), asks, "no mark: {text}");
+    assert!(!write_allowed(dir), "no mark: write denied");
+
+    // The field is written by `stapel`, not by the file.
+    let repo = built_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let round = round_of(dir);
+    let mut line = criteria_record("CR1-1", &round, "HIGH", "weaker");
+    line["confirmed_spec"] = serde_json::json!("0000");
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("in.jsonl");
+    std::fs::write(&file, format!("{line}\n")).unwrap();
+    let before = snapshot(dir);
+    let out = stapel(dir)
+        .args(["findings", "import"])
+        .arg(&file)
+        .arg("ABC-1")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "input field: {err}");
+    assert!(
+        err.contains("confirmed_spec: written by stapel, not by the file"),
+        "input field: {err}"
+    );
+    assert_eq!(snapshot(dir), before, "input field: files changed");
+}
