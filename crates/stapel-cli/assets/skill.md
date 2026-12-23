@@ -13,7 +13,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 
 - For work larger than one ticket, run the skill `stapel-elaborate` before `stapel new`; it writes a draft of requirements and a breakdown into tickets.
 - `new-ticket`: `stapel new "<title>"`, then write the Frame (rule 1).
-- `review-pyramid`: run `stapel pyramid propose`, tell the person in the chat how the target fits the project and the flags, and ask whether it stays or changes (`stapel pyramid set`); then run the `stapel ledger add` command it printed with the outcome as the text. It comes before `new-ticket`.
+- `review-pyramid`: run `stapel pyramid propose`, tell the person in the chat how the target fits the project and the flags, and ask in a question dialog whether it stays or changes (`stapel pyramid set`); then, right after the answer, run the `stapel ledger add` command it printed with the outcome as the text, with `--answer <n>` added after `--kind decision`. It comes before `new-ticket`.
 - `write-section`: write that section of `ticket.md`.
 - `write-page`: run `stapel page KEY` and name the path it prints in the chat; the person reads the page in the editor while the dialog of `stapel ok KEY` waits. When `[editor] open` is set, `stapel page` also opens the page in the editor.
 - `build-step` and `green-step`: start the agent `stapel-builder` with the ticket path, the step and the
@@ -159,8 +159,8 @@ list must not only grow.
    private-data test of the project before each GREEN; the Test plan names both. [rule: private-data-test]
 7. **Code review without quotas.** Each reviewer reports every HIGH and MEDIUM finding and a short summary
    of LOW ones, with no fixed maximum. Each finding gets `catchable_at` (`spec`, `design`, `test-plan`,
-   `code`), `promise` (`inside` or `outside`) and `rule`: the rule of this process that should have caught
-   it, or `none`.
+   `code`), `promise` (`inside` or `outside`) and `rule`. `rule` is an id of `.stapel/config/process-rules.toml` or `none`; `rule_note` is one sentence,
+   at most 500 characters, on what the rule should have caught.
 8. **Measures after the close.** Read the measured tokens with stapel tokens KEY; the hooks record them. [rule: measures-after-close] Compare with the previous ticket: escaped
    defects (found after the close) as the main measure; HIGH and MEDIUM inside-promise findings of code
    review; the size of `ticket.md`; tokens by role; wall time. The summary says what improved and what did
@@ -203,4 +203,5 @@ list must not only grow.
   and of Design "as built" against the code. [rule: claims-check] It does the verification gap: would an existing test fail if a
   behaviour change were wrong. A test that did not run counts as missing. [rule: verification-gap]
 - Collect the findings of several reviews into one import. stapel findings import and stapel ledger add --kind finding or catches run without a dialog; stapel ledger add --kind decision keeps its dialog.
+- Ask the person for a decision of the ledger or the plan in a question dialog, and right after the answer record it with `stapel ledger add --kind decision --answer <n> --note TEXT`, `<n>` the number of the question from 1; the record then comes with no dialog, the one exception to the line above. An answer in the person's own words, or a message of the person after the answer, gives the dialog of today.
   Write stapel ledger add --kind <kind> first, so that the allow rules of stapel init match it.

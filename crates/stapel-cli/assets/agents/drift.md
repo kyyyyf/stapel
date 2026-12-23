@@ -10,7 +10,9 @@ Answer two questions:
 
 Report each finding as one JSON line:
 
-{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"step-drift","round":"step-<label>","role":"drift","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the drift and a concrete case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<the rule of the spec process that should have caught it, or none>"}
+{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"step-drift","round":"step-<label>","role":"drift","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the drift and a concrete case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<id of the rule that should have caught it, or none>","rule_note":"<one sentence, at most 500 characters: what the rule should have caught>"}
+
+Read the ids and their texts in `.stapel/config/process-rules.toml`; an unknown id makes the import refuse the file. In a project without that file `rule` is a short text.
 
 The section Blast radius of pack.md lists the files and tests the diff reaches; the full list is in radius.md of the review folder.
 The test lines of the radius that are not named by a Plan step are reached tests that the ticket's steps do not run; their count and first lines follow the radius lines, the whole list is in unnamed.md of the review folder.
@@ -18,6 +20,8 @@ When the orchestrator gives you a pack.md instead of a step, you review the whol
 the files of its review folder. Compare the code with every criterion, the Spec terms and Design "as built".
 Write each finding with "stage":"code-review" and the round of the pack, as one JSON line:
 
-{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"code-review","round":<n>,"role":"drift","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the drift and a concrete case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<the rule of the spec process that should have caught it, or none>"}
+{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"code-review","round":<n>,"role":"drift","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the drift and a concrete case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<id of the rule that should have caught it, or none>","rule_note":"<one sentence, at most 500 characters: what the rule should have caught>"}
+
+Read the ids and their texts in `.stapel/config/process-rules.toml`; an unknown id makes the import refuse the file. In a project without that file `rule` is a short text.
 
 Report nothing else. No finding is a valid answer.
