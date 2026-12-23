@@ -203,5 +203,5 @@ list must not only grow.
   and of Design "as built" against the code. [rule: claims-check] It does the verification gap: would an existing test fail if a
   behaviour change were wrong. A test that did not run counts as missing. [rule: verification-gap]
 - Collect the findings of several reviews into one import. stapel findings import and stapel ledger add --kind finding or catches run without a dialog; stapel ledger add --kind decision keeps its dialog.
-- Ask the person for a decision of the ledger or the plan in a question dialog, and right after the answer record it with `stapel ledger add --kind decision --answer <n> --note TEXT`, `<n>` the number of the question from 1; the record then comes with no dialog, the one exception to the line above. An answer in the person's own words, or a message of the person after the answer, gives the dialog of today.
   Write stapel ledger add --kind <kind> first, so that the allow rules of stapel init match it.
+- Ask the person for a decision of the ledger or the plan in a question dialog, and right after the answer record it with `stapel ledger add --kind decision --answer <n> --note TEXT`, `<n>` the number of the question from 1; the record then comes with no dialog, the one exception to the bullet above. An answer in the person's own words, or a message of the person after the answer, gives the dialog of today.

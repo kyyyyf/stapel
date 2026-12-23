@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:fd1fc768d0daa8acaa95e4ac1bd95ca0416f488b95e6c6cda94a5de21f753ef3
+# stapel: 0.1.0 sha256:820a2f879a4e6fc32a184b0376282e864df5ece8067b64d20e040d15a56a1721
 ---
 # The stapel process
 
@@ -208,5 +208,5 @@ list must not only grow.
   and of Design "as built" against the code. [rule: claims-check] It does the verification gap: would an existing test fail if a
   behaviour change were wrong. A test that did not run counts as missing. [rule: verification-gap]
 - Collect the findings of several reviews into one import. stapel findings import and stapel ledger add --kind finding or catches run without a dialog; stapel ledger add --kind decision keeps its dialog.
-- Ask the person for a decision of the ledger or the plan in a question dialog, and right after the answer record it with `stapel ledger add --kind decision --answer <n> --note TEXT`, `<n>` the number of the question from 1; the record then comes with no dialog, the one exception to the line above. An answer in the person's own words, or a message of the person after the answer, gives the dialog of today.
   Write stapel ledger add --kind <kind> first, so that the allow rules of stapel init match it.
+- Ask the person for a decision of the ledger or the plan in a question dialog, and right after the answer record it with `stapel ledger add --kind decision --answer <n> --note TEXT`, `<n>` the number of the question from 1; the record then comes with no dialog, the one exception to the bullet above. An answer in the person's own words, or a message of the person after the answer, gives the dialog of today.
