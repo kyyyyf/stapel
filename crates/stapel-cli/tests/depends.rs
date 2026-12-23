@@ -1036,6 +1036,14 @@ fn round_follows_contract_and_files() {
     retitle("Delivery", "Plan");
     assert_eq!(halves(b), kept, "the title is back");
 
+    // A Folder with a final `/` counts as it stands; a `.` part of a word does not count.
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/./a.rs` and `./src/c.rs`.");
+    assert_eq!(halves(b), kept, "the same files in another spelling");
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/a.rs`, `src/c.rs` and `src/d/`.");
+    assert_ne!(halves(b), kept, "a Folder added to a Plan");
+    change(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. Edit `src/a.rs` and `src/c.rs`.");
+    assert_eq!(halves(b), kept, "the Folder taken out");
+
     // A Description with no Frame labels: its whole text is the Contract.
     set_section(b, "ABC-2", "Description", "Plain words.");
     confirm_description(b);
