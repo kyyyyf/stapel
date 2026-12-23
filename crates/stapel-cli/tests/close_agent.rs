@@ -997,3 +997,105 @@ fn late_patch_is_due() {
     );
     finished("round 3 after the decision", repo.path());
 }
+
+/// The Plan text with the steps `1` to `n`.
+fn plan_of(n: usize) -> String {
+    let steps: Vec<String> = (1..=n).map(|i| format!("{i}. Step {i} (AC-1).")).collect();
+    format!("Route: full, auto.\n\n{}", steps.join("\n"))
+}
+
+/// Writes `plan` as the Plan, commits, and writes a passing check for the new HEAD.
+fn edit_plan(dir: &Path, plan: &str) {
+    set_section(dir, "ABC-1", "Plan", plan);
+    commit(dir, "the Plan");
+    check_record(dir, "pass");
+}
+
+/// A Finished ticket whose confirmed Plan has the steps 1 and 2, both done.
+fn two_step_ticket() -> tempfile::TempDir {
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Plan", &plan_of(2));
+    stapel(dir).args(["ok", "plan"]).assert().success();
+    commit(dir, "the Plan of two steps");
+    // A word commit closes step 2 with no RED and no GREEN, so that no step history names it.
+    commit(dir, "ABC-1 step 2 coverage: done");
+    check_record(dir, "pass");
+    assert!(next_action(dir).starts_with("close"), "{}", next_action(dir));
+    repo
+}
+
+// AC-28
+#[test]
+fn removed_steps_ask() {
+    // A step that the confirmed Plan has and the Plan has not: the dialog names it, and the close
+    // after the dialog records no `via`.
+    let repo = two_step_ticket();
+    let dir = repo.path();
+    edit_plan(dir, &plan_of(1));
+    assert!(next_action(dir).starts_with("close"), "{}", next_action(dir));
+    let (reason, token) = asked_grant(dir, None);
+    assert!(reason.contains("steps gone from the plan: 2; "), "{reason}");
+    assert!(!reason.contains("step 2"), "{reason}");
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(common::state_json(dir, "ABC-1")["closed"].get("via").is_none());
+
+    // Six steps gone: five labels, then ` and 1 more`.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Plan", &plan_of(7));
+    stapel(dir).args(["ok", "plan"]).assert().success();
+    edit_plan(dir, &plan_of(1));
+    let (reason, _) = asked_grant(dir, None);
+    assert!(
+        reason.contains("steps gone from the plan: 2, 3, 4, 5, 6 and 1 more; "),
+        "{reason}"
+    );
+
+    // A changed text of a step: quiet, and the agent closes.
+    let repo = two_step_ticket();
+    let dir = repo.path();
+    edit_plan(dir, "Route: full, auto.\n\n1. One (AC-1).\n2. Two, reworded (AC-1).");
+    let token = quiet_grant(dir);
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent");
+
+    // An added step is no gone step.
+    let repo = two_step_ticket();
+    let dir = repo.path();
+    edit_plan(dir, &plan_of(3));
+    let (reason, _) = asked_grant(dir, None);
+    assert!(!reason.contains("steps gone"), "{reason}");
+
+    // The step removed and `stapel ok` given: the confirmed Plan is the new one, quiet.
+    let repo = two_step_ticket();
+    let dir = repo.path();
+    edit_plan(dir, &plan_of(1));
+    stapel(dir).args(["ok", "plan"]).assert().success();
+    commit(dir, "the Plan confirmed");
+    check_record(dir, "pass");
+    let token = quiet_grant(dir);
+    let out = close_with(dir, &token, "merged");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent");
+
+    // A step removed after the grant: refused as in AC-16, nothing written.
+    let repo = two_step_ticket();
+    let dir = repo.path();
+    let token = quiet_grant(dir);
+    edit_plan(dir, &plan_of(1));
+    let out = close_with(dir, &token, "merged");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(err.contains(NEEDS_PERSON), "{err}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_none());
+    assert!(close_decisions(dir).is_empty());
+
+    // The level `all` has no such text.
+    let repo = common::confirmed_repo_with_ticket();
+    let dir = repo.path();
+    let (reason, _) = asked_grant(dir, None);
+    assert!(!reason.contains("steps gone"), "{reason}");
+}
