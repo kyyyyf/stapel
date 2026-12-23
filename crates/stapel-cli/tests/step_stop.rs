@@ -818,4 +818,20 @@ fn merge_in_progress_lifts_the_denial() {
     );
     // A whole-ticket Stop, step 1 open.
     base_merge(code_stop(None), &|_| {}, None);
+    // Two earlier tickets: the merge lifts the Stop of ABC-1, the Stop of ABC-3 holds. The merge is
+    // committed first, and `wait` for ABC-3 comes after it.
+    let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+    let b = pair.b.as_path();
+    third_ticket(&pair);
+    put_stop(&pair, "ABC-1", &code_stop(Some(&["2"])));
+    put_stop(&pair, "ABC-3", &code_stop(None));
+    close_with_conflict(&pair, "ABC-1");
+    conflicted_merge(b, &base_name(&pair));
+    let text = said(b);
+    assert!(text.lines().any(|l| l == WHOLE_THIRD), "{text}");
+    assert_eq!(action(&text), COMMIT, "{text}");
+    git_in(b, &["add", "src/note.txt"]);
+    git_in(b, &["commit", "-q", "--no-edit"]);
+    let text = said(b);
+    assert_eq!(action(&text), "next: wait — ABC-3", "{text}");
 }
