@@ -128,6 +128,25 @@ fn stop_kind(pair: &Pair) -> String {
     v["kind"].as_str().unwrap().to_string()
 }
 
+/// The `stops` list of the stop file of the pair as sorted (kind, claim) pairs.
+fn stop_entries(pair: &Pair) -> Vec<(String, String)> {
+    let text = std::fs::read_to_string(stop_file(pair)).expect("the stop file");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let mut out: Vec<(String, String)> = v["stops"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no stops list: {text}"))
+        .iter()
+        .map(|e| {
+            (
+                e["kind"].as_str().unwrap().to_string(),
+                e["claim"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 /// Replaces the hash of the `spec` confirmation of `key` in `dir`.
 fn set_hash(dir: &Path, key: &str, hash: &str) {
     let path = dir.join(format!(".stapel/tickets/{key}/state.json"));
@@ -287,11 +306,14 @@ fn pack_holds_both_tickets() {
 
 #[test]
 fn confirmed_dependency_stops() {
-    // A MEDIUM record with `waits`: the kind of the stop is that of its waits; both give `merge`.
+    // A MEDIUM record with `waits`: the kind of the stop is that of its waits; the strongest one of
+    // several wins: `code`, then `spec`, then `merge`. The file lists each record with its claim.
     for (waits, kind) in [
         (vec!["spec"], "spec"),
         (vec!["merge"], "merge"),
-        (vec!["spec", "merge"], "merge"),
+        (vec!["code"], "code"),
+        (vec!["spec", "merge"], "spec"),
+        (vec!["merge", "code", "spec"], "code"),
     ] {
         let pair = two_ticket_worktrees();
         build_ready(&pair.b, "ABC-2");
@@ -304,6 +326,13 @@ fn confirmed_dependency_stops() {
             .collect();
         review_returns(&pair, &records);
         assert_eq!(stop_kind(&pair), kind, "{waits:?}");
+        let listed: Vec<(String, String)> = stop_entries(&pair);
+        let mut want: Vec<(String, String)> = waits
+            .iter()
+            .map(|w| (w.to_string(), "a dependency".to_string()))
+            .collect();
+        want.sort();
+        assert_eq!(listed, want, "{waits:?}");
     }
 
     // A verdict of the triage grades the record: `medium` keeps the stop.
@@ -318,7 +347,7 @@ fn confirmed_dependency_stops() {
     );
     assert_eq!(stop_kind(&pair), "spec");
 
-    // A HIGH record whose `waits` a triage edit lost: the stop has the kind `merge` (D14-4).
+    // A HIGH record whose `waits` a triage edit lost: the stop has the kind `code` (D14-4).
     let pair = two_ticket_worktrees();
     build_ready(&pair.b, "ABC-2");
     let round = round_of(&pair.b);
@@ -340,7 +369,7 @@ fn confirmed_dependency_stops() {
         "triage",
         &[json!({"id": "D-1", "ticket": "ABC-2", "fate": "defer", "verdict": "high"})],
     );
-    assert_eq!(stop_kind(&pair), "merge");
+    assert_eq!(stop_kind(&pair), "code");
 
     // Only LOW records: no stop.
     let pair = two_ticket_worktrees();
@@ -393,7 +422,7 @@ fn false_verdict_lifts_the_stop() {
             record("D-2", &round, "MEDIUM", Some("spec"), "another dependency"),
         ],
     );
-    assert_eq!(stop_kind(&pair), "merge");
+    assert_eq!(stop_kind(&pair), "spec");
     put_records(
         &pair.b,
         "triage",
@@ -406,6 +435,10 @@ fn false_verdict_lifts_the_stop() {
         })],
     );
     assert_eq!(stop_kind(&pair), "spec");
+    assert_eq!(
+        stop_entries(&pair),
+        vec![("spec".to_string(), "another dependency".to_string())]
+    );
 
     // A new round with only `no dependency found`: the stop is removed.
     let pair = two_ticket_worktrees();
