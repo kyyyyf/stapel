@@ -21,6 +21,8 @@ jobs:
         run: git fetch --no-tags --update-head-ok . '+refs/remotes/origin/*:refs/heads/*' '^refs/remotes/origin/HEAD'
       - name: Install stapel
         run: {INSTALL}
+      - name: Build grammars
+        run: stapel grammar build
       - name: Check
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}

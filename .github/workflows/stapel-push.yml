@@ -1,10 +1,11 @@
-# stapel: 0.1.0 sha256:9e0cc9ab3c10d04763a044e6d23b9cc06f88e901121dc977f430373f54add126
+# stapel: 0.1.0 sha256:6312bdc755aaefe3465f47ce743abc046b608b96f25d61d3de705ea6ae961597
 name: stapel push
 on:
   push:
     branches-ignore: ["STP-[0-9]+"]
 jobs:
   suite:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

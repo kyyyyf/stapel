@@ -269,3 +269,139 @@ fn release_report_has_every_kind_line() {
         );
     }
 }
+
+// AC-8, AC-11, AC-13: two failing test files and a passing one after them; the Messages of the real
+// libtest, one of them with a nested test run.
+// stapel: level=e2e
+#[test]
+fn suite_prints_failures() {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let toy = toy("\n[suites.push]\n");
+    let dir = toy.dir();
+    write(
+        dir,
+        "crates/toy/tests/a_fail.rs",
+        "#[test]\nfn one_fails() {\n    println!(\"one says hi\");\n    panic!(\"one broke\");\n}\n",
+    );
+    write(
+        dir,
+        "crates/toy/tests/b_fail.rs",
+        "#[test]\nfn two_fails() {\n    println!(\"running 1 test\");\n    println!(\"test inner_ok ... ok\");\n    println!(\"---- inner_ok stdout ----\");\n    println!(\"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\");\n    println!(\"nested run done\");\n    panic!(\"two broke\");\n}\n",
+    );
+    write(dir, "crates/toy/tests/c_pass.rs", "#[test]\nfn three_ok() {}\n");
+    commit(dir, "ABC-1: the tests");
+    // On GitHub this variable adds the annotation lines; this test reads the blocks only.
+    let out = toy
+        .run()
+        .args(["suite", "push"])
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{text}{err}");
+    let lines: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .collect();
+    let at = |prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix}: {text}"))
+    };
+    // The test file after the failing ones ran: `three_ok` is counted.
+    let result = at("result: ");
+    assert_eq!(
+        lines[result],
+        "result: 1 passed, 2 failed, 0 ignored, 0 not run",
+        "{text}{err}"
+    );
+    assert_eq!(lines[result + 1], "failing: one_fails, two_fails", "{text}");
+    // Every line before `result:` is a head of a block or a Message line after a bar.
+    for line in &lines[..result] {
+        assert!(line.starts_with("failed: ") || line.starts_with("| "), "{line}: {text}");
+    }
+    let one = at("failed: crates/toy/tests/a_fail.rs:2 one_fails");
+    let two = at("failed: crates/toy/tests/b_fail.rs:2 two_fails");
+    assert!(one < two && two < result, "{text}");
+    let first = &lines[one + 1..two];
+    assert!(first.contains(&"| one says hi"), "{text}");
+    assert!(first.iter().any(|l| l.contains("one broke")), "{text}");
+    // The Message of `two_fails` is whole: the nested run, its result line, and the text after it.
+    let second = &lines[two + 1..result];
+    let nested = [
+        "| running 1 test",
+        "| test inner_ok ... ok",
+        "| ---- inner_ok stdout ----",
+        "| test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "| nested run done",
+    ];
+    let start = second
+        .iter()
+        .position(|l| *l == nested[0])
+        .unwrap_or_else(|| panic!("no nested run: {text}"));
+    assert_eq!(second[start..start + nested.len()], nested, "{text}");
+    assert!(
+        second[start + nested.len()..].iter().any(|l| l.contains("two broke")),
+        "{text}"
+    );
+    // The nested result lines are not counted.
+    assert!(!text.contains("result: 2 passed"), "{text}");
+}
+
+// AC-11: two failing tests of one file end in the reverse order of their names; each has its own block.
+// stapel: level=e2e
+#[test]
+fn failures_of_one_file() {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    // Two test threads, so the slow test ends after the fast one: libtest prints `b_fast` first.
+    let toy = toy("\n[suites.push]\n");
+    let dir = toy.dir();
+    let config = read(dir, ".stapel/stapel.toml");
+    assert!(config.contains("timeout_secs = 3600\n"), "{config}");
+    write(
+        dir,
+        ".stapel/stapel.toml",
+        &config.replacen("timeout_secs = 3600\n", "timeout_secs = 3600\ntest_threads = 2\n", 1),
+    );
+    write(
+        dir,
+        "crates/toy/tests/pair.rs",
+        "#[test]\nfn a_slow() {\n    println!(\"slow says hi\");\n    std::thread::sleep(std::time::Duration::from_millis(500));\n    panic!(\"slow broke\");\n}\n#[test]\nfn b_fast() {\n    println!(\"fast says hi\");\n    panic!(\"fast broke\");\n}\n",
+    );
+    commit(dir, "ABC-1: the tests");
+    let out = toy
+        .run()
+        .args(["suite", "push"])
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{text}{err}");
+    let lines: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .collect();
+    let at = |prefix: &str| {
+        lines
+            .iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no line {prefix}: {text}"))
+    };
+    let slow = at("failed: crates/toy/tests/pair.rs:2 a_slow");
+    let fast = at("failed: crates/toy/tests/pair.rs:8 b_fast");
+    let result = at("result: ");
+    assert!(slow < fast && fast < result, "{text}");
+    let first = &lines[slow + 1..fast];
+    assert!(first.contains(&"| slow says hi"), "{text}");
+    assert!(first.iter().any(|l| l.contains("slow broke")), "{text}");
+    assert!(!first.iter().any(|l| l.contains("fast")), "{text}");
+    let second = &lines[fast + 1..result];
+    assert!(second.contains(&"| fast says hi"), "{text}");
+    assert!(second.iter().any(|l| l.contains("fast broke")), "{text}");
+    assert!(!second.iter().any(|l| l.contains("slow")), "{text}");
+}

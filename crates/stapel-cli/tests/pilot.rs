@@ -258,6 +258,43 @@ fn push_suite_runs_every_test() {
 }
 
 #[test]
+fn check_installs_from_main() {
+    let from_main =
+        "cargo install --git https://github.com/kyyyyf/stapel --branch main --locked stapel-cli";
+    let own = "cargo install --path crates/stapel-cli --locked";
+    let table = stapel_toml();
+    let ci = table
+        .get("ci")
+        .and_then(|v| v.as_table())
+        .unwrap_or_else(|| panic!("no [ci] table: {table:?}"));
+    assert_eq!(ci.get("check_install").and_then(|v| v.as_str()), Some(from_main));
+    assert_eq!(ci.get("install").and_then(|v| v.as_str()), Some(own));
+
+    // The `run` line of the step `Install stapel` of a workflow.
+    let install_run = |file: &str| -> String {
+        let text = std::fs::read_to_string(repo().join(".github/workflows").join(file))
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+        let lines: Vec<&str> = text.lines().collect();
+        let step = lines
+            .iter()
+            .position(|l| l.trim() == "- name: Install stapel")
+            .unwrap_or_else(|| panic!("{file} has no step Install stapel: {text}"));
+        lines[step + 1..]
+            .iter()
+            .map(|l| l.trim())
+            .find(|l| l.starts_with("run:"))
+            .unwrap_or_else(|| panic!("{file}: the step has no run: {text}"))
+            .to_string()
+    };
+    assert_eq!(install_run("stapel-check.yml"), format!("run: '{from_main}'"));
+    assert_eq!(install_run("stapel-push.yml"), format!("run: '{own}'"));
+    assert_eq!(install_run("stapel-release.yml"), format!("run: '{own}'"));
+
+    let doc = std::fs::read_to_string(repo().join("docs/install.md")).unwrap();
+    assert!(doc.contains("check_install"), "docs/install.md does not name check_install");
+}
+
+#[test]
 fn every_e2e_cargo_test_is_e2e() {
     let dir = repo();
     let out = stapel(&dir).args(["pyramid", "--list"]).output().unwrap();

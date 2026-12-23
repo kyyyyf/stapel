@@ -352,3 +352,109 @@ fn install_command() {
     assert!(!output.contains("no suite workflow was written"), "{output}");
     assert!(!dir.join(rel("push")).exists(), "{output}");
 }
+
+// STP-78 AC-1: the first `stapel init` in a repository whose `stapel.toml` has `[suites]` writes the
+// workflows of push, release and schedule with `created:`, and the second run changes nothing.
+#[test]
+fn first_run() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    let toml = starter_with(
+        "\n[suites.push]\nlevels = [\"unit\"]\n\
+         \n[suites.release]\nlevels = [\"unit\"]\n\
+         \n[suites.schedule]\nlevels = [\"unit\"]\ncron = \"0 3 * * 1\"\n",
+    );
+    std::fs::create_dir_all(dir.join(".stapel")).unwrap();
+    std::fs::write(dir.join(".stapel/stapel.toml"), toml).unwrap();
+    let output = run_init(dir);
+    for name in ["push", "release", "schedule"] {
+        let rel = format!(".github/workflows/stapel-{name}.yml");
+        assert!(output.lines().any(|l| l == format!("created: {rel}")), "{name}: {output}");
+        assert!(dir.join(&rel).is_file(), "{rel}");
+    }
+    assert!(
+        output.lines().any(|l| l == "created: .stapel/config/test-kinds/cargo.toml"),
+        "{output}"
+    );
+    let second = run_init(dir);
+    assert!(second.contains("already set up: nothing changed"), "{second}");
+    assert!(!second.contains("created:") && !second.contains("updated:"), "{second}");
+}
+
+// STP-78 AC-2: at the first run a bad `[suites]` writes no suite workflow and the warning names the
+// cause; a rule file of the project gives the known level names.
+#[test]
+fn first_run_reads_the_rules() {
+    let push = ".github/workflows/stapel-push.yml";
+    let repo = common::git_repo();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".stapel")).unwrap();
+    std::fs::write(
+        dir.join(".stapel/stapel.toml"),
+        starter_with("\n[suites.push]\nlevels = [\"huge\"]\n"),
+    )
+    .unwrap();
+    let output = run_init(dir);
+    assert!(
+        output
+            .lines()
+            .any(|l| l.starts_with("warning: no suite workflow was written") && l.contains("huge")),
+        "{output}"
+    );
+    assert!(!dir.join(push).exists(), "{output}");
+
+    // A rule file of the project with a level of its own: its names are the known ones.
+    let repo = common::git_repo();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".stapel/config/test-kinds")).unwrap();
+    let rules = "levels = [\"unit\", \"smoke\"]\ntechniques = [\"example\"]\n\n\
+                 [[level]]\nname = \"unit\"\nplace = \"src\"\n";
+    std::fs::write(dir.join(".stapel/config/test-kinds/cargo.toml"), rules).unwrap();
+    std::fs::write(
+        dir.join(".stapel/stapel.toml"),
+        starter_with("\n[suites.push]\nlevels = [\"smoke\"]\n"),
+    )
+    .unwrap();
+    let output = run_init(dir);
+    assert!(output.lines().any(|l| l == format!("created: {push}")), "{output}");
+    assert!(!output.contains("no suite workflow was written"), "{output}");
+    assert_eq!(common::read(dir, ".stapel/config/test-kinds/cargo.toml"), rules);
+}
+
+// STP-78 AC-3: the job `suite` of the push workflow has the line `if: github.ref_name ==
+// github.event.repository.default_branch` right under its name, and the trigger still leaves out the
+// ticket branches.
+#[test]
+fn push_runs_on_the_default_branch() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    let toml = starter_with("\n[suites.push]\nlevels = [\"unit\"]\n");
+    std::fs::create_dir_all(dir.join(".stapel")).unwrap();
+    std::fs::write(dir.join(".stapel/stapel.toml"), toml).unwrap();
+    run_init(dir);
+    let text = common::read(dir, ".github/workflows/stapel-push.yml");
+    let lines: Vec<&str> = text.lines().collect();
+    let job = lines.iter().position(|l| *l == "  suite:").expect("job suite");
+    assert_eq!(
+        lines.get(job + 1),
+        Some(&"    if: github.ref_name == github.event.repository.default_branch"),
+        "{text}"
+    );
+    assert_eq!(text.matches("default_branch").count(), 1, "{text}");
+    assert!(lines.contains(&"    branches-ignore: [\"ABC-[0-9]+\"]"), "{text}");
+}
+
+/// The starter `stapel.toml` of `stapel init --prefix ABC` with `extra` appended.
+fn starter_with(extra: &str) -> String {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    run_init(dir);
+    let mut text = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    text.push_str(extra);
+    text
+}

@@ -15,6 +15,7 @@ mod hook;
 mod inbox;
 mod init;
 mod ledger;
+mod libtest_output;
 mod lint;
 mod new;
 mod next;
