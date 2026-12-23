@@ -437,6 +437,7 @@ Findings:
 | code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | defer 1, patch 4 |
 | criteria-review | c-09cec4a0f15a | external | 0 | 0 | 1 | 0 | defer 1 |
 | criteria-review | c-1cc08b22c578 | external | 0 | 0 | 3 | 0 | open 3 |
+| criteria-review | c-478a61db90e1 | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-73f2c03ea937 | external | 0 | 1 | 3 | 0 | defer 1, open 2, patch 1 |
 | criteria-review | c-ff311cabb2fd | external | 0 | 0 | 1 | 0 | open 1 |
 

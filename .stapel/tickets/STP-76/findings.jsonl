@@ -84,3 +84,4 @@
 {"kind":"triage","id":"CR3X-1","ticket":"STP-76","fate":"patch","note":"Step 11 adds a line with no commandMode and one with an unknown mode.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","id":"CR3X-2","ticket":"STP-76","fate":"patch","note":"The External states row names the place of the field for each line type, as measured.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","id":"CR3R-1","ticket":"STP-76","fate":"defer","note":"Only a comment; the limit covers the real worst case.","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"CR10","ticket":"STP-76","stage":"criteria-review","round":"c-478a61db90e1","role":"external","severity":"LOW","promise":"inside","claim":"no departure found","catchable_at":"spec","fate":"open","rule":"none","confirmed_spec":"sha256:5303397d345c76f4b4d76a9c8e44770159b5a5d4cc3d45971ae89dd369f45cce","imported_by":{"by":"agent","user":"kyyyyf"}}
