@@ -96,6 +96,38 @@ fn writes_the_workflow() {
     assert_eq!(body, golden);
 }
 
+// STP-78 AC-17: in the cargo and in the junit form the step `Build grammars` with `run: stapel grammar
+// build` stands between the steps `Install stapel` and `Check`.
+#[test]
+fn check_builds_the_grammars() {
+    for junit in [false, true] {
+        let repo = common::git_repo();
+        let dir = repo.path();
+        init_with(dir, None, &["--prefix", "ABC"]);
+        if junit {
+            let path = dir.join(".stapel/stapel.toml");
+            let mut toml = std::fs::read_to_string(&path).unwrap();
+            toml.push_str(
+                "\n[check]\nrunner = \"junit\"\ncommand = \"true {file}\"\nreport = \"junit.xml\"\n",
+            );
+            std::fs::write(&path, toml).unwrap();
+        }
+        init_with(dir, Some(SHA), &[]);
+        let text = common::read(dir, WORKFLOW);
+        let lines: Vec<&str> = text.lines().collect();
+        let at = |name: &str| {
+            lines
+                .iter()
+                .position(|l| *l == format!("      - name: {name}"))
+                .unwrap_or_else(|| panic!("junit={junit}: no step {name}: {text}"))
+        };
+        let (install, build, check) = (at("Install stapel"), at("Build grammars"), at("Check"));
+        assert_eq!(build, install + 2, "junit={junit}: {text}");
+        assert_eq!(check, build + 2, "junit={junit}: {text}");
+        assert_eq!(lines[build + 1], "        run: stapel grammar build", "junit={junit}: {text}");
+    }
+}
+
 // STP-33 AC-6: the local mode writes no workflow and prints nothing about it.
 #[test]
 fn local_mode_writes_no_workflow() {

@@ -23,6 +23,8 @@ jobs:
         run: 'echo "fill in the step Setup of .github/workflows/stapel-check.yml"; exit 1'
       - name: Install stapel
         run: cargo install --git https://github.com/kyyyyf/stapel --rev <commit> --locked stapel-cli
+      - name: Build grammars
+        run: stapel grammar build
       - name: Check
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}

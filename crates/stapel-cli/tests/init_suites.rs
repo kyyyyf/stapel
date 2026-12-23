@@ -421,6 +421,29 @@ fn first_run_reads_the_rules() {
     assert_eq!(common::read(dir, ".stapel/config/test-kinds/cargo.toml"), rules);
 }
 
+// STP-78 AC-3: the job `suite` of the push workflow has the line `if: github.ref_name ==
+// github.event.repository.default_branch` right under its name, and the trigger still leaves out the
+// ticket branches.
+#[test]
+fn push_runs_on_the_default_branch() {
+    let repo = common::git_repo();
+    let dir = repo.path();
+    let toml = starter_with("\n[suites.push]\nlevels = [\"unit\"]\n");
+    std::fs::create_dir_all(dir.join(".stapel")).unwrap();
+    std::fs::write(dir.join(".stapel/stapel.toml"), toml).unwrap();
+    run_init(dir);
+    let text = common::read(dir, ".github/workflows/stapel-push.yml");
+    let lines: Vec<&str> = text.lines().collect();
+    let job = lines.iter().position(|l| *l == "  suite:").expect("job suite");
+    assert_eq!(
+        lines.get(job + 1),
+        Some(&"    if: github.ref_name == github.event.repository.default_branch"),
+        "{text}"
+    );
+    assert_eq!(text.matches("default_branch").count(), 1, "{text}");
+    assert!(lines.contains(&"    branches-ignore: [\"ABC-[0-9]+\"]"), "{text}");
+}
+
 /// The starter `stapel.toml` of `stapel init --prefix ABC` with `extra` appended.
 fn starter_with(extra: &str) -> String {
     let repo = common::git_repo();
