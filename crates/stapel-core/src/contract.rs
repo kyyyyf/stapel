@@ -163,9 +163,12 @@ pub enum Standing {
 /// The fact line of a changed part.
 fn fact(change: &Change) -> String {
     let what = match change.kind {
-        Kind::Changed => "changed since confirmed",
-        Kind::Missing => "missing",
-        Kind::Twice => "stands twice",
+        Kind::Changed => "changed since confirmed".to_string(),
+        Kind::Missing => {
+            let label = PARTS.iter().find(|p| p.0 == change.part).map_or("", |p| p.1);
+            format!("missing: a line of the Frame must start with {label}")
+        }
+        Kind::Twice => "stands twice".to_string(),
     };
     format!("contract: {} {what}", change.part)
 }

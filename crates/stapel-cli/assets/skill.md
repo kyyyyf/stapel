@@ -49,7 +49,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `close`: run the command that stapel next prints, with `<text>` replaced by one sentence of why the
   ticket is done; the person answers its permission dialog. At the level `spec` the close runs with no dialog
   when the ticket is Settled, has no open or deferred HIGH or MEDIUM finding inside the promise, and the
-  project has `[check]`; otherwise the dialog names the findings. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
+  project has `[check]`, and only when `stapel next` names `close`; otherwise the dialog names the findings or the work left. The close writes `report.md`; commit it with the close and name its path in the chat. With a `### Spec delta`, the close writes
   the merged tree and `.stapel/spec-hashes.jsonl`; commit them with `state.json` in the close commit.
 - The other actions of stapel next name their own command or file; do what they name.
 
@@ -78,7 +78,9 @@ list must not only grow.
    `interface`); at least one **non-goal**; the **promise** as a closed list: which inputs and constructions
    the ticket handles, and which it does not promise. The default threat model is a careless agent, not a
    malicious one; deliberate circumvention is not promised unless the ticket is tagged `security`. A size
-   estimate: a ticket that outgrows its frame is split, not grown. The person confirms the frame.
+   estimate: a ticket that outgrows its frame is split, not grown. The person confirms the frame. In the
+   Frame each of the three Contract parts starts a line with its label: `**Risk tags`, `**Non-goals` and
+   `**Promise` (and `**Not promised` for what the ticket does not promise).
 
 - Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.
 - With `[precise]` in `stapel.toml`, `stapel index --precise` stores a SCIP index at the commit of `HEAD`; `stapel q refs` and `stapel q impact --precise` then answer from it and mark other lines `imprecise`. Run it at commit boundaries, not in a hook.
