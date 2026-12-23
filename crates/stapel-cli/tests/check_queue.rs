@@ -610,3 +610,49 @@ fn dead_holder_is_named_by_its_pid() {
         assert!(run.waiting_lines().is_empty(), "{text}: {}", run.text());
     }
 }
+
+// AC-19: a check that starts inside a run of `stapel check` of the same repository is refused and
+// does not wait; one of another repository goes on; the mark of an ended check does not matter.
+#[test]
+fn nested_check_is_refused() {
+    let fx = fixture();
+    let other = fixture();
+    let dir = fx.dir();
+    let rec = fx.scripts.path().join("rec");
+    let nested = nested_cargo(
+        fx.scripts.path(),
+        &fake_of(&fx),
+        &lock_path(dir),
+        other.dir(),
+        &rec,
+    );
+    set_cargo(&fx, &nested);
+    let mut run = spawn(dir, "ABC-1", &[]);
+    assert_eq!(run.finish(), Some(0), "{}", run.text());
+    let held = std::fs::read_to_string(rec.join("lock-text")).unwrap();
+    let pid = pid_of(&held);
+    assert!(!pid.is_empty(), "{held:?}");
+    let own = std::fs::read_to_string(rec.join("own.out")).unwrap();
+    assert_eq!(std::fs::read_to_string(rec.join("own.code")).unwrap().trim(), "2", "{own}");
+    assert!(
+        own.contains(&format!(
+            "another stapel check runs in this repository (pid {pid})"
+        )),
+        "{own}"
+    );
+    assert!(!own.contains(WAITING), "{own}");
+    let theirs = std::fs::read_to_string(rec.join("other.out")).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(rec.join("other.code")).unwrap().trim(),
+        "0",
+        "{theirs}"
+    );
+    assert!(!theirs.contains("another stapel check"), "{theirs}");
+    assert_lock_free(dir);
+
+    // The mark of a check that has ended is of no weight: nothing holds the lock.
+    let stale = lock_path(dir);
+    let mut run = spawn(dir, "ABC-1", &[(STALE_MARK, &stale)]);
+    assert_eq!(run.finish(), Some(0), "{}", run.text());
+    assert!(run.waiting_lines().is_empty(), "{}", run.text());
+}
