@@ -428,6 +428,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 1 | 1 | 3 | 0 | defer 1, no-change 2, patch 2 |
 | code-review | 2 | drift, external, reviewer | 0 | 1 | 5 | 0 | no-change 2, patch 4 |
 | criteria-review | c-5f7b0b9c511d | external | 0 | 0 | 1 | 0 | no-change 1 |
+| criteria-review | c-6e85c05cc552 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:7d92132e:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-75:f37e9d90:bd68ab0d | depends | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-76:5303397d:bd68ab0d | depends | 0 | 0 | 1 | 0 | open 1 |
