@@ -463,7 +463,25 @@ fn after_the_steps(
             )
         }
     };
+    // At the level `spec` a written Review is no code review: a round must exist, and a HIGH or
+    // MEDIUM `patch` finding needs the next round (STP-75 AC-26).
+    let due = crate::contract::is_spec_level(f.config)
+        .then(|| crate::review::due_round(f.records, f.review_round))
+        .flatten();
     for (id, name) in [("review", "code-review"), ("summary", "write-summary")] {
+        if id == "review"
+            && let Some(round) = due
+            && f.config.section("review").is_some()
+        {
+            return Action::new(
+                name,
+                None,
+                Some(Target::Command(format!(
+                    "stapel review start {} --round {round}",
+                    f.key
+                ))),
+            );
+        }
         if id == "summary" {
             if let Some(action) = need_head() {
                 return action;

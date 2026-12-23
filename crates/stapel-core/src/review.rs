@@ -131,6 +131,38 @@ pub fn next_round(round: u64, patch_finding: bool) -> Option<u64> {
     }
 }
 
+/// The code review round that is due at the level `spec` (STP-75 AC-26): 1 when no round exists,
+/// `round + 1` while the newest whole round `round` (the highest of the packs and of the finding
+/// records, as `review_round` of the facts) has a finding of the stage `code-review` whose current
+/// severity is HIGH or MEDIUM, whose fate is `patch` and whose verdict is not `false`; else none.
+/// A merge round is no whole round.
+pub fn due_round(records: &[Map<String, Value>], round: u64) -> Option<u64> {
+    if round == 0 {
+        return Some(1);
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for m in records.iter().filter(|m| !m.contains_key("kind")) {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let state = state_of(records, id);
+        let Some(finding) = &state.finding else {
+            continue;
+        };
+        if text(finding, "stage") == Some("code-review")
+            && finding.get("round").and_then(whole_round) == Some(round)
+            && state.fate.as_deref() == Some("patch")
+            && state.verdict.as_deref() != Some("false")
+            && matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+        {
+            return Some(round + 1);
+        }
+    }
+    None
+}
+
 /// What `pack.md` is made of. `folder` is the review folder, relative to the repository root, with
 /// no trailing slash; `findings` is `Some` in round 2.
 pub struct Pack<'a> {
