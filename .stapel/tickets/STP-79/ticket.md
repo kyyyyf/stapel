@@ -139,7 +139,7 @@ system crates/stapel-cli/tests/inbox.rs
   its GREEN. It is the only exception from the rule of the plan: the GREEN needs the code that the merge brings.
 - 2026-12-23: Decision (agent, SR1-6): a folder or an unknown bare name in a Plan step sends the pair to the agent.
 - 2026-12-23: Decision (agent): while a merge that lifts a Stop is in progress, `stapel next` names `commit` in place of
-  every build action, also when a free step is open: a step built on an unfinished merge would get into the merge
+  every build action, of `merge-main` and of `wait`, also when a free step is open: a step built on an unfinished merge would get into the merge
   commit.
 
 ## Spec
@@ -221,7 +221,9 @@ and in step 5 (a file of 5 KiB is now read);
 `parallel::stopped_ticket_waits`, `parallel::trial_merge_edges` and
 `hook_post::config_fault_with_parallel_conflict` (step 3);
 `check::refuses_a_second_check_and_takes_over_a_dead_lock` and `check_times::no_clean_without_a_cargo_check`, which
-start the check with the lock held, expect the waiting line and then end that check (step 9). The Plans of
+start the check with the lock held, expect the waiting line and then end that check (step 9). `check::cargo_runs_with_the_allow_list_only` and
+`check::cargo_runs_see_every_allowed_variable_and_one_cargo` expect the mark of the held lock (step 9), and
+`init_process::depends_agent_fields` the three kinds (step 10). The Plans of
 `depends::pack_holds_both_tickets` and `depends::pack_cut` have no common file; they get one in a commit of its own
 before the RED of step 8, with a `history:` line, because both tests pass before and after. `check_queue::nested_check_is_refused`
 passes today, so it is a coverage test: it guards the new wait against a check that waits for itself.
@@ -346,8 +348,22 @@ the Test plan, the Proof and the Plan.
   with the id `D-<round>`.
 - `crates/stapel-core/src/worktree.rs` and `crates/stapel-cli/src/check.rs`: `Lock::take` gives the holder text; the check
   judges its refusals, tries the lock, waits when it is held, and after a wait starts its judgment again
-  from the reading of `stapel.toml`; the finding lines of the spec tree may then stand twice in the output. The holder text is `<KEY>, pid <pid>, since <time>`. A mark in the environment, the path of the held lock,
+  from the reading of `stapel.toml`. The holder text is `<KEY>, pid <pid>, since <time>`. A mark in the environment, the path of the held lock,
   tells a nested check of the same repository to refuse, as the cargo lock does with its mark.
+
+As built, beyond the lines above:
+
+- Half: the Contract, an empty line and the sorted Named files, one in a line, are hashed.
+- Stops: the entries of one kind and one pair are one Stop with the steps of all; one entry without a usable step makes it
+  a Stop of the whole ticket. A Stop has `close_on_base`, the name of the base branch. A Warning has its steps too.
+- `merge_lifts_stop` in parallel.rs says that a merge in progress holds the close of an earlier ticket with a stop file.
+- `History` has `stopped` and `stop_for` only when every Stop names steps; else the binary replaces the action.
+- The record without an agent is written by `append` in `crates/stapel-cli/src/findings.rs`, as an import; its role is
+  `depends` and its importer `stapel`. `Radius` has `area`, the paths without `system` tests.
+- The order of the reasons in `stapel depends` is that of AC-3 over both tickets, the earlier one first.
+- The mark of the held lock is `STAPEL_CHECK_LOCK_HELD` in `crates/stapel-core/src/runner.rs`, in the list of variables that
+  reach a cargo run. A mark counts only while the lock is held. The waiting check tries again every 50 ms.
+- After a wait the lines of the spec tree are printed again only when they hold a finding.
 
 Rejected: a stop file for each step (many files to remove); a hash of each step in the round (a fix step after a code
 review would start a round); the index in the guard (too slow for a hook); a queue with tickets in a file (a killed
@@ -425,6 +441,9 @@ merged into the branch.
     `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/assets/skill.md`,
     `crates/stapel-cli/assets/agents/depends.md`, `crates/stapel-cli/src/depends.rs` (the task text of the pack) and the
     installed files under `.claude/` that `stapel init` of the branch writes.
+11. A merge that lifts one of two Stops (AC-21; test `step_stop::merge_in_progress_lifts_the_denial`): `commit` also in
+    place of the `wait` for the other earlier ticket. RED in `crates/stapel-cli/tests/step_stop.rs`; GREEN in
+    `crates/stapel-cli/src/next.rs`.
 
 ## Review
 
