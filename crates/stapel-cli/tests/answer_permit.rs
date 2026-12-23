@@ -349,3 +349,414 @@ fn grant_is_bound() {
         .stderr(RECORDED);
     assert_eq!(ledger(dir).unwrap(), written);
 }
+
+const PERMITS: &str = "stapel: the person's answer permits this record";
+const NOT_PERMITTED: &str = "; the answer does not permit it: ";
+const BAD_VALUE: &str = "stapel: --answer: must be a whole number from 1 to 99\n";
+const BAD_KIND: &str = "stapel: --answer: only --kind decision has it\n";
+const NO_GRANT: &str = "stapel: --answer works only in Claude Code; leave it out\n";
+
+/// The PreToolUse hook on `command` in `mode`, from a subagent when `agent` is set, with the Transcript
+/// at `transcript` when there is one.
+fn hook_out(
+    dir: &Path,
+    command: &str,
+    mode: &str,
+    transcript: Option<&Path>,
+    agent: Option<&str>,
+) -> std::process::Output {
+    let mut payload = json!({
+        "tool_name": "Bash",
+        "cwd": dir,
+        "permission_mode": mode,
+        "tool_input": { "command": command, "description": "test" },
+    });
+    if let Some(path) = transcript {
+        payload["transcript_path"] = json!(path);
+    }
+    if let Some(agent) = agent {
+        payload["agent_id"] = json!(agent);
+    }
+    stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap()
+}
+
+/// The `hookSpecificOutput` of a hook answer that is JSON.
+fn hook_answer(out: &std::process::Output) -> Value {
+    let text = String::from_utf8_lossy(&out.stdout);
+    let v: Value = serde_json::from_str(&text)
+        .unwrap_or_else(|e| panic!("no JSON answer ({e}): {text}: {:?}", out.stderr));
+    v["hookSpecificOutput"].clone()
+}
+
+/// The hook asks for `command`; returns the reason of the dialog and the replaced command.
+fn asked(
+    dir: &Path,
+    command: &str,
+    transcript: Option<&Path>,
+    agent: Option<&str>,
+) -> (String, String) {
+    let out = hook_out(dir, command, "auto", transcript, agent);
+    let h = hook_answer(&out);
+    assert_eq!(h["permissionDecision"], "ask", "{command}: {h}");
+    (
+        h["permissionDecisionReason"].as_str().unwrap().to_string(),
+        h["updatedInput"]["command"].as_str().unwrap().to_string(),
+    )
+}
+
+/// The hook denies `command` in `mode`: exit 2, nothing on stdout; returns stderr.
+fn denied_in(dir: &Path, command: &str, mode: &str, transcript: Option<&Path>) -> String {
+    let out = hook_out(dir, command, mode, transcript, None);
+    assert_eq!(out.status.code(), Some(2), "{command}: {:?}", out.stdout);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "", "{command}");
+    String::from_utf8_lossy(&out.stderr).to_string()
+}
+
+/// A permitted record of question `n` with `note`: the hook allows it with no dialog, and the reason of
+/// the `allow` names the record; the command records it.
+fn record_answer(dir: &Path, n: u32, note: &str, transcript: &Path) {
+    let command = format!("stapel ledger add --kind decision --answer {n} --note '{note}' ABC-1");
+    let out = hook_out(dir, &command, "auto", Some(transcript), None);
+    let h = hook_answer(&out);
+    assert_eq!(h["permissionDecision"], "allow", "{command}: {h}");
+    assert_eq!(h["permissionDecisionReason"], PERMITS, "{command}");
+    let token = common::token_of(h["updatedInput"]["command"].as_str().unwrap());
+    run(
+        dir,
+        &[
+            "--kind",
+            "decision",
+            "--answer",
+            &n.to_string(),
+            "--note",
+            note,
+            "ABC-1",
+        ],
+        &token,
+    )
+    .success()
+    .stdout("recorded: decision for ABC-1\n");
+}
+
+fn typed_line() -> String {
+    json!({
+        "type": "user",
+        "isSidechain": false,
+        "message": {"role": "user", "content": "a message typed by the person"}
+    })
+    .to_string()
+}
+
+/// The two lines of a dismissed question dialog: the call and the person's refusal.
+fn dismissed_lines(id: &str) -> Vec<String> {
+    vec![
+        json!({
+            "type": "assistant",
+            "isSidechain": false,
+            "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": {}}
+            ]}
+        })
+        .to_string(),
+        json!({
+            "type": "user",
+            "isSidechain": false,
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "The user doesn't want to proceed."}
+            ]},
+            "permissionDecision": {"decision": "reject", "source": "user_reject"}
+        })
+        .to_string(),
+    ]
+}
+
+// AC-4: with no Permitting answer, or from a subagent, the guard asks with the reason of today and the
+// reason why the answer does not permit it; the record after the dialog has no answer.
+#[test]
+fn asks_when_nothing_permits() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let sub = files.path().join(name);
+        std::fs::create_dir_all(&sub).unwrap();
+        sub
+    };
+    let colour = || question("Which colour?", &["Mauve", "Teal"], false);
+    let one_dialog = |name: &str| {
+        transcript_of(
+            &folder(name),
+            "toolu_one",
+            "Which colour?",
+            &["Mauve", "Teal"],
+            "Mauve",
+        )
+    };
+
+    // The command with `--answer n` is asked: the reason is that of the command without it and the
+    // reason `why`; the replaced command has no `--answer`; the record it makes has no `answer`.
+    let check = |name: &str, n: u32, transcript: Option<&Path>, agent: Option<&str>, why: &str| {
+        let note = format!("case {name}");
+        let plain = format!("stapel ledger add --kind decision --note '{note}' ABC-1");
+        let command =
+            format!("stapel ledger add --kind decision --answer {n} --note '{note}' ABC-1");
+        let (today, _) = asked(dir, &plain, transcript, agent);
+        let (reason, replaced) = asked(dir, &command, transcript, agent);
+        assert_eq!(reason, format!("{today}{NOT_PERMITTED}{why}"), "{name}");
+        assert_eq!(replaced.split(" --grant ").next().unwrap(), plain, "{name}");
+        run(
+            dir,
+            &["--kind", "decision", "--note", &note, "ABC-1"],
+            &common::token_of(&replaced),
+        )
+        .success()
+        .stdout("recorded: decision for ABC-1\n");
+        let written = ledger(dir).unwrap();
+        let last = written.lines().last().unwrap();
+        assert!(last.contains(&format!("\"note\":\"{note}\"")), "{last}");
+        assert!(!last.contains("\"answer\""), "{name}: {last}");
+    };
+
+    // A subagent runs it, also when the answer would permit and when a second reason holds.
+    let good = one_dialog("sub");
+    check("subagent", 1, Some(&good), Some("agent-1"), "a subagent runs it");
+    let typed = transcript(
+        &folder("sub-typed"),
+        &[
+            record_line("toolu_t", vec![colour()], json!({"Which colour?": "Mauve"})),
+            typed_line(),
+        ],
+    );
+    check("subagent and typed", 2, Some(&typed), Some("agent-1"), "a subagent runs it");
+
+    // The reasons of the reader.
+    let empty = transcript(&folder("empty"), &[json!({"type": "summary"}).to_string()]);
+    check("no dialog", 1, Some(&empty), None, "no question dialog in this session");
+    check(
+        "typed after",
+        1,
+        Some(&typed),
+        None,
+        "the person wrote a message after the question dialog",
+    );
+    check(
+        "typed after and no such question",
+        2,
+        Some(&typed),
+        None,
+        "the person wrote a message after the question dialog",
+    );
+    let mut lines = vec![record_line(
+        "toolu_d",
+        vec![colour()],
+        json!({"Which colour?": "Mauve"}),
+    )];
+    lines.extend(dismissed_lines("toolu_x"));
+    let refused = transcript(&folder("refused"), &lines);
+    check(
+        "dismissed after answered",
+        1,
+        Some(&refused),
+        None,
+        "the person refused a dialog after the question dialog",
+    );
+    let unreadable = "the transcript cannot be read";
+    let missing = folder("missing").join("session.jsonl");
+    check("missing file", 1, Some(&missing), None, unreadable);
+    check("no transcript path", 1, None, None, unreadable);
+    let mut bad = std::fs::read_to_string(&good).unwrap();
+    bad.push_str("this line is no JSON\n");
+    let broken = folder("broken").join("session.jsonl");
+    std::fs::write(&broken, bad).unwrap();
+    check("bad line after", 1, Some(&broken), None, unreadable);
+
+    // The reasons of the question.
+    check("question 2 of 1", 2, Some(&good), None, "question 2 does not exist");
+    check("question 99 of 1", 99, Some(&good), None, "question 99 does not exist");
+    let own = transcript_of(
+        &folder("own"),
+        "toolu_own",
+        "Which colour?",
+        &["Mauve", "Teal"],
+        "Purple",
+    );
+    check(
+        "own words",
+        1,
+        Some(&own),
+        None,
+        "question 1 was answered in the person's own words: Purple",
+    );
+    let huge = "y".repeat(20_000);
+    let own_huge = transcript_of(
+        &folder("own-huge"),
+        "toolu_own_huge",
+        "Which colour?",
+        &["Mauve", "Teal"],
+        &huge,
+    );
+    check(
+        "own words and long",
+        1,
+        Some(&own_huge),
+        None,
+        &format!("question 1 was answered in the person's own words: {huge}"),
+    );
+    let long_label = "x".repeat(17_000);
+    let long = transcript_of(
+        &folder("long"),
+        "toolu_long",
+        "Which colour?",
+        &[&long_label, "Teal"],
+        &long_label,
+    );
+    check(
+        "answer over 16 KiB",
+        1,
+        Some(&long),
+        None,
+        "the answer is longer than 16 KiB",
+    );
+
+    // One answer permits one record; the two questions of one dialog permit one record each.
+    let two = transcript(
+        &folder("two"),
+        &[record_line(
+            "toolu_two",
+            vec![colour(), question("Which size?", &["Small", "Large"], false)],
+            json!({"Which colour?": "Teal", "Which size?": "Large"}),
+        )],
+    );
+    check_recorded_once(dir, &two, &check);
+    // The same answer once more, and the ledger of the first test is not changed by it.
+    record_answer(dir, 1, "case first of the good dialog", &good);
+    check(
+        "second record from one answer",
+        1,
+        Some(&good),
+        None,
+        "question 1 is already recorded",
+    );
+}
+
+/// Both questions of `two` are recorded in turn, then each is asked for.
+fn check_recorded_once(
+    dir: &Path,
+    two: &Path,
+    check: &dyn Fn(&str, u32, Option<&Path>, Option<&str>, &str),
+) {
+    record_answer(dir, 1, "case two, first", two);
+    record_answer(dir, 2, "case two, second", two);
+    check(
+        "first of two",
+        1,
+        Some(two),
+        None,
+        "question 1 is already recorded",
+    );
+    check(
+        "second of two",
+        2,
+        Some(two),
+        None,
+        "question 2 is already recorded",
+    );
+}
+
+// AC-5: `--answer` with another kind, with a bad value, or in a shell without a grant is refused and writes
+// nothing; the guard refuses the same words and a run-time value; the mode `bypassPermissions` is denied as today.
+#[test]
+fn refusals() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let (good, _) = one_answer(files.path());
+    let untouched = |what: &str| {
+        assert!(ledger(dir).is_none(), "{what}: the ledger has a record");
+        assert_eq!(grant_files(dir), 0, "{what}: a grant was issued");
+    };
+    let cli = |args: &[&str], in_agent_shell: bool| {
+        let mut cmd = stapel(dir);
+        cmd.args(["ledger", "add"]).args(args);
+        if in_agent_shell {
+            cmd.env("CLAUDECODE", "1");
+        }
+        cmd.assert()
+    };
+
+    // Another kind than `decision`.
+    for kind in ["finding", "catches", "bogus"] {
+        for shell in [false, true] {
+            cli(
+                &["--kind", kind, "--answer", "1", "--note", "a note", "ABC-1"],
+                shell,
+            )
+            .code(2)
+            .stdout("")
+            .stderr(BAD_KIND);
+            untouched(kind);
+        }
+    }
+
+    // A value that is not 1 to 99 in digits, with no sign and no leading zero; also with a grant.
+    for value in ["0", "01", "+1", "-1", "1e0", "100", "x", "", "1.0", "099"] {
+        for shell in [false, true] {
+            let args = ["--kind", "decision", "--answer", value, "--note", "a note", "ABC-1"];
+            cli(&args, shell).code(2).stdout("").stderr(BAD_VALUE);
+            untouched(value);
+            let token = "0".repeat(32);
+            let with_grant: Vec<&str> = args.iter().copied().chain(["--grant", &token]).collect();
+            cli(&with_grant, shell).code(2).stdout("").stderr(BAD_VALUE);
+            untouched(value);
+        }
+    }
+
+    // A good value with no grant: a terminal, or a shell of an agent.
+    for value in ["1", "2", "99"] {
+        for shell in [false, true] {
+            cli(
+                &["--kind", "decision", "--answer", value, "--note", "a note", "ABC-1"],
+                shell,
+            )
+            .code(1)
+            .stdout("")
+            .stderr(NO_GRANT);
+            untouched(value);
+        }
+    }
+
+    // The guard: the same words for a bad value and for another kind.
+    for value in ["0", "01", "+1", "-1", "1e0", "100", "x", "''", "099"] {
+        let command =
+            format!("stapel ledger add --kind decision --answer {value} --note 'a note' ABC-1");
+        assert_eq!(denied_in(dir, &command, "auto", Some(&good)), BAD_VALUE, "{value}");
+    }
+    let bogus = "stapel ledger add --kind bogus --answer 1 --note 'a note' ABC-1";
+    assert_eq!(denied_in(dir, bogus, "auto", Some(&good)), BAD_KIND);
+    // A finding record needs no dialog; the command refuses by itself.
+    let finding = "stapel ledger add --kind finding --answer 1 --note 'a note' ABC-1";
+    let out = hook_out(dir, finding, "auto", Some(&good), None);
+    assert_eq!(out.status.code(), Some(0), "{finding}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "", "{finding}");
+
+    // A value that is known only at run time is denied.
+    for value in ["$N", "\"$N\"", "$(echo 1)", "`echo 1`"] {
+        let command =
+            format!("stapel ledger add --kind decision --answer {value} --note 'a note' ABC-1");
+        let stderr = denied_in(dir, &command, "auto", Some(&good));
+        assert!(stderr.starts_with("stapel: "), "{value}: {stderr}");
+    }
+    untouched("the guard");
+
+    // The mode `bypassPermissions` is denied as without `--answer`, also with a permitting answer.
+    let plain = "stapel ledger add --kind decision --note 'as asked' ABC-1";
+    let today = denied_in(dir, plain, "bypassPermissions", Some(&good));
+    assert!(today.contains("bypassPermissions"), "{today}");
+    let with_answer = "stapel ledger add --kind decision --answer 1 --note 'as asked' ABC-1";
+    assert_eq!(denied_in(dir, with_answer, "bypassPermissions", Some(&good)), today);
+    untouched("bypassPermissions");
+}
