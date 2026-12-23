@@ -356,7 +356,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
     // Each result line of a member name, in the order of the lines.
     let mut results: Vec<(String, String)> = Vec::new();
     // Each Message of a failing test, in the order of the output.
-    let mut messages: Vec<(String, Vec<String>)> = Vec::new();
+    let mut messages: Vec<(String, crate::libtest_output::Message)> = Vec::new();
     // The words for the first Run that had results and a status other than 0.
     let mut odd_status: Option<String> = None;
     for chunk in names.chunks(NAMES_PER_RUN) {
@@ -465,9 +465,12 @@ pub fn run(name: &str) -> Result<(), Fail> {
             }
             _ => format!("failed: {name}"),
         };
-        for (_, text) in messages.iter().filter(|(n, _)| n.as_str() == *name) {
+        for (_, message) in messages.iter().filter(|(n, _)| n.as_str() == *name) {
             say!("{head}");
-            for line in text {
+            if let Some(cut) = message.cut_line() {
+                say!("{cut}");
+            }
+            for line in &message.lines {
                 say!("| {line}");
             }
         }

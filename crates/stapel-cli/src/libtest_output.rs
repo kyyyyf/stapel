@@ -7,8 +7,27 @@ pub(crate) struct Parsed {
     /// The libtest name and the result word of each result line outside a Message.
     pub results: Vec<(String, String)>,
     /// The name of a failing test and its Message, one entry for each heading.
-    pub messages: Vec<(String, Vec<String>)>,
+    pub messages: Vec<(String, Message)>,
 }
+
+/// A Message after the limits: the last 50 lines at most, each of 1000 characters at most.
+#[derive(Default, Debug, PartialEq)]
+pub(crate) struct Message {
+    /// The number of earlier lines that the cut left out; 0 when nothing was cut.
+    pub left_out: usize,
+    /// The lines that stay.
+    pub lines: Vec<String>,
+}
+
+impl Message {
+    /// The line `<n> earlier lines left out`, when lines were left out.
+    pub fn cut_line(&self) -> Option<String> {
+        (self.left_out > 0).then(|| format!("{} earlier lines left out", self.left_out))
+    }
+}
+
+const MAX_LINES: usize = 50;
+const MAX_CHARS: usize = 1000;
 
 /// Where the reader is in the output of one test file.
 #[derive(Clone, Copy, PartialEq)]
@@ -41,14 +60,27 @@ fn closing_list(rest: &[&str], failed: &[String]) -> bool {
         .is_some_and(|l| l.starts_with("test result: FAILED"))
 }
 
-/// Takes the blank lines off both ends of a Message.
-fn trimmed(mut lines: Vec<String>) -> Vec<String> {
+/// Applies the limits to a Message: control characters other than the tab go first, then the blank
+/// lines at both ends, then a line over 1000 characters is cut, then only the last 50 lines stay.
+fn trimmed(lines: Vec<String>) -> Message {
+    let mut lines: Vec<String> = lines
+        .into_iter()
+        .map(|l| l.chars().filter(|c| *c == '\t' || !c.is_control()).collect())
+        .collect();
     while lines.last().is_some_and(|l| l.trim().is_empty()) {
         lines.pop();
     }
     let blank = lines.iter().take_while(|l| l.trim().is_empty()).count();
     lines.drain(..blank);
-    lines
+    for line in &mut lines {
+        if let Some((end, _)) = line.char_indices().nth(MAX_CHARS) {
+            line.truncate(end);
+            line.push('…');
+        }
+    }
+    let left_out = lines.len().saturating_sub(MAX_LINES);
+    lines.drain(..left_out);
+    Message { left_out, lines }
 }
 
 /// Reads the standard output `stdout` of a Run.
@@ -101,6 +133,6 @@ pub(crate) fn parse(stdout: &str) -> Parsed {
     if let Some((name, text)) = open {
         parsed.messages.push((name, trimmed(text)));
     }
-    parsed.messages.retain(|(_, text)| !text.is_empty());
+    parsed.messages.retain(|(_, message)| !message.lines.is_empty());
     parsed
 }
