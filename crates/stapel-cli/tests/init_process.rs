@@ -998,6 +998,61 @@ fn agent_texts_hold_their_rules() {
     }
 }
 
+// STP-76 AC-14: the agents that write findings ask for a rule id and a rule note; the skill sends
+// a ledger decision through a question dialog and `--answer <n>`.
+#[test]
+fn texts_name_the_ids_and_the_answer() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let finding_files = [
+        ".claude/agents/stapel-reviewer.md",
+        ".claude/agents/stapel-drift.md",
+        ".claude/agents/stapel-depends.md",
+        ".claude/agents/stapel-spec-reviewer.md",
+        ".claude/agents/stapel-external-reviewer.md",
+    ];
+    for rel in finding_files {
+        let body = body_of(dir, rel);
+        let mut real = 0;
+        for line in body.lines().filter(|l| l.starts_with("{\"id\"")) {
+            if line.contains("\"claim\":\"<") {
+                real += 1;
+                assert!(line.contains("\"rule_note\":\"<"), "{rel}: no rule_note in {line}");
+                assert!(!line.contains("\"rule\":\"<the rule"), "{rel}: old rule text in {line}");
+                assert!(line.contains("\"rule\":\""), "{rel}: no rule in {line}");
+            } else {
+                assert!(line.contains("\"rule\":\"none\""), "{rel}: {line}");
+                assert!(!line.contains("rule_note"), "{rel}: clean record has rule_note");
+            }
+        }
+        assert!(real >= 1, "{rel}: no finding line");
+        let flat = collapsed(&body);
+        for phrase in [
+            ".stapel/config/process-rules.toml",
+            "an unknown id makes the import refuse the file",
+            "at most 500 characters",
+        ] {
+            assert!(flat.contains(phrase), "{rel}: missing {phrase:?}");
+        }
+    }
+
+    let skill = body_of(dir, SKILL);
+    let flat = collapsed(&skill);
+    for phrase in [
+        "in a question dialog",
+        "stapel ledger add --kind decision --answer <n> --note TEXT",
+        "the record then comes with no dialog",
+        "gives the dialog of today",
+        "`rule` is an id of `.stapel/config/process-rules.toml` or `none`",
+        "`rule_note`",
+    ] {
+        assert!(flat.contains(phrase), "skill: missing {phrase:?}");
+    }
+    let pyramid = skill.lines().find(|l| l.starts_with("- `review-pyramid`")).expect("bullet");
+    assert!(pyramid.contains("--answer"), "{pyramid}");
+}
+
 // AC-23: the spec reviewer judges the criteria pack with its own record.
 #[test]
 fn spec_reviewer_judges_the_criteria() {
