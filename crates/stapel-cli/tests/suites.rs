@@ -1918,6 +1918,82 @@ fn nested_output() {
     );
 }
 
+// AC-13: a Message that holds a closing list with the name of its own test and another name, and a
+// result line after it, is whole; a nested run of a second file after that list is not counted.
+#[test]
+fn nested_list_with_the_own_name() {
+    use std::os::unix::fs::PermissionsExt;
+    const FINISH: &str = "test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    let list = format!("failures:\n\x20   omega\n\x20   zzz\n\n{FINISH}\n");
+    let run = "running 1 test\ntest inner ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    let finish_line = format!("| {FINISH}");
+    let cases: Vec<(&str, String, Vec<&str>)> = vec![
+        (
+            "list only",
+            format!("omega broke\n{list}more text of omega\n"),
+            vec![
+                "| omega broke",
+                "| failures:",
+                "|     omega",
+                "|     zzz",
+                "| ",
+                &finish_line,
+                "| more text of omega",
+            ],
+        ),
+        (
+            "list and a nested run",
+            format!("omega broke\n{list}{run}more text of omega\n"),
+            vec![
+                "| omega broke",
+                "| failures:",
+                "|     omega",
+                "|     zzz",
+                "| ",
+                &finish_line,
+                "| running 1 test",
+                "| test inner ... ok",
+                "| ",
+                "| test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+                "| more text of omega",
+            ],
+        ),
+    ];
+    for (label, omega, lines) in cases {
+        let scratch = tempfile::tempdir().unwrap();
+        let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+        let dir = repo.path();
+        write(
+            dir,
+            "src/lib.rs",
+            "#[test]\nfn alpha() {}\n#[test]\nfn omega() {}\n#[test]\nfn u() {}\n",
+        );
+        let output = format!(
+            "\nrunning 3 tests\ntest alpha ... FAILED\ntest omega ... FAILED\ntest u ... ok\n\n\
+             failures:\n\n---- alpha stdout ----\nalpha broke\n\n---- omega stdout ----\n{omega}\n\
+             failures:\n\x20   alpha\n\x20   omega\n\n\
+             test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+        );
+        write(scratch.path(), "libtest.txt", &output);
+        std::fs::write(
+            &cargo,
+            format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        let tail: Vec<&str> = stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .collect();
+        let mut want = vec!["failed: src/lib.rs:2 alpha", "| alpha broke", "failed: src/lib.rs:4 omega"];
+        want.extend(lines);
+        want.extend(["result: 1 passed, 2 failed, 0 ignored, 0 not run", "failing: alpha, omega"]);
+        assert_eq!(tail, want, "{label}\n{stdout}");
+    }
+}
+
 // AC-11: libtest prints the headings in the order of the result lines, and only the closing list by name.
 #[test]
 fn messages_in_finish_order() {
