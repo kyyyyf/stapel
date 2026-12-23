@@ -411,6 +411,29 @@ fn stop_files(stops: &Path, key: &str) -> std::io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// Whether a merge is in progress at `root` whose `MERGE_HEAD` holds the close of an earlier ticket
+/// that has a stop file for the branch ticket and that `HEAD` lacks (STP-79 AC-21): `stapel next`
+/// then names `commit`. It only reads.
+pub fn merge_lifts_stop(root: &Path) -> bool {
+    let (Some(own), Some(stops)) = (branch_ticket(root), stops_dir(root)) else {
+        return false;
+    };
+    let Ok(files) = stop_files(&stops, &own.key) else {
+        return false;
+    };
+    files.iter().any(|path| {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".json"))
+            .and_then(|n| n.rsplit_once('-'))
+            .is_some_and(|(earlier, _)| {
+                !earlier.is_empty()
+                    && closed_at(root, "MERGE_HEAD", earlier)
+                    && !closed_at(root, "HEAD", earlier)
+            })
+    })
+}
+
 /// Removes the stops of the branch ticket at `root` whose earlier ticket is closed in `HEAD`
 /// (STP-27 AC-18) or has neither a listed worktree nor a local branch (AC-17). Only `next` and the post-tool-use hook call it; the guard only reads.
 pub fn prune_stops(root: &Path) {

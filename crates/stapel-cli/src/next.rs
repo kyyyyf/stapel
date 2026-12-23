@@ -672,6 +672,20 @@ fn lines_inner(
             }
         }
     }
+    // A merge in progress that lifts a Stop is committed before anything else (STP-79 AC-21).
+    if !foreign
+        && matches!(
+            decision.action.name,
+            "build-step" | "green-step" | "run-check" | "code-review" | "close" | "merge-main"
+        )
+        && stapel_core::parallel::merge_lifts_stop(&root)
+    {
+        decision.action = Action {
+            name: "commit",
+            subject: None,
+            target: Some(Target::Command("git status".to_string())),
+        };
+    }
     if json {
         out.push(json_line(
             Some(&ticket.key),
