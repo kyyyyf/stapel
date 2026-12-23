@@ -1333,6 +1333,8 @@ pub struct Radius {
     pub not_indexed: usize,
     /// `dependent <path>` lines, then `unit`, `test` and `system` lines, in the order of `stapel q impact`.
     pub lines: Vec<String>,
+    /// The path of each `dependent`, `unit` and `test` line, once each, in path order; no `system` test.
+    pub area: Vec<String>,
     /// How many of `lines` are `dependent`, `unit`, `test` and `system` lines.
     pub kinds: [usize; 4],
     /// The reason line of `stapel q` when `unknown` > 0.
@@ -1349,6 +1351,7 @@ pub fn radius(top: &Path, changed: &[String]) -> Radius {
         unknown: 0,
         not_indexed: changed.len(),
         lines: Vec::new(),
+        area: Vec::new(),
         kinds: [0; 4],
         reason: None,
         unavailable: None,
@@ -1384,7 +1387,11 @@ pub fn radius(top: &Path, changed: &[String]) -> Radius {
     let (dependents, tests) = reach_of(&built, &set);
     let mut kinds = [dependents.len(), 0, 0, 0];
     let mut lines: Vec<String> = dependents.iter().map(|d| format!("dependent {d}")).collect();
+    let mut area: std::collections::BTreeSet<String> = dependents.iter().cloned().collect();
     for (path, line, rank) in tests {
+        if rank < 2 {
+            area.insert(path.clone());
+        }
         let kind = ["unit", "test", "system"][rank as usize];
         kinds[1 + rank as usize] += 1;
         lines.push(match line {
@@ -1397,6 +1404,7 @@ pub fn radius(top: &Path, changed: &[String]) -> Radius {
         unknown,
         not_indexed: changed.len() - unknown - set.len(),
         lines,
+        area: area.into_iter().collect(),
         kinds,
         reason: none.reason,
         unavailable: None,

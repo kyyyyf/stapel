@@ -130,6 +130,10 @@ pub fn importer_json(agent: bool, user: &str) -> String {
     )
 }
 
+/// The importer of a record that `stapel` writes itself, with no agent and no person behind it: `by` and
+/// `user` are both `stapel`.
+pub const STAPEL_IMPORTER: &str = "{\"by\":\"stapel\",\"user\":\"stapel\"}";
+
 /// `line` with `,"imported_by":<importer>` put before its last `}`, after trailing whitespace is
 /// removed; the rest stays byte for byte. `None` when the line does not end in `}`.
 pub fn with_importer(line: &str, importer: &str) -> Option<String> {
@@ -156,6 +160,19 @@ pub fn plan_findings(
 ) -> Result<FindingsPlan, String> {
     let ticket = journal_ticket(root, key)?;
     let text = read_input(root, base, file)?;
+    plan_findings_text(root, ticket, file, &text, importer)
+}
+
+/// Every check of an import of `text`, the records of the ticket `ticket`; `file` is the name that the
+/// refusals show. `plan_findings` reads `text` from its file and calls this; `stapel depends` calls it
+/// with the record it writes itself.
+pub fn plan_findings_text(
+    root: &Path,
+    ticket: Ticket,
+    file: &str,
+    text: &str,
+    importer: &str,
+) -> Result<FindingsPlan, String> {
     let target = ticket.dir.join("findings.jsonl");
     let label = format!(".stapel/tickets/{}/findings.jsonl", ticket.key);
     let rounds = dependency_rounds(root, &ticket);
@@ -164,7 +181,7 @@ pub fn plan_findings(
     let plan = plan_labels(root, &ticket);
     let findings = check_findings(
         file,
-        &text,
+        text,
         &ticket.key,
         &target,
         &label,
