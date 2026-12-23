@@ -76,7 +76,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3b-7, fewer stops of parallel tickets; then 5.8, the security review.
+1. 3b-7, fewer stops of parallel tickets; then 5.8, the security review; then 3b-8, the review records and the close.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -143,6 +143,17 @@ to 3 share no file with STP-72 and wait too).
 Measured: the hours a confirmed ticket waits for another one, the rounds per pair, and the steps built again
 after a merge. At most two tickets build at once on this machine (16 GB); a third may be in its spec.
 
+**Ticket 3b-8, the review records and the close** (ledger 2026-12-23; taken after 5.8, whose spec was already in work,
+and before 5.11a). The deferred findings of STP-75 that disturb the daily work; the ids are in the ledger:
+
+- 3b-8a a fast hook: after a passing check a new step commit does not make `stapel next` judge the whole history again
+  (CR2X-7: about 40 s against a limit of 10 s; 23 s on STP-78 after a merge of main).
+- 3b-8b an honest close: a broken `findings.jsonl` is refused before the person answers a dialog (CR1X-9), and the
+  close does not name a report that the close commit leaves out (CR2R-2).
+- 3b-8c an answer stays an answer: a Spec put back to an earlier confirmed text brings no answered question back
+  (CR3R-1, CR3X-4, CR3X-5), and a late record of an old round answers no finding of a merge round (CR5X-2).
+- 3b-8d the second criteria review of a ticket gets free finding ids from its pack (CR1X-7).
+
 ### Phase 3c — the editor (ledger 2026-11-20)
 
 The person of the pilot asked for it, which is what `docs/decisions/0004` waited for. The measure it works
@@ -171,7 +182,11 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   `stapel.toml`. The threat model (the person, ledger 2026-12-22): a careless agent and also a foreign
   repository whose files and settings are hostile. The result is a list of findings with a severity; HIGH and MEDIUM ones are fixed with a
   test that fails first, and when they outgrow the ticket the fixes become tickets of their own by a ledger
-  decision.
+  decision. Inputs from closed tickets (ledger 2026-12-23): an agent writes a clean review record itself and closes
+  with no dialog (CR1R-1 of STP-75); the answer to any question permits any decision, also the option that declines
+  it (CR1R-1 and SR1-10 of STP-76), and a decision goes into a closed ticket with no dialog (CR1X-8 of STP-76); the
+  pack is written through a symlink (CR1R-4 of STP-75); the build permit is laxer than the close (CR1X-8 and CR2X-8
+  of STP-75).
 - 5.8a the second security review (ledger 2026-12-22; in question, without a place): the same review
   of what changed since 5.8, such as the dialog of 5.4 and the buttons of 3c.2.
 - 5.6 one query for the agent (ledger 2026-12-22; without a place, see section 5): `stapel q explore
@@ -214,7 +229,10 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
     and after with no old test changed in meaning; the code review does the deletion check;
   - 5.15b one interface of a runner and a language (where the tests are, how they are found, how they are run)
     in place of the path `crates/<dir>/tests/<file>.rs` in `steps.rs` and `outcomes.rs` and of the branches on
-    the runner in ten files; its first two implementations are cargo and junit;
+    the runner in ten files; its first two implementations are cargo and junit; one reader of the libtest output in
+    place of `own_lines` of `stapel check` and `libtest_output.rs` of `stapel suite`, with the rare cases CX3-1, CX3-2
+    and CR3-1 of STP-78 and its two missing tests CX1-3 and CR3-2 (ledger 2026-12-23), as steps of their own with
+    RED and GREEN, because they change behaviour;
   - 5.15c `check.rs` split into the preparation, the steps, the suite, the guards and the record, and the
     check record as one type that its writer and its readers share; `config.rs` split by the sections of
     `stapel.toml`, and each command registered in its own module and not in `main.rs`, because parallel
