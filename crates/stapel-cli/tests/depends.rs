@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Pair, git_in, set_section, stapel, two_ticket_worktrees};
+use common::{Pair, git_in, set_section, set_spec_time, stapel, two_ticket_worktrees};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -1117,4 +1117,389 @@ fn waits_and_steps_are_checked() {
         with("K-4", "HIGH", Some("code"), Some(json!(["1"]))),
     ])
     .success();
+}
+
+/// The text of a Plan with one numbered step for each of `steps`.
+fn plan(steps: &[&str]) -> String {
+    let mut text = String::from("Route: light, auto.\n\n");
+    for (i, step) in steps.iter().enumerate() {
+        text.push_str(&format!("{}. {step}\n", i + 1));
+    }
+    text
+}
+
+/// Gives ABC-1 and ABC-2 of `pair` a Plan of one step each, naming `first` and `second`.
+fn name_files(pair: &Pair, first: &[&str], second: &[&str]) {
+    let step = |files: &[&str]| {
+        let named: Vec<String> = files.iter().map(|f| format!("`{f}`")).collect();
+        format!("Change {} (AC-1).", named.join(" and "))
+    };
+    set_section(&pair.a, "ABC-1", "Plan", &plan(&[&step(first)]));
+    set_section(&pair.b, "ABC-2", "Plan", &plan(&[&step(second)]));
+}
+
+/// The lines that `stapel depends` prints in `dir`.
+fn depends_lines(dir: &Path) -> Vec<String> {
+    let out = stapel(dir).arg("depends").assert().success().get_output().stdout.clone();
+    String::from_utf8(out).unwrap().lines().map(String::from).collect()
+}
+
+/// The records of the `findings.jsonl` of `key` in `dir`.
+fn journal_of(dir: &Path, key: &str) -> Vec<Value> {
+    let path = dir.join(format!(".stapel/tickets/{key}/findings.jsonl"));
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// The pack of ABC-2 against ABC-1 in `dir`.
+fn pack_of(dir: &Path) -> PathBuf {
+    dir.join(".stapel/scratch/depends/ABC-2-ABC-1/pack.md")
+}
+
+/// The part of `lines` after the `round:` line.
+fn after_round(lines: &[String]) -> Vec<String> {
+    let at = lines.iter().position(|l| l.starts_with("round: ")).expect("a round line");
+    lines[at + 1..].to_vec()
+}
+
+/// The single record that `stapel` wrote for `round` in `dir`: LOW, `no dependency found`, no `waits`,
+/// the id `D-<round>`, an importer that is no agent.
+fn assert_recorded(dir: &Path, key: &str, round: &str) {
+    let records = journal_of(dir, key);
+    let found: Vec<&Value> = records.iter().filter(|r| r["round"] == json!(round)).collect();
+    assert_eq!(found.len(), 1, "{records:?}");
+    let r = found[0];
+    assert_eq!(r["stage"], "dependency", "{r}");
+    assert_eq!(r["role"], "depends", "{r}");
+    assert_eq!(r["severity"], "LOW", "{r}");
+    assert_eq!(r["claim"], "no dependency found", "{r}");
+    assert_eq!(r["id"], json!(format!("D-{round}")), "{r}");
+    assert!(r.get("waits").is_none(), "{r}");
+    assert_eq!(r["imported_by"]["by"], "stapel", "{r}");
+}
+
+/// The text after `round: ` in the `round:` line of `lines`.
+fn round_in(lines: &[String]) -> String {
+    lines
+        .iter()
+        .find_map(|l| l.strip_prefix("round: "))
+        .unwrap_or_else(|| panic!("no round line: {lines:?}"))
+        .to_string()
+}
+
+/// Writes `plan` as the Plan of `key` in `dir`, confirms the sections, sets `[check]` and commits a
+/// file and a Plan step closed by a word commit, as `build_ready` does: a ticket in the middle of its
+/// build with committed files.
+fn build_with_plan(dir: &Path, key: &str, plan: &str) {
+    set_section(dir, key, "Description", "### Frame\n\nThe problem.");
+    set_section(dir, key, "Spec", "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | The spec. | t |");
+    set_section(dir, key, "Design", "The design.");
+    set_section(dir, key, "Proof", "The proof.");
+    set_section(dir, key, "Plan", plan);
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
+    std::fs::write(&toml, text).unwrap();
+    for section in ["spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", section]).assert().success();
+    }
+    write_commit(dir, "docs/note.txt", "note\n");
+    git_in(
+        dir,
+        &["commit", "-q", "--allow-empty", "-m", &format!("{key} step 1 skip: nothing")],
+    );
+}
+
+/// Two ticket worktrees whose base branch holds a small Rust package, with the grammar library built:
+/// `src/c.rs` uses its module `src/c/b.rs`; `src/m.rs` uses its modules `src/m/x.rs` and `src/m/y.rs`; `src/e.rs` and
+/// `src/f.rs` are leaves; `src/bin/one.rs` and `src/bin/two.rs` are two binaries that the one test
+/// `tests/s.rs` runs.
+fn crate_pair() -> Pair {
+    let pair = two_ticket_worktrees();
+    let dir = pair.repo.path();
+    let write = |rel: &str, text: &str| {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write("src/lib.rs", "mod c;\nmod m;\n");
+    write("src/c.rs", "mod b;\nuse self::b::f;\n");
+    write("src/c/b.rs", "pub fn f() {}\n");
+    write("src/m.rs", "mod x;\nmod y;\nuse self::x::g;\nuse self::y::h;\n");
+    write("src/m/x.rs", "pub fn g() {}\n");
+    write("src/m/y.rs", "pub fn h() {}\n");
+    write("src/e.rs", "fn e() {}\n");
+    write("src/f.rs", "fn f() {}\n");
+    write("src/bin/one.rs", "fn main() {}\n");
+    write("src/bin/two.rs", "fn main() {}\n");
+    write(
+        "tests/s.rs",
+        "fn s() { let _ = cargo_bin!(\"one\"); let _ = cargo_bin!(\"two\"); }\n",
+    );
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "package"]);
+    let base = git_in(dir, &["branch", "--show-current"]).trim().to_string();
+    for worktree in [&pair.a, &pair.b] {
+        git_in(worktree, &["merge", "-q", "--no-edit", &base]);
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    pair
+}
+
+/// `stapel depends` of ABC-2 asks the agent: the pack, the round and `agent` as the last line; no record.
+#[track_caller]
+fn assert_agent(pair: &Pair, agent: &str) {
+    let lines = depends_lines(&pair.b);
+    assert_eq!(
+        lines.first().map(String::as_str),
+        Some("pack: .stapel/scratch/depends/ABC-2-ABC-1/pack.md"),
+        "{lines:?}"
+    );
+    assert_eq!(after_round(&lines), vec![agent.to_string()], "{lines:?}");
+    assert!(pack_of(&pair.b).is_file());
+    assert!(journal_of(&pair.b, "ABC-2").is_empty());
+}
+
+/// AC-2: no common file and no common blast radius; the record of `stapel`, no pack.
+#[test]
+fn disjoint_pair_needs_no_agent() {
+    const RECORDED: &str = "recorded: no dependency found (no common file, no common blast radius)";
+
+    // Other files, a ticket in the middle of its build with committed files, a stop file of an older
+    // round: the record, the stop gone, no pack, and `stapel next` asks for no review.
+    let pair = two_ticket_worktrees();
+    let (a, b) = (pair.a.as_path(), pair.b.as_path());
+    set_section(a, "ABC-1", "Plan", &plan(&["Change `docs/a.txt` (AC-1)."]));
+    write_commit(a, "docs/a.txt", "from a\n");
+    build_with_plan(b, "ABC-2", &plan(&["Change `docs/b.txt` (AC-1)."]));
+    let said = next(b);
+    assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
+    let stop = stop_file(&pair);
+    std::fs::create_dir_all(stop.parent().unwrap()).unwrap();
+    std::fs::write(
+        &stop,
+        json!({
+            "kind": "code",
+            "files": [],
+            "at": "2026-01-01T00:00:00Z",
+            "stops": [{ "kind": "code", "steps": [], "claim": "an older round" }],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let lines = depends_lines(b);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1], RECORDED, "{lines:?}");
+    let round = round_in(&lines);
+    assert_eq!(lines[0], format!("round: {round}"), "{lines:?}");
+    assert_recorded(b, "ABC-2", &round);
+    assert_eq!(journal_of(b, "ABC-2").len(), 1);
+    assert!(!stop.exists());
+    assert!(!b.join(".stapel/scratch/depends/ABC-2-ABC-1").exists());
+    let said = next(b);
+    assert!(!said.contains("dependency-review"), "{said}");
+    assert!(!said.contains("blocked"), "{said}");
+
+    // A file that the branch of ABC-2 has only in its worktree does not count.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/u.txt"], &["docs/b.txt"]);
+    std::fs::create_dir_all(pair.b.join("docs")).unwrap();
+    std::fs::write(pair.b.join("docs/u.txt"), "not committed\n").unwrap();
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1], RECORDED, "{lines:?}");
+    assert_recorded(&pair.b, "ABC-2", &round_in(&lines));
+
+    // Two earlier tickets, one disjoint and one not: one record, one pack.
+    let pair = two_ticket_worktrees();
+    let repo = pair.repo.path();
+    stapel(repo).args(["new", "Third"]).assert().success();
+    let c = repo.join(".claude/worktrees/ABC-3");
+    set_spec_time(&c, "ABC-3", Some("2026-01-01T12:00:00Z"));
+    set_section(&pair.a, "ABC-1", "Plan", &plan(&["Change `docs/one.txt` (AC-1)."]));
+    set_section(&pair.b, "ABC-2", "Plan", &plan(&["Change `docs/two.txt` (AC-1)."]));
+    set_section(
+        &c,
+        "ABC-3",
+        "Plan",
+        &plan(&["Change `docs/two.txt` and `docs/three.txt` (AC-1)."]),
+    );
+    let lines = depends_lines(&c);
+    let count = |prefix: &str| lines.iter().filter(|l| l.starts_with(prefix)).count();
+    assert_eq!(count("round: "), 2, "{lines:?}");
+    assert_eq!(count("recorded: "), 1, "{lines:?}");
+    assert_eq!(count("pack: "), 1, "{lines:?}");
+    assert!(lines.iter().any(|l| l == "agent: in common: docs/two.txt"), "{lines:?}");
+    let records = journal_of(&c, "ABC-3");
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0]["round"].as_str().unwrap().starts_with("ABC-1:"), "{records:?}");
+    assert!(!c.join(".stapel/scratch/depends/ABC-3-ABC-1").exists());
+    assert!(c.join(".stapel/scratch/depends/ABC-3-ABC-2/pack.md").is_file());
+
+    // Files of the package that no file uses in common: the leaves of a blast radius; then two binaries
+    // whose only common test is a `system` test.
+    let pair = crate_pair();
+    name_files(&pair, &["src/e.rs"], &["src/f.rs"]);
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1], RECORDED, "{lines:?}");
+    assert_recorded(&pair.b, "ABC-2", &round_in(&lines));
+    let pair = crate_pair();
+    name_files(&pair, &["src/bin/one.rs"], &["src/bin/two.rs"]);
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1], RECORDED, "{lines:?}");
+    assert_recorded(&pair.b, "ABC-2", &round_in(&lines));
+    assert_eq!(journal_of(&pair.b, "ABC-2").len(), 1);
+}
+
+/// AC-3: the pack as today and the reason in the line `agent:` after the round; no record.
+#[test]
+fn agent_for_a_common_area() {
+    // One file in both Plans.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+
+    // A bare name in one Plan and the full path in the other.
+    let pair = crate_pair();
+    name_files(&pair, &["e.rs"], &["src/e.rs"]);
+    assert_agent(&pair, "agent: in common: src/e.rs");
+
+    // A file changed on the branch of ABC-2 and in no Plan of it.
+    let pair = two_ticket_worktrees();
+    write_commit(&pair.b, "notes/n.txt", "n\n");
+    name_files(&pair, &["notes/n.txt"], &["docs/b.txt"]);
+    assert_agent(&pair, "agent: in common: notes/n.txt");
+
+    // A ticket in the middle of its build with committed files; a file of the earlier ticket.
+    let pair = two_ticket_worktrees();
+    set_section(&pair.a, "ABC-1", "Plan", &plan(&["Change `docs/a.txt` and `docs/note.txt` (AC-1)."]));
+    build_with_plan(&pair.b, "ABC-2", &plan(&["Change `docs/b.txt` (AC-1)."]));
+    assert_agent(&pair, "agent: in common: docs/note.txt");
+
+    // A step without a file.
+    let pair = two_ticket_worktrees();
+    set_section(
+        &pair.a,
+        "ABC-1",
+        "Plan",
+        &plan(&["Change `docs/a.txt` (AC-1).", "Review it (AC-1)."]),
+    );
+    set_section(&pair.b, "ABC-2", "Plan", &plan(&["Change `docs/b.txt` (AC-1)."]));
+    assert_agent(&pair, "agent: ABC-1 step 2 names no file");
+
+    // The same for the later ticket.
+    let pair = two_ticket_worktrees();
+    set_section(&pair.a, "ABC-1", "Plan", &plan(&["Change `docs/a.txt` (AC-1)."]));
+    set_section(&pair.b, "ABC-2", "Plan", &plan(&["Review it (AC-1)."]));
+    assert_agent(&pair, "agent: ABC-2 step 1 names no file");
+
+    // A step with a file and a folder.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/a.txt", "docs/"], &["docs/b.txt"]);
+    assert_agent(&pair, "agent: ABC-1 step 1 names docs/, which is no file");
+
+    // A bare name that no file has, in one Plan; in both Plans it is the same new file.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["fresh.txt"], &["docs/b.txt"]);
+    assert_agent(&pair, "agent: ABC-1 step 1 names fresh.txt, which is no file");
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["fresh.txt"], &["fresh.txt"]);
+    assert_agent(&pair, "agent: in common: fresh.txt");
+
+    // No Plan steps.
+    let pair = two_ticket_worktrees();
+    set_section(&pair.a, "ABC-1", "Plan", "Nothing planned yet.");
+    set_section(&pair.b, "ABC-2", "Plan", &plan(&["Change `docs/b.txt` (AC-1)."]));
+    assert_agent(&pair, "agent: ABC-1 has no Plan step");
+    let pair = two_ticket_worktrees();
+    set_section(&pair.a, "ABC-1", "Plan", &plan(&["Change `docs/a.txt` (AC-1)."]));
+    set_section(&pair.b, "ABC-2", "Plan", "Nothing planned yet.");
+    assert_agent(&pair, "agent: ABC-2 has no Plan step");
+
+    // Six common files: five, then the count of the rest.
+    let pair = two_ticket_worktrees();
+    let six = ["docs/f1.txt", "docs/f2.txt", "docs/f3.txt", "docs/f4.txt", "docs/f5.txt", "docs/f6.txt"];
+    name_files(&pair, &six, &six);
+    assert_agent(
+        &pair,
+        "agent: in common: docs/f1.txt, docs/f2.txt, docs/f3.txt, docs/f4.txt, docs/f5.txt and 1 more",
+    );
+
+    // No grammar library: a Rust file of the Plan has no answer.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/main.rs"], &["docs/b.txt"]);
+    let lines = depends_lines(&pair.b);
+    let rest = after_round(&lines);
+    assert_eq!(rest.len(), 1, "{lines:?}");
+    assert!(rest[0].starts_with("agent: the index cannot answer: "), "{lines:?}");
+    assert!(rest[0].contains("grammar library"), "{lines:?}");
+    assert!(pack_of(&pair.b).is_file());
+    assert!(journal_of(&pair.b, "ABC-2").is_empty());
+
+    // A file of one in the blast radius of the other.
+    let pair = crate_pair();
+    name_files(&pair, &["src/c/b.rs"], &["src/c.rs"]);
+    assert_agent(&pair, "agent: in common: src/c.rs");
+
+    // Two files with one common dependent.
+    let pair = crate_pair();
+    name_files(&pair, &["src/m/x.rs"], &["src/m/y.rs"]);
+    assert_agent(&pair, "agent: in common: src/m.rs");
+}
+
+/// AC-4: a Round that has a record gets the pack and no second record.
+#[test]
+fn second_run_records_nothing() {
+    // After the record of `stapel`.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/a.txt"], &["docs/b.txt"]);
+    let first = depends_lines(&pair.b);
+    let round = round_in(&first);
+    assert_recorded(&pair.b, "ABC-2", &round);
+    let again = depends_lines(&pair.b);
+    assert_eq!(
+        again,
+        vec![
+            "pack: .stapel/scratch/depends/ABC-2-ABC-1/pack.md".to_string(),
+            format!("round: {round}"),
+        ]
+    );
+    assert!(pack_of(&pair.b).is_file());
+    assert_eq!(journal_of(&pair.b, "ABC-2").len(), 1);
+
+    // After a record of the agent.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    let first = depends_lines(&pair.b);
+    let round = round_in(&first);
+    assert!(journal_of(&pair.b, "ABC-2").is_empty());
+    review_returns(&pair, &[nothing_found("D-1", &round)]);
+    let again = depends_lines(&pair.b);
+    assert_eq!(
+        again,
+        vec![
+            "pack: .stapel/scratch/depends/ABC-2-ABC-1/pack.md".to_string(),
+            format!("round: {round}"),
+        ]
+    );
+    assert_eq!(journal_of(&pair.b, "ABC-2").len(), 1);
 }
