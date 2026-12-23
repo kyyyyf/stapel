@@ -1006,3 +1006,77 @@ fn round_follows_contract_and_files() {
         .to_string();
     assert_eq!(halves(b).1, hash[..8], "the Spec hash");
 }
+
+// AC-5, AC-6
+#[test]
+fn waits_and_steps_are_checked() {
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    let b = pair.b.as_path();
+    set_section(
+        b,
+        "ABC-2",
+        "Plan",
+        "Route: light, auto.\n\n1. One.\n\n5. Five.\n\n5a. Five a.",
+    );
+    let round = round_of(b);
+
+    let imported = |records: &[Value]| {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("in.jsonl");
+        let text: String = records.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(&file, text).unwrap();
+        let mut cmd = stapel(b);
+        cmd.args(["findings", "import"]).arg(&file);
+        cmd.assert()
+    };
+    let refused = |records: &[Value], reason: &str| {
+        let said = imported(records).code(2).get_output().stderr.clone();
+        let said = String::from_utf8_lossy(&said).into_owned();
+        assert!(said.contains(reason), "{reason}: {said}");
+    };
+    let with = |id: &str, severity: &str, waits: Option<&str>, steps: Option<Value>| {
+        let mut v = record(id, &round, severity, waits, "A claim.");
+        if let Some(steps) = steps {
+            v["steps"] = steps;
+        }
+        v
+    };
+
+    // Every refusal first: nothing was imported, so no id is taken.
+    refused(
+        &[with("R-1", "MEDIUM", Some("other"), None)],
+        "waits: must be spec, code or merge",
+    );
+    refused(
+        &[with("R-2", "HIGH", None, None)],
+        "waits: missing; HIGH and MEDIUM need spec, code or merge",
+    );
+    let each_once = "steps: must be a list of step labels, each once";
+    refused(&[with("R-3", "HIGH", Some("code"), Some(json!([])))], each_once);
+    refused(&[with("R-4", "HIGH", Some("code"), Some(json!(5)))], each_once);
+    refused(&[with("R-5", "HIGH", Some("code"), Some(json!([5])))], each_once);
+    refused(&[with("R-6", "HIGH", Some("code"), Some(json!(["5", "5"])))], each_once);
+    refused(
+        &[with("R-7", "HIGH", Some("code"), Some(json!(["5", "9"])))],
+        "steps: the Plan has no step 9",
+    );
+    let only = "steps: only a HIGH or MEDIUM record of the stage dependency has it";
+    let mut low = nothing_found("R-8", &round);
+    low["steps"] = json!(["5"]);
+    refused(&[low], only);
+    let mut other = record("R-9", &round, "MEDIUM", None, "A claim.");
+    other["stage"] = json!("code-review");
+    other["role"] = json!("reviewer");
+    other["steps"] = json!(["5"]);
+    refused(&[other], only);
+
+    // Each kind, with and without steps.
+    imported(&[
+        with("K-1", "MEDIUM", Some("spec"), None),
+        with("K-2", "HIGH", Some("code"), None),
+        with("K-3", "MEDIUM", Some("merge"), Some(json!(["5", "5a"]))),
+        with("K-4", "HIGH", Some("code"), Some(json!(["1"]))),
+    ])
+    .success();
+}
