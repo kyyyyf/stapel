@@ -7,13 +7,13 @@
 
 use crate::config::Config;
 use crate::confirm::{Prepared, Target, prepare, prepare_waiting, target};
-use crate::grant::{Facts, issue};
+use crate::grant::{Facts, MAX_PAYLOAD, issue, issue_with};
 use crate::guard::{Decision, Invocation, stapel_root};
 use crate::hash::normal_form;
 use crate::identity::user_name;
 use crate::records::{
-    AcceptPlan, LedgerPlan, TokenRecord, TokensPlan, plan_accept, plan_ledger, plan_set,
-    plan_tokens,
+    AcceptPlan, AnswerRef, LedgerPlan, TokenRecord, TokensPlan, answer_used, plan_accept,
+    plan_ledger, plan_ledger_with, plan_set, plan_tokens,
 };
 use crate::ticket::{find, parse};
 use crate::tickets::{Status, resolve};
@@ -233,8 +233,14 @@ fn gone_steps(config: &Config, sections: &[crate::ticket::Section], state: &crat
         .collect()
 }
 
-pub fn ask(inv: &Invocation, cwd: &Path, mode: Option<&str>, agent_id: Option<&str>) -> Decision {
-    match prepare_ask(inv, cwd, mode, agent_id) {
+pub fn ask(
+    inv: &Invocation,
+    cwd: &Path,
+    mode: Option<&str>,
+    agent_id: Option<&str>,
+    transcript: Option<&Path>,
+) -> Decision {
+    match prepare_ask(inv, cwd, mode, agent_id, transcript) {
         Ok(decision) => decision,
         Err(reason) => Decision::Deny(reason),
     }
@@ -245,6 +251,7 @@ fn prepare_ask(
     cwd: &Path,
     mode: Option<&str>,
     agent_id: Option<&str>,
+    transcript: Option<&Path>,
 ) -> Result<Decision, String> {
     // `findings import` needs no dialog (STP-23): the command records who imported.
     if inv.action == "findings import" {
@@ -288,7 +295,11 @@ fn prepare_ask(
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Config::parse_at(&text, &root).map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
-        return prepare_records(inv, cwd, &root);
+        let answering = Answering {
+            agent: agent_id.is_some_and(|id| !id.is_empty()),
+            transcript,
+        };
+        return prepare_records(inv, cwd, &root, &answering);
     }
     let text = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
         .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
@@ -462,6 +473,90 @@ pub fn ledger_facts(plan: &LedgerPlan) -> Facts {
     }
 }
 
+/// The grant facts of `ledger add --answer N`: the kind and the number, and the hash of kind, ticket
+/// and note; the answer itself is the payload of the grant (STP-76).
+pub fn answer_facts(plan: &LedgerPlan, n: u32) -> Facts {
+    Facts {
+        key: plan.key.clone(),
+        action: "ledger-answer".into(),
+        detail: format!("{}:{n}", plan.kind),
+        hash: plan.record.hash.clone(),
+        dependencies: Vec::new(),
+    }
+}
+
+/// What the guard knows about the person's answers when it judges `ledger add --answer`.
+struct Answering<'a> {
+    /// A subagent runs the command.
+    agent: bool,
+    /// The `transcript_path` of the hook payload.
+    transcript: Option<&'a Path>,
+}
+
+/// What the guard made of `ledger add --kind decision --answer N`.
+enum Answered {
+    /// The answer permits the record: the command runs with no dialog.
+    Permitted(Decision),
+    /// The answer does not permit it, for this reason: the dialog of today comes.
+    Unmet(String),
+}
+
+/// The judgment of `ledger add --kind decision --answer N`: the command runs with no dialog when the
+/// answer permits it, else the reason why it does not (STP-76).
+fn answer_decision(
+    inv: &Invocation,
+    root: &Path,
+    answering: &Answering,
+    (kind, note, key, n): (&str, &str, Option<&str>, &str),
+) -> Result<Answered, String> {
+    use crate::answer::{BAD_NUMBER, NoAnswer, ONLY_DECISION, answer_number};
+    if kind != "decision" {
+        return Err(ONLY_DECISION.into());
+    }
+    let n = answer_number(n).ok_or(BAD_NUMBER)?;
+    let unmet = |reason: String| Ok(Answered::Unmet(reason));
+    if answering.agent {
+        return unmet("a subagent runs it".into());
+    }
+    let Some(path) = answering.transcript else {
+        return unmet(NoAnswer::Unreadable.to_string());
+    };
+    let record = match crate::answer::newest_answer(path) {
+        Ok(record) => record,
+        Err(e) => return unmet(e.to_string()),
+    };
+    let Some(question) = record.questions.get(n as usize - 1) else {
+        return unmet(format!("question {n} does not exist"));
+    };
+    let Some(answer) = question.chosen.clone() else {
+        return unmet(format!(
+            "question {n} was answered in the person's own words: {}",
+            question.answer.as_deref().unwrap_or("")
+        ));
+    };
+    if answer_used(root, &record.id, n) {
+        return unmet(format!("question {n} is already recorded"));
+    }
+    let answer = AnswerRef {
+        id: record.id.clone(),
+        n,
+        question: question.question.clone(),
+        answer,
+    };
+    let object = answer.json();
+    if object.len() > MAX_PAYLOAD {
+        return unmet("the answer is longer than 16 KiB".into());
+    }
+    let plan = plan_ledger_with(root, kind, note, key, None, Some(&answer))?;
+    let tail = format!(
+        "ledger add --kind {} --answer {n} --note {} {}",
+        quote(&plan.kind),
+        quote(&plan.note),
+        quote(&plan.key)
+    );
+    finish_quiet_with(inv, root, answer_facts(&plan, n), tail, Some(&object)).map(Answered::Permitted)
+}
+
 /// The grant facts of `pyramid accept`: the check run, and the hash of run, worse levels and reason.
 pub fn accept_facts(plan: &AcceptPlan) -> Facts {
     Facts {
@@ -608,7 +703,12 @@ fn has_plain_record_kind(args: &[String]) -> bool {
 
 /// The dialog of `ledger add` (a decision) and `tokens import-records`: the same checks as
 /// the command, then the grant over the records.
-fn prepare_records(inv: &Invocation, cwd: &Path, root: &Path) -> Result<Decision, String> {
+fn prepare_records(
+    inv: &Invocation,
+    cwd: &Path,
+    root: &Path,
+    answering: &Answering,
+) -> Result<Decision, String> {
     let program = program(inv).join(" ");
     let (facts, reason, tail) = if inv.action == "tokens import-records" {
         let mut positional = Vec::new();
@@ -666,13 +766,17 @@ fn prepare_records(inv: &Invocation, cwd: &Path, root: &Path) -> Result<Decision
         let tail = format!("tokens import-records {} {}", quote(file), quote(&plan.key));
         (tokens_facts(&plan), reason, tail)
     } else {
-        let (mut kind, mut note, mut key) = (None, None, None);
+        let (mut kind, mut note, mut key, mut answer) = (None, None, None, None);
         let mut it = inv.args.iter();
         while let Some(a) = it.next() {
             if a == "--kind" {
                 kind = it.next().cloned();
             } else if let Some(v) = a.strip_prefix("--kind=") {
                 kind = Some(v.to_string());
+            } else if a == "--answer" {
+                answer = Some(it.next().cloned().unwrap_or_default());
+            } else if let Some(v) = a.strip_prefix("--answer=") {
+                answer = Some(v.to_string());
             } else if a == "--note" {
                 note = it.next().cloned();
             } else if let Some(v) = a.strip_prefix("--note=") {
@@ -688,8 +792,15 @@ fn prepare_records(inv: &Invocation, cwd: &Path, root: &Path) -> Result<Decision
         let (Some(kind), Some(note)) = (kind, note) else {
             return Err("usage: stapel ledger add --kind KIND --note TEXT [KEY]".into());
         };
+        let mut unmet = None;
+        if let Some(n) = &answer {
+            match answer_decision(inv, root, answering, (&kind, &note, key, n))? {
+                Answered::Permitted(decision) => return Ok(decision),
+                Answered::Unmet(why) => unmet = Some(why),
+            }
+        }
         let plan = plan_ledger(root, &kind, &note, key, None)?;
-        let reason = format!(
+        let mut reason = format!(
             "stapel: add a ledger record for {}{}: {}: {}; runs: {program}. Answer Yes or No; do \
              not choose \"don't ask again\".",
             plan.key,
@@ -697,6 +808,9 @@ fn prepare_records(inv: &Invocation, cwd: &Path, root: &Path) -> Result<Decision
             plan.kind,
             shown(&plan.note, 200),
         );
+        if let Some(why) = unmet {
+            reason.push_str(&format!("; the answer does not permit it: {why}"));
+        }
         let tail = format!(
             "ledger add --kind {} --note {} {}",
             quote(&plan.kind),
@@ -747,8 +861,19 @@ fn finish_quiet(
     facts: Facts,
     tail: String,
 ) -> Result<Decision, String> {
+    finish_quiet_with(inv, root, facts, tail, None)
+}
+
+/// As `finish_quiet`, and the grant carries `payload`.
+fn finish_quiet_with(
+    inv: &Invocation,
+    root: &Path,
+    facts: Facts,
+    tail: String,
+    payload: Option<&str>,
+) -> Result<Decision, String> {
     let command_without_grant = command_without_grant(inv, root, &tail)?;
-    let token = issue(root, &facts)?;
+    let token = issue_with(root, &facts, payload)?;
     Ok(Decision::AllowAs(format!("{command_without_grant} --grant {token}")))
 }
 

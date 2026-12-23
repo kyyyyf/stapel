@@ -69,13 +69,30 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn expires_at(path: &Path) -> Option<u64> {
+/// The most a grant file holds: the times, and a payload of at most `MAX_PAYLOAD` bytes (STP-76), which
+/// JSON may write in up to six bytes for one.
+const MAX_FILE: u64 = 4096 + 6 * MAX_PAYLOAD as u64;
+
+/// The most a payload of a grant holds: 16 KiB.
+pub const MAX_PAYLOAD: usize = 16 * 1024;
+
+fn read_grant(path: &Path) -> Option<serde_json::Value> {
     let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.file_type().is_file() || meta.len() > 4096 {
+    if !meta.file_type().is_file() || meta.len() > MAX_FILE {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    v["expires_at"].as_u64()
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+fn expires_at(path: &Path) -> Option<u64> {
+    read_grant(path)?["expires_at"].as_u64()
+}
+
+fn sha_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Removes grants that expired or cannot be read.
@@ -91,13 +108,27 @@ fn sweep(dir: &Path) {
 
 /// Writes a grant for `facts` and returns its token.
 pub fn issue(root: &Path, facts: &Facts) -> Result<String, String> {
+    issue_with(root, facts, None)
+}
+
+/// As `issue`, with a payload of at most `MAX_PAYLOAD` bytes that the grant carries to the command
+/// (STP-76: the answer). The file holds the payload and its hash, so a changed payload does not match.
+pub fn issue_with(root: &Path, facts: &Facts, payload: Option<&str>) -> Result<String, String> {
+    if payload.is_some_and(|p| p.len() > MAX_PAYLOAD) {
+        return Err("the payload of a grant is at most 16 KiB".into());
+    }
     let dir = grants_dir(root)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     sweep(&dir);
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes).map_err(|e| format!("no randomness for a grant: {e}"))?;
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let content = serde_json::json!({ "expires_at": now() + LIFETIME }).to_string();
+    let mut content = serde_json::json!({ "expires_at": now() + LIFETIME });
+    if let Some(p) = payload {
+        content["payload"] = serde_json::json!(p);
+        content["payload_sha256"] = serde_json::json!(sha_hex(p));
+    }
+    let content = content.to_string();
     let path = dir.join(file_name(&token, facts));
     std::fs::write(&path, content).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(token)
@@ -123,15 +154,37 @@ pub fn consume(root: &Path, token: &str, facts: &Facts) -> Result<(), String> {
 
 /// As `consume`, with the text of the refusal when no grant matches `facts`.
 pub fn consume_with(root: &Path, token: &str, facts: &Facts, mismatch: &str) -> Result<(), String> {
+    consume_payload(root, token, facts, mismatch).map(|_| ())
+}
+
+/// As `consume_with`, and gives the payload of the grant. A payload whose hash is not the one in
+/// the file is a mismatch; the grant is removed whatever the outcome.
+pub fn consume_payload(
+    root: &Path,
+    token: &str,
+    facts: &Facts,
+    mismatch: &str,
+) -> Result<Option<String>, String> {
     let path = grants_dir(root)?.join(file_name(token, facts));
     if std::fs::symlink_metadata(&path).is_err() {
         return Err(mismatch.into());
     }
-    let expires = expires_at(&path);
+    let content = read_grant(&path);
     let _ = std::fs::remove_file(&path);
     sweep(path.parent().expect("grants dir"));
+    let expires = content.as_ref().and_then(|v| v["expires_at"].as_u64());
+    let payload = content
+        .as_ref()
+        .and_then(|v| v["payload"].as_str())
+        .map(str::to_string);
+    if let Some(p) = &payload {
+        let stored = content.as_ref().and_then(|v| v["payload_sha256"].as_str());
+        if stored != Some(sha_hex(p).as_str()) {
+            return Err(mismatch.into());
+        }
+    }
     match expires {
-        Some(t) if t > now() => Ok(()),
+        Some(t) if t > now() => Ok(payload),
         _ => Err("the grant expired; ask the agent to run the command again".into()),
     }
 }

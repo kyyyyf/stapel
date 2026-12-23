@@ -708,7 +708,7 @@ fn skill_names_places() {
     stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
     let text = std::fs::read_to_string(dir.join(".claude/skills/stapel/SKILL.md")).unwrap();
     let lines = [
-        "- Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.",
+        "- Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame. [rule: frame-places]",
         "- The review and drift packs carry the blast radius of the diff in the section `## Blast radius` of pack.md; reviewers read it there.",
     ];
     for line in lines {

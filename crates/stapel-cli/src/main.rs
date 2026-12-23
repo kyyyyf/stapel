@@ -425,6 +425,9 @@ enum LedgerAction {
         note: String,
         /// The ticket key; without it, the only open ticket.
         key: Option<String>,
+        /// The number of a question the person answered in a question dialog; `--kind decision` only.
+        #[arg(long, allow_hyphen_values = true)]
+        answer: Option<String>,
         /// One-time grant from the permission dialog; set by the guard, never by hand.
         #[arg(long, hide = true)]
         grant: Option<String>,
@@ -553,9 +556,16 @@ fn main() -> ExitCode {
             kind,
             note,
             key,
+            answer,
             grant,
         }) => {
-            return fail::finish(ledger::add(&kind, &note, key.as_deref(), grant.as_deref()));
+            return fail::finish(ledger::add(
+                &kind,
+                &note,
+                key.as_deref(),
+                grant.as_deref(),
+                answer.as_deref(),
+            ));
         }
         Command::Ledger(LedgerAction::Rules { last }) => {
             return fail::finish(ledger::rules(last.as_deref()));

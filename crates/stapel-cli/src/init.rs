@@ -165,6 +165,12 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         include_str!("../assets/config/external-states.yml").into(),
         &mut plan,
     );
+    plan_create(
+        &root,
+        ".stapel/config/process-rules.toml",
+        include_str!("../assets/config/process-rules.toml").into(),
+        &mut plan,
+    );
     // The line `plan_create` prints, spelled out so that the ticket lint finds it:
     // `created: .stapel/config/test-kinds/cargo.toml`.
     plan_create(
