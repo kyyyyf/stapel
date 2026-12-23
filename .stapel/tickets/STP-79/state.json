@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-79",
+  "title": "Fewer stops of parallel tickets",
+  "base": "7b2ee648b587e917ff5884d2faf11f05596e25b4",
+  "base_branch": "main",
+  "confirmations": []
+}
