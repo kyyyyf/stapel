@@ -352,7 +352,8 @@ STP-75 is on main and main is merged into the branch.
    `step 2 coverage:` adds only `records::ledger_dialog_as_before`.
 3. The dialog and the refusals (AC-4, AC-5; tests `answer_permit::asks_when_nothing_permits`,
    `answer_permit::refusals`): RED in `crates/stapel-cli/tests/answer_permit.rs`; GREEN in
-   `crates/stapel-core/src/answer.rs`, `crates/stapel-core/src/dialog.rs` and `crates/stapel-cli/src/ledger.rs`. Step 2
+   `crates/stapel-core/src/answer.rs`, `crates/stapel-core/src/dialog.rs`, `crates/stapel-cli/src/hook.rs` (the text
+   of an `allow` with no dialog names the record, not the close) and `crates/stapel-cli/src/ledger.rs`. Step 2
    denies a command whose answer does not permit it, so that this RED fails.
 4. The Rules file and the skill (AC-7, AC-8; tests `process_rules::init_writes_the_file`,
    `process_rules::skill_names_each_id`, `init_process::this_repository_has_the_rules_file`): RED in
