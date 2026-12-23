@@ -96,9 +96,10 @@ fn test_files_at(
         .collect())
 }
 
-/// The bytes of the blobs `shas`, in that order, from one `git cat-file --batch`.
+/// The bytes of the blobs `shas`, in that order, from one `git cat-file --batch`. The writer thread is
+/// joined and the child is waited for on every path.
 fn blobs_of(root: &Path, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
-    use std::io::{BufRead, Read, Write};
+    use std::io::Write;
     use std::process::{Command, Stdio};
     if shas.is_empty() {
         return Ok(Vec::new());
@@ -111,11 +112,29 @@ fn blobs_of(root: &Path, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("git: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("git cat-file: no stdin")?;
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("git cat-file: no pipe".to_string());
+    };
     let input: String = shas.iter().map(|s| format!("{s}\n")).collect();
     // The writer runs apart from the reader, so a full pipe in either direction cannot block both.
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let mut out = std::io::BufReader::new(child.stdout.take().ok_or("git cat-file: no stdout")?);
+    let mut out = std::io::BufReader::new(stdout);
+    let blobs = read_blobs(&mut out, shas);
+    // The reader closes first, so a writer blocked on a full pipe ends; then the writer is joined and
+    // the child is waited for, also after an error.
+    drop(out);
+    if blobs.is_err() {
+        let _ = child.kill();
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    blobs
+}
+
+/// The blobs `shas` from the `--batch` output `out`.
+fn read_blobs(out: &mut impl std::io::BufRead, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     let mut blobs = Vec::new();
     for sha in shas {
         let mut header = String::new();
@@ -135,9 +154,6 @@ fn blobs_of(root: &Path, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
             .map_err(|e| format!("git cat-file blob {sha}: {e}"))?;
         blobs.push(bytes);
     }
-    drop(out);
-    let _ = writer.join();
-    let _ = child.wait();
     Ok(blobs)
 }
 
@@ -251,19 +267,21 @@ pub fn working_test_files(root: &Path, globs: &[String]) -> Result<Vec<(String, 
     Ok(files)
 }
 
-/// The finding lines of the tree `dir` in the working tree, or its summary line; the flag is true
+/// The finding lines of the tree `dir` in the working tree (`files`, as `working_tree` read them, read
+/// once by the caller), or its summary line; the flag is true
 /// for the summary line of a clean tree. The ids of the tree at `base` must still be there.
 pub fn findings(
     root: &Path,
     dir: &str,
     base: Option<&str>,
+    files: Result<&[(String, Vec<u8>)], String>,
     links: Option<&Links>,
 ) -> Result<(Vec<String>, bool), String> {
     if !root.join(dir).is_dir() {
         return Ok((vec![format!("spec: {dir}: no such folder")], false));
     }
-    let files = working_tree(root, dir)?;
-    judge(root, dir, base, &files, links)
+    let files = files?;
+    judge(root, dir, base, files, links)
 }
 
 /// The same as `findings` for the tree at the commit `head` (STP-69 step 11).
@@ -272,7 +290,7 @@ pub fn findings_at(
     dir: &str,
     head: &str,
     base: Option<&str>,
-    open_key: Option<&str>,
+    open_key: &str,
 ) -> Result<(Vec<String>, bool), String> {
     let files = files_at(root, head, dir)?;
     if files.is_empty() {
@@ -296,18 +314,20 @@ pub fn findings_at(
     let tickets = ".stapel/tickets";
     let state_closed = |name: &str| -> Option<bool> {
         let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/state.json")]).ok()?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-        value.get("schema_version")?;
-        Some(value.get("closed").is_some_and(|c| !c.is_null()))
+        let text = String::from_utf8(bytes).ok()?;
+        match stapel_core::state::parse(&text, name) {
+            stapel_core::state::Loaded::State(state) => Some(state.closed.is_some()),
+            _ => None,
+        }
     };
     let text_of = |name: &str| -> Option<String> {
         let bytes = git(root, &["show", &format!("{head}:{tickets}/{name}/ticket.md")]).ok()?;
         String::from_utf8(bytes).ok()
     };
     // A state or a text that cannot be read at the commit gives the same empty text as a closed ticket.
-    let key = open_key.unwrap_or("");
-    let ticket_text = match open_key.map(|k| (k, state_closed(k))) {
-        Some((k, Some(false))) => text_of(k),
+    let key = open_key;
+    let ticket_text = match state_closed(key) {
+        Some(false) => text_of(key),
         _ => None,
     };
     let mut texts = Vec::new();

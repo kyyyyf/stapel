@@ -28,29 +28,30 @@ fn bad_config_refused_by_every_command() {
     }
 }
 
-// STP-36 AC-7: `[process] dialogs` is `all` (the default) or `close`; another word is a load error.
+// STP-36 AC-7, STP-75 AC-1: `[process] dialogs` is `all` (the default), `close` or `spec`; another word
+// is a load error.
 #[test]
 fn process_dialogs() {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let path = dir.join(".stapel/stapel.toml");
     let base = std::fs::read_to_string(&path).unwrap();
-    for value in [None, Some("all"), Some("close")] {
+    for value in [None, Some("all"), Some("close"), Some("spec")] {
         let text = match value {
-            None => base.clone(),
-            Some(v) => format!("{base}\n[process]\ndialogs = \"{v}\"\n"),
+            None => common::replace_process_table(&base, None),
+            Some(v) => common::replace_process_table(&base, Some(v)),
         };
         std::fs::write(&path, text).unwrap();
         stapel(dir).arg("status").assert().success();
     }
-    for value in ["Close", "none", ""] {
-        std::fs::write(&path, format!("{base}\n[process]\ndialogs = \"{value}\"\n")).unwrap();
+    for value in ["Close", "Spec", "none", ""] {
+        std::fs::write(&path, common::replace_process_table(&base, Some(value))).unwrap();
         stapel(dir)
             .arg("status")
             .assert()
             .code(1)
             .stderr(contains(format!(
-                "process.dialogs must be all or close: {value}"
+                "process.dialogs must be all, close or spec: {value}"
             )));
     }
 }
@@ -137,4 +138,63 @@ fn precise_table() {
         std::fs::write(&path, format!("{base}\n[precise]\n{body}\n")).unwrap();
         stapel(dir).arg("status").assert().code(1);
     }
+}
+
+// STP-74 AC-1: `[ci] install` is one non-empty line; anything else is a load error, and
+// `stapel init` then writes nothing.
+#[test]
+fn ci_install() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let path = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&path).unwrap();
+    for body in [
+        "install = \"cargo install --path crates/stapel-cli --locked\"",
+        "install = \"x\"",
+        "install = \"echo ${{ github.sha }}\"",
+    ] {
+        std::fs::write(&path, format!("{base}\n[ci]\n{body}\n")).unwrap();
+        stapel(dir).arg("status").assert().success();
+    }
+    let message = "ci.install must be a non-empty command on one line";
+    for body in [
+        "",
+        "install = 5",
+        "install = \"\"",
+        "install = \"   \"",
+        "install = \"a\\nb\"",
+        "install = \"a\\r\\nb\"",
+        "install = \"a\\tb\"",
+        "install = \"a\\u2028b\"",
+        "install = \"a\\u2029b\"",
+    ] {
+        let text = format!("{base}\n[ci]\n{body}\n");
+        std::fs::write(&path, &text).unwrap();
+        let allowlist = dir.join(".stapel/allowlist.toml");
+        if allowlist.exists() {
+            std::fs::remove_file(&allowlist).unwrap();
+        }
+        stapel(dir)
+            .arg("status")
+            .assert()
+            .code(1)
+            .stderr(contains(message));
+        stapel(dir)
+            .arg("init")
+            .assert()
+            .code(1)
+            .stderr(contains(message));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        assert!(!allowlist.exists(), "init wrote a file for {body:?}");
+    }
+    std::fs::write(
+        &path,
+        format!("{base}\n[ci]\ninstall = \"x\"\nother = \"y\"\n"),
+    )
+    .unwrap();
+    stapel(dir)
+        .arg("status")
+        .assert()
+        .code(1)
+        .stderr(contains("unknown field"));
 }

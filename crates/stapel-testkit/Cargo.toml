@@ -1,0 +1,10 @@
+[package]
+name = "stapel-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+stapel-grammar-rust = { path = "../stapel-grammar-rust" }
+stapel-grammar-typescript = { path = "../stapel-grammar-typescript" }

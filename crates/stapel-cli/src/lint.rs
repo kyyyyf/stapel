@@ -24,19 +24,7 @@ fn spans(text: &str) -> Vec<&str> {
 
 /// The cells of a table line.
 fn cells(line: &str) -> Vec<&str> {
-    let inner = line.trim().trim_start_matches('|');
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    inner.split('|').collect()
-}
-
-/// Whether a table line is the separator under a header (`|---|:--:|`).
-fn is_separator(line: &str) -> bool {
-    let cells = cells(line);
-    !cells.is_empty()
-        && cells.iter().all(|c| {
-            let c = c.trim();
-            c.contains('-') && c.bytes().all(|b| matches!(b, b'-' | b':'))
-        })
+    stapel_core::ticket::table_cells(line).unwrap_or_default()
 }
 
 /// Named tests in table rows: backtick text holding `::`, trimmed, in a column headed `Test` or
@@ -46,16 +34,16 @@ fn table_names(text: &str) -> BTreeSet<String> {
     let mut block: Vec<&str> = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
     for (i, line) in lines.iter().enumerate() {
-        if line.starts_with('|') {
+        if stapel_core::ticket::is_table_line(line) {
             block.push(line);
         }
-        if line.starts_with('|') && lines.get(i + 1).is_some_and(|l| l.starts_with('|')) {
+        if stapel_core::ticket::is_table_line(line) && lines.get(i + 1).is_some_and(|l| stapel_core::ticket::is_table_line(l)) {
             continue;
         }
         if block.is_empty() {
             continue;
         }
-        let headed = block.get(1).is_some_and(|l| is_separator(l));
+        let headed = block.get(1).is_some_and(|l| stapel_core::ticket::is_table_separator(l));
         if !headed {
             block.clear();
             continue;
@@ -415,7 +403,12 @@ fn merged_findings(
 /// The Delta findings of an open ticket text as `spec: <path>:<line>: <message>` lines (STP-72). The
 /// Delta is read from the Description section; its lines are counted in `ticket.md`. Without `[spec]` a
 /// Delta is the one finding that the table is missing.
-fn delta_lines(ticket_path: &str, text: &str, title: &str, spec: Option<(&Path, &str)>) -> Vec<String> {
+fn delta_lines(
+    ticket_path: &str,
+    text: &str,
+    title: &str,
+    spec: Option<(&Path, &str, Option<&[(String, Vec<u8>)]>)>,
+) -> Vec<String> {
     let has_spec = spec.is_some();
     use stapel_core::ticket::{Lookup, find, parse};
     let sections = parse(text);
@@ -441,9 +434,9 @@ fn delta_lines(ticket_path: &str, text: &str, title: &str, spec: Option<(&Path, 
         };
     }
     let mut faults = delta.faults.clone();
-    if let Some((root, dir)) = spec {
-        if let Ok(files) = crate::spec_check::working_tree(root, dir) {
-            let tree = stapel_core::spec_tree::read(&files, dir);
+    if let Some((root, dir, files)) = spec {
+        if let Some(files) = files {
+            let tree = stapel_core::spec_tree::read(files, dir);
             let exists = |p: &str| std::fs::symlink_metadata(root.join(p)).is_ok();
             faults.extend(stapel_core::spec_delta::faults(&delta, &tree, dir, &exists));
             if faults.is_empty() {
@@ -452,7 +445,7 @@ fn delta_lines(ticket_path: &str, text: &str, title: &str, spec: Option<(&Path, 
                         .strip_suffix("/ticket.md")
                         .and_then(|p| p.rsplit('/').next())
                         .unwrap_or_default();
-                    for message in merged_findings(&delta, &files, &tree, dir, key) {
+                    for message in merged_findings(&delta, files, &tree, dir, key) {
                         faults.push(stapel_core::spec_delta::Fault { line, message });
                     }
                 }
@@ -705,8 +698,10 @@ pub fn run(key: Option<&str>) -> ExitCode {
         // A test of a criterion links its ids when the criterion is of a closed ticket or of the open
         // ticket of the run and the test exists at HEAD.
         // Tickets and test files are read only for a tree with a requirement.
-        let linking = crate::spec_check::working_tree(&root, &dir)
-            .is_ok_and(|f| crate::spec_check::has_requirement(&f, &dir));
+        let spec_files = crate::spec_check::working_tree(&root, &dir);
+        let linking = spec_files
+            .as_ref()
+            .is_ok_and(|f| crate::spec_check::has_requirement(f, &dir));
         let mut linked = BTreeSet::new();
         if linking {
             let mut texts = Vec::new();
@@ -751,12 +746,23 @@ pub fn run(key: Option<&str>) -> ExitCode {
             linked: &linked,
             marks,
         });
-        match crate::spec_check::findings(&root, &dir, base.as_deref(), links.as_ref()) {
+        match crate::spec_check::findings(
+            &root,
+            &dir,
+            base.as_deref(),
+            spec_files.as_deref().map_err(Clone::clone),
+            links.as_ref(),
+        ) {
             Ok((lines, clean)) => {
                 let delta = if closed {
                     Vec::new()
                 } else {
-                    delta_lines(&ticket_path, &text, description_title, Some((&root, &dir)))
+                    delta_lines(
+                        &ticket_path,
+                        &text,
+                        description_title,
+                        Some((&root, &dir, spec_files.as_deref().ok())),
+                    )
                 };
                 // The summary line of a clean tree does not stand beside a Delta finding; the Delta
                 // findings are sorted into the tree findings.

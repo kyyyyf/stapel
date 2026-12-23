@@ -20,7 +20,7 @@ jobs:
       - name: Local branches
         run: git fetch --no-tags --update-head-ok . '+refs/remotes/origin/*:refs/heads/*' '^refs/remotes/origin/HEAD'
       - name: Install stapel
-        run: cargo install --git https://github.com/kyyyyf/stapel --rev {COMMIT} --locked stapel-cli
+        run: {INSTALL}
       - name: Check
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}

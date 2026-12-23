@@ -32,8 +32,20 @@ pub fn starter_toml(prefix: &str, cargo: bool) -> String {
     text.push_str(GUARDS_COMMENT);
     text.push_str(EDITOR_COMMENT);
     text.push_str(PRECISE_COMMENT);
+    text.push_str(CI_COMMENT);
     text.push_str(SPEC_TABLE);
     text
+}
+
+const CI_COMMENT: &str = "\n# [ci]\n# install = \"sh ci/install-stapel.sh\"   # the command of the step Install stapel in the CI workflows of `stapel init`, on one line; without it they install a pinned commit\n";
+
+/// `[ci]` (STP-74 AC-1): the command that installs `stapel` in CI.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CiSettings {
+    /// Kept as read, so a number or a string with a line end is refused by `Config::validate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<toml::Value>,
 }
 
 const SPEC_TABLE: &str = "\n[spec]\ndir = \"docs/spec\"\n";
@@ -46,7 +58,7 @@ const GUARDS_COMMENT: &str = "\n# [guards]   # a guard's scripts and configs bel
 
 const PROJECT_COMMENT: &str = "# project = [\"npx prettier --check {files}\"]   # shell commands run after the suite; {files} is the ticket's changed files\n";
 
-const PROCESS_COMMENT: &str = "\n# [process]\n# dialogs = \"all\"   # \"close\": a light ticket asks for one stapel ok before the close, after the first\n\n# [worktree]\n# setup = \"...\"   # a shell command that `stapel new` runs in the new worktree\n";
+const PROCESS_COMMENT: &str = "\n[process]\ndialogs = \"spec\"   # \"spec\": one stapel ok, after the spec review; \"close\": a light ticket asks for one stapel ok before the close; \"all\": the default when the key is absent\n\n# [worktree]\n# setup = \"...\"   # a shell command that `stapel new` runs in the new worktree\n";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Config {
@@ -91,6 +103,9 @@ pub struct Config {
     /// `[spec]` (STP-69 AC-2): the spec tree; absent means the tree is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<SpecSettings>,
+    /// `[ci]` (STP-74 AC-1): the Install command; absent means the pinned `cargo install`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<CiSettings>,
 }
 
 /// The folder of the spec tree when `[spec] dir` is absent.
@@ -287,7 +302,7 @@ pub struct Worktree {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Process {
-    /// The dialog level: `all` (the default) or `close`.
+    /// The dialog level: `all` (the default), `close` or `spec`.
     #[serde(default = "default_dialogs")]
     pub dialogs: String,
 }
@@ -600,6 +615,14 @@ impl Config {
                 }
             }
         }
+        if let Some(ci) = &self.ci {
+            let ok = ci.install.as_ref().and_then(|v| v.as_str()).is_some_and(|s| {
+                !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}')
+            });
+            if !ok {
+                return Err("ci.install must be a non-empty command on one line".into());
+            }
+        }
         if let Some(slots) = self.cargo.as_ref().and_then(|c| c.slots.as_ref()) {
             if !slots.as_integer().is_some_and(|n| (1..=16).contains(&n)) {
                 return Err("cargo.slots must be a whole number from 1 to 16".into());
@@ -616,9 +639,9 @@ impl Config {
             }
         }
         if let Some(process) = &self.process {
-            if process.dialogs != "all" && process.dialogs != "close" {
+            if !matches!(process.dialogs.as_str(), "all" | "close" | "spec") {
                 return Err(format!(
-                    "process.dialogs must be all or close: {}",
+                    "process.dialogs must be all, close or spec: {}",
                     process.dialogs
                 ));
             }

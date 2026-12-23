@@ -313,9 +313,7 @@ fn level_ticket(plan: &str, dialogs: Option<&str>, skip: Option<&str>) -> tempfi
         1,
     );
     text = text.replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
-    if let Some(level) = dialogs {
-        text.push_str(&format!("\n[process]\ndialogs = \"{level}\"\n"));
-    }
+    text = common::replace_process_table(&text, dialogs);
     std::fs::write(&toml, text).unwrap();
     set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
     set_section(

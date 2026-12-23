@@ -269,7 +269,13 @@ fn earlier_spec_fresh(root: &Path, own: &Ticket, earlier: &str) -> bool {
     let Some(text) = crate::stage::read_bounded(&ticket.dir.join("ticket.md")) else {
         return false;
     };
-    crate::stage::is_fresh(&config, &crate::ticket::parse(&text), state, "spec")
+    let sections = crate::ticket::parse(&text);
+    // A Held ticket (STP-75) has a confirmed Spec, though its text may have changed since.
+    let records = crate::triage::ticket_records(&ticket.dir);
+    matches!(
+        crate::contract::standing(&config, &sections, state, &records),
+        crate::contract::Standing::Held { .. }
+    ) || crate::stage::is_fresh(&config, &sections, state, "spec")
 }
 
 /// The stop files of `key` in `stops`, sorted; a missing folder holds none, an unreadable one is an

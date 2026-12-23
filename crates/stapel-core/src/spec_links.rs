@@ -89,39 +89,13 @@ fn test_names(cell: &str) -> Vec<String> {
         .collect()
 }
 
-/// The cells of a table line, trimmed; a `|` inside a backticked span does not split a cell.
+/// The cells of a table line, trimmed, by the Row rule (`ticket::table_cells`); none for another line.
 fn split_cells(line: &str) -> Vec<&str> {
-    let line = line.trim();
-    let line = line.strip_prefix('|').unwrap_or(line);
-    let line = line.strip_suffix('|').unwrap_or(line);
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut in_code = false;
-    for (at, ch) in line.char_indices() {
-        match ch {
-            '`' => in_code = !in_code,
-            '|' if !in_code => {
-                out.push(line[start..at].trim());
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    out.push(line[start..].trim());
-    out
-}
-
-/// Whether the line starts a table line: at most three blanks, then `|`.
-fn is_table_line(line: &str) -> bool {
-    let rest = line.trim_start_matches(' ');
-    line.len() - rest.len() <= 3 && rest.starts_with('|')
-}
-
-fn is_separator(line: &str) -> bool {
-    is_table_line(line)
-        && split_cells(line)
-            .iter()
-            .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
+    ticket::table_cells(line)
+        .unwrap_or_default()
+        .into_iter()
+        .map(str::trim)
+        .collect()
 }
 
 /// The criteria tables of a ticket text: a table whose header row has a cell `Criterion` and a
@@ -143,9 +117,9 @@ pub fn criteria(text: &str) -> Criteria {
     while i < lines.len() {
         let header = split_cells(lines[i]);
         let is_header = readable(i)
-            && is_table_line(lines[i])
+            && ticket::is_table_line(lines[i])
             && header.contains(&"Criterion")
-            && lines.get(i + 1).is_some_and(|l| is_separator(l));
+            && lines.get(i + 1).is_some_and(|l| ticket::is_table_separator(l));
         if !is_header {
             i += 1;
             continue;
@@ -154,7 +128,7 @@ pub fn criteria(text: &str) -> Criteria {
         let test_at = header.iter().position(|c| *c == "Test");
         let mut rows = Vec::new();
         let mut j = i + 2;
-        while j < lines.len() && readable(j) && is_table_line(lines[j]) {
+        while j < lines.len() && readable(j) && ticket::is_table_line(lines[j]) {
             if let Some(n) = brief::row_number(lines[j].trim_start()) {
                 let cells = split_cells(lines[j]);
                 let req = req_at
@@ -204,26 +178,12 @@ pub fn none_lines(text: &str) -> Vec<u64> {
     let mut out = Vec::new();
     // Bullets outside code fences, each with its indented continuation lines joined by one space.
     let mut bullets: Vec<String> = Vec::new();
-    let mut fence: Option<char> = None;
     let mut open = false;
-    for line in body.lines() {
+    // The fence and comment rules of the sections of `ticket.md`.
+    for scanned in ticket::scan(&body) {
+        let line = scanned.line.as_str();
         let t = line.trim_start();
-        let mark = if t.starts_with("```") {
-            Some('`')
-        } else if t.starts_with("~~~") {
-            Some('~')
-        } else {
-            None
-        };
-        if let Some(f) = fence {
-            if mark == Some(f) {
-                fence = None;
-            }
-            open = false;
-            continue;
-        }
-        if mark.is_some() {
-            fence = mark;
+        if scanned.in_block {
             open = false;
             continue;
         }
@@ -397,21 +357,144 @@ pub fn marks(text: &str, data: &RunnerData) -> Vec<Mark> {
 
 fn marked_test(after: &[&str], data: &RunnerData) -> Option<String> {
     let mut attribute = false;
-    for line in after {
-        let line = line.trim();
-        if data.between.iter().any(|p| line.starts_with(p.as_str())) {
-            attribute |= data.attributes.iter().any(|a| a == line);
+    let mut k = 0;
+    while k < after.len() {
+        let line = after[k].trim();
+        k += 1;
+        let matching = || data.between.iter().filter(|p| line.starts_with(p.as_str()));
+        if let Some(prefix) = matching().find(|p| p.ends_with(['(', '[', '{'])).or_else(|| matching().next()) {
+            let text = if prefix.ends_with(['(', '[', '{']) {
+                let (text, used) = attribute_text(&after[k - 1..], &data.comment)?;
+                k += used - 1;
+                text
+            } else {
+                line.to_string()
+            };
+            let whole = text.chars().count();
+            attribute |= data.attributes.iter().any(|a| entry_ends(a, &text).contains(&whole));
             continue;
         }
         if !attribute {
             return None;
         }
-        let prefix = data.definitions.iter().find(|p| line.starts_with(p.as_str()))?;
-        let name: String = line[prefix.len()..]
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
-        return (!name.is_empty()).then_some(name);
+        let chars: Vec<char> = line.chars().collect();
+        for entry in &data.definitions {
+            for end in entry_ends(entry, line) {
+                let name: String = chars[end..]
+                    .iter()
+                    .take_while(|c| c.is_alphanumeric() || **c == '_')
+                    .collect();
+                if !name.is_empty() {
+                    return Some(name);
+                }
+            }
+        }
+        return None;
     }
     None
+}
+
+/// The text of the attribute that starts at the first of `lines` and the number of lines it takes: the
+/// lines up to the one where its brackets are balanced, each without its line comment and blanks at its
+/// end, joined by one space. A string may go over a line end. None when the brackets are not balanced
+/// before the end of the lines.
+fn attribute_text(lines: &[&str], comment: &str) -> Option<(String, usize)> {
+    let comment: Vec<char> = comment.chars().collect();
+    let mut text = String::new();
+    let mut depth = 0i64;
+    let mut in_string = false;
+    for (n, raw) in lines.iter().enumerate() {
+        let chars: Vec<char> = raw.trim().chars().collect();
+        let end = scan(&chars, &comment, &mut depth, &mut in_string, false).0;
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.extend(&chars[..end]);
+        text.truncate(text.trim_end().len());
+        if depth <= 0 && !in_string {
+            return Some((text, n + 1));
+        }
+    }
+    None
+}
+
+/// The one counting rule of the term Balanced. Scans `chars` with the open `depth` (opening brackets
+/// minus closing ones, of any kind) and `in_string`: brackets in a double-quoted string do not count and a
+/// `\` in a string escapes the next character. The scan stops at the `comment` marker outside a string
+/// (an empty marker is none), or, when `stop`, after the first `)` that leaves the text Balanced. The
+/// result is the end of the scanned part, and whether it stopped at a `)`.
+fn scan(chars: &[char], comment: &[char], depth: &mut i64, in_string: &mut bool, stop: bool) -> (usize, bool) {
+    let mut k = 0;
+    while k < chars.len() {
+        let c = chars[k];
+        if *in_string {
+            if c == '\\' {
+                k += 1;
+            } else if c == '"' {
+                *in_string = false;
+            }
+        } else if !comment.is_empty() && chars[k..].starts_with(comment) {
+            return (k, false);
+        } else {
+            match c {
+                '"' => *in_string = true,
+                '(' | '[' | '{' => *depth += 1,
+                ')' | ']' | '}' => {
+                    *depth -= 1;
+                    if stop && c == ')' && *depth <= 0 {
+                        return (k + 1, true);
+                    }
+                }
+                _ => {}
+            }
+        }
+        k += 1;
+    }
+    (chars.len(), false)
+}
+
+/// The end of the balanced bracket pair that starts at `at`, after its closing bracket; brackets in a
+/// string (with `\` escapes) do not count.
+fn paren_end(text: &[char], at: usize) -> Option<usize> {
+    let (end, closed) = scan(&text[at..], &[], &mut 0, &mut false, true);
+    closed.then_some(at + end)
+}
+
+/// The ends (in characters, ascending) of the matches of the Entry `entry` that start at the start of
+/// `text`. In an Entry `*` is a run of characters that holds no blank, quote or bracket, also an empty
+/// run, and `(...)` is a balanced bracket pair; any other character stands for itself.
+fn entry_ends(entry: &str, text: &str) -> Vec<usize> {
+    let text: Vec<char> = text.chars().collect();
+    let mut at = vec![false; text.len() + 1];
+    at[0] = true;
+    let mut rest = entry;
+    while !rest.is_empty() {
+        let mut next = vec![false; text.len() + 1];
+        if let Some(r) = rest.strip_prefix("(...)") {
+            rest = r;
+            for i in (0..text.len()).filter(|&i| at[i] && text[i] == '(') {
+                if let Some(end) = paren_end(&text, i) {
+                    next[end] = true;
+                }
+            }
+        } else if let Some(r) = rest.strip_prefix('*') {
+            rest = r;
+            let mut open = false;
+            for j in 0..=text.len() {
+                open |= at[j];
+                next[j] = open;
+                if j < text.len() && (text[j].is_whitespace() || "\"'()[]{}".contains(text[j])) {
+                    open = false;
+                }
+            }
+        } else {
+            let c = rest.chars().next().unwrap_or_default();
+            rest = &rest[c.len_utf8()..];
+            for i in (0..text.len()).filter(|&i| at[i] && text[i] == c) {
+                next[i + 1] = true;
+            }
+        }
+        at = next;
+    }
+    (0..=text.len()).filter(|&i| at[i]).collect()
 }

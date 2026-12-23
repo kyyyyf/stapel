@@ -4,7 +4,9 @@ use assert_cmd::Command;
 use std::path::Path;
 
 // STP-44 adds the grammar wrapper crate.
-const MEMBERS: [&str; 7] = [
+// STP-77 adds the crate for tests.
+const MEMBERS: [&str; 8] = [
+    "stapel-testkit",
     "stapel-core",
     "stapel-index",
     "stapel-mcp",
@@ -40,6 +42,17 @@ fn workspace_has_seven_members() {
         String::from_utf8_lossy(&out.stderr)
     );
     let meta: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    // STP-77 AC-5: only `dev-dependencies` name the crate for tests; it is not published.
+    for p in meta["packages"].as_array().unwrap() {
+        for d in p["dependencies"].as_array().unwrap() {
+            if d["name"] == "stapel-testkit" {
+                assert_eq!(d["kind"], "dev", "{} uses stapel-testkit", p["name"]);
+            }
+        }
+        if p["name"] == "stapel-testkit" {
+            assert_eq!(p["publish"], serde_json::json!([]));
+        }
+    }
     let mut names: Vec<&str> = meta["packages"]
         .as_array()
         .unwrap()

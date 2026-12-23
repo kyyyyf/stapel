@@ -23,6 +23,7 @@ pub fn pre_tool_use() -> ExitCode {
     let cwd = std::env::current_dir().unwrap_or_default();
     let project_dir = std::env::var_os("CLAUDE_PROJECT_DIR").map(std::path::PathBuf::from);
     let _ = stapel_core::dialog::SET_PROPOSER.set(crate::upkeep::dialog_proposal);
+    let _ = stapel_core::dialog::NEXT_ACTION.set(crate::next::action_of);
     // Claude Code lets the call through on any exit code but 2, so a panic must not escape.
     std::panic::set_hook(Box::new(|_| {}));
     let decision = std::panic::catch_unwind(|| decide(&input, &cwd, project_dir.as_deref()));
@@ -36,6 +37,20 @@ pub fn pre_tool_use() -> ExitCode {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "ask",
                     "permissionDecisionReason": reason,
+                    "updatedInput": updated,
+                }
+            });
+            say!("{answer}");
+            ExitCode::SUCCESS
+        }
+        Ok(Decision::AllowAs(command)) => {
+            let mut updated = input.tool_input.clone();
+            updated["command"] = serde_json::Value::String(command);
+            let answer = serde_json::json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": "stapel: the close needs no dialog",
                     "updatedInput": updated,
                 }
             });

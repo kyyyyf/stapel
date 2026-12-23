@@ -425,3 +425,32 @@ fn rows_without_header_name_no_test() {
         "{err}"
     );
 }
+
+// STP-73 AC-7: the cells of a table line follow the Row rule: a bar in a backticked span and an escaped bar
+// do not split a cell, a lone backtick opens no span, a line has at most three leading blanks.
+#[test]
+fn table_cells_by_one_rule() {
+    let repo = cargo_repo(&["here"]);
+    let dir = repo.path();
+    let text = "# ABC-1\n\n## Proof\n\n| Criterion | Claim | Tests |\n|---|---|---|\n\
+        | AC-1 | `a|b` | `x::m1` |\n\
+        | AC-2 | a\\|b | `x::m2` |\n\
+        | AC-3 | a\\|b `` | `x::m3` |\n\
+        \x20   | AC-4 | four blanks | `x::m4` |\n\n\
+        \x20  | Criterion | Claim | Tests |\n\
+        \x20  |---|---|---|\n\
+        \x20  | AC-5 | three blanks | `x::m5` |\n";
+    ticket(dir, "ABC-1", text, true);
+    commit(dir, "base");
+    let (code, lines, err) = lint(dir, &["ABC-1"]);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(
+        lines,
+        [
+            "ABC-1 names x::m1, which does not exist",
+            "ABC-1 names x::m2, which does not exist",
+            "ABC-1 names x::m3, which does not exist",
+            "ABC-1 names x::m5, which does not exist",
+        ]
+    );
+}

@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "key": "STP-74",
+  "title": "The CI of the merged code",
+  "base": "df6c5f3bced82ccae770c9db8d0bb20ff738f35a",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-22T12:48:19Z",
+      "hash": "sha256:f6b94ed194dd4bfa6c7ca1e1bbb2e736dda8ab40bfe9c145ed0f729b876901b4",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-22T12:48:19Z",
+      "hash": "sha256:d07ceba3f4f0fc35b78024fd923dfa48a65bc457c5cf376724eb02cd06f7b273",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-22T12:48:19Z",
+      "hash": "sha256:61baa58545b3c8a9216ed09dcb44aaa435194b54f5d254d87814aca0062ee312",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:d07ceba3f4f0fc35b78024fd923dfa48a65bc457c5cf376724eb02cd06f7b273"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-22T12:48:19Z",
+      "hash": "sha256:8b0f606a038e82c18f081a016adee736bc5de26cf607c4d4f22f61f8508d36ec",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:61baa58545b3c8a9216ed09dcb44aaa435194b54f5d254d87814aca0062ee312",
+        "spec": "sha256:d07ceba3f4f0fc35b78024fd923dfa48a65bc457c5cf376724eb02cd06f7b273"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-22T12:48:19Z",
+      "hash": "sha256:f4b99987fabf030c087904b4dda74e26140c3ea638a6eb3c3083317f31e9fd7a",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:61baa58545b3c8a9216ed09dcb44aaa435194b54f5d254d87814aca0062ee312",
+        "spec": "sha256:d07ceba3f4f0fc35b78024fd923dfa48a65bc457c5cf376724eb02cd06f7b273"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-22T14:35:57Z",
+      "hash": "sha256:46021d4629e084e0ad4e5a9124458b2225ddd297f2090aef8393668ad04296e7",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 3b, item 3.2c, lane B beside STP-73 (ledger 2026-12-22).\n\n### Frame\n\n**Problem.** Tickets are merged locally and only `main` is pushed, so `stapel-check.yml` never runs on the\nmerged code. The workflows install `stapel` from a pinned commit:\n`stapel-check.yml` still pins the merge of STP-43. `stapel init` moves the pin only when the running binary\nknows its build commit, and in this repository a pin is always older than the code it checks.\n\n**Plan item:** 3.2c.\n\n**Risk tags:** `interface` (a new table of `stapel.toml`, the text of the workflows `stapel init` writes).\n\n**Non-goals.** Publishing binaries (5.14); a workflow for GitLab; a new trigger or a new suite name;\n`stapel check` of a ticket after its merge; a notice of a red run in the chat; a push by an agent.\n\n**Promise (closed list).**\n\n1. `stapel.toml` may have `[ci]` with the one key `install`: the shell command that installs `stapel` in CI,\n   one non-empty line. Any other value or key is refused before `stapel init` writes a file.\n2. With `[ci] install`, every workflow `stapel init` writes (check, push, release, schedule, for the cargo and\n   the junit runner) has this command in the step `Install stapel` in place of the pinned `cargo install`. The\n   workflows are then written also by a binary with no build commit or with a dirty one, because they name no\n   commit.\n3. Without `[ci] install` the text of the workflows and the messages of `stapel init` stay as they are.\n4. This repository: `[ci] install` builds `stapel` from the checked-out code, and `[suites.push]` selects every\n   test, e2e included. Its workflows check, push and release are the text of the current `stapel init`, and a\n   test fails when they are not. `rust-toolchain.toml` pins the Rust version 1.93.1 for every machine and the CI.\n5. The push workflow passes on GitHub on a trial branch before the close. Old tests that fail only on the\n   Linux runner are fixed here when the fault is in the test or in the CI setup.\n\n**Not promised.** That the install command works or is safe: it is the project's own text, `${{ }}` included.\nThat the tests pass with a newer cargo (a ticket of its own, before the Rust update).\nA hand-edited workflow is still kept with the warning of today. A defect of `stapel` itself found on Linux, or\nLinux fixes that outgrow this ticket, are proposed to the person as a ticket of their own.\n\n**Size.** About 60 lines of code besides tests; 5 Plan steps, the last from the trial run. Route: full (tag\n`interface`), auto.\n\n<!-- stapel:places:begin -->\n- places: 7 indexed, 0 unknown, 1 new, 10 not indexed\n- place: crates/stapel-core/src/config.rs\n- place: crates/stapel-cli/src/init.rs\n- place: crates/stapel-cli/assets/stapel-check.yml\n- place: crates/stapel-cli/assets/stapel-check-junit.yml\n- place: crates/stapel-cli/assets/stapel-push.yml\n- place: crates/stapel-cli/assets/stapel-release.yml\n- place: crates/stapel-cli/assets/stapel-schedule.yml\n- place: crates/stapel-cli/tests/init_workflow.rs\n- place: crates/stapel-cli/tests/init_suites.rs\n- place: crates/stapel-cli/tests/init_process.rs\n- place: crates/stapel-cli/tests/pilot.rs\n- place: crates/stapel-cli/tests/check_history_reason.rs\n- place: docs/install.md\n- place: .stapel/stapel.toml\n- place: .github/workflows/stapel-check.yml\n- place: .github/workflows/stapel-release.yml\n- place: .github/workflows/stapel-push.yml\n- new: rust-toolchain.toml\n- radius: 58 dependent, 1 unit, 14 test, 88 system\n\n```\nunit crates/stapel-cli/src/table_props.rs\nsystem crates/stapel-cli/tests/answer.rs\nsystem crates/stapel-cli/tests/attention.rs\nsystem crates/stapel-cli/tests/brief.rs\nsystem crates/stapel-cli/tests/brief_places.rs\nsystem crates/stapel-cli/tests/cargo_lock.rs\nsystem crates/stapel-cli/tests/check.rs\nsystem crates/stapel-cli/tests/check_cache.rs\nsystem crates/stapel-cli/tests/check_failing.rs\nsystem crates/stapel-cli/tests/check_guards.rs\nsystem crates/stapel-cli/tests/check_history.rs\nsystem crates/stapel-cli/tests/check_history_reason.rs\nsystem crates/stapel-cli/tests/check_junit.rs\nsystem crates/stapel-cli/tests/check_levels.rs\nsystem crates/stapel-cli/tests/check_node.rs\nsystem crates/stapel-cli/tests/check_project.rs\nsystem crates/stapel-cli/tests/check_spec.rs\nsystem crates/stapel-cli/tests/check_target_change.rs\ntest crates/stapel-cli/tests/check_times.rs\nsystem crates/stapel-cli/tests/cli.rs\nsystem crates/stapel-cli/tests/cli_config.rs\nsystem crates/stapel-cli/tests/close.rs\ntest crates/stapel-cli/tests/close_delta.rs\nsystem crates/stapel-cli/tests/close_ledger.rs\nsystem crates/stapel-cli/tests/closed_pipe.rs\nsystem crates/stapel-cli/tests/decisions.rs\nsystem crates/stapel-cli/tests/depends.rs\nsystem crates/stapel-cli/tests/e2e_cargo.rs\nsystem crates/stapel-cli/tests/export.rs\nsystem crates/stapel-cli/tests/flow.rs\nsystem crates/stapel-cli/tests/grammar_build.rs\nsystem crates/stapel-cli/tests/hook.rs\nsystem crates/stapel-cli/tests/hook_guards.rs\nsystem crates/stapel-cli/tests/hook_post.rs\nsystem crates/stapel-cli/tests/hook_session.rs\nsystem crates/stapel-cli/tests/hook_tokens.rs\nsystem crates/stapel-cli/tests/hooks_install.rs\nsystem crates/stapel-cli/tests/impact_query.rs\nsystem crates/stapel-cli/tests/import_graph.rs\nsystem crates/stapel-cli/tests/inbox.rs\n```\n- left out: 121 of 161 lines\n<!-- stapel:places:end -->\n\n### Decisions\n\n- 2026-12-22, the person: CI takes `stapel` by an optional key of `stapel.toml` that holds the install command;\n  here it builds the checked-out code. Not chosen: only a newer pin, or the latest `main` for all projects.\n- 2026-12-22, the person: a push to `main` runs all tests, e2e included.\n- 2026-12-22, the person: small faults of tests or of the CI setup on Linux are fixed in this ticket; a defect\n  of `stapel` or a large amount of work is proposed as a ticket of its own.\n- 2026-12-22, the person: before the close the person pushes the code to the branch `ci-trial` and reports the\n  result of the run.\n- 2026-12-22, the person, after the first trial run: this ticket pins Rust 1.93.1 in `rust-toolchain.toml`. The\n  runner had cargo 1.100.1, which puts the grammar libraries into another folder, so 260 tests of 27 files did\n  not find them. Those tests get a ticket of their own, and the Rust update waits for it.\n- 2026-12-22, agent: the script of `check_history_reason::junit_input_with_a_reason` gets `#!/bin/sh` as its\n  first line and its later comment goes to the end: Linux does not start a script without that line.",
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-22T14:35:57Z",
+      "hash": "sha256:c36af9065bf3de684c0d1c223af12fa5bf1bc0236ccbc1fef42fdc57c52b3c71",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms:\n\n- **Install command**: the value of `[ci] install` in `.stapel/stapel.toml`.\n- **Pinned install**: the command `cargo install --git https://github.com/kyyyyf/stapel --rev <commit>\n  --locked stapel-cli` with the build commit of the running binary, as today.\n- **Workflows**: `stapel-check.yml` (cargo and junit form), `stapel-push.yml`, `stapel-release.yml` and\n  `stapel-schedule.yml` in `.github/workflows/`, each written under the conditions of today.\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | IF `[ci]` has no `install`, or `install` is not a string, is empty or blank, or holds a control character (a line end included), U+2028 or U+2029, THEN every command that reads `stapel.toml` exits 1 with `ci.install must be a non-empty command on one line`; another key in `[ci]` exits 1 as an unknown field; `stapel init` then writes nothing. | `cli_config::ci_install` |\n| AC-2 | WHEN `stapel init` creates `stapel.toml` THE file names `[ci]` and `install` in comment lines and loads with no Install command. | `init::starter_names_ci` |\n| AC-3 | WHEN `[ci] install` is set THE `stapel init` writes `stapel-check.yml`, in the cargo and in the junit form, with the Install command as the `run` of the step `Install stapel`; every other line is as with the Pinned install. | `init_workflow::install_command` |\n| AC-4 | WHEN `[ci] install` is set THE `stapel init` writes the push, release and schedule workflows with the Install command in the same way, also with no build commit; IF `[suites]` is bad THEN it writes none of them and prints the warning `no suite workflow was written` of today. | `init_suites::install_command` |\n| AC-5 | WHEN `[ci] install` is set and the binary has no build commit or a dirty one THE `stapel init` writes `stapel-check.yml` and prints no warning about the build commit; in the junit form it prints the note on the step `Setup` of today. | `init_workflow::install_command_needs_no_commit` |\n| AC-6 | WHEN the Install command holds `'`, `\"`, `#`, `: `, `\\`, `{PREFIX}`, `{COMMIT}`, `{CRON}` or `{INSTALL}` THE `run` value in the Workflows is a single-quoted YAML string, with each `'` doubled, that reads back as the exact command. | `init_workflow::install_command_is_exact`, `init_suites::install_command` |\n| AC-7 | WHEN `[ci] install` is added, changed or removed and `stapel init` runs again THE unchanged `stapel-check.yml` is rewritten with `updated:`, and a hand-edited one is kept as today; IF `[ci]` is removed and the binary has no clean commit THEN the file stays and the warning of AC-8 is printed. | `init_workflow::install_command_changes` |\n| AC-8 | WHEN `[ci]` is absent THE Workflows and the messages of `stapel init` are those of today. | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |\n| AC-9 | THE `stapel.toml` of this repository installs `stapel` from the checked-out code, and its `[suites.push]` selects every test. | `pilot::push_suite_runs_every_test` |\n| AC-10 | THE workflows check, push and release of this repository are the files that `stapel init` writes for its `stapel.toml`. | `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |\n| AC-11 | THE `rust-toolchain.toml` in the top folder of this repository names one exact Rust version and the component `rust-analyzer`. | `pilot::toolchain_is_pinned` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-22T14:35:57Z",
+      "hash": "sha256:e8baacf64d87b1ddc5f00832c6c0404c90e0c9ef6d26870c32ae059382322335",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:c36af9065bf3de684c0d1c223af12fa5bf1bc0236ccbc1fef42fdc57c52b3c71"
+      },
+      "text": "### Facts\n\n- F-1: `plan_workflow` and `plan_suite_workflows` (`crates/stapel-cli/src/init.rs`) both replace `{PREFIX}`\n  and `{COMMIT}` in a template and return early without a clean build commit.\n- F-2: the five templates in `crates/stapel-cli/assets/` hold the same line of the Pinned install.\n- F-3: `Config` (`crates/stapel-core/src/config.rs`) ignores an unknown table, so an older `stapel` reads a\n  file with `[ci]`; `[editor] open` is kept as a raw value and judged in `validate`.\n- F-4: `init_process::this_repository_has_the_workflow` and `pilot::release_workflow_runs_the_release_suite`\n  demand a pinned commit in this repository.\n- F-5: a suite table with no lists selects every test (`crates/stapel-cli/src/suites.rs`, `passes`), and the\n  push workflow runs on every branch that is not a ticket branch, so on `main` and on `ci-trial`.\n\n### Shape\n\n- `crates/stapel-core/src/config.rs`: `CiSettings { install: Option<toml::Value> }` with unknown fields\n  denied, its check in `validate`, a function that gives the command, and the comment of the starter file.\n- `crates/stapel-cli/src/init.rs`: one function gives the text of the install `run` value, the Install command\n  as a YAML string or the Pinned install, or the reason why there is none; one function fills a template and\n  adds the marker line, for both callers. The install text goes in last, so nothing in it is replaced.\n- The templates get `{INSTALL}` in place of the Pinned install; the golden files stay.\n- `.stapel/stapel.toml` of this repository: `[ci] install = \"cargo install --path crates/stapel-cli --locked\"`\n  and an empty `[suites.push]`.\n- `docs/install.md`: a paragraph on `[ci] install`.\n- `rust-toolchain.toml`: channel 1.93.1 and the component `rust-analyzer`, which `stapel index --precise` runs.\n\nSTP-73 adds a test to `crates/stapel-cli/tests/init_process.rs`; this ticket changes another test of that file.\nNo other file is common.\n\nRejected: finding out in `stapel init` that the repository is stapel itself (a special case in the code for one\nproject); a `[ci]` key for the time limit (no need is measured).",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-22T14:35:57Z",
+      "hash": "sha256:300493a9d2ae545da7716dcb707353b6bc47b9008eb7ce4da473bf86961435f7",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:e8baacf64d87b1ddc5f00832c6c0404c90e0c9ef6d26870c32ae059382322335",
+        "spec": "sha256:c36af9065bf3de684c0d1c223af12fa5bf1bc0236ccbc1fef42fdc57c52b3c71"
+      },
+      "text": "| Criterion | Tests |\n|---|---|\n| AC-1 | `cli_config::ci_install` |\n| AC-2 | `init::starter_names_ci` |\n| AC-3 | `init_workflow::install_command` |\n| AC-4 | `init_suites::install_command` |\n| AC-5 | `init_workflow::install_command_needs_no_commit` |\n| AC-6 | `init_workflow::install_command_is_exact`, `init_suites::install_command` |\n| AC-7 | `init_workflow::install_command_changes` |\n| AC-8 | `init_workflow::writes_the_workflow`, `init_workflow::no_build_commit`, `init_workflow::dirty_build_commit`, `init_suites::writes_workflows` |\n| AC-9 | `pilot::push_suite_runs_every_test` |\n| AC-10 | `init_process::this_repository_has_the_workflow`, `pilot::release_workflow_runs_the_release_suite` |\n| AC-11 | `pilot::toolchain_is_pinned` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-22T14:35:57Z",
+      "hash": "sha256:7961070b0cbdfe799a90f2f88f2a4d42084835ce3030ea2a92c58de64e2bd067",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:e8baacf64d87b1ddc5f00832c6c0404c90e0c9ef6d26870c32ae059382322335",
+        "spec": "sha256:c36af9065bf3de684c0d1c223af12fa5bf1bc0236ccbc1fef42fdc57c52b3c71"
+      },
+      "text": "Route: full (tag `interface`), auto. Each step names its files by path.\n\n1. The key (AC-1, AC-2; tests `cli_config::ci_install`, `init::starter_names_ci`): RED in\n   `crates/stapel-cli/tests/cli_config.rs` and `crates/stapel-cli/tests/init.rs`; GREEN in\n   `crates/stapel-core/src/config.rs`.\n2. The check workflow (AC-3, AC-5, AC-6, AC-7; tests `init_workflow::install_command`,\n   `init_workflow::install_command_needs_no_commit`, `init_workflow::install_command_is_exact`,\n   `init_workflow::install_command_changes`): RED in `crates/stapel-cli/tests/init_workflow.rs`; GREEN in\n   `crates/stapel-cli/src/init.rs`, `crates/stapel-cli/assets/stapel-check.yml` and\n   `crates/stapel-cli/assets/stapel-check-junit.yml`. The suite workflows stay as they are.\n3. The suite workflows (AC-4; test `init_suites::install_command`): RED in\n   `crates/stapel-cli/tests/init_suites.rs`; GREEN in `crates/stapel-cli/src/init.rs`,\n   `crates/stapel-cli/assets/stapel-push.yml`, `crates/stapel-cli/assets/stapel-release.yml`,\n   `crates/stapel-cli/assets/stapel-schedule.yml` and `docs/install.md`.\n4. This repository (AC-9, AC-10; tests `pilot::push_suite_runs_every_test`,\n   `pilot::release_workflow_runs_the_release_suite`, `init_process::this_repository_has_the_workflow`): RED in\n   `crates/stapel-cli/tests/pilot.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in\n   `.stapel/stapel.toml` and, written by `stapel init` of the branch, `.github/workflows/stapel-check.yml`,\n   `.github/workflows/stapel-push.yml` and `.github/workflows/stapel-release.yml`.\n5. The Rust version (AC-11; test `pilot::toolchain_is_pinned`): RED in `crates/stapel-cli/tests/pilot.rs`; GREEN\n   in `rust-toolchain.toml`. Before the RED, a commit of its own with no behaviour change corrects the script of\n   the test in `crates/stapel-cli/tests/check_history_reason.rs`.\n\nAfter step 5 and before code review the person pushes the branch `ci-trial`. Each fault that the run shows\nbecomes a fix step.",
+      "via": "grant"
+    }
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-22T16:34:57Z",
+    "reason": "A push to main runs every test on GitHub with the stapel of the pushed code, and the trial run of the final code is green."
+  }
+}
