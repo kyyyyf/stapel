@@ -1113,6 +1113,12 @@ fn check_record(
         if m.get("round").and_then(Value::as_str) != Some(current) {
             return Err(format!("round: must be the current criteria round {current}"));
         }
+        if m.get("fate").is_some_and(|f| f.as_str() != Some("open")) {
+            return Err("fate: must be open for the stage criteria-review".into());
+        }
+        if m.contains_key("verdict") {
+            return Err("verdict: not allowed in an import of the stage criteria-review".into());
+        }
     } else {
         listed(m, "role", &ROLES)?;
     }

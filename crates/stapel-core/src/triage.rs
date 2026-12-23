@@ -176,16 +176,47 @@ pub fn has_criteria_record(records: &[Map<String, Value>], round: &str) -> bool 
         .any(|m| is_criteria_finding(m) && text(m, "round") == Some(round))
 }
 
-/// The Rejected changes of the Criteria round `round` as `(id, fate)`, in file order of their ids: a
-/// Criteria record of that round whose current severity is `HIGH` or `MEDIUM`, whose verdict is not
-/// `false` and whose current fate is not `no-change`.
-pub fn rejected_changes(records: &[Map<String, Value>], round: &str) -> Vec<(String, String)> {
+/// Whether a Criteria record of an older round, in its current `state`, is unanswered: its severity is
+/// `HIGH` or `MEDIUM`, its verdict is not `false` and its fate is `open` or `intent_gap`.
+fn is_unanswered(state: &State) -> bool {
+    matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+        && state.verdict.as_deref() != Some("false")
+        && matches!(state.fate.as_deref(), Some("open" | "intent_gap"))
+}
+
+/// The ids of the unanswered Criteria records of the rounds other than `round`, in file order. The one
+/// rule for `rejected_changes`, `without_old_criteria` and so for the standing, `stapel next`, the inbox
+/// and the close. With no Spec change (no `round`) no record waits.
+pub fn unanswered_old(records: &[Map<String, Value>], round: Option<&str>) -> Vec<String> {
+    let Some(round) = round else {
+        return Vec::new();
+    };
     let mut seen: Vec<&str> = Vec::new();
     let mut out = Vec::new();
     for m in records
         .iter()
-        .filter(|m| is_criteria_finding(m) && text(m, "round") == Some(round))
+        .filter(|m| is_criteria_finding(m) && text(m, "round") != Some(round))
     {
+        let Some(id) = text(m, "id") else { continue };
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        if is_unanswered(&state_of(records, id)) {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
+/// The Rejected changes of the Criteria round `round` as `(id, fate)`, in file order of their ids: a
+/// Criteria record of that round whose current severity is `HIGH` or `MEDIUM`, whose verdict is not
+/// `false` and whose current fate is not `no-change`, and an unanswered record of an older round.
+pub fn rejected_changes(records: &[Map<String, Value>], round: &str) -> Vec<(String, String)> {
+    let old = unanswered_old(records, Some(round));
+    let mut seen: Vec<&str> = Vec::new();
+    let mut out = Vec::new();
+    for m in records.iter().filter(|m| is_criteria_finding(m)) {
         let Some(id) = text(m, "id") else { continue };
         if seen.contains(&id) {
             continue;
@@ -195,10 +226,14 @@ pub fn rejected_changes(records: &[Map<String, Value>], round: &str) -> Vec<(Str
         let Some(fate) = state.fate.as_deref() else {
             continue;
         };
-        if matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
-            && state.verdict.as_deref() != Some("false")
-            && fate != "no-change"
-        {
+        let rejected = if text(m, "round") == Some(round) {
+            matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
+                && state.verdict.as_deref() != Some("false")
+                && fate != "no-change"
+        } else {
+            old.iter().any(|o| o == id)
+        };
+        if rejected {
             out.push((id.to_string(), fate.to_string()));
         }
     }
@@ -206,16 +241,18 @@ pub fn rejected_changes(records: &[Map<String, Value>], round: &str) -> Vec<(Str
 }
 
 /// `records` without the Criteria records of any other round than `round` and without the triage
-/// records of their ids: a record of an older round stops nothing. With no round, every Criteria record
-/// goes.
+/// records of their ids, except the unanswered ones (`unanswered_old`): any other record of an older
+/// round stops nothing. With no round, every Criteria record goes.
 pub fn without_old_criteria(
     records: &[Map<String, Value>],
     round: Option<&str>,
 ) -> Vec<Map<String, Value>> {
+    let unanswered = unanswered_old(records, round);
     let old: Vec<&str> = records
         .iter()
         .filter(|m| is_criteria_finding(m) && round.is_none_or(|r| text(m, "round") != Some(r)))
         .filter_map(|m| text(m, "id"))
+        .filter(|id| !unanswered.iter().any(|u| u == id))
         .collect();
     records
         .iter()
@@ -303,7 +340,12 @@ pub fn plan_triage(
         if state.finding.is_none() {
             return Err(format!("{file}:{n}: id {id} is not a finding in {label}"));
         }
-        if state.is_persons() && !map.contains_key("note") {
+        // A Criteria record imported as HIGH or MEDIUM needs the person's answer, whatever it is now.
+        let criteria = state.finding.as_ref().is_some_and(|f| {
+            text(f, "stage") == Some("criteria-review")
+                && matches!(text(f, "severity"), Some("HIGH" | "MEDIUM"))
+        });
+        if (state.is_persons() || criteria) && !map.contains_key("note") {
             return Err(format!(
                 "{file}:{n}: note: missing; a finding for the person needs the person's answer"
             ));
