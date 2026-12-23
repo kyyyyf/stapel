@@ -1087,6 +1087,78 @@ fn dialog_for_ledger_add() {
 
 // ---- AC-10 ----
 
+// STP-76 AC-6: without `--answer` the dialog, its reason, the replaced command and the record are as before,
+// whatever the Transcript of the hook payload holds.
+#[test]
+fn ledger_dialog_as_before() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let folder = tempfile::tempdir().unwrap();
+    let transcript = folder.path().join("session.jsonl");
+    let answered = json!({
+        "type": "user",
+        "isSidechain": false,
+        "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_before", "content": "User has answered."}
+        ]},
+        "permissionDecision": {"decision": "accept", "source": "user_temporary"},
+        "toolUseResult": {
+            "questions": [{
+                "question": "Which colour?", "header": "Pick", "multiSelect": false,
+                "options": [{"label": "Red", "description": "d"}, {"label": "Blue", "description": "d"}]
+            }],
+            "answers": {"Which colour?": "Red"}
+        }
+    });
+    std::fs::write(&transcript, format!("{answered}\n")).unwrap();
+    let payload = json!({
+        "tool_name": "Bash",
+        "cwd": dir,
+        "permission_mode": "auto",
+        "transcript_path": transcript,
+        "tool_input": {
+            "command": "stapel ledger add --kind decision --note 'a note' ABC-1",
+            "description": "test"
+        },
+    });
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v: Value = serde_json::from_slice(&out).unwrap();
+    let h = &v["hookSpecificOutput"];
+    assert_eq!(h["permissionDecision"], "ask", "{v}");
+    assert_eq!(
+        h["permissionDecisionReason"],
+        format!("stapel: add a ledger record for ABC-1: decision: a note; runs: stapel. {TAIL}")
+    );
+    let replaced = h["updatedInput"]["command"].as_str().unwrap();
+    let token = common::token_of(replaced);
+    assert_eq!(
+        replaced,
+        format!("stapel ledger add --kind decision --note 'a note' ABC-1 --grant {token}")
+    );
+    let at = today_utc();
+    agent(
+        dir,
+        &[
+            "ledger", "add", "--kind", "decision", "--note", "a note", "ABC-1", "--grant", &token,
+        ],
+    )
+    .success()
+    .stdout("recorded: decision for ABC-1\n");
+    assert_eq!(
+        ledger_text(dir).unwrap(),
+        format!(
+            "{{\"v\":1,\"at\":\"{at}\",\"kind\":\"decision\",\"ticket\":\"ABC-1\",\"note\":\"a note\"}}\n"
+        )
+    );
+}
+
 #[test]
 fn guard_denies_what_the_command_refuses() {
     let repo = repo_with_ticket();
