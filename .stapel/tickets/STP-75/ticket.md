@@ -172,7 +172,7 @@ system crates/stapel-cli/tests/inbox.rs
 - 2026-12-23: Decision (agent, step 16): the close marks a new `report.md` for git, so that the named close commit
   takes it. Rejected: another command in `stapel next` (it changes the line of STP-27).
 - 2026-12-23: Decision (agent, CR2X-1): at the level `spec` a written Review section is no proof of a code review; a
-  round needs a finding record, and a HIGH or MEDIUM `patch` in the newest round needs a next round. Rejected: the same at the levels `all` and
+  round needs a finding record, and a HIGH or MEDIUM `patch` needs a later whole round. Rejected: the same at the levels `all` and
   `close` (they do not change).
 - 2026-12-23: Decision (agent, CR2X-2): `stapel ok` of a changed Spec answers the criteria records before it. Rejected:
   a triage beside each ok (the person would answer twice).
@@ -239,7 +239,7 @@ Terms (Delta, Base record and Delta finding are those of STP-72; dialog mode is 
 | AC-23 | THE agent `stapel-spec-reviewer` that `stapel init` writes has the task of the criteria pack: a Criteria record with the round of the pack and the role `external`; `HIGH` or `MEDIUM` only for a weaker criterion or a change outside the Contract; one LOW record `no departure found` when there is none. | `init_process::spec_reviewer_judges_the_criteria` |
 | AC-24 | IF an agent's write tool names `.stapel/tickets/<KEY>/report.md` THEN the guard denies it as for `state.json`; WHEN that file is changed and not committed THE tree is not dirty for `stapel next` and `stapel check`; WHEN the close wrote the report THE close commit that `stapel next` names holds it. | `close_report::only_stapel_writes_it` |
 | AC-25 | WHEN a ticket at the level `spec` waits for its Contract, a removed criterion or a Rejected change THE denial of the guard names each fact of `stapel next` about it, and `stapel status` prints a line `waits: <fact>` for each. | `contract::the_denial_names_the_facts` |
-| AC-26 | WHILE the level is `spec` and every step is built THE action of `stapel next` is `code-review`, also with a written Review section: with round 1 until a finding record of a code review exists (a pack alone is no review; a clean one gives one LOW record), and with the whole round after the highest one while the newest code review round, a merge round included, has a HIGH or MEDIUM finding with the fate `patch` whose verdict is not `false`. | `close_agent::review_text_is_no_review`, `close_agent::newest_round_decides` |
+| AC-26 | WHILE the level is `spec` and every step is built THE action of `stapel next` is `code-review`, also with a written Review section: with round 1 until a finding record of a code review exists (a pack alone is no review; a clean one gives one LOW record), and with the whole round after the highest one while a HIGH or MEDIUM finding of a code review, a merge round included, has the fate `patch` and a verdict other than `false` and no record of another whole round after it. | `close_agent::review_text_is_no_review`, `close_agent::newest_round_decides` |
 | AC-27 | WHEN the Frame has a line that starts with `**Risk tags` THE choice of the reviewers of `stapel review start` reads the known tags of that paragraph, whatever follows the label. | `contract_read::tags_have_one_label` |
 
 ### Guarantees
@@ -302,7 +302,7 @@ step fail.
 | Quiet close | the hook answer, the close, the two records; a LOW finding open; a `patch` MEDIUM; a deferred MEDIUM `outside` | `close_agent::closes_without_a_dialog` |
 | Asked close | a deferred MEDIUM `inside`; an open HIGH; seven Open findings; no `[check]`; a subagent; the mode `bypassPermissions` (denied as today); an allow rule in the settings (denied as today); a `findings.jsonl` with a broken line, and one that cannot be read | `close_agent::asks_the_person` |
 | Review by text only | a written Review with no record and no pack; a pack with no record (due); one LOW record of round 1 (finished); round 1 with a MEDIUM `patch` and no round 2; round 2 after it (finished); round 2 with a HIGH `patch` and no round 3; a LOW `patch` in round 2 (finished); the level `all` as before | `close_agent::review_text_is_no_review` |
-| Newest round | a pack of round 2 with no record after a HIGH `patch` of round 1 (due); a merge round with a HIGH `patch` after a clean round 1 (round 2 is due); a record of round 2 after it (finished) | `close_agent::newest_round_decides` |
+| Newest round | a pack of round 2 with no record after a HIGH `patch` of round 1 (due); a merge round with a HIGH `patch` after a clean round 1 (round 2 is due); a record of round 2 after it (finished); a clean merge round after a HIGH `patch` of round 1 (round 2 is due) | `close_agent::newest_round_decides` |
 | Tag label | `**Risk tags:**`, `**Risk tags.**` and `**Risk tags**` with `guard` (the same tag); no such line (no tag) | `contract_read::tags_have_one_label` |
 | Unfinished work | a step with no GREEN; no code review; no Summary: each asks and names the work left, and the close after the dialog has no `via`; a changed file that is not committed: asks with the stale check and no `work left`, and the close refuses with the text of the check; an open finding outside the promise imported between the hook and the command (refused); with a current pass the git calls of the hook do not grow with the size of the steps | `close_agent::unfinished_work_asks` |
 | Judged again | a finding imported, and a criterion changed, between the hook and the command; a failing check; a used grant | `close_agent::judged_again` |
@@ -463,8 +463,8 @@ test in the Test plan, the Proof and the Plan.
   Review; the close follows, because it asks `stapel next`.
 - Fix of CR2X-2 (step 18): `stapel findings import` adds the hash of the Confirmed Spec to a Criteria record, as it adds
   `imported_by`; `triage::unanswered_old` compares it with the latest confirmation.
-- Fix of CR3X-1 and CR3X-2 (step 20): `review::due_round` reads only the finding records; the newest round is the round
-  of the last code review record in the file. The packs count only for the levels `all` and `close`.
+- Fix of CR3X-1 and CR3X-2 (step 20): `review::due_round` reads only the finding records, in file order; a clean
+  merge round after an open `patch` does not end the duty (step 21). The packs count only for the levels `all` and `close`.
 - Fix of CR3X-3 (step 21): `review::frame_tags` starts at the label of the Contract part.
 - Measured on this ticket with a current pass: `stapel next` 3 to 4 s in place of 41 s.
 - Before step 11 the orchestrator installs `stapel` from the branch (F-8), and again from main after the merge,
@@ -588,8 +588,10 @@ GREEN
     `crates/stapel-cli/tests/contract.rs` and `crates/stapel-cli/tests/init_process.rs`; GREEN in
     `crates/stapel-core/src/review.rs`, `crates/stapel-core/src/next.rs`, `crates/stapel-cli/assets/skill.md` and
     `.claude/skills/stapel/SKILL.md`.
-21. The reviewer choice reads the label of the Contract part (AC-27; test `contract_read::tags_have_one_label`): RED
-    in `crates/stapel-core/tests/contract_read.rs`; GREEN in `crates/stapel-core/src/review.rs`.
+21. The reviewer choice reads the label of the Contract part, and a merge round ends no open `patch` (AC-26, AC-27;
+    tests `contract_read::tags_have_one_label`, `close_agent::newest_round_decides`): RED in
+    `crates/stapel-core/tests/contract_read.rs` and `crates/stapel-cli/tests/close_agent.rs`; GREEN in
+    `crates/stapel-core/src/review.rs`.
 
 
 TODO
