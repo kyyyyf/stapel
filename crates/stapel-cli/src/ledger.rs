@@ -3,13 +3,25 @@
 
 use crate::fail::{AGENT_SHELL, Fail, MISMATCH};
 use crate::repo;
-use stapel_core::dialog::ledger_facts;
-use stapel_core::grant::consume_with;
+use stapel_core::answer::{BAD_NUMBER, ONLY_DECISION, answer_number};
+use stapel_core::dialog::{answer_facts, ledger_facts};
+use stapel_core::grant::{consume_payload, consume_with};
 use stapel_core::identity::{in_agent_shell, user_name};
 use stapel_core::journal::append_all;
-use stapel_core::records::{LEDGER, importer_json, plan_ledger};
+use stapel_core::records::{
+    AnswerRef, LEDGER, answer_used, check_ledger_with, importer_json, plan_ledger,
+};
 
-pub fn add(kind: &str, note: &str, key: Option<&str>, grant: Option<&str>) -> Result<(), Fail> {
+pub fn add(
+    kind: &str,
+    note: &str,
+    key: Option<&str>,
+    grant: Option<&str>,
+    answer: Option<&str>,
+) -> Result<(), Fail> {
+    if let Some(n) = answer {
+        return add_answered(kind, note, key, grant, n);
+    }
     if kind == "decision" && in_agent_shell() && grant.is_none() {
         return Err(Fail::failed(AGENT_SHELL));
     }
@@ -27,6 +39,43 @@ pub fn add(kind: &str, note: &str, key: Option<&str>, grant: Option<&str>) -> Re
         consume_with(&root, token, &ledger_facts(&plan), MISMATCH).map_err(Fail::failed)?;
     }
     append_all(&root.join(LEDGER), &[plan.record.line]).map_err(Fail::refused)?;
+    say!("recorded: {kind} for {}", plan.key);
+    Ok(())
+}
+
+/// `ledger add --kind decision --answer N` with the grant of the guard (STP-76): the grant carries the
+/// answer that the guard judged; the record holds it.
+fn add_answered(
+    kind: &str,
+    note: &str,
+    key: Option<&str>,
+    grant: Option<&str>,
+    n: &str,
+) -> Result<(), Fail> {
+    if kind != "decision" {
+        return Err(Fail::refused(ONLY_DECISION));
+    }
+    let n = answer_number(n).ok_or_else(|| Fail::refused(BAD_NUMBER))?;
+    let Some(token) = grant else {
+        return Err(Fail::failed("--answer works only in Claude Code; leave it out"));
+    };
+    let (root, _config) = repo::open().map_err(Fail::failed)?;
+    let plan = plan_ledger(&root, kind, note, key, None).map_err(Fail::refused)?;
+    let payload = consume_payload(&root, token, &answer_facts(&plan, n), MISMATCH)
+        .map_err(Fail::failed)?;
+    let answer = payload
+        .as_deref()
+        .and_then(AnswerRef::from_json)
+        .filter(|a| a.n == n)
+        .ok_or_else(|| Fail::failed(MISMATCH))?;
+    if answer_used(&root, &answer.id, n) {
+        return Err(Fail::failed(format!(
+            "question {n} is already recorded; run the command again without --answer"
+        )));
+    }
+    let record = check_ledger_with(&root, kind, &plan.key, note, None, Some(&answer))
+        .map_err(Fail::refused)?;
+    append_all(&root.join(LEDGER), &[record.line]).map_err(Fail::refused)?;
     say!("recorded: {kind} for {}", plan.key);
     Ok(())
 }
@@ -51,6 +100,8 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         },
     };
     let (root, _config) = repo::open().map_err(Fail::failed)?;
+    let rules_file = stapel_core::process_rules::load(&root).map_err(Fail::refused)?;
+    const FREE: &str = "(free text)";
     // Per ticket with findings: the counts per rule.
     let mut tickets: Vec<(String, BTreeMap<String, u64>)> = Vec::new();
     let mut skipped = 0;
@@ -79,6 +130,13 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
                 Some(r) if !r.is_empty() => r.to_string(),
                 _ => "none".to_string(),
             };
+            // With a Rules file: an id, `none` or all other text as one row.
+            let rule = match &rules_file {
+                Some(file) if rule != "none" && !file.iter().any(|r| r.id == rule) => {
+                    FREE.to_string()
+                }
+                _ => rule,
+            };
             let state = state_of(&records, id);
             let inside = state
                 .finding
@@ -102,25 +160,68 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         return Ok(());
     }
     tickets.sort_by_key(|(k, _)| key_order(k));
-    let mut rules: Vec<&String> = tickets.iter().flat_map(|(_, c)| c.keys()).collect();
-    rules.sort();
-    rules.dedup();
+    let total_of =
+        |rule: &str| -> u64 { tickets.iter().map(|(_, c)| c.get(rule).copied().unwrap_or(0)).sum() };
+    // The rows: the name and whether the row is a retired id.
+    let mut rules: Vec<(String, bool)> = Vec::new();
+    // With a Rules file: the newest three tickets with findings judge the quiet rows.
+    let mut judged = true;
+    let mut note = String::new();
+    match &rules_file {
+        None => {
+            let mut names: Vec<&String> = tickets.iter().flat_map(|(_, c)| c.keys()).collect();
+            names.sort();
+            names.dedup();
+            rules.extend(names.into_iter().map(|n| (n.clone(), false)));
+        }
+        Some(file) => {
+            rules.extend(file.iter().filter(|r| !r.retired).map(|r| (r.id.clone(), false)));
+            rules.extend(
+                file.iter()
+                    .filter(|r| r.retired && total_of(&r.id) > 0)
+                    .map(|r| (r.id.clone(), true)),
+            );
+            rules.push(("none".to_string(), false));
+            rules.push((FREE.to_string(), false));
+            let newest = &tickets[tickets.len().saturating_sub(3)..];
+            if tickets.len() < 3 {
+                judged = false;
+                note = "quiet: not judged, fewer than three tickets with findings".to_string();
+            } else if let Some((key, _)) = newest
+                .iter()
+                .rev()
+                .find(|(_, c)| c.get(FREE).copied().unwrap_or(0) > 0)
+            {
+                judged = false;
+                note = format!("quiet: not judged, {key} has free-text rules");
+            }
+        }
+    }
     let shown = &tickets[tickets.len().saturating_sub(last)..];
     let mut header = vec!["rule".to_string()];
     header.extend(shown.iter().map(|(k, _)| k.clone()));
     header.push("total".to_string());
     let mut rows = vec![header];
-    for rule in rules {
+    for (rule, retired) in &rules {
         let cell = |c: &BTreeMap<String, u64>| c.get(rule).copied().unwrap_or(0);
         let mut row = vec![rule.clone()];
         row.extend(shown.iter().map(|(_, c)| cell(c).to_string()));
-        let total: u64 = tickets.iter().map(|(_, c)| cell(c)).sum();
-        row.push(total.to_string());
-        // Quiet: no count in any of the newest three columns (needs three columns).
-        if shown.len() >= 3
+        row.push(total_of(rule).to_string());
+        if rules_file.is_some() {
+            if *retired {
+                row.push("retired".to_string());
+            } else if judged
+                && rule != "none"
+                && rule != FREE
+                && tickets[tickets.len() - 3..].iter().all(|(_, c)| cell(c) == 0)
+            {
+                row.push("quiet".to_string());
+            }
+        } else if shown.len() >= 3
             && rule != "none"
             && shown[shown.len() - 3..].iter().all(|(_, c)| cell(c) == 0)
         {
+            // Quiet: no count in any of the newest three columns (needs three columns).
             row.push("quiet".to_string());
         }
         rows.push(row);
@@ -149,5 +250,8 @@ pub fn rules(last: Option<&str>) -> Result<(), Fail> {
         })
         .collect();
     say!("{}", lines.join("\n"));
+    if !note.is_empty() {
+        say!("{note}");
+    }
     Ok(())
 }

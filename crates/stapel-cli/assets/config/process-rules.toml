@@ -1,0 +1,148 @@
+# The rules of the process. A finding names the rule that should have caught it by its `id`
+# (`stapel findings import`); `none` is no rule. The skill names each id beside its rule as `[rule: <id>]`.
+# `text` is one sentence that says what the rule asks. A rule that is removed from the process stays
+# here with `retired = true`, so that old findings keep their id; a retired id is refused in new findings.
+
+[[rule]]
+id = "frame-one-page"
+text = "The Frame is one page: the problem, the risk tags, the non-goals, the promise and a size estimate."
+
+[[rule]]
+id = "frame-non-goal"
+text = "The Frame has at least one non-goal."
+
+[[rule]]
+id = "frame-closed-promise"
+text = "The promise is a closed list of the inputs and constructions the ticket handles, with what it does not promise."
+
+[[rule]]
+id = "frame-size-split"
+text = "A ticket that outgrows its Frame is split and not grown."
+
+[[rule]]
+id = "frame-places"
+text = "Before the person confirms the Frame, the places of the change and their radius are written into it with stapel places."
+
+[[rule]]
+id = "questions-coverage-map"
+text = "The questions to the person come from the coverage map: the categories of the taxonomy and the dimensions of each external system."
+
+[[rule]]
+id = "decisions-dated"
+text = "Each answer of the person goes into the Decisions log with its date, and nothing is invented where the person has not answered."
+
+[[rule]]
+id = "prior-art"
+text = "A tagged ticket studies the prior art, earlier tickets and other tools, before the questions."
+
+[[rule]]
+id = "criterion-one-behaviour"
+text = "A criterion states one behaviour in at most about 500 characters."
+
+[[rule]]
+id = "criterion-form"
+text = "A criterion has the form WHEN event THE command does, or IF unwanted condition THEN, and names its test."
+
+[[rule]]
+id = "exact-output-golden"
+text = "Exact output lives in golden files and internal mechanics go to Design as built, not into a criterion."
+
+[[rule]]
+id = "inputs-table"
+text = "The Test plan has an Inputs table with type, bounds, empty, invalid, precision and test, filled from the catalogue, with no blank row."
+
+[[rule]]
+id = "external-states-table"
+text = "The Test plan has an External states table: each dimension is handled with a test, refused with its exit code and test, or not promised."
+
+[[rule]]
+id = "review-focus"
+text = "After the Test plan a Review Focus line lists up to five input classes or failure modes that no planned test exercises, each with a test or a refusal."
+
+[[rule]]
+id = "kinds-table"
+text = "When the project has a pyramid target, the Test plan has a Kinds table that names the level, the technique and the tests of each planned test."
+
+[[rule]]
+id = "abuse-table"
+text = "A ticket tagged guard or security has an Abuse table with each attempt of a careless agent and its outcome."
+
+[[rule]]
+id = "requirement-link"
+text = "With a spec tree, each criterion names its requirement ids or none with a dated Decision line, and a test that no criterion names may carry a Req mark."
+
+[[rule]]
+id = "step-names-tests"
+text = "Each Plan step names its tests in backticks."
+
+[[rule]]
+id = "step-names-files"
+text = "Each Plan step names the files it changes, by path or by file name."
+
+[[rule]]
+id = "step-size"
+text = "Before the spec review each Plan step passes stapel brief, and a step that it refuses is split."
+
+[[rule]]
+id = "sections-agree"
+text = "The Frame, the Decisions, the criteria and the tables do not contradict each other."
+
+[[rule]]
+id = "outside-deferred"
+text = "A finding outside the promise is not a question for the person during the ticket: it is deferred and listed in the Summary."
+
+[[rule]]
+id = "change-listed"
+text = "Before stapel ok, each change since the last confirmation is listed in one plain sentence that says what the ticket now says and why."
+
+[[rule]]
+id = "criterion-change-confirmed"
+text = "A change of the Contract or a removed criterion stops the build until the person confirms it with stapel ok."
+
+[[rule]]
+id = "design-as-built"
+text = "Design as built is kept as notes during the build and moved into the ticket once, before code review."
+
+[[rule]]
+id = "drift-review"
+text = "A tagged ticket gets one drift review before code review, from the diff of the steps that touch a criterion and those criteria."
+
+[[rule]]
+id = "browser-stand"
+text = "A promise about what a person sees on a screen is checked in a real browser on a local stand before code review, and the Review section records the numbers."
+
+[[rule]]
+id = "ticket-lint"
+text = "The builder runs the ticket lint before each commit."
+
+[[rule]]
+id = "private-data-test"
+text = "The builder runs the private-data test of the project before each GREEN, and the Test plan names it."
+
+[[rule]]
+id = "red-green-pair"
+text = "Each criterion has a test that fails first, and the commits come in pairs: RED with tests only, then GREEN with code."
+
+[[rule]]
+id = "history-line"
+text = "A commit that must change its step's test file or a build input after a RED says so in a history line of its message."
+
+[[rule]]
+id = "deletion-check"
+text = "Each code reviewer does the deletion check: code, tests or rules that the change removes or weakens, and whether the ticket says so."
+
+[[rule]]
+id = "claims-check"
+text = "Each code reviewer does the claims check: each claim of the criteria and of Design as built is falsified against the code."
+
+[[rule]]
+id = "verification-gap"
+text = "Each code reviewer does the verification gap: would an existing test fail if a behaviour change were wrong, and a test that did not run counts as missing."
+
+[[rule]]
+id = "radius-tests"
+text = "The Test plan runs the tests of the paths that the change touches, as the blast radius lists them."
+
+[[rule]]
+id = "measures-after-close"
+text = "After the close the measured tokens and the counts of findings per rule are read and compared with the previous ticket."

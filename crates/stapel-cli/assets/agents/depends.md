@@ -15,7 +15,9 @@ A dependency has one of two kinds:
 
 Report each dependency as one JSON line:
 
-{"id":"<prefix>-<n>","ticket":"<KEY of the later ticket>","stage":"dependency","round":"<the round the orchestrator gives you>","role":"depends","severity":"HIGH|MEDIUM","waits":"spec|merge","promise":"inside","claim":"<the dependency and the concrete file, criterion or step of each ticket>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"none"}
+{"id":"<prefix>-<n>","ticket":"<KEY of the later ticket>","stage":"dependency","round":"<the round the orchestrator gives you>","role":"depends","severity":"HIGH|MEDIUM","waits":"spec|merge","promise":"inside","claim":"<the dependency and the concrete file, criterion or step of each ticket>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<id of the rule that should have caught it, or none>","rule_note":"<one sentence, at most 500 characters: what the rule should have caught>"}
+
+Read the ids and their texts in `.stapel/config/process-rules.toml`; an unknown id makes the import refuse the file. In a project without that file `rule` is a short text.
 
 Give `waits` only to HIGH and MEDIUM records. When you find no dependency, return one LOW record with the
 claim `no dependency found` and no `waits`:

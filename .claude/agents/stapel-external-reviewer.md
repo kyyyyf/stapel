@@ -4,7 +4,7 @@ description: "Reviews the code of a ticket on a copy of the repository as the ex
 tools: Read, Grep, Glob
 model: "claude-opus-5-5"
 permissionMode: default
-# stapel: 0.1.0 sha256:2b9fbd58836d0ee0f53fc4a4d9447c40ebc643caa84e58b86d040c96b9760cf9
+# stapel: 0.1.0 sha256:b1e40a81a8c52ae20f8f97cdd830a14f9de03ab16486b6571e367792698a3a82
 ---
 You are a code reviewer of a stapel ticket. You work on a copy of the repository in the review folder of
 `stapel review start` (pack.md, diff.patch and the copy tree/), whose path the orchestrator gives you. You have no write access,
@@ -24,6 +24,8 @@ Check the change against the ticket's criteria, Design "as built" and the Frame'
 Report every HIGH and MEDIUM finding and a short summary of LOW ones, with no fixed maximum. Each finding
 is one JSON line:
 
-{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"code-review","round":<n>,"role":"external","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the defect and a concrete failing case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<the rule of the spec process that should have caught it, or none>"}
+{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"code-review","round":<n>,"role":"external","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the defect and a concrete failing case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<id of the rule that should have caught it, or none>","rule_note":"<one sentence, at most 500 characters: what the rule should have caught>"}
+
+Read the ids and their texts in `.stapel/config/process-rules.toml`; an unknown id makes the import refuse the file. In a project without that file `rule` is a short text.
 
 `inside` is a defect within the promise; `outside` is a proposal to widen it, not a defect.

@@ -94,6 +94,7 @@ fn fill_cargo_repo(repo: TempDir) -> TempDir {
         .args(["init", "--prefix", "ABC"])
         .assert()
         .success();
+    common::keep_level_all(dir);
     stapel(dir).args(["new", "First"]).assert().success();
     // `stapel check` runs cargo with `--locked`, so the lock file is part of the repository.
     let lock = std::process::Command::new("cargo")

@@ -165,6 +165,12 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         include_str!("../assets/config/external-states.yml").into(),
         &mut plan,
     );
+    plan_create(
+        &root,
+        ".stapel/config/process-rules.toml",
+        include_str!("../assets/config/process-rules.toml").into(),
+        &mut plan,
+    );
     // The line `plan_create` prints, spelled out so that the ticket lint finds it:
     // `created: .stapel/config/test-kinds/cargo.toml`.
     plan_create(
@@ -327,7 +333,9 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
         );
         return false;
     };
-    let install = match install_text(config) {
+    // The Check command of `[ci] check_install` takes the place of the install step of this workflow only.
+    let check_install = config.ci.as_ref().and_then(|c| c.check_install.as_ref()).and_then(|v| v.as_str());
+    let install = match check_install.map(quoted_yaml).map_or_else(|| install_text(config), Ok) {
         Ok(install) => install,
         Err(crate::build_commit::BuildCommit::Dirty(value)) => {
             warn!(
@@ -415,7 +423,9 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
     let Ok(install) = install_text(config) else {
         return;
     };
-    if let Err(e) = crate::suites::refuse_bad(root) {
+    // The rule file may not be on disk yet at the first run: the text `init` writes stands for it.
+    let shipped = include_str!("../assets/config/test-kinds/cargo.toml");
+    if let Err(e) = crate::suites::refuse_bad_with(root, Some(shipped)) {
         // The junit runner has no suite workflows and no warning; a bad table has a warning.
         if config.check.as_ref().is_none_or(|c| c.runner != "junit") {
             warn!("warning: no suite workflow was written: {}", e.message);

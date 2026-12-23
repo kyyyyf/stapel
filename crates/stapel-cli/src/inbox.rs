@@ -59,7 +59,13 @@ fn read_entries(
         worktree: worktree.to_string(),
         kind,
     };
-    let mut entries: Vec<Entry> = owed_findings(&records)
+    let sections = parse(&text);
+    // A Criteria record of an older round stops nothing (STP-75).
+    let current = stapel_core::triage::without_old_criteria(
+        &records,
+        stapel_core::contract::current_round(&config, &sections, state).as_ref(),
+    );
+    let mut entries: Vec<Entry> = owed_findings(&current)
         .into_iter()
         .map(|(id, line)| entry(Kind::Finding { id, line }))
         .collect();
@@ -67,7 +73,7 @@ fn read_entries(
         .iter()
         .filter_map(|m| m.get("stage")?.as_str().map(String::from))
         .collect();
-    let waiting = waiting_sections(&config, &parse(&text), state, &stages);
+    let waiting = waiting_sections(&config, &sections, state, &stages, &records);
     if !waiting.is_empty() {
         entries.push(entry(Kind::Confirmation { waiting }));
     }

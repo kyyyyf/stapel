@@ -1431,3 +1431,74 @@ fn pack_base_edges() {
         assert!(patch.contains("code.txt"), "{branch}: {patch}");
     }
 }
+
+#[test]
+fn pack_lists_open_patches() {
+    let repo = built();
+    let dir = repo.path();
+    let pack = |n: u64| {
+        std::fs::read_to_string(dir.join(format!(".stapel/scratch/review/ABC-1-r{n}/pack.md")))
+            .unwrap()
+    };
+    let finding = |round: &str, id: &str, claim: &str| {
+        format!(
+            r#"{{"v":1,"stage":"code-review","round":"{round}","id":"{id}","severity":"HIGH","claim":"{claim}"}}"#
+        )
+    };
+    let triage = |id: &str| format!(r#"{{"v":1,"kind":"triage","id":"{id}","fate":"patch"}}"#);
+
+    // The finding of a merge round after a clean round 1: the pack of round 2 lists it.
+    let lines = [
+        finding("1", "R-1", "clean"),
+        r#"{"v":1,"stage":"code-review","round":"1","id":"R-0","severity":"LOW","claim":"low"}"#
+            .to_string(),
+        finding("merge:abc1234", "M-1", "merge claim"),
+        triage("M-1"),
+    ];
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    findings(dir, &refs);
+    start(dir, &["ABC-1", "--round", "2"]).code(0);
+    let text = pack(2);
+    assert!(text.contains("## Findings of round 1 with the fate patch\n"), "{text}");
+    assert!(
+        text.contains("\n- M-1 (HIGH, round merge:abc1234): merge claim\n"),
+        "{text}"
+    );
+    assert!(!text.contains("\n- none\n"), "{text}");
+
+    // Round 1 is due after merge records only: its pack lists the open patch too.
+    let lines = [finding("merge:abc1234", "M-1", "merge claim"), triage("M-1")];
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    findings(dir, &refs);
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let text = pack(1);
+    assert!(
+        text.contains("\n- M-1 (HIGH, round merge:abc1234): merge claim\n"),
+        "{text}"
+    );
+
+    // A patch of round 1 decided after round 2: the pack of round 3 lists it with its round, once.
+    let lines = [
+        finding("1", "R-1", "old claim"),
+        r#"{"v":1,"kind":"triage","id":"R-1","fate":"defer"}"#.to_string(),
+        r#"{"v":1,"stage":"code-review","round":"2","id":"R-2","severity":"LOW","claim":"two"}"#
+            .to_string(),
+        triage("R-1"),
+    ];
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    findings(dir, &refs);
+    start(dir, &["ABC-1", "--round", "3"]).code(0);
+    let text = pack(3);
+    assert!(text.contains("## Findings of round 2 with the fate patch\n"), "{text}");
+    assert!(text.contains("\n- R-1 (HIGH, round 1): old claim\n"), "{text}");
+    assert_eq!(text.matches("R-1").count(), 1, "{text}");
+
+    // A finding that round N-1 lists is not listed twice.
+    let lines = [finding("1", "R-1", "one claim"), triage("R-1")];
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    findings(dir, &refs);
+    start(dir, &["ABC-1", "--round", "2"]).code(0);
+    let text = pack(2);
+    assert!(text.contains("\n- R-1 (HIGH): one claim\n"), "{text}");
+    assert_eq!(text.matches("R-1").count(), 1, "{text}");
+}

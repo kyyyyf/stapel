@@ -69,6 +69,24 @@ pub fn dependency_rounds(root: &Path, own: &Ticket) -> Vec<String> {
         .collect()
 }
 
+/// The current Criteria round of `own` (STP-75), the round of the pack of `review start --stage criteria`:
+/// `None` when the level is not `spec` or the Spec did not change since confirmed.
+pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<crate::contract::Round> {
+    use crate::contract;
+    use crate::ticket::parse;
+    let Status::Open(state) = &own.status else {
+        return None;
+    };
+    let text = std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?;
+    let config = crate::config::Config::parse_at(&text, root).ok()?;
+    if !contract::is_spec_level(&config) {
+        return None;
+    }
+    let ticket_text = crate::ticket::read(&own.dir.join("ticket.md")).ok()?;
+    let sections = parse(&ticket_text);
+    contract::current_round(&config, &sections, state)
+}
+
 /// A findings import that passed every check.
 #[derive(Debug)]
 pub struct FindingsPlan {
@@ -94,6 +112,14 @@ pub fn with_importer(line: &str, importer: &str) -> Option<String> {
     Some(format!("{body},\"imported_by\":{importer}}}"))
 }
 
+/// `line` with `,"<name>":<text as JSON>` put before its last `}`, as `with_importer` does. `None` when
+/// the line does not end in `}`.
+fn with_field(line: &str, name: &str, value: &str) -> Option<String> {
+    let body = line.trim_end().strip_suffix('}')?;
+    let value = serde_json::to_string(value).expect("a string is JSON");
+    Some(format!("{body},\"{name}\":{value}}}"))
+}
+
 /// Every check of `findings import FILE [KEY]`; `base` is the directory that a relative `FILE`
 /// is read from.
 pub fn plan_findings(
@@ -108,8 +134,18 @@ pub fn plan_findings(
     let target = ticket.dir.join("findings.jsonl");
     let label = format!(".stapel/tickets/{}/findings.jsonl", ticket.key);
     let rounds = dependency_rounds(root, &ticket);
+    let criteria = criteria_round_now(root, &ticket);
+    let rules = crate::process_rules::load(root)?;
     let findings = check_findings(
-        file, &text, &ticket.key, &target, &label, importer, &rounds,
+        file,
+        &text,
+        &ticket.key,
+        &target,
+        &label,
+        importer,
+        &rounds,
+        criteria.as_ref(),
+        rules.as_deref(),
     )?;
     Ok(FindingsPlan {
         closed: matches!(ticket.status, Status::Closed(_)),
@@ -455,6 +491,18 @@ pub fn plan_ledger(
     key: Option<&str>,
     importer: Option<&str>,
 ) -> Result<LedgerPlan, String> {
+    plan_ledger_with(root, kind, note, key, importer, None)
+}
+
+/// As `plan_ledger`, with the answer that the record holds.
+pub fn plan_ledger_with(
+    root: &Path,
+    kind: &str,
+    note: &str,
+    key: Option<&str>,
+    importer: Option<&str>,
+    answer: Option<&AnswerRef>,
+) -> Result<LedgerPlan, String> {
     if kind == "decision" && note.starts_with("pyramid accepted:") {
         return Err(
             "a note that starts with `pyramid accepted:` is written only by `stapel pyramid accept`"
@@ -462,7 +510,7 @@ pub fn plan_ledger(
         );
     }
     let ticket = journal_ticket(root, key)?;
-    let record = check_ledger(root, kind, &ticket.key, note, importer)?;
+    let record = check_ledger_with(root, kind, &ticket.key, note, importer, answer)?;
     Ok(LedgerPlan {
         closed: matches!(ticket.status, Status::Closed(_)),
         key: ticket.key,
@@ -877,6 +925,67 @@ pub fn check_ledger(
     note: &str,
     importer: Option<&str>,
 ) -> Result<LedgerRecord, String> {
+    check_ledger_with(root, kind, key, note, importer, None)
+}
+
+/// The answer of a question dialog that a decision record holds (STP-76).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerRef {
+    /// The `tool_use_id` of the Question record.
+    pub id: String,
+    /// The number of the question, from 1.
+    pub n: u32,
+    pub question: String,
+    pub answer: String,
+}
+
+impl AnswerRef {
+    /// The object of the ledger line: `{"id":..,"n":..,"question":..,"answer":..}`.
+    pub fn json(&self) -> String {
+        let text = |s: &str| serde_json::to_string(s).expect("a string is JSON");
+        format!(
+            "{{\"id\":{},\"n\":{},\"question\":{},\"answer\":{}}}",
+            text(&self.id),
+            self.n,
+            text(&self.question),
+            text(&self.answer)
+        )
+    }
+
+    /// The answer of an object as `json` writes it.
+    pub fn from_json(text: &str) -> Option<AnswerRef> {
+        let v: Value = serde_json::from_str(text).ok()?;
+        Some(AnswerRef {
+            id: v.get("id")?.as_str()?.to_string(),
+            n: u32::try_from(v.get("n")?.as_u64()?).ok()?,
+            question: v.get("question")?.as_str()?.to_string(),
+            answer: v.get("answer")?.as_str()?.to_string(),
+        })
+    }
+}
+
+/// Whether the ledger of `root` has a record of question `n` of the dialog `id`.
+pub fn answer_used(root: &Path, id: &str, n: u32) -> bool {
+    let Ok(text) = std::fs::read_to_string(root.join(LEDGER)) else {
+        return false;
+    };
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .any(|v| {
+            let a = &v["answer"];
+            a["id"].as_str() == Some(id) && a["n"].as_u64() == Some(u64::from(n))
+        })
+}
+
+/// As `check_ledger`; the line has, after `note`, the object of `answer`.
+pub fn check_ledger_with(
+    root: &Path,
+    kind: &str,
+    key: &str,
+    note: &str,
+    importer: Option<&str>,
+    answer: Option<&AnswerRef>,
+) -> Result<LedgerRecord, String> {
     if !KINDS.contains(&kind) {
         return Err(format!("--kind must be one of {}", KINDS.join(", ")));
     }
@@ -893,8 +1002,9 @@ pub fn check_ledger(
     let at = &crate::time::now_rfc3339()[..10];
     let text = |s: &str| serde_json::to_string(s).expect("a string is JSON");
     let imported = importer.map_or(String::new(), |i| format!(",\"imported_by\":{i}"));
+    let answered = answer.map_or(String::new(), |a| format!(",\"answer\":{}", a.json()));
     let line = format!(
-        "{{\"v\":1,\"at\":\"{at}\",\"kind\":{},\"ticket\":{},\"note\":{}{imported}}}",
+        "{{\"v\":1,\"at\":\"{at}\",\"kind\":{},\"ticket\":{},\"note\":{}{answered}{imported}}}",
         text(kind),
         text(key),
         text(note)
@@ -1015,9 +1125,18 @@ pub fn check_triage_fields(m: &Map<String, Value>) -> Result<(), String> {
 }
 
 /// The first rule a record breaks, as `<field>: <reason>`.
-fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<(), String> {
+fn check_record(
+    m: &Map<String, Value>,
+    key: &str,
+    rounds: &[String],
+    criteria: Option<&crate::contract::Round>,
+    rules: Option<&[crate::process_rules::Rule]>,
+) -> Result<(), String> {
     if m.contains_key("imported_by") {
         return Err("imported_by: written by stapel, not by the file".into());
+    }
+    if m.contains_key("confirmed_spec") {
+        return Err("confirmed_spec: written by stapel, not by the file".into());
     }
     text_field(m, "id")?;
     if let Some(Value::String(id)) = m.get("id")
@@ -1033,7 +1152,8 @@ fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<
         Some(_) => return Err(format!("ticket: must be {key}")),
     }
     let dependency = m.get("stage").and_then(Value::as_str) == Some("dependency");
-    if !dependency {
+    let criteria_stage = m.get("stage").and_then(Value::as_str) == Some("criteria-review");
+    if !dependency && !criteria_stage {
         listed(m, "stage", &STAGES)?;
     }
     match m.get("round") {
@@ -1062,6 +1182,23 @@ fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<
                         .into(),
                 );
             }
+        }
+    } else if criteria_stage {
+        if m.get("role").and_then(Value::as_str) != Some("external") {
+            return Err("role: must be external for the stage criteria-review".into());
+        }
+        let Some(current) = criteria else {
+            return Err("round: the Spec did not change since confirmed".into());
+        };
+        let current = current.id.as_str();
+        if m.get("round").and_then(Value::as_str) != Some(current) {
+            return Err(format!("round: must be the current criteria round {current}"));
+        }
+        if m.get("fate").is_some_and(|f| f.as_str() != Some("open")) {
+            return Err("fate: must be open for the stage criteria-review".into());
+        }
+        if m.contains_key("verdict") {
+            return Err("verdict: not allowed in an import of the stage criteria-review".into());
         }
     } else {
         listed(m, "role", &ROLES)?;
@@ -1092,6 +1229,30 @@ fn check_record(m: &Map<String, Value>, key: &str, rounds: &[String]) -> Result<
     if m.contains_key("rule") {
         text_field(m, "rule")?;
     }
+    if let Some(rules) = rules {
+        // The project has a Rules file: `rule` is a known id or `none`, `rule_note` a short text.
+        if let Some(Value::String(rule)) = m.get("rule")
+            && rule != "none"
+        {
+            match rules.iter().find(|r| r.id == *rule) {
+                Some(r) if r.retired => return Err(format!("rule: {rule} is retired")),
+                Some(_) => {}
+                None => {
+                    return Err(format!(
+                        "rule: unknown id {rule}; the ids are in {}",
+                        crate::process_rules::RULES_FILE
+                    ));
+                }
+            }
+        }
+        match m.get("rule_note") {
+            None => {}
+            Some(Value::String(s)) if !s.is_empty() && s.chars().count() <= 500 => {}
+            Some(_) => {
+                return Err("rule_note: must be a text of at most 500 characters".into());
+            }
+        }
+    }
     if m.contains_key("kind") {
         return Err(
             "kind: a finding has no kind; triage records go through stapel findings triage"
@@ -1116,6 +1277,8 @@ pub fn check_findings(
     target_label: &str,
     importer: &str,
     rounds: &[String],
+    criteria: Option<&crate::contract::Round>,
+    rules: Option<&[crate::process_rules::Rule]>,
 ) -> Result<Findings, String> {
     let mut lines: Vec<String> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
@@ -1151,8 +1314,16 @@ pub fn check_findings(
                 "{file}:{n}: more than {MAX_RECORDS} records; split the file"
             ));
         }
-        check_record(&map, key, rounds).map_err(|reason| format!("{file}:{n}: {reason}"))?;
-        let line = with_importer(raw, importer)
+        check_record(&map, key, rounds, criteria, rules).map_err(|reason| format!("{file}:{n}: {reason}"))?;
+        // A Criteria record carries the hash of the Confirmed Spec it was imported under.
+        let marked = match criteria {
+            Some(round) if map.get("stage").and_then(Value::as_str) == Some("criteria-review") => {
+                with_field(raw, "confirmed_spec", &round.confirmed_spec)
+            }
+            _ => Some(raw.to_string()),
+        };
+        let line = marked
+            .and_then(|l| with_importer(&l, importer))
             .ok_or_else(|| format!("{file}:{n}: not a JSON object"))?;
         if line.len() + 1 > MAX_LINE {
             return Err(format!("{file}:{n}: longer than 64 KiB"));

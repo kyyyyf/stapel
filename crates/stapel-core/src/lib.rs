@@ -1,4 +1,5 @@
 //! Tickets, state facts, section hashes, checks, decision log, process definitions from TOML.
+pub mod answer;
 pub mod attention;
 pub mod brief;
 pub mod build_inputs;
@@ -6,6 +7,7 @@ pub mod checkstate;
 pub mod close_ledger;
 pub mod config;
 pub mod confirm;
+pub mod contract;
 pub mod depends;
 pub mod dialog;
 pub mod grant;
@@ -21,7 +23,9 @@ pub mod outcomes;
 pub mod page;
 pub mod parallel;
 pub mod privacy;
+pub mod process_rules;
 pub mod records;
+pub mod report;
 pub mod review;
 pub mod review_block;
 pub mod runner;

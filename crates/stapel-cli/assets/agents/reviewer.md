@@ -16,6 +16,8 @@ Check the change against the ticket's criteria, Design "as built" and the Frame'
 Report every HIGH and MEDIUM finding and a short summary of LOW ones, with no fixed maximum. Each finding
 is one JSON line:
 
-{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"code-review","round":<n>,"role":"@ROLE@","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the defect and a concrete failing case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<the rule of the spec process that should have caught it, or none>"}
+{"id":"<prefix>-<n>","ticket":"<KEY>","stage":"code-review","round":<n>,"role":"@ROLE@","severity":"HIGH|MEDIUM|LOW","promise":"inside|outside","claim":"<the defect and a concrete failing case>","catchable_at":"spec|design|test-plan|code","fate":"open","rule":"<id of the rule that should have caught it, or none>","rule_note":"<one sentence, at most 500 characters: what the rule should have caught>"}
+
+Read the ids and their texts in `.stapel/config/process-rules.toml`; an unknown id makes the import refuse the file. In a project without that file `rule` is a short text.
 
 `inside` is a defect within the promise; `outside` is a proposal to widen it, not a defect.

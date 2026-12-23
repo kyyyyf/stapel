@@ -15,6 +15,7 @@ mod hook;
 mod inbox;
 mod init;
 mod ledger;
+mod libtest_output;
 mod lint;
 mod new;
 mod next;
@@ -371,7 +372,7 @@ enum ReviewAction {
             required_if_eq("stage", "code")
         )]
         round: Option<review::Round>,
-        /// `code` (the default) or `spec`.
+        /// `code` (the default), `spec` or `criteria`.
         #[arg(long, value_enum)]
         stage: Option<review::Stage>,
         /// The ticket key; without it the ticket of the current branch.
@@ -424,6 +425,9 @@ enum LedgerAction {
         note: String,
         /// The ticket key; without it, the only open ticket.
         key: Option<String>,
+        /// The number of a question the person answered in a question dialog; `--kind decision` only.
+        #[arg(long, allow_hyphen_values = true)]
+        answer: Option<String>,
         /// One-time grant from the permission dialog; set by the guard, never by hand.
         #[arg(long, hide = true)]
         grant: Option<String>,
@@ -552,9 +556,16 @@ fn main() -> ExitCode {
             kind,
             note,
             key,
+            answer,
             grant,
         }) => {
-            return fail::finish(ledger::add(&kind, &note, key.as_deref(), grant.as_deref()));
+            return fail::finish(ledger::add(
+                &kind,
+                &note,
+                key.as_deref(),
+                grant.as_deref(),
+                answer.as_deref(),
+            ));
         }
         Command::Ledger(LedgerAction::Rules { last }) => {
             return fail::finish(ledger::rules(last.as_deref()));

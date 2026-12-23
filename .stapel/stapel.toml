@@ -74,6 +74,10 @@ slots = 3
 [build]
 requires = ["description", "spec", "design", "proof"]
 
+# STP-75: one `stapel ok` per ticket, after the spec review; a change of the contract asks again.
+[process]
+dialogs = "spec"
+
 # Write guard: agents may always change these paths; the rest only while a build is allowed.
 [guard]
 always_writable = [".stapel/", "docs/"]
@@ -108,6 +112,8 @@ unkinded = true
 # STP-74: CI builds stapel from the checked-out code, so the workflows name no commit.
 [ci]
 install = "cargo install --path crates/stapel-cli --locked"
+# STP-78: the check of a ticket branch runs the stapel of main, so a ticket cannot weaken its own check.
+check_install = "cargo install --git https://github.com/kyyyyf/stapel --branch main --locked stapel-cli"
 
 [pyramid]
 tolerance = 5

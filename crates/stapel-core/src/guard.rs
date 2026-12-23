@@ -22,6 +22,9 @@ pub struct HookInput {
     /// Present only inside a subagent (Claude Code); absent in the main session.
     #[serde(default)]
     pub agent_id: Option<String>,
+    /// The session record of the main agent (STP-76: the guard reads the person's answer there).
+    #[serde(default)]
+    pub transcript_path: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +38,8 @@ pub enum Decision {
     },
     /// Show the person the permission dialog with `reason`; the tool input stays as it came.
     AskEdit(String),
+    /// Let the call run with no dialog, with `command` instead of the original one (STP-75 AC-14).
+    AllowAs(String),
 }
 
 const TOML_ASK_REASON: &str =
@@ -207,8 +212,9 @@ pub fn stapel_root(start: &Path) -> Option<PathBuf> {
 }
 
 /// Files under `.stapel/tickets/<key>/` that only `stapel` itself writes.
-const MACHINE_FILES: [&str; 6] = [
+const MACHINE_FILES: [&str; 7] = [
     "merge-request.md",
+    "report.md",
     "state.json",
     "decisions.jsonl",
     "findings.jsonl",
@@ -283,7 +289,13 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
             }
             match plain_invocation(command) {
                 Some(invocation) => {
-                    crate::dialog::ask(&invocation, cwd, input.permission_mode.as_deref())
+                    crate::dialog::ask(
+                        &invocation,
+                        cwd,
+                        input.permission_mode.as_deref(),
+                        input.agent_id.as_deref(),
+                        input.transcript_path.as_deref(),
+                    )
                 }
                 None => Decision::Allow,
             }

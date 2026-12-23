@@ -38,18 +38,22 @@ ship is built step by step before it is launched.
 9. One binary, no environment on the developer's machine.
 10. The process is data: sections, checks, roles and models live in TOML and Markdown.
 
-## 3. What exists (2026-12-22)
+## 3. What exists (2026-12-23)
 
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-74, and STP-77, built:
+On top of it the closed tickets up to STP-78, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
-  workflows that run it in CI and run every test after a push to `main` (3.2, 3.2c, 3b-1, 5.2c);
+  workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
+  3b-1, 5.2c);
 - the guards folder with ratchet baselines (5.1) and the test pyramid with named suites (5.2d);
 - the code index of Rust and TypeScript with `stapel q`, precise references through a SCIP indexer, and the
   blast radius in the Frame, the brief and the packs (5.2, 5.3, 5.5);
+- one approval per ticket: the person confirms the contract, a criteria review reads each later change, and finished
+  work closes with a report and no dialog; one answer in a question dialog records its decision, and findings name
+  fixed ids of the process rules (3b-6);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -72,8 +76,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3.2e, the CI after its first runs; 3b-6, one approval per ticket, in two tickets; 3b-7, fewer stops
-   of parallel tickets; then 5.8, the security review.
+1. 3b-7, fewer stops of parallel tickets; then 5.8, the security review.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -105,43 +108,13 @@ shows mixed terms).
 
 ### Phase 3b — the mechanics after the pilot
 
-**Ticket 3.2e, the CI after its first runs** (ledger 2026-12-22; on its own).
-
-- 3.2e the follow-ups of STP-74 (ledger 2026-12-22; taken after 3.2d, which is closed): the check workflow
-  of a ticket branch installs `stapel` from `main` and not from that branch,
-  so a ticket that weakens `stapel check` does not pass its own CI; the check workflow builds the grammars, without
-  which a project with `[pyramid.target]` never passes it (ledger 2026-12-22, STP-78); the push workflow runs only on `main`;
-  `stapel suite` runs every test file and prints each failing test with its message, on GitHub also as an
-  annotation, which a reader without a login can see (ledger 2026-12-22, STP-78); and the first
-  `stapel init` in a repository with `[suites]` writes the suite workflows, with no second run.
-
 **Ticket 3b-6, one approval per ticket** (ledger 2026-12-22; taken after STP-72, STP-73 and 3.2c, before 5.8,
 so that the security review reads the new rules). Measured in the transcripts of 30 days: 399 answers of the
 person in dialogs, of them 204 `stapel ok`, 105 question dialogs, 39 ledger decisions and 38 `stapel close`;
 the nine closed tickets STP-62 to STP-71 took 5.8 `stapel ok` each, because a confirmation covers the text of
 every section. Target: at most two dialogs on an ordinary ticket, the questions and the approval of the spec.
-Split into two tickets (ledger 2026-12-22): STP-75 takes 3b-6a, b, c, e and f; the second one, before 3b-7, takes
-3b-6d and 3b-6g, which do not depend on the contract.
+Closed as STP-75 (3b-6a, b, c, e and f) and STP-76 (3b-6d and 3b-6g), see `docs/HISTORY.md`. The rules that stay:
 
-- 3b-6a the contract: the person confirms the promise, the non-goals and the risk tags of the Frame and the spec
-  delta (6.4); without `[spec]`, the first three. The tags set the number of reviewers (ledger 2026-12-22).
-  `[process] dialogs` gets the level `spec`, for every route: after the confirmation, changes of the criteria,
-  the Test plan, Design, Proof and Plan need no dialog while the hash of the contract is the confirmed one.
-- 3b-6b the changed criteria: an independent reviewer compares each criterion changed after the confirmation
-  with the contract. A change that leaves the contract, and a criterion removed or weakened, goes to the
-  person; every other change is recorded with its diff.
-- 3b-6c the close without a dialog: `stapel close` runs without one when the contract is the confirmed one,
-  the check the close needs passed, and no HIGH or MEDIUM finding inside the promise is open; else it asks.
-- 3b-6d one answer, one time: the answer to a question dialog permits the ledger decision it gives, with no
-  second dialog. The ticket first verifies that a Claude Code hook receives that answer.
-- 3b-6e the questions: one dialog before the spec, at most four questions; every other choice is taken by the
-  agent and stands on the page as an assumption.
-- 3b-6f the report: after the close the person gets the agent decisions, the changed criteria and the deferred
-  findings; no answer is needed, and a disagreement becomes a new ticket.
-- 3b-6g the ids of the process rules (ledger 2026-12-22): each rule of the skill has a fixed id, and the field
-  `rule` of a finding takes a known id or `none`; the free words go to another field. Today `stapel ledger
-  rules` prints almost 300 rows of free text, most of them with one finding or none, so rule 9 (a rule that
-  caught nothing is removed) cannot be applied.
 - What still asks: a change of the contract, an `intent_gap`, a HIGH finding after round 2, and a write into
   `.stapel/stapel.toml` or the guards folder.
 - A MEDIUM finding does not ask (measured: from round 2 on, 25 of 29 closed tickets had one and 1 had a HIGH):
@@ -154,7 +127,9 @@ dependency rounds found nothing, because every change of a Spec text starts a ne
 were of kind `merge`; and a stop blocks the whole later ticket (STP-73: the dependency is in step 5, steps 1
 to 3 share no file with STP-72 and wait too).
 
-- 3b-7a only a dependency of kind `spec` stops the later ticket. One of kind `merge`, and a conflict of the
+- 3b-7a only a dependency of kind `spec` or `code` stops the later ticket. `spec` stops until the earlier Spec is
+  confirmed; `code` (ledger 2026-12-23), for a step that needs the code of the earlier ticket, stops until that
+  ticket is closed and merged into the branch. One of kind `merge`, and a conflict of the
   trial merge, is a warning in `stapel next` and in the brief of the step: the later ticket goes on and solves
   the conflict when it merges main; the check and the merge review after that merge stay required.
 - 3b-7b the stop is of a step, not of the ticket: a dependency names the Plan steps it concerns, `stapel next`
