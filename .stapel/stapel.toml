@@ -112,6 +112,8 @@ unkinded = true
 # STP-74: CI builds stapel from the checked-out code, so the workflows name no commit.
 [ci]
 install = "cargo install --path crates/stapel-cli --locked"
+# STP-78: the check of a ticket branch runs the stapel of main, so a ticket cannot weaken its own check.
+check_install = "cargo install --git https://github.com/kyyyyf/stapel --branch main --locked stapel-cli"
 
 [pyramid]
 tolerance = 5

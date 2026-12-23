@@ -1,4 +1,4 @@
-# stapel: 0.1.0 sha256:65ec3e98e66a1d623c26d69d811a0c23405a6810de0d09e691daeeed6d401ff8
+# stapel: 0.1.0 sha256:745928a8cd4fe31794e09feff2e8cd5e72951d44922e310d6983c5772f369d32
 name: stapel check
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
       - name: Local branches
         run: git fetch --no-tags --update-head-ok . '+refs/remotes/origin/*:refs/heads/*' '^refs/remotes/origin/HEAD'
       - name: Install stapel
-        run: 'cargo install --path crates/stapel-cli --locked'
+        run: 'cargo install --git https://github.com/kyyyyf/stapel --branch main --locked stapel-cli'
       - name: Build grammars
         run: stapel grammar build
       - name: Check
