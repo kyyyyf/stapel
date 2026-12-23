@@ -1070,6 +1070,12 @@ documents, not the orchestrator).
   of each failing test and on GitHub up to 10 error annotations, and fails when cargo fails and no test failed; the
   first `stapel init` writes the suite workflows. A ticket that changes the format of `stapel.toml` has a red check on
   GitHub until it is on `main`. The build took 12 steps, 3 of them from code review.
+- 3b-6d and 3b-6g one answer, one time, and the ids of the process rules (STP-76): after a question dialog
+  `stapel ledger add --kind decision --answer <n>` records the decision with no second dialog, and the record holds the
+  question and the answer; whatever the person does after the answer ends the permit. Nothing checks that the question
+  was about the decision. A finding names its rule by one of the 36 ids of `.stapel/config/process-rules.toml` or
+  `none`, the import refuses other text, and `stapel ledger rules` prints one row for each id. The build took 12 steps,
+  5 of them from code review. Ticket 3b-6 is closed with it.
 - 3b-6a, b, c, e and f one approval per ticket (STP-75): `[process] dialogs = "spec"`, the level of this repository
   and of the starter. The person confirms the contract (the promise, what is not promised, the risk tags); after
   that only a change of the contract or a weaker criterion stops the build, and an independent criteria review
