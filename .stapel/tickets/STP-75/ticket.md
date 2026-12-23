@@ -489,8 +489,13 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 8 | 6 | 0 | defer 2, patch 12 |
+| criteria-review | c-9c9e718c2165 | external | 0 | 1 | 1 | 0 | no-change 2 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | fail | cf6e3b3 | 2026-12-22T22:06:23Z | no-red 1, pass 10 |
 <!-- stapel:review:end -->
 
 ## Summary
