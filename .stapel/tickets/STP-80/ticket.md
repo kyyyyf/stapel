@@ -1,0 +1,502 @@
+# STP-80 — Security review of the guard, the hooks and the started commands
+
+## Description
+
+Source: `docs/PLAN.md`, phase 5, item 5.8 (ledger 2026-12-22 and 2026-12-23). Lane C: the review and the spec are done
+while STP-79 waits for its build. The build comes after STP-79 is closed and merged.
+
+### Frame
+
+**Problem.** The guard, the hooks and the commands that `stapel` starts protect every ticket, and nobody reviewed them as
+a whole. The review of 2026-12-23 read them, tried 27 command forms, 14 paths and 4 tools on the library of the guard,
+and tried hostile files on the binary. It found ways around the guard that a careless agent takes by accident, a hook
+that lets a call pass when it fails, and a foreign repository whose settings run commands with no question. The list of
+findings is in Design.
+
+**Plan item:** 5.8.
+
+**Risk tags:** `security` (a foreign repository), `guard` (what the guard denies, the build permit), `interface`
+(`stapel trust`, the texts of refusals, the hook entry), `data` (the trust file, the file of seen reviews).
+
+**Non-goals.** Protection from an agent that goes around the guard on purpose; a sandbox; a review of the program code of
+a foreign repository; a new dialog for work that `stapel` already allows, except the one of item 4; changes of the CI
+workflows; the findings of plan item 3b-8.
+
+**Promise (closed list).**
+
+1. Reading a command. A comment, the body of a heredoc and a `$'…'` word hide no later command from the guard.
+2. Shell writes. A redirection, and a file argument of `tee`, `cp`, `mv`, `ln`, `install`, `rm`, `unlink`, `rmdir`,
+   `truncate`, `touch`, `dd`, `sed -i` and `perl -i`, get the answer that the Write tool gets for the same path. Where the
+   Write tool asks the person, the shell write is denied. A command that removes or moves a folder with protected files
+   is denied. `.stapel/spec-hashes.jsonl` is a protected file.
+3. The hook. A command of the tools Monitor and PowerShell is judged as one of Bash. A PreToolUse hook that fails, ends by
+   a signal or needs too long denies the call.
+4. Foreign settings. From an agent's shell, `stapel` starts no command of `.stapel/stapel.toml` before the person trusted
+   the commands of this clone, once, in a permission dialog. A change of the commands asks again.
+5. Links. `stapel` writes no file of the repository through a symbolic link.
+6. Reviews. A close with no dialog needs a reviewer agent that read the pack of each review it counts.
+7. Answers. An answer permits a ledger decision with no dialog only when its question names the ticket, the answer does
+   not decline, and the ticket is open.
+8. The permit. An unreadable `findings.jsonl` or a Frame without its required parts gives no build permit at the level
+   `spec`.
+9. Texts. The skill of `stapel init` describes items 2, 4, 6 and 7.
+
+**Not promised.** A path that holds `$`, a glob or `~`; a write by another program, a script, `git`, `find -exec` or
+`xargs`, or after a `cd` whose folder the guard cannot read; an MCP tool; a program name in a variable; the code that the
+build, the tests and the package manager of a foreign repository run by their nature; hooks and settings of Claude Code
+that a foreign repository brings, which its own trust dialog covers; a `.git` folder with a hostile configuration; text of
+a repository that tries to steer the agent; a reviewer agent that reads its pack and reviews badly; a forged trust file or
+file of seen reviews.
+
+**Prior art.** STP-1 and STP-2 (the guard, the dialog, the grant; shell writes were the declared hole), STP-6 (`[check]
+cargo` outside the repository), STP-27 (git of subagents, the worktree rule), STP-41 (the guards folder), STP-75 (the close
+with no dialog), STP-76 (the answer). The guard freeze of 2026-11-10 (`docs/HISTORY.md`) ends for this list: builders
+wrote files through the shell in many tickets. `direnv allow` and the workspace trust of Claude Code ask once for each
+folder.
+
+**Size.** About 700 source and 1100 test lines; 12 Plan steps, the limit. Route: full, auto (risk tags). When a step must
+be split and the Plan passes 12 steps, items 6 to 8 move to a ticket of their own by a ledger decision.
+
+<!-- stapel:places:begin -->
+- places: 20 indexed, 0 unknown, 5 new, 1 not indexed
+- place: crates/stapel-core/src/guard.rs
+- place: crates/stapel-core/src/dialog.rs
+- place: crates/stapel-core/src/answer.rs
+- place: crates/stapel-core/src/stage.rs
+- place: crates/stapel-core/src/journal.rs
+- place: crates/stapel-core/src/review_block.rs
+- new: crates/stapel-core/src/shell_writes.rs
+- new: crates/stapel-core/src/trust.rs
+- new: crates/stapel-core/src/safe_write.rs
+- new: crates/stapel-core/src/seen.rs
+- place: crates/stapel-core/src/lib.rs
+- place: crates/stapel-cli/src/hook.rs
+- place: crates/stapel-cli/src/init.rs
+- place: crates/stapel-cli/src/new.rs
+- place: crates/stapel-cli/src/check.rs
+- place: crates/stapel-cli/src/precise.rs
+- place: crates/stapel-cli/src/page.rs
+- place: crates/stapel-cli/src/review.rs
+- place: crates/stapel-cli/src/depends.rs
+- place: crates/stapel-cli/src/places.rs
+- place: crates/stapel-cli/src/inbox.rs
+- place: crates/stapel-cli/src/close.rs
+- place: crates/stapel-cli/src/export.rs
+- place: crates/stapel-cli/src/main.rs
+- new: crates/stapel-cli/src/trust.rs
+- place: crates/stapel-cli/assets/skill.md
+- radius: 40 dependent, 1 unit, 9 test, 98 system
+
+```
+unit crates/stapel-cli/src/table_props.rs
+system crates/stapel-cli/tests/answer.rs
+system crates/stapel-cli/tests/answer_permit.rs
+system crates/stapel-cli/tests/attention.rs
+system crates/stapel-cli/tests/brief.rs
+system crates/stapel-cli/tests/brief_places.rs
+system crates/stapel-cli/tests/cargo_lock.rs
+system crates/stapel-cli/tests/check.rs
+system crates/stapel-cli/tests/check_cache.rs
+system crates/stapel-cli/tests/check_failing.rs
+system crates/stapel-cli/tests/check_guards.rs
+system crates/stapel-cli/tests/check_history.rs
+system crates/stapel-cli/tests/check_history_reason.rs
+system crates/stapel-cli/tests/check_junit.rs
+system crates/stapel-cli/tests/check_levels.rs
+system crates/stapel-cli/tests/check_node.rs
+system crates/stapel-cli/tests/check_project.rs
+system crates/stapel-cli/tests/check_spec.rs
+system crates/stapel-cli/tests/check_target_change.rs
+system crates/stapel-cli/tests/check_times.rs
+system crates/stapel-cli/tests/cli.rs
+system crates/stapel-cli/tests/cli_config.rs
+system crates/stapel-cli/tests/close.rs
+system crates/stapel-cli/tests/close_agent.rs
+system crates/stapel-cli/tests/close_delta.rs
+system crates/stapel-cli/tests/close_ledger.rs
+system crates/stapel-cli/tests/close_report.rs
+system crates/stapel-cli/tests/closed_pipe.rs
+system crates/stapel-cli/tests/contract.rs
+system crates/stapel-cli/tests/criteria_review.rs
+system crates/stapel-cli/tests/decisions.rs
+system crates/stapel-cli/tests/depends.rs
+system crates/stapel-cli/tests/e2e_cargo.rs
+system crates/stapel-cli/tests/export.rs
+system crates/stapel-cli/tests/flow.rs
+system crates/stapel-cli/tests/grammar_build.rs
+system crates/stapel-cli/tests/hook.rs
+system crates/stapel-cli/tests/hook_guards.rs
+system crates/stapel-cli/tests/hook_post.rs
+system crates/stapel-cli/tests/hook_session.rs
+```
+- left out: 108 of 148 lines
+<!-- stapel:places:end -->
+
+### Decisions
+
+- 2026-12-23: Decision (the person): the commands of a foreign `stapel.toml` need one dialog for each clone, and a new one
+  only when they change; the person's own terminal and the CI work as today. Rejected: a warning only; no protection.
+- 2026-12-23: Decision (the person): a shell write gets the same answer as the Write tool. Rejected: only the protected
+  files; to keep the guard frozen.
+- 2026-12-23: Decision (the person): all findings stay in one ticket. Rejected: a second ticket for the records and the
+  close.
+- 2026-12-23: Decision (the person, plan on main 0aac09a5): the deferred findings CR1R-1, CR1R-4, CR1X-8 and CR2X-8 of
+  STP-75 and CR1R-1, SR1-10 and CR1X-8 of STP-76 are inputs of this ticket.
+- 2026-12-23: Decision (agent): trust covers the list of commands and not the whole `stapel.toml`, so a change of a number
+  asks nothing. It lives in the common git folder, so all worktrees share it and no clone brings it along.
+- 2026-12-23: Assumption (agent): `[check] cargo` needs no trust, because it must be an existing program outside the
+  repository; `[ci]` needs none, because `stapel` only writes it into a workflow.
+- 2026-12-23: Decision (agent): a write that the Write tool would ask about is denied in the shell, with a hint at the
+  Edit tool. Rejected: a dialog for the shell command, which shows no diff.
+- 2026-12-23: Decision (agent): text in a heredoc body is still read as commands, so a body that quotes a push is denied
+  as today, but a `>` in it is no write. Rejected: to skip bodies, because `bash <<EOF` runs them.
+- 2026-12-23: Decision (agent): the hook gets three locks against passing on failure: a limit of 8 seconds inside the
+  program, `|| exit 2` in the line, and `"onFailure": "block"` in the entry (Claude Code 2.1.295 or later, from its
+  documentation; 2.1.357 runs here).
+- 2026-12-23: Assumption (agent): an older Claude Code ignores the unknown field `onFailure`; the other two locks work
+  there.
+- 2026-12-23: Decision (agent): a seen review is a Read of the pack in the transcript of a reviewer agent. Measured on
+  two transcripts of reviewer agents of STP-76: each has a `Read` call with the full path of its `pack.md`. Rejected: to
+  compare the final message with the imported records (the orchestrator may join several reviews into one import).
+- 2026-12-23: Decision (agent): without a seen review the close asks in its dialog and does not refuse, so a project
+  without the hooks still closes.
+- 2026-12-23: Decision (agent): the question must name the ticket key. Rejected: the note must hold the label of the
+  answer, because labels are in the language of the chat and notes are in English.
+- 2026-12-23: Decision (agent): the stored `base` of `state.json` was a suspect (`--output=…` as a git option) and is
+  sound: `stapel check` and `stapel review` refuse all but a full commit id. No change.
+
+## Spec
+
+Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permitting answer is that of STP-76):
+
+- **Shell write**: a path that a shell command writes, removes or moves: the target of `>`, `>>`, `>|`, `&>` or `<>`; each
+  file argument of `tee`, `rm`, `unlink`, `rmdir`, `truncate` and `touch`; the sources and the destination of `mv`; the
+  destination of `cp`, `ln` and `install`, also after `-t`; `of=` of `dd`; each argument of `sed -i` and `perl -i` that is
+  an existing file. A destination that is a folder stands for the file of the same name in it. The words of `[[ … ]]` and
+  `(( … ))` and a heredoc body give none; a script of `sh -c`, `eval` and `$( )` does.
+- **Open path**: a path with `$`, `*`, `?`, `[`, `{` or a first `~`, or a relative path after a `cd` to such a folder or
+  to `-`. It is not judged.
+- **Protected file**: a file whose write the guard denies in every state of a ticket, as today, and
+  `.stapel/spec-hashes.jsonl`.
+- **Commands**: the lines `<key>: <value>` of `worktree.setup`, `check.command`, each `check.project`, each
+  `guards.check` as `guards.check.<name>`, `editor.open`, `precise.rust` and `precise.typescript`, in this order, those
+  that `.stapel/stapel.toml` has.
+- **Trusted**: the file `stapel/trusted` in the common git folder has a line with the SHA-256 of the Commands. An empty
+  list of Commands is Trusted.
+- **Agent's shell**: a shell with `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT`, as for `stapel ok`.
+- **Seen review**: a line of `stapel/reviews.jsonl` in the common git folder with the name of a review folder, such as
+  `STP-80-r1`, the agent type, and the `round:` or `head:` value of its pack.
+- **Counted reviews**: the current Criteria round, when there is one; the newest whole code review round with a record;
+  the merge round, when the ticket has a record of one.
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN a word starts with `#` outside quotes THE guard reads the text up to the end of the line as a comment, so an apostrophe in it hides no later command. | `guard_forms::comments_hide_nothing` |
+| AC-2 | WHEN a command has a heredoc THE guard reads its body apart from the text after it, so a quote in the body hides no later command; the commands in the body are checked as today. | `guard_forms::heredoc_hides_nothing` |
+| AC-3 | WHEN a word has `$'…'` THE guard reads it with its backslash escapes as one word without the `$`. | `guard_forms::ansi_quotes` |
+| AC-4 | IF a redirection writes a path for which the Write tool is denied THEN the guard denies the command with the same reason. | `guard_forms::redirections_are_writes` |
+| AC-5 | IF the Write tool would ask the person for the path of a Shell write THEN the guard denies the command with `a shell command writes <path>; use the Edit tool, which asks the person`. | `guard_forms::asked_paths_need_the_edit_tool` |
+| AC-6 | WHEN `cd <folder>` with a folder that is no Open path comes before a Shell write in the same command THE guard judges a relative path from that folder. | `guard_forms::cd_moves_the_paths` |
+| AC-7 | WHEN a Shell write has an Open path, or a path for which the Write tool is allowed, THE guard judges the command as without it. | `guard_forms::allowed_shell_writes` |
+| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason. | `guard_programs::programs_are_writes` |
+| AC-9 | IF `rm`, `rmdir` or `mv` takes a folder that is or holds `.git`, `.claude`, `.stapel/tickets`, a ticket folder or the guards folder THEN the guard denies the command with `<path> holds files that only stapel or the person writes`. | `guard_programs::folders_with_protected_files` |
+| AC-10 | IF the Write tool or a Shell write names `.stapel/spec-hashes.jsonl` THEN the guard denies it as another Protected file. | `guard_programs::spec_hashes_are_protected` |
+| AC-11 | WHEN the tool is Monitor or PowerShell THE guard judges its `command` as one of Bash; IF that command is a `stapel` call that needs a grant THEN it is denied with `run it with the Bash tool`; a Monitor call without `command` is allowed. | `hook_failures::other_shell_tools` |
+| AC-12 | WHEN `stapel init` writes the PreToolUse entry THE matcher names the tools Bash, Monitor, PowerShell, Write, Edit, MultiEdit and NotebookEdit, the line ends with `exit 2` for every failure of `stapel hook pre-tool-use`, and the hook has the field `onFailure` with the value `block`. | `hooks_install::pre_entry_blocks_on_failure` |
+| AC-13 | WHEN `stapel init` finds a PreToolUse entry with a line that an earlier version wrote THE entry gets the line, the field and, when its matcher is the earlier one, the matcher of AC-12; a line that the person changed stays. | `hooks_install::earlier_pre_entry_is_upgraded` |
+| AC-14 | IF the decision of `stapel hook pre-tool-use` is not there 8 seconds after its start THEN it exits 2 with `stapel: the check took longer than 8 seconds; the call is denied`. | `hook_failures::slow_check_denies` |
+| AC-15 | IF the Commands are not Trusted and `stapel new` would run `worktree.setup` in an Agent's shell THEN it exits 2 with `the commands of .stapel/stapel.toml are not trusted in this clone; run stapel trust` and makes no branch, folder or ticket. | `trust::new_waits_for_trust` |
+| AC-16 | IF the Commands are not Trusted and, in an Agent's shell, `stapel check` would start one of them or `stapel index --precise` runs THEN it exits 2 with the text of AC-15 before any run and any wait. | `trust::check_and_index_wait_for_trust` |
+| AC-17 | IF the Commands are not Trusted and `stapel page` runs in an Agent's shell THEN it writes the page, starts no editor and warns with `warning: editor: not started: ` and the text of AC-15; the exit code stays. | `trust::page_starts_no_editor` |
+| AC-18 | WHEN `stapel trust` runs outside an Agent's shell THE command prints the Commands, makes them Trusted and prints `trusted: <n> commands`; without Commands it prints `nothing to trust` and writes nothing. | `trust::person_trusts` |
+| AC-19 | WHEN an agent runs `stapel trust` as one plain command THE guard asks with a reason that has every line of the Commands, control characters shown as escapes, and the command then runs with a grant bound to their SHA-256. | `trust::dialog_shows_every_command` |
+| AC-20 | IF the lines of the Commands have more than 4000 characters THEN the guard denies `stapel trust` with `the commands are too long for the dialog; run stapel trust in your own terminal`. | `trust::long_commands_need_a_terminal` |
+| AC-21 | IF `stapel trust` runs in an Agent's shell without a grant, or the Commands changed after the dialog, THEN it exits 1 and nothing is Trusted. | `trust::grant_is_needed` |
+| AC-22 | IF a file that `stapel` writes in the working tree, or a folder on the way to it below the top folder, is a symbolic link THEN the write fails with `<path> is a symbolic link`, and the target of the link stays as it was. | `safe_writes::links_are_not_followed`, `safe_writes::init_follows_no_link` |
+| AC-23 | WHEN an agent of the type `stapel-reviewer`, `stapel-external-reviewer` or `stapel-spec-reviewer` stops and its transcript has a Read of `.stapel/scratch/review/<name>/pack.md` THE hook `subagent-stop` adds one Seen review for each such pack; any fault adds none and exits 0. | `seen_reviews::hook_records_the_pack` |
+| AC-24 | IF a Counted review has no Seen review THEN `stapel close` asks as for an open finding, with `no reviewer agent read the pack of <names>; ` in the reason; WHEN each has one THE close is judged as today. | `seen_reviews::close_asks_without_a_seen_review` |
+| AC-25 | IF the question of a Permitting answer does not hold the key of the ticket as a whole word, in any case, THEN the dialog comes with the reason `question <n> does not name <KEY>`. | `answer_permit::question_names_the_ticket` |
+| AC-26 | IF the label of the answer starts with one of `no`, `not`, `do not`, `don't`, `cancel`, `skip`, `нет`, `не`, `отмена` as whole words, in any case, THEN the dialog comes with the reason `the answer declines: <label>`. | `answer_permit::declining_answer_asks` |
+| AC-27 | IF the ticket of the decision is closed THEN the dialog comes with the reason `<KEY> is closed`. | `answer_permit::closed_ticket_asks` |
+| AC-28 | IF at the level `spec` `findings.jsonl` of the ticket exists and cannot be read, or has a line that is no record, THEN there is no build permit, and the guard denies code with `findings.jsonl of <KEY> cannot be read`. | `build_permit::broken_findings_stop_the_build` |
+| AC-29 | IF at the level `spec` the Description lacks a required Contract part or has one twice THEN there is no build permit, also when every required section is confirmed one by one. | `build_permit::broken_frame_stops_the_build` |
+| AC-30 | THE skill that `stapel init` writes says that a shell write is judged as the Write tool, names `stapel trust`, says that a review counts only when a reviewer agent read the pack, and asks for the ticket key in the question of a ledger decision. | `init_process::texts_name_trust_and_seen_reviews` |
+
+### Guarantees
+
+- **Promised:** item 1 by AC-1 to AC-3; item 2 by AC-4 to AC-10; item 3 by AC-11 to AC-14; item 4 by AC-15 to AC-21; item 5
+  by AC-22; item 6 by AC-23 and AC-24; item 7 by AC-25 to AC-27; item 8 by AC-28 and AC-29; item 9 by AC-30. Unchanged:
+  what the Write tool gets for a path; the reasons and the order of the other denials; the dialogs of `stapel ok` and
+  `stapel close`; every command in the person's terminal and in the CI.
+- **Not promised:** the Frame's list; a dialog that the person answers without reading.
+- **After the merge:** each clone with Commands, this one too, gets one dialog of `stapel trust`; `stapel init` must run
+  once for the new hook entry.
+
+## Test plan
+
+Test files in `crates/stapel-cli/tests/`: the new files `guard_forms.rs`, `guard_programs.rs`, `hook_failures.rs`,
+`trust.rs`, `safe_writes.rs`, `seen_reviews.rs` and `build_permit.rs`, and `hooks_install.rs`, `answer_permit.rs` and
+`init_process.rs`. The fixtures are temporary git repositories with an initialized `stapel`; a hostile command writes a
+marker file, and the test looks for it. Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targets
+of these files, and `hook`, `hook_guards`, `hook_post`, `hook_tokens`, `records`, `ok`, `ok_page`, `page`, `new`,
+`new_branch`, `close_agent`, `close_report`, `contract`, `criteria_review`, `parallel`, `depends`, `precise`,
+`check_project`, `check_guards`, `check_junit`, `init`, `init_local` and `cli` in the steps that change their code; before
+each GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
+
+Old tests that ask for the old behaviour change in the RED of their step: `hook::allows_non_push_commands` writes
+`notes.txt` before a permit and then writes under `docs/` (step 2); `hooks_install::hooks_into_missing_settings`,
+`hooks_install::upgrades_old_hook_line` and `hooks_install::adds_the_post_hook_to_an_existing_install` expect the new entry
+(step 4); `close_agent::closes_without_a_dialog`, `close_agent::judged_again` and the other tests of that file on the
+fixture `quiet_ticket` get a Seen review in the fixture (step 9); `answer_permit::records_without_a_dialog` and the tests
+on its helper `one_answer` name the key in the question (step 10). A helper that serves a test which passes before and
+after goes in a commit of its own before the RED, with a `history:` line.
+
+| Category | Cases | Tests |
+|---|---|---|
+| Comments | an apostrophe in a first line and after a command; a double quote; `a#b` and a quoted `#` are no comment; then a push, bare cargo, `git reset` of a subagent | `guard_forms::comments_hide_nothing` |
+| Heredocs | `<<EOF`, `<<'EOF'`, `<<-EOF`; an apostrophe in the body; two heredocs in one line; no end line; a push in the body (denied as today); `<<<` is no heredoc | `guard_forms::heredoc_hides_nothing` |
+| `$'…'` | the program name in it; an escaped apostrophe before a push | `guard_forms::ansi_quotes` |
+| Redirections | each operator on `state.json`, `.claude/settings.json`, code with no permit, code of a stopped ticket, a file outside the worktree; in `sh -c`, `eval` and `$( )`; the reason is that of the Write tool | `guard_forms::redirections_are_writes` |
+| Asked paths | `.stapel/stapel.toml`; a file of the guards folder | `guard_forms::asked_paths_need_the_edit_tool` |
+| `cd` | into a ticket folder; two in a row; to an Open path (not judged); in `( … )` it ends with the group | `guard_forms::cd_moves_the_paths` |
+| Allowed | code with a permit; `docs/`; `/dev/null`; `2>&1`; a folder outside the repository; `$F`, `*.rs`, `~/x`; `[[ a > b ]]`; `(( a > 3 ))`; `a -> b` in a heredoc body; no stapel repository | `guard_forms::allowed_shell_writes` |
+| Programs | each program of the term on `state.json` and on code with no permit; `cp -t`; a folder as the destination; `sed -i ''` and `sed -i.bak`; `sed` without `-i` (allowed) | `guard_programs::programs_are_writes` |
+| Folders | `rm -r .stapel`, `.git/stapel/stops`, the top folder; `mv` of a ticket folder; `rm -r .stapel/scratch` (allowed) | `guard_programs::folders_with_protected_files` |
+| Hash file | the four write tools; `>` | `guard_programs::spec_hashes_are_protected` |
+| Other tools | Monitor and PowerShell with a push, a denied write, `stapel ok`, `git status`; Monitor with `ws` | `hook_failures::other_shell_tools` |
+| Hook entry | a new file; the line run with a `stapel` that exits 1, 134 and ends by a signal (exit 2 each) | `hooks_install::pre_entry_blocks_on_failure` |
+| Earlier entry | the bare line, the line of version 0.1.0, a matcher of the person, a changed line; a second `stapel init` changes nothing | `hooks_install::earlier_pre_entry_is_upgraded` |
+| Slow check | a `git` first on `PATH` that sleeps 60 seconds; a denial within 10 seconds; standard input that stays open | `hook_failures::slow_check_denies` |
+| New | a setup command: not trusted, trusted, changed after trust, another worktree of the clone, no agent; no setup command but another Command (runs) | `trust::new_waits_for_trust` |
+| Check and index | a project command, a guard, a junit command; `--history` starts none (runs); only an editor command (runs); a held check lock (no wait) | `trust::check_and_index_wait_for_trust` |
+| Page | an editor command not trusted and trusted | `trust::page_starts_no_editor` |
+| Trust | two Commands, none; a second run adds no line | `trust::person_trusts` |
+| Dialog | every key; an escape character and a line end; a compound command (exit 1); a mode without dialogs (denied) | `trust::dialog_shows_every_command` |
+| Long list | 4000 and 4001 characters | `trust::long_commands_need_a_terminal` |
+| Grant | none; one of the agent; the file changed after the dialog; used twice | `trust::grant_is_needed` |
+| Links | the page, the packs of the spec, criteria, code and dependency reviews, `ticket.md` by `stapel places`, `inbox.md`, a journal, `.stapel/scratch` as a link, `.claude` as a link for `stapel new`; a top folder reached through a link (written) | `safe_writes::links_are_not_followed` |
+| Links of init | `.gitignore`, `.claude/settings.json` and `.github` as links; nothing else is written | `safe_writes::init_follows_no_link` |
+| Seen review | one and two packs; the three types; another type; a `Grep` of the pack; a pack that is gone; an unreadable transcript | `seen_reviews::hook_records_the_pack` |
+| Close | no Seen review of the code round, of the Criteria round, of the merge round; round 1 seen and round 2 not; a merge pack of an older merge; a record that the main agent wrote; all seen | `seen_reviews::close_asks_without_a_seen_review` |
+| Question | the key in another case; `STP-8` for `STP-80`; no key | `answer_permit::question_names_the_ticket` |
+| Declining | each word; `Nothing changes` and `Notes` (no decline); a label of two choices whose second declines | `answer_permit::declining_answer_asks` |
+| Closed ticket | a closed and an open ticket | `answer_permit::closed_ticket_asks` |
+| Broken findings | a cut line, no permission to read, no file (permit), the level `all` (as today) | `build_permit::broken_findings_stop_the_build` |
+| Broken Frame | no promise, two promises, each section confirmed one by one; the level `close` (as today) | `build_permit::broken_frame_stops_the_build` |
+| Texts | the four sentences; the installed files of this repository | `init_process::texts_name_trust_and_seen_reviews` |
+
+### Kinds
+
+| Level | Technique | Tests |
+|---|---|---|
+| system | example | `guard_forms::comments_hide_nothing`, `guard_forms::heredoc_hides_nothing`, `guard_forms::ansi_quotes`, `guard_forms::redirections_are_writes`, `guard_forms::asked_paths_need_the_edit_tool`, `guard_forms::cd_moves_the_paths`, `guard_forms::allowed_shell_writes`, `guard_programs::programs_are_writes`, `guard_programs::folders_with_protected_files`, `guard_programs::spec_hashes_are_protected`, `hook_failures::other_shell_tools`, `hook_failures::slow_check_denies`, `hooks_install::pre_entry_blocks_on_failure`, `hooks_install::earlier_pre_entry_is_upgraded`, `trust::new_waits_for_trust`, `trust::check_and_index_wait_for_trust`, `trust::page_starts_no_editor`, `trust::person_trusts`, `trust::dialog_shows_every_command`, `trust::long_commands_need_a_terminal`, `trust::grant_is_needed`, `safe_writes::links_are_not_followed`, `safe_writes::init_follows_no_link`, `seen_reviews::hook_records_the_pack`, `seen_reviews::close_asks_without_a_seen_review`, `answer_permit::question_names_the_ticket`, `answer_permit::declining_answer_asks`, `answer_permit::closed_ticket_asks`, `build_permit::broken_findings_stop_the_build`, `build_permit::broken_frame_stops_the_build`, `init_process::texts_name_trust_and_seen_reviews` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| Shell command | text | 0 / 64 KiB, as today | allowed | an open quote: read to the end; an open heredoc: the rest is its body | exact bytes of a path | `guard_forms::heredoc_hides_nothing` |
+| Path of a Shell write | path | — | `> ''`: no write | an Open path: not judged | links resolved as for the Write tool | `guard_forms::allowed_shell_writes` |
+| Commands | lines of text | 0 / 4000 characters in the dialog | Trusted | `stapel.toml` that does not load: refused as today | exact text | `trust::long_commands_need_a_terminal` |
+| `--grant` of `stapel trust` | token | — | exit 1 in an Agent's shell | exit 1 | exact | `trust::grant_is_needed` |
+| `stapel/trusted` | lines of 64 hex digits | 0 / not bounded | not Trusted | a bad line is no match; an unreadable file: not Trusted | exact | `trust::new_waits_for_trust` |
+| Transcript of a reviewer | JSON lines | — | no Seen review | a bad line is passed over | the end of the path | `seen_reviews::hook_records_the_pack` |
+| `stapel/reviews.jsonl` | JSON lines | 0 / not bounded | the close asks | a bad line is passed over | exact name and head | `seen_reviews::close_asks_without_a_seen_review` |
+| Label of the answer | text | 1 / 16 KiB, as today | no Permitting answer, as today | — | whole words, any case | `answer_permit::declining_answer_asks` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| git | history shape: merge commits | the merge round counts only with the pack of the current merge | `seen_reviews::close_asks_without_a_seen_review` |
+| git | linked worktrees | the trust file and the Seen reviews are in the common git folder | `trust::new_waits_for_trust` |
+| git | shallow clone; SHA-256; detached HEAD; submodules; commit messages with control bytes | not read by this ticket | not promised |
+| git | paths with spaces and newlines | a quoted path of a Shell write is one path | `guard_forms::redirections_are_writes` |
+| git | dirty tree | as today | not promised |
+| git | configuration, GIT_* environment | a hostile `.git/config` | not promised |
+| cargo | every dimension | a cargo run does not change; build scripts of a foreign repository run by their nature | not promised |
+| claude-code | permission mode | denied without dialogs | `trust::dialog_shows_every_command` |
+| claude-code | environment of hook processes and of the agent's shell | as for `stapel ok` | `trust::person_trusts` |
+| claude-code | transcripts of subagents; a resumed agent | the hook reads the whole file at each stop; a second line for one pack does no harm | `seen_reviews::hook_records_the_pack` |
+| claude-code | settings at user, project and local level | only the project entry is written, as today | not promised |
+| claude-code | a hook that fails, is killed or passes its limit | the call is denied | `hooks_install::pre_entry_blocks_on_failure`, `hook_failures::slow_check_denies` |
+| scip-indexer | every dimension | started only when Trusted; else as today | `trust::check_and_index_wait_for_trust` |
+| os | case-insensitive names | names of Protected files are compared without case, as today | `guard_programs::programs_are_writes` |
+| os | symlinks | resolved for a Shell write; refused for a write of `stapel` | `safe_writes::links_are_not_followed` |
+| os | processes: a `git` that hangs | the limit of 8 seconds; the child may live on | `hook_failures::slow_check_denies` |
+| os | clock skew, time zones, WSL | not read | not promised |
+
+### Abuse
+
+| Attempt of a careless agent or a hostile repository | Outcome | Test |
+|---|---|---|
+| writes a comment with an apostrophe above a push | denied | `guard_forms::comments_hide_nothing` |
+| commits with a heredoc message that has an apostrophe and pushes in the same command | denied | `guard_forms::heredoc_hides_nothing` |
+| writes code with `cat > file` before `stapel ok` | denied with the reason of the Write tool | `guard_forms::redirections_are_writes` |
+| repairs `state.json` or `findings.jsonl` with `sed -i` | denied | `guard_programs::programs_are_writes` |
+| changes a limit in `stapel.toml` with `sed -i` | denied; the Edit tool asks the person | `guard_forms::asked_paths_need_the_edit_tool` |
+| deletes the stop files with `rm -r` | denied | `guard_programs::folders_with_protected_files` |
+| writes the file with a script of another language | — | not promised |
+| runs a command through Monitor | judged as Bash | `hook_failures::other_shell_tools` |
+| works while the machine is slow | denied after 8 seconds; the agent tries again | `hook_failures::slow_check_denies` |
+| the repository has a setup command that deletes files | not started before the dialog | `trust::new_waits_for_trust` |
+| the repository changes a trusted command in a later commit | a new dialog | `trust::new_waits_for_trust` |
+| the repository hides a command behind control characters or a very long line | shown as escapes; too long: no dialog | `trust::dialog_shows_every_command`, `trust::long_commands_need_a_terminal` |
+| the agent passes its own `--grant` | denied, as for `stapel ok` | `trust::grant_is_needed` |
+| the repository tracks `page.md` as a link to a file of the person | refused | `safe_writes::links_are_not_followed` |
+| imports `no finding` itself and closes | the close asks and names the review | `seen_reviews::close_asks_without_a_seen_review` |
+| asks about a button colour and records a plan decision | the dialog comes | `answer_permit::question_names_the_ticket` |
+| records a decision that the person declined | the dialog comes | `answer_permit::declining_answer_asks` |
+| names a closed ticket by mistake | the dialog comes | `answer_permit::closed_ticket_asks` |
+
+**Review Focus:** a Shell write in a ticket whose steps STP-79 stops (`guard_forms::redirections_are_writes`); a legal
+command that is now denied by mistake (`guard_forms::allowed_shell_writes`); a review round that starts again with the same
+number (its old Seen review counts; not promised); a clone whose `.git` is a file (`trust::new_waits_for_trust` in a
+worktree); the hook of an earlier `stapel` that is still installed (`hooks_install::earlier_pre_entry_is_upgraded`).
+
+**Author self-check.** Done on 2026-12-23: each promise item maps to criteria in Guarantees, each criterion to a test in
+the Test plan, the Proof and the Plan.
+
+## Design
+
+### Findings of the review
+
+Method: the source of the guard, the hooks, the dialog, the grant and each place that starts a program; a probe of
+`guard::decide`; `stapel page` on a hostile clone.
+
+| Id | Severity | Finding | Shown by | Fate |
+|---|---|---|---|---|
+| S-1 | HIGH | An apostrophe in a comment or a heredoc body hides every later command: a push, bare cargo and git of a subagent pass. | probe | step 1 |
+| S-2 | HIGH | A shell command writes `state.json`, `stapel.toml`, `.claude/settings.json` and code with no permit. | probe | steps 2 and 3 |
+| S-3 | HIGH | `stapel new`, `stapel page`, `stapel check` and `stapel index --precise` run commands of a foreign `stapel.toml` with no question. | source | steps 6 and 7 |
+| S-4 | HIGH | A hook that passes its limit of 10 seconds, or exits with another code than 2, lets the call pass. | documentation of Claude Code, source | steps 4 and 5 |
+| S-5 | MEDIUM | The guard allows each command of the tools Monitor and PowerShell. | probe | step 5 |
+| S-6 | MEDIUM | `stapel page` overwrote a file outside the repository through a link; packs and other files are written the same way (CR1R-4 of STP-75). | trial | step 8 |
+| S-7 | MEDIUM | A clean review record that the agent wrote itself leads to a close with no dialog (CR1R-1 of STP-75). | source | step 9 |
+| S-8 | MEDIUM | Any answer permits any decision (CR1R-1 and SR1-10 of STP-76). | source | step 10 |
+| S-9 | LOW | A decision goes into a closed ticket with no dialog (CR1X-8 of STP-76). | source | step 10 |
+| S-10 | LOW | The build permit reads `findings.jsonl` leniently and does not ask for a whole Frame (CR1X-8 and CR2X-8 of STP-75). | source | step 11 |
+| S-11 | LOW | The write tools may change `.stapel/spec-hashes.jsonl`. | probe | step 3 |
+| S-12 | LOW | When `git` does not start, the check of a hooks folder outside `.git` is skipped. | source | defer |
+| S-13 | LOW | A program name in a variable, or a git alias of the configuration, passes; the pre-push hook is the second layer. | probe | not promised |
+
+Read and found sound: the grant (bound to the content, one use, in the git folder); file names in `{files}` (quoted); refs and
+paths in git arguments (a fixed prefix or `--` before them); the stored `base`; the grammar library (its hash is checked, it
+is outside the working tree); the paths of `[guards]`, `[spec]` and `[check] report`.
+
+### Shape
+
+- `crates/stapel-core/src/guard.rs`: `lex` learns comments, heredocs and `$'…'` and gives the bodies apart from the nested
+  scripts. A new module `crates/stapel-core/src/shell_writes.rs` gives the Shell writes of the lexed commands with their
+  folder; `decide` asks the function behind the Write tool for each path once and turns an ask into a denial. The
+  permit, the stops and the open reviews are read once for a command.
+- `crates/stapel-cli/src/hook.rs`: a thread takes the decision and the main thread waits 8 seconds for it; `subagent_stop` writes
+  the Seen reviews after the token record.
+- `crates/stapel-cli/src/init.rs`: the line, the matcher and the field; the list of earlier lines.
+- `crates/stapel-core/src/trust.rs` (new): the Commands, their hash, the trust file, the judgment for the callers in
+  `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/precise.rs` and
+  `crates/stapel-cli/src/page.rs`. `crates/stapel-cli/src/trust.rs` (new): the command. `crates/stapel-core/src/dialog.rs` and
+  `plain_invocation` learn the action.
+- `crates/stapel-core/src/safe_write.rs` (new): one function that checks each part of the path below the top folder and
+  then writes; every write in the working tree goes through it.
+- `crates/stapel-core/src/seen.rs` (new): the Seen reviews and the Counted reviews; `judge_close` in
+  `crates/stapel-core/src/dialog.rs` gets their missing names, so the dialog and `stapel close` ask the same.
+- `crates/stapel-core/src/stage.rs`: `build_permit` takes `strict_records` and `broken_facts`.
+
+Rejected: a full shell parser as a dependency (its size, and the guard needs only words); trust of the whole file; a lock on
+the import of review records (a person may import too).
+
+## Proof
+
+| Criterion | Tests |
+|---|---|
+| AC-1 | `guard_forms::comments_hide_nothing` |
+| AC-2 | `guard_forms::heredoc_hides_nothing` |
+| AC-3 | `guard_forms::ansi_quotes` |
+| AC-4 | `guard_forms::redirections_are_writes` |
+| AC-5 | `guard_forms::asked_paths_need_the_edit_tool` |
+| AC-6 | `guard_forms::cd_moves_the_paths` |
+| AC-7 | `guard_forms::allowed_shell_writes` |
+| AC-8 | `guard_programs::programs_are_writes` |
+| AC-9 | `guard_programs::folders_with_protected_files` |
+| AC-10 | `guard_programs::spec_hashes_are_protected` |
+| AC-11 | `hook_failures::other_shell_tools` |
+| AC-12 | `hooks_install::pre_entry_blocks_on_failure` |
+| AC-13 | `hooks_install::earlier_pre_entry_is_upgraded` |
+| AC-14 | `hook_failures::slow_check_denies` |
+| AC-15 | `trust::new_waits_for_trust` |
+| AC-16 | `trust::check_and_index_wait_for_trust` |
+| AC-17 | `trust::page_starts_no_editor` |
+| AC-18 | `trust::person_trusts` |
+| AC-19 | `trust::dialog_shows_every_command` |
+| AC-20 | `trust::long_commands_need_a_terminal` |
+| AC-21 | `trust::grant_is_needed` |
+| AC-22 | `safe_writes::links_are_not_followed`, `safe_writes::init_follows_no_link` |
+| AC-23 | `seen_reviews::hook_records_the_pack` |
+| AC-24 | `seen_reviews::close_asks_without_a_seen_review` |
+| AC-25 | `answer_permit::question_names_the_ticket` |
+| AC-26 | `answer_permit::declining_answer_asks` |
+| AC-27 | `answer_permit::closed_ticket_asks` |
+| AC-28 | `build_permit::broken_findings_stop_the_build` |
+| AC-29 | `build_permit::broken_frame_stops_the_build` |
+| AC-30 | `init_process::texts_name_trust_and_seen_reviews` |
+
+## Plan
+
+Route: full (tags `security`, `guard`, `interface`, `data`), auto. The build starts when STP-79 is on main and main is
+merged into the branch.
+
+1. Reading a command (AC-1, AC-2, AC-3; tests `guard_forms::comments_hide_nothing`, `guard_forms::heredoc_hides_nothing`,
+   `guard_forms::ansi_quotes`): RED in `crates/stapel-cli/tests/guard_forms.rs`; GREEN in
+   `crates/stapel-core/src/guard.rs`.
+2. Redirections (AC-4, AC-5, AC-6; tests `guard_forms::redirections_are_writes`,
+   `guard_forms::asked_paths_need_the_edit_tool`, `guard_forms::cd_moves_the_paths`): RED in
+   `crates/stapel-cli/tests/guard_forms.rs` and `crates/stapel-cli/tests/hook.rs`; GREEN in
+   `crates/stapel-core/src/shell_writes.rs`, `crates/stapel-core/src/lib.rs` and `crates/stapel-core/src/guard.rs`. After
+   the GREEN, a coverage commit `step 2 coverage:` adds only `guard_forms::allowed_shell_writes` (AC-7), which passes
+   before the code too.
+3. Programs that write (AC-8, AC-9, AC-10; tests `guard_programs::programs_are_writes`,
+   `guard_programs::folders_with_protected_files`, `guard_programs::spec_hashes_are_protected`): RED in
+   `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/shell_writes.rs` and
+   `crates/stapel-core/src/guard.rs`.
+4. The hook entry (AC-12, AC-13; tests `hooks_install::pre_entry_blocks_on_failure`,
+   `hooks_install::earlier_pre_entry_is_upgraded`): RED in `crates/stapel-cli/tests/hooks_install.rs`; GREEN in
+   `crates/stapel-cli/src/init.rs`.
+5. The hook run (AC-11, AC-14; tests `hook_failures::other_shell_tools`, `hook_failures::slow_check_denies`): RED in
+   `crates/stapel-cli/tests/hook_failures.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
+   `crates/stapel-cli/src/hook.rs`.
+6. `stapel trust` (AC-18, AC-19, AC-20, AC-21; tests `trust::person_trusts`, `trust::dialog_shows_every_command`,
+   `trust::long_commands_need_a_terminal`, `trust::grant_is_needed`): RED in `crates/stapel-cli/tests/trust.rs`; GREEN in
+   `crates/stapel-core/src/trust.rs`, `crates/stapel-core/src/lib.rs`, `crates/stapel-cli/src/trust.rs`,
+   `crates/stapel-cli/src/main.rs`, `crates/stapel-core/src/dialog.rs` and `crates/stapel-core/src/guard.rs`.
+7. The commands wait (AC-15, AC-16, AC-17; tests `trust::new_waits_for_trust`, `trust::check_and_index_wait_for_trust`,
+   `trust::page_starts_no_editor`): RED in `crates/stapel-cli/tests/trust.rs`; GREEN in `crates/stapel-cli/src/new.rs`,
+   `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/precise.rs` and `crates/stapel-cli/src/page.rs`.
+8. Links (AC-22; tests `safe_writes::links_are_not_followed`, `safe_writes::init_follows_no_link`): RED in
+   `crates/stapel-cli/tests/safe_writes.rs`; GREEN in `crates/stapel-core/src/safe_write.rs`,
+   `crates/stapel-core/src/lib.rs`, `crates/stapel-core/src/journal.rs`, `crates/stapel-core/src/review_block.rs`,
+   `crates/stapel-cli/src/page.rs`, `crates/stapel-cli/src/review.rs`, `crates/stapel-cli/src/depends.rs`,
+   `crates/stapel-cli/src/places.rs`, `crates/stapel-cli/src/inbox.rs`, `crates/stapel-cli/src/new.rs`,
+   `crates/stapel-cli/src/close.rs`, `crates/stapel-cli/src/export.rs` and `crates/stapel-cli/src/init.rs`.
+9. Seen reviews (AC-23, AC-24; tests `seen_reviews::hook_records_the_pack`,
+   `seen_reviews::close_asks_without_a_seen_review`): RED in `crates/stapel-cli/tests/seen_reviews.rs` and
+   `crates/stapel-cli/tests/close_agent.rs`; GREEN in `crates/stapel-core/src/seen.rs`, `crates/stapel-core/src/lib.rs`,
+   `crates/stapel-core/src/dialog.rs`, `crates/stapel-cli/src/hook.rs` and `crates/stapel-cli/src/close.rs`.
+10. The answer (AC-25, AC-26, AC-27; tests `answer_permit::question_names_the_ticket`,
+    `answer_permit::declining_answer_asks`, `answer_permit::closed_ticket_asks`): RED in
+    `crates/stapel-cli/tests/answer_permit.rs`; GREEN in `crates/stapel-core/src/dialog.rs` and
+    `crates/stapel-core/src/answer.rs`.
+11. The permit (AC-28, AC-29; tests `build_permit::broken_findings_stop_the_build`,
+    `build_permit::broken_frame_stops_the_build`): RED in `crates/stapel-cli/tests/build_permit.rs`; GREEN in
+    `crates/stapel-core/src/stage.rs` and `crates/stapel-core/src/dialog.rs`.
+12. The texts (AC-30; test `init_process::texts_name_trust_and_seen_reviews`): RED in
+    `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/assets/skill.md`, `docs/install.md` and the
+    installed files under `.claude/` that `stapel init` of the branch writes.
+
+## Review
+
+TODO
+
+## Summary
+
+TODO

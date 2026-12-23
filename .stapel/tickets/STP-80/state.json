@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-80",
+  "title": "Security review of the guard, the hooks and the started commands",
+  "base": "607a73ebc0ff498781ed69695e988707ac23c94a",
+  "base_branch": "main",
+  "confirmations": []
+}
