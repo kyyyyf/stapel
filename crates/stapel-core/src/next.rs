@@ -466,7 +466,7 @@ fn after_the_steps(
     // At the level `spec` a written Review is no code review: a round must exist, and a HIGH or
     // MEDIUM `patch` finding needs the next round (STP-75 AC-26).
     let due = crate::contract::is_spec_level(f.config)
-        .then(|| crate::review::due_round(f.records, f.review_round))
+        .then(|| crate::review::due_round(f.records))
         .flatten();
     for (id, name) in [("review", "code-review"), ("summary", "write-summary")] {
         if id == "review"

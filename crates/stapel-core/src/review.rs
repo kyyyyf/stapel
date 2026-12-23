@@ -131,17 +131,30 @@ pub fn next_round(round: u64, patch_finding: bool) -> Option<u64> {
     }
 }
 
-/// The code review round that is due at the level `spec` (STP-75 AC-26): 1 when no round exists,
-/// `round + 1` while the newest whole round `round` (the highest of the packs and of the finding
-/// records, as `review_round` of the facts) has a finding of the stage `code-review` whose current
-/// severity is HIGH or MEDIUM, whose fate is `patch` and whose verdict is not `false`; else none.
-/// A merge round is no whole round.
-pub fn due_round(records: &[Map<String, Value>], round: u64) -> Option<u64> {
-    if round == 0 {
-        return Some(1);
-    }
+/// The text of a `round` value: the whole number or the merge round name.
+fn round_name(round: &Value) -> Option<String> {
+    whole_round(round)
+        .map(|n| n.to_string())
+        .or_else(|| round.as_str().map(str::to_string))
+}
+
+/// The code review round that is due at the level `spec` (STP-75 AC-26). Only the finding records of
+/// the stage `code-review` count; a pack is no review. 1 when there is no such record. Else the
+/// newest round is the round of the last such record in file order, a whole round or `merge:<sha>`;
+/// while a finding of that round has the current severity HIGH or MEDIUM, the fate `patch` and a
+/// verdict other than `false`, the due round is the highest whole round of the records plus 1; else
+/// none.
+pub fn due_round(records: &[Map<String, Value>]) -> Option<u64> {
+    let reviews = || {
+        records
+            .iter()
+            .filter(|m| !m.contains_key("kind") && text(m, "stage") == Some("code-review"))
+    };
+    let Some(newest) = reviews().last().and_then(|m| m.get("round")).and_then(round_name) else {
+        return reviews().next().map_or(Some(1), |_| None);
+    };
     let mut seen: Vec<&str> = Vec::new();
-    for m in records.iter().filter(|m| !m.contains_key("kind")) {
+    for m in reviews() {
         let Some(id) = text(m, "id") else { continue };
         if seen.contains(&id) {
             continue;
@@ -152,12 +165,12 @@ pub fn due_round(records: &[Map<String, Value>], round: u64) -> Option<u64> {
             continue;
         };
         if text(finding, "stage") == Some("code-review")
-            && finding.get("round").and_then(whole_round) == Some(round)
+            && finding.get("round").and_then(round_name).as_deref() == Some(newest.as_str())
             && state.fate.as_deref() == Some("patch")
             && state.verdict.as_deref() != Some("false")
             && matches!(state.severity.as_deref(), Some("HIGH" | "MEDIUM"))
         {
-            return Some(round + 1);
+            return Some(finding_round(records) + 1);
         }
     }
     None

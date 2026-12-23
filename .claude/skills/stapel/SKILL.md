@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:d491f3c9d4904f4da7deb0b7f7fadbfea746e09c5847f2578ebe13fed50294ef
+# stapel: 0.1.0 sha256:bd608a1e635bdd7d2378352aff2a2a593178156fcff832e166d162e1ba2a8d91
 ---
 # The stapel process
 
@@ -24,7 +24,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - `build-step` and `green-step`: start the agent `stapel-builder` with the ticket path, the step and the
   base commit only; it runs `stapel brief KEY STEP` itself. During the build you do not read the brief;
   before the spec review you run stapel brief only to check each step's size.
-- `code-review`: run `stapel review start KEY --round N` and give every reviewer it prints the path of pack.md; before round 2, add a fix step to the Plan for each finding with the fate patch.
+- `code-review`: run `stapel review start KEY --round N` and give every reviewer it prints the path of pack.md; a clean review is imported as one LOW record with the claim `no finding`, because at the level `spec` a pack alone is no review; before each next round, add a fix step to the Plan for each finding with the fate patch.
 - `criteria-review`: run `stapel review start KEY --stage criteria`, give the pack to `stapel-spec-reviewer`, import its records; it appears only at the level `spec`. A HIGH or MEDIUM record waits for the person (`ask-human`); an answer that keeps the change is `no-change` with a note.
 - `accept-pyramid`: the pyramid guard is the only failure of the check. Ask the person in the chat for the reason, then run the command it prints with that reason; the person answers its dialog.
 - `run-check`: `stapel check KEY`; no other cargo or test run while it runs.
@@ -187,7 +187,8 @@ list must not only grow.
   reviewers that ran and the round.
 - Code review rounds: two by default. A third round runs without a question when round 2 left no HIGH
   finding inside the promise; a HIGH finding after round 2 goes to the person. `stapel review start KEY
-  --round 3` (any whole N of 1 or more after round N-1) starts the round.
+  --round 3` (any whole N of 1 or more after round N-1) starts the round. At the level `spec` `stapel next`
+  names a next round while the newest round has a HIGH or MEDIUM finding with the fate `patch`.
 - A commit that must change its step's test file or a build input after a RED says so in a line of its
   message: `history: <reason>`; stapel check then judges the step by its runs.
 - The guards folder `[guards] dir` holds the machine checks; an agent's write into it asks the person in a dialog.
