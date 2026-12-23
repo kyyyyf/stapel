@@ -23,6 +23,7 @@ pub mod outcomes;
 pub mod page;
 pub mod parallel;
 pub mod privacy;
+pub mod process_rules;
 pub mod records;
 pub mod report;
 pub mod review;

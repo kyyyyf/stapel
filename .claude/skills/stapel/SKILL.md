@@ -1,7 +1,7 @@
 ---
 name: stapel
 description: "Carries a development ticket from description to merge with the stapel process."
-# stapel: 0.1.0 sha256:33c74676c5f594b462eb6239861f5b9b7ea6bddd284dd68b4759fb45e215f1c5
+# stapel: 0.1.0 sha256:018d7d8b2b3359b5675fdbdc42962fff7cacba6e26bf5cbc5037db8915f85309
 ---
 # The stapel process
 
@@ -61,7 +61,7 @@ the file to use; the facts that block an action come first. Do not re-read the w
 ## How work is done
 
 - Every acceptance criterion has a test that fails first. Commits come in pairs: RED (tests only), then
-  GREEN (code). One plan step is one pair. A test that passes before any code is a coverage test and goes
+  GREEN (code). One plan step is one pair. [rule: red-green-pair] A test that passes before any code is a coverage test and goes
   in a commit of its own.
 - Review before merge, by risk (see Build and review). Reviewers work on the copy that `stapel review start` makes, with no
   write access to git or to the working tree, and run no builds.
@@ -79,24 +79,24 @@ Goals, in this order of trade-off: complete enough to catch defects before code,
 person reads what they confirm, and cheap in tokens. Rules that catch nothing are removed (rule 9), so this
 list must not only grow.
 
-1. **Frame first, one page.** The problem; risk tags (`security`, `guard`, `data`, `migration`,
-   `interface`); at least one **non-goal**; the **promise** as a closed list: which inputs and constructions
-   the ticket handles, and which it does not promise. The default threat model is a careless agent, not a
+1. **Frame first, one page.** [rule: frame-one-page] The problem; risk tags (`security`, `guard`, `data`, `migration`,
+   `interface`); at least one **non-goal** [rule: frame-non-goal]; the **promise** as a closed list: which inputs and constructions
+   the ticket handles, and which it does not promise [rule: frame-closed-promise]. The default threat model is a careless agent, not a
    malicious one; deliberate circumvention is not promised unless the ticket is tagged `security`. A size
-   estimate: a ticket that outgrows its frame is split, not grown. The person confirms the frame. In the
+   estimate: a ticket that outgrows its frame is split, not grown [rule: frame-size-split]. The person confirms the frame. In the
    Frame each of the three Contract parts starts a line with its label: `**Risk tags`, `**Non-goals` and
    `**Promise` (and `**Not promised` for what the ticket does not promise).
 
-- Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame.
+- Before the person confirms the Frame, run `stapel places KEY PATH...` with the paths the ticket changes; it writes the places and their radius into the Frame. [rule: frame-places]
 - With `[precise]` in `stapel.toml`, `stapel index --precise` stores a SCIP index at the commit of `HEAD`; `stapel q refs` and `stapel q impact --precise` then answer from it and mark other lines `imprecise`. Run it at commit boundaries, not in a hook.
 - The review and drift packs carry the blast radius of the diff in the section `## Blast radius` of pack.md; reviewers read it there.
 
 2. **Questions before text.** Ask the person questions from the coverage map (the categories of
    `.stapel/config/coverage-taxonomy.yml` and the dimensions of every external system the ticket reads, from
    `.stapel/config/external-states.yml`) in one dialog at the Frame, at most four, each with options and a
-   recommendation. Answers go into the ticket's **Decisions** log with their date; nothing is invented where
-   the person has not answered. For a tagged ticket, study the prior art (earlier tickets, other tools)
-   before the questions. At the levels `all` and `close`, after the Frame is confirmed the orchestrator asks no question in the chat, except an
+   recommendation. [rule: questions-coverage-map] Answers go into the ticket's **Decisions** log with their date; nothing is invented where
+   the person has not answered. [rule: decisions-dated] For a tagged ticket, study the prior art (earlier tickets, other tools)
+   before the questions. [rule: prior-art] At the levels `all` and `close`, after the Frame is confirmed the orchestrator asks no question in the chat, except an
    `intent_gap` of the builder and a HIGH finding after round 2: a choice that comes up during the build or a
    review is taken as the orchestrator's recommendation, recorded in Decisions with its date and the mark
    `agent`, and listed in the Summary for the person to overrule at the close; a change that widens the
@@ -105,37 +105,39 @@ list must not only grow.
    or `Decision (agent)` line in Decisions that the page shows. The close writes those lines to `report.md`;
    the orchestrator asks no further question, except an `intent_gap` of the builder, a HIGH finding after
    round 2, and a record that waits for the person (`criteria-review`).
-3. **Short criteria.** One behaviour per criterion, at most about 500 characters, written as
-   `WHEN <event> THE <command> <does>` or `IF <unwanted condition> THEN …`, each naming its test. Exact output
-   lives in golden files; internal mechanics go to Design "as built". The test plan has an **Inputs** table
-   (type, bounds, empty, invalid, precision, test) and an **External states** table (each dimension: handled
-   with a test, refused with its exit code and test, or not promised), both filled from the catalogue; a
+3. **Short criteria.** One behaviour per criterion, at most about 500 characters [rule: criterion-one-behaviour], written as
+   `WHEN <event> THE <command> <does>` or `IF <unwanted condition> THEN …`, each naming its test. [rule: criterion-form] Exact output
+   lives in golden files; internal mechanics go to Design "as built". [rule: exact-output-golden] The test plan has an **Inputs** table
+   (type, bounds, empty, invalid, precision, test) [rule: inputs-table] and an **External states** table (each dimension: handled
+   with a test, refused with its exit code and test, or not promised) [rule: external-states-table], both filled from the catalogue; a
    blank row is an error. After the test plan, a **Review Focus** line lists up to five input classes or
-   failure modes no planned test exercises, each with a test or a refusal. Name the step's tests in
-   backticks in every Plan step. Before the spec review, run stapel brief on every Plan step and split the
-   steps it refuses. When the project has [pyramid.target], the Test plan has a table ### Kinds with the
-   columns Level, Technique and Tests that names the kind of each planned test. A ticket tagged guard or
-   security has an Abuse table: each attempt of a careless agent and its outcome. With `[spec]`, the criteria
+   failure modes no planned test exercises, each with a test or a refusal. [rule: review-focus] Name the step's tests in
+   backticks in every Plan step. [rule: step-names-tests] Before the spec review, run stapel brief on every Plan step and split the
+   steps it refuses. [rule: step-size] When the project has [pyramid.target], the Test plan has a table ### Kinds with the
+   columns Level, Technique and Tests that names the kind of each planned test. [rule: kinds-table] A ticket tagged guard or
+   security has an Abuse table: each attempt of a careless agent and its outcome. [rule: abuse-table] With `[spec]`, the criteria
    table has a column `Req` (requirement ids, or `none` with a dated Decision line `AC-<n> covers no
-   requirement: <reason>`), and a test that no criterion names may carry a mark `// Req: <id>` above it.
+   requirement: <reason>`), and a test that no criterion names may carry a mark `// Req: <id>` above it. [rule: requirement-link]
+   The Frame, the Decisions, the criteria and the tables do not contradict each other. [rule: sections-agree]
+   The Test plan runs the tests of the paths that the change touches, as the blast radius lists them. [rule: radius-tests]
 
-- Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`.
+- Each Plan step names the files it changes in backticks, by path or by file name; `stapel brief KEY STEP` lists the places of the block that the step names in its part `## Places`. [rule: step-names-files]
 
 4. **One spec review, in order.** The agent `stapel-spec-reviewer` first reads only the Frame and the
    criteria and writes its own list of inputs, external states and bypass attempts; then it reads Design,
    the tables and the promise and compares. It returns a Clear/Partial/Missing map over the coverage
    categories and findings tagged **inside** the promise (defects) or **outside** it (proposals to widen it).
    An outside finding is not a question for the person during the ticket: it gets the fate `defer`, and the
-   Summary lists it for the person to decide at the close or in the next ticket. Before the spec review, run
+   Summary lists it for the person to decide at the close or in the next ticket. [rule: outside-deferred] Before the spec review, run
    stapel review start KEY --stage spec and give the reviewer the path of the pack. A second round only when a
    finding is HIGH. The build starts after that review.
 5. **The person confirms once.** At the levels `all` and `close`, the spec changes after one review round are made as one
    change, confirmed by one `stapel ok KEY`, which prints the diff of every section since its last
    confirmation. Before it, list each change in one plain sentence: what the ticket now says and why, never
-   only a finding id. Right after the list run `stapel page KEY`, name the path of the page in the chat, then run `stapel ok KEY` as one plain command, without pipes and
+   only a finding id. [rule: change-listed] Right after the list run `stapel page KEY`, name the path of the page in the chat, then run `stapel ok KEY` as one plain command, without pipes and
    without waiting for an "ok" in the chat: the permission dialog is the person's one answer. At the level `spec` there is one `stapel ok KEY`, after the spec review.
    The Contract is the promise, the non-goals, the risk tags and the `### Spec delta`. After that ok, a change outside the Contract needs no ok, and
-   the build goes on; a change of the Contract or a removed criterion stops the build until `stapel ok KEY`. A change of the
+   the build goes on; a change of the Contract or a removed criterion stops the build until `stapel ok KEY`. [rule: criterion-change-confirmed] A change of the
    Spec section needs the criteria review (`criteria-review`) before code review and before the close.
    At the levels `all` and `close`, stapel ok runs
    at three points: after the spec review, before code review, and at the close. During the build the ticket
@@ -148,23 +150,23 @@ list must not only grow.
    Design, Proof and Plan build on a provisional permit and wait for the ok before the close. A GREEN commit that changes a criterion's meaning says spec change: AC-<n>, <reason> in its message;
    stapel check reads it.
 6. **During the build.** Keep Design "as built" as notes and move them into the ticket once, before code
-   review; at the levels `all` and `close` an uncommitted edit of `ticket.md` makes its confirmation stale, and at the level `spec` only an edit of the Contract does. A drift review runs once on a
+   review [rule: design-as-built]; at the levels `all` and `close` an uncommitted edit of `ticket.md` makes its confirmation stale, and at the level `spec` only an edit of the Contract does. A drift review runs once on a
    tagged ticket, before code review: the agent `stapel-drift` gets the diff `base..HEAD` of the steps that
-   touch a criterion and those criteria, nothing else. A promise about what a person sees on a screen (layout,
+   touch a criterion and those criteria, nothing else. [rule: drift-review] A promise about what a person sees on a screen (layout,
    scrolling, a size that a unit test stubs) is checked by the orchestrator in a real browser on a local stand
-   before code review, not asked of the person; the Review section records the stand and the numbers. `stapel check` shows that every step's tests failed at RED and pass
+   before code review, not asked of the person; the Review section records the stand and the numbers. [rule: browser-stand] `stapel check` shows that every step's tests failed at RED and pass
    at GREEN and HEAD; run it after every builder commit. stapel check runs the tests with the lock file as
    it is, so a stale lock file fails the check. The ticket lint fails when a ticket names a test that does
    not exist, a test exists that no ticket names, a criterion quotes an output line that is not in the code,
    a ticket names a missing path, a tagged ticket lacks its tables or a dated self-check, a ticket tagged
    guard or security lacks its Abuse table, the test lists of criteria, Test plan and Proof disagree, or a
-   CLI option is in no Inputs table. The builder runs the ticket lint before each commit. It also runs the
-   private-data test of the project before each GREEN; the Test plan names both.
+   CLI option is in no Inputs table. The builder runs the ticket lint before each commit. [rule: ticket-lint] It also runs the
+   private-data test of the project before each GREEN; the Test plan names both. [rule: private-data-test]
 7. **Code review without quotas.** Each reviewer reports every HIGH and MEDIUM finding and a short summary
    of LOW ones, with no fixed maximum. Each finding gets `catchable_at` (`spec`, `design`, `test-plan`,
    `code`), `promise` (`inside` or `outside`) and `rule`: the rule of this process that should have caught
    it, or `none`.
-8. **Measures after the close.** Read the measured tokens with stapel tokens KEY; the hooks record them. Compare with the previous ticket: escaped
+8. **Measures after the close.** Read the measured tokens with stapel tokens KEY; the hooks record them. [rule: measures-after-close] Compare with the previous ticket: escaped
    defects (found after the close) as the main measure; HIGH and MEDIUM inside-promise findings of code
    review; the size of `ticket.md`; tokens by role; wall time. The summary says what improved and what did
    not. At the measures, run stapel ledger rules: it prints the HIGH and MEDIUM findings per rule and per
@@ -190,7 +192,7 @@ list must not only grow.
   --round 3` (any whole N of 1 or more after round N-1) starts the round. At the level `spec` `stapel next`
   names a next round while a HIGH or MEDIUM finding with the fate `patch`, of a merge round too, has no later whole round.
 - A commit that must change its step's test file or a build input after a RED says so in a line of its
-  message: `history: <reason>`; stapel check then judges the step by its runs.
+  message: `history: <reason>`; stapel check then judges the step by its runs. [rule: history-line]
 - The guards folder `[guards] dir` holds the machine checks; an agent's write into it asks the person in a dialog.
   A guard's scripts and configs belong in the guards folder; an agent edits a file outside it with no dialog.
   `stapel check` writes a tightened baseline into it; the orchestrator commits it, with a `history:` line in the
@@ -201,8 +203,9 @@ list must not only grow.
   two `stapel:review` marker lines) at `review start`, `findings import`, `findings triage` and `check`.
   Do not edit the block by hand; text outside the markers is yours.
 - `stapel export` writes `.stapel/tickets/<KEY>/merge-request.md`: name the path of merge-request.md at the close and commit it.
-- Every code reviewer also does the deletion check, the claims check (falsify each claim of the criteria
-  and of Design "as built" against the code) and the verification gap (would an existing test fail if a
-  behaviour change were wrong). A test that did not run counts as missing.
+- Every code reviewer also does the deletion check: code, tests or rules the change removes or weakens, and
+  whether the ticket says so. [rule: deletion-check] It does the claims check: falsify each claim of the criteria
+  and of Design "as built" against the code. [rule: claims-check] It does the verification gap: would an existing test fail if a
+  behaviour change were wrong. A test that did not run counts as missing. [rule: verification-gap]
 - Collect the findings of several reviews into one import. stapel findings import and stapel ledger add --kind finding or catches run without a dialog; stapel ledger add --kind decision keeps its dialog.
   Write stapel ledger add --kind <kind> first, so that the allow rules of stapel init match it.
