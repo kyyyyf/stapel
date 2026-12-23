@@ -43,10 +43,11 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-75, and STP-77, built:
+On top of it the closed tickets up to STP-75, STP-77 and STP-78, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
-  workflows that run it in CI and run every test after a push to `main` (3.2, 3.2c, 3b-1, 5.2c);
+  workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
+  3b-1, 5.2c);
 - the guards folder with ratchet baselines (5.1) and the test pyramid with named suites (5.2d);
 - the code index of Rust and TypeScript with `stapel q`, precise references through a SCIP indexer, and the
   blast radius in the Frame, the brief and the packs (5.2, 5.3, 5.5);
@@ -74,8 +75,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3.2e, the CI after its first runs; the rest of 3b-6, 3b-6d and 3b-6g; 3b-7, fewer stops
-   of parallel tickets; then 5.8, the security review.
+1. The rest of 3b-6, 3b-6d and 3b-6g; 3b-7, fewer stops of parallel tickets; then 5.8, the security review.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -106,16 +106,6 @@ sentence is fragile, and the agent writes most of the tree; they come back by a 
 shows mixed terms).
 
 ### Phase 3b — the mechanics after the pilot
-
-**Ticket 3.2e, the CI after its first runs** (ledger 2026-12-22; on its own).
-
-- 3.2e the follow-ups of STP-74 (ledger 2026-12-22; taken after 3.2d, which is closed): the check workflow
-  of a ticket branch installs `stapel` from `main` and not from that branch,
-  so a ticket that weakens `stapel check` does not pass its own CI; the check workflow builds the grammars, without
-  which a project with `[pyramid.target]` never passes it (ledger 2026-12-22, STP-78); the push workflow runs only on `main`;
-  `stapel suite` runs every test file and prints each failing test with its message, on GitHub also as an
-  annotation, which a reader without a login can see (ledger 2026-12-22, STP-78); and the first
-  `stapel init` in a repository with `[suites]` writes the suite workflows, with no second run.
 
 **Ticket 3b-6, one approval per ticket** (ledger 2026-12-22; taken after STP-72, STP-73 and 3.2c, before 5.8,
 so that the security review reads the new rules). Measured in the transcripts of 30 days: 399 answers of the

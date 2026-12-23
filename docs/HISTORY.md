@@ -1064,6 +1064,12 @@ documents, not the orchestrator).
   into a folder of its own, so 260 tests did not find the grammar libraries. The crate for tests
   `stapel-testkit` finds them in the old and in the new folder and holds the one fake `cargo` of the tests;
   it takes the newest library that is not newer than the test. Rust is pinned to 1.100.1.
+- 3.2e the CI after its first runs (STP-78): the check workflow installs `stapel` with the command of
+  `[ci] check_install`, here the `stapel` of `main`, so a ticket cannot weaken its own check, and it builds the
+  grammars; the push workflow runs only on the default branch; `stapel suite` runs every test file, prints the output
+  of each failing test and on GitHub up to 10 error annotations, and fails when cargo fails and no test failed; the
+  first `stapel init` writes the suite workflows. A ticket that changes the format of `stapel.toml` has a red check on
+  GitHub until it is on `main`. The build took 12 steps, 3 of them from code review.
 - 3b-6a, b, c, e and f one approval per ticket (STP-75): `[process] dialogs = "spec"`, the level of this repository
   and of the starter. The person confirms the contract (the promise, what is not promised, the risk tags); after
   that only a change of the contract or a weaker criterion stops the build, and an independent criteria review
