@@ -217,3 +217,20 @@ fn comments_and_other_headings() {
     assert_eq!(named(&delta, &delta_comment), ["spec delta changed"]);
     assert!(stapel_core::contract::contract_text(&delta_comment).contains("delta note"));
 }
+
+// AC-27
+#[test]
+fn tags_have_one_label() {
+    let frame = |label: &str| {
+        format!("Source: x.\n\n### Frame\n\n**Problem.** A problem.\n\n{label} `guard`.\n\n**Size.** Small.\n")
+    };
+    for label in ["**Risk tags:**", "**Risk tags.**", "**Risk tags**"] {
+        assert_eq!(
+            stapel_core::review::frame_tags(&frame(label)),
+            ["guard"],
+            "label {label}"
+        );
+    }
+    let none = "Source: x.\n\n### Frame\n\n**Problem.** A problem.\n\n**Size.** Small. `guard`.\n";
+    assert!(stapel_core::review::frame_tags(none).is_empty());
+}

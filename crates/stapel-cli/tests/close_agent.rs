@@ -896,7 +896,7 @@ fn newest_round_decides() {
     );
     finished("a record of round 2 after the merge round", repo.path());
 
-    // A clean merge round after a HIGH `patch` of round 1 is the newest round: finished.
+    // A clean merge round after a HIGH `patch` of round 1 ends no duty: round 2 is due.
     let repo = quiet_ticket();
     write(
         repo.path(),
@@ -905,5 +905,5 @@ fn newest_round_decides() {
             record("M1", "LOW", "open", merge()),
         ],
     );
-    finished("a clean merge round is the newest", repo.path());
+    due("a clean merge round after a HIGH patch", repo.path(), 2);
 }
