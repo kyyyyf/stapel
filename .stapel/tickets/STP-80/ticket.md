@@ -297,9 +297,9 @@ after goes in a commit of its own before the RED, with a `history:` line.
 |---|---|---|---|---|---|---|
 | Shell command | text | 0 / 64 KiB, as today | allowed | an open quote: read to the end; an open heredoc: the rest is its body | exact bytes of a path | `guard_forms::heredoc_hides_nothing` |
 | Path of a Shell write | path | — | `> ''`: no write | an Open path: not judged | links resolved as for the Write tool | `guard_forms::allowed_shell_writes` |
-| Commands | lines of text | 0 / 4000 characters in the dialog | Trusted | `stapel.toml` that does not load: refused as today | exact text | `trust::long_commands_need_a_terminal` |
+| Commands | lines of text | 0 / 4000 characters in the dialog | Trusted | a bad `stapel.toml`: as today | exact | `trust::long_commands_need_a_terminal` |
 | `--grant` of `stapel trust` | token | — | exit 1 in an Agent's shell | exit 1 | exact | `trust::grant_is_needed` |
-| `stapel/trusted` | lines of 64 hex digits | 0 / not bounded | not Trusted | a bad line is no match; an unreadable file: not Trusted | exact | `trust::new_waits_for_trust` |
+| `stapel/trusted` | lines of 64 hex digits | 0 / not bounded | not Trusted | not Trusted | exact | `trust::new_waits_for_trust` |
 | Transcript of a reviewer | JSON lines | — | no Seen review | a bad line is passed over | the end of the path | `seen_reviews::hook_records_the_pack` |
 | `stapel/reviews.jsonl` | JSON lines | 0 / not bounded | the close asks | a bad line is passed over | exact name and head | `seen_reviews::close_asks_without_a_seen_review` |
 | Label of the answer | text | 1 / 16 KiB, as today | no Permitting answer, as today | — | whole words, any case | `answer_permit::declining_answer_asks` |
