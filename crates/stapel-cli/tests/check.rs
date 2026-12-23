@@ -1582,9 +1582,49 @@ fn refuses_a_second_check_and_takes_over_a_dead_lock() {
         .open(&lock_path)
         .unwrap();
     held.try_lock().unwrap();
-    let (code, text) = check(dir);
-    assert_eq!(code, 2, "{text}");
-    assert!(text.contains("another stapel check"), "{text}");
+    // A second check waits (STP-79 AC-17): it prints the waiting line and does not exit. The guard
+    // ends the child at the end of the block, also when an assertion fails; the wait ends after 60 s.
+    {
+        struct Guard(std::process::Child);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("stapel"));
+        // Not through `check_command`: the child must be a std `Child` with a piped standard error.
+        let ticket = "ABC-1";
+        cmd.args(["check", ticket])
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("STAPEL_CHECK_LOCK_HELD")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        let mut guard = Guard(cmd.spawn().unwrap());
+        let err = guard.0.stderr.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(err).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut seen = String::new();
+        loop {
+            let left = end.saturating_duration_since(std::time::Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(line) if line.starts_with("waiting for stapel check: ") => break,
+                Ok(line) => seen.push_str(&format!("{line}\n")),
+                Err(e) => panic!("no waiting line ({e}):\n{seen}"),
+            }
+        }
+        assert!(guard.0.try_wait().unwrap().is_none(), "{seen}");
+    }
     held.unlock().unwrap();
     drop(held);
     std::fs::write(&lock_path, "999999999\n").unwrap();
@@ -2449,6 +2489,7 @@ fn cargo_runs_with_the_allow_list_only() {
         "CARGO_TARGET_DIR",
         "CARGO_TERM_COLOR",
         "STAPEL_CARGO_LOCK_HELD",
+        "STAPEL_CHECK_LOCK_HELD",
         // set by the shell itself
         "PWD",
         "OLDPWD",
@@ -2471,6 +2512,7 @@ fn cargo_runs_with_the_allow_list_only() {
             "CARGO_TARGET_DIR",
             "CARGO_TERM_COLOR",
             "STAPEL_CARGO_LOCK_HELD",
+            "STAPEL_CHECK_LOCK_HELD",
         ] {
             assert!(names.contains(&must), "{must} is missing: {dump}");
         }
@@ -2547,6 +2589,7 @@ fn cargo_runs_see_every_allowed_variable_and_one_cargo() {
         "CARGO_TARGET_DIR",
         "CARGO_TERM_COLOR",
         "STAPEL_CARGO_LOCK_HELD",
+        "STAPEL_CHECK_LOCK_HELD",
     ]);
     expected.sort_unstable();
     let mut seen = 0;
