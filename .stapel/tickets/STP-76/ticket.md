@@ -128,6 +128,10 @@ system crates/stapel-cli/tests/inbox.rs
   answer, a refused or dismissed dialog after it.
 - 2026-12-22: Decision (agent): `--answer` works at every level of `[process] dialogs`; without it the dialog is
   that of today.
+- 2026-12-23: Decision (agent): a message that the person wrote while the agent worked is a Person's input too. Found in
+  the build: Claude Code writes it as a `queued_command` line (14 of 14 cases of this project), which
+  `stapel_core::attention` does not read; without it an answer from before that message would permit the record. The
+  counts of `stapel_core::attention` stay as they are.
 - 2026-12-22: Decision (agent): old findings keep their text and count in one row. Rejected: a mapping of about 310
   texts to ids, which nobody can check.
 
@@ -138,7 +142,9 @@ Terms:
 - **Transcript**: the JSONL file `transcript_path` of the hook payload, the session record of the main agent.
 - **Question record**: a `user` line of the Transcript that is no sidechain, whose `toolUseResult` has `questions`
   and `answers` and whose `permissionDecision.source` starts with `user`. Its **id** is its `tool_use_id`.
-- **Person's input**: a Question record; a typed message, as `stapel_core::attention` reads it; or a **refusal**: a
+- **Person's input**: a Question record; a typed message, as `stapel_core::attention` reads it; a **queued message**: an
+  `attachment` line that is no sidechain, of the type `queued_command` with `commandMode` `prompt`, whose `origin.kind` is
+  `human` or that has no `origin` (the person wrote it while the agent worked); or a **refusal**: a
   tool result that is no sidechain, with `permissionDecision.decision` `reject` and a source that starts with `user`,
   or the result of a question dialog that is no Question record.
 - **Chosen answer**: the text of `answers` for a question when it is the label of one of its options, or, with
@@ -192,7 +198,7 @@ of step 6, a fixture without the Rules file; it passes before and after.
 
 | Category | Cases | Tests |
 |---|---|---|
-| Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut line after the record (the dialog) and before it (no matter); a refused permission dialog after the record; a denial by a hook after it (no input); a missing file; an empty file; a file of 20 MiB with the record 1 MiB from its end, read within 2 seconds | `answer_read::newest_answer` |
+| Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut line after the record (the dialog) and before it (no matter); a refused permission dialog after the record; a dismissed dialog whose result is only a text, with no `permissionDecision`, and the same text of another tool (no input); a queued message of the person after and before the record, with no origin, of a peer, of a task and of a sidechain; a denial by a hook after it (no input); a missing file; an empty file; a file of 20 MiB with the record 1 MiB from its end, read within 2 seconds | `answer_read::newest_answer` |
 | Permit | question 1 of one, question 3 of four; `multiSelect` with one label and with two; a label with a comma; the key given and left out | `answer_permit::records_without_a_dialog` |
 | Record | a question and an answer with quotes, a line end and non-ASCII letters | `answer_permit::record_holds_the_answer` |
 | Asked | each reason of AC-4; a second record from the same answer; two records from two questions of one dialog (both permitted); a dismissed dialog after an answered one; two reasons at once (the first of the order); an answer over 16 KiB | `answer_permit::asks_when_nothing_permits` |
@@ -290,11 +296,12 @@ in the Test plan, the Proof and the Plan.
   message is one function that `crates/stapel-core/src/attention.rs` shares.
 - `crates/stapel-core/src/guard.rs`: `HookInput.transcript_path`, given to `dialog::ask`.
 - `crates/stapel-core/src/dialog.rs`: with `--answer` and a Permitting answer, a grant with the action
-  `ledger-answer`, whose facts hold the hash of the answer object, and `allow`; else the dialog with the reason, and
+  `ledger-answer`, whose facts hold the kind, `<n>`, the key and the note, and `allow`; else the dialog with the reason, and
   the
   replaced command has no `--answer`.
-- `crates/stapel-core/src/grant.rs`: a grant file may carry a payload, the answer object, up to 16 KiB; the facts hold
-  its hash, so a changed payload does not match.
+- `crates/stapel-core/src/grant.rs`: a grant file may carry a payload, the answer object, up to 16 KiB, and the hash of the
+  payload beside it. The command learns the answer only from that file, so the facts in the file name cannot hold the
+  hash; a payload that does not match its hash is a grant mismatch.
 - `crates/stapel-core/src/records.rs`: `check_ledger` adds the answer object; the used answers are read from the
   ledger, by
   the guard and again by the command; `plan_findings` reads the Rules file and gives its ids to `check_findings` and
@@ -309,6 +316,12 @@ in the Test plan, the Proof and the Plan.
   `sections-agree`, `outside-deferred`, `change-listed`, `criterion-change-confirmed`, `design-as-built`,
   `drift-review`, `browser-stand`, `ticket-lint`, `private-data-test`, `red-green-pair`, `history-line`,
   `deletion-check`, `claims-check`, `verification-gap`, `radius-tests`, `measures-after-close`.
+- `crates/stapel-cli/src/hook.rs`: the reason of an `allow` names the record of an answer, or the close as before.
+- The guard denies `--answer` with a bad value or, for a kind that has a dialog, another kind, with the texts of AC-5;
+  `finding` and `catches` have no dialog, and there the command itself refuses.
+- An empty `rule_note` is refused as well. A folder or a broken link at the path of the Rules file is a file that is not
+  valid, no missing one.
+- The dependency record `no dependency found` keeps `rule` `none`; every other finding line of the agents asks for an id.
 - The skill gets the Id mark after the sentence of each rule. `sections-agree` (the Frame, the Decisions, the
   criteria and
   the tables do not contradict each other) and `radius-tests` (the Test plan runs the tests of the changed paths) stand
@@ -364,7 +377,7 @@ STP-75 is on main and main is merged into the branch.
 5. The import (AC-9, AC-10; tests `process_rules::import_checks_the_id`, `process_rules::missing_and_bad_file`): RED in
    `crates/stapel-cli/tests/process_rules.rs`; GREEN in `crates/stapel-core/src/process_rules.rs`,
    `crates/stapel-core/src/records.rs` and `crates/stapel-cli/src/ledger.rs`, where `rules` only refuses a bad file
-   until step 6.
+   until step 6. A coverage commit gives `records::import_appends_all_in_order` a known id in `crates/stapel-cli/tests/records.rs`.
 6. The table (AC-11, AC-12, AC-13; tests `ledger_rules::rows_by_id`, `ledger_rules::quiet_needs_ids`,
    `ledger_rules::counts_per_rule_and_ticket`): RED in `crates/stapel-cli/tests/ledger_rules.rs`; GREEN in
    `crates/stapel-cli/src/ledger.rs`.
@@ -372,7 +385,8 @@ STP-75 is on main and main is merged into the branch.
    `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/assets/skill.md`,
    `crates/stapel-cli/assets/agents/reviewer.md`, `crates/stapel-cli/assets/agents/drift.md`,
    `crates/stapel-cli/assets/agents/depends.md`, `crates/stapel-cli/assets/agents/spec-reviewer.md` and the installed
-   files under `.claude/` that `stapel init` of the branch writes.
+   files under `.claude/` that `stapel init` of the branch writes. A coverage commit adds the Id marks of step 4 to the
+   compared lines in `crates/stapel-cli/tests/places.rs` and `crates/stapel-cli/tests/brief_places.rs`.
 
 ## Review
 
