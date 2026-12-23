@@ -367,6 +367,10 @@ As built, beyond the lines above:
 - The mark of the held lock is `STAPEL_CHECK_LOCK_HELD` in `crates/stapel-core/src/runner.rs`, in the list of variables that
   reach a cargo run. A mark counts only while the lock is held. The waiting check tries again every 50 ms.
 - After a wait the lines of the spec tree are printed again only when they hold a finding.
+- `Ticket::plan_body` in `crates/stapel-core/src/tickets.rs` reads the Plan under the title that the `stapel.toml` of the checkout of that
+  ticket gives it; without a readable Plan a Stop holds the whole ticket.
+- The guard compares by path parts: a word with a `/` names the file and every file below it. The scan makes no git call, so a
+  Folder that only the earlier branch has counts there as a word of the step, and the guard denies the files below it.
 
 Rejected: a stop file for each step (many files to remove); a hash of each step in the round (a fix step after a code
 review would start a round); the index in the guard (too slow for a hook); a queue with tickets in a file (a killed
@@ -470,6 +474,7 @@ Findings:
 | spec-review | 2 | external | 0 | 4 | 3 | 0 | patch 7 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 7 | 0 | defer 3, no-change 4, patch 3 |
 | criteria-review | c-702cad3badc9 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
+| criteria-review | c-c325a97fba48 | external | 0 | 0 | 2 | 0 | no-change 2 |
 
 Check runs:
 
