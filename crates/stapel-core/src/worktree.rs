@@ -112,19 +112,44 @@ pub fn block_only(root: &Path, rev: &str, path: &str) -> bool {
     }
 }
 
-/// The OS lock on `check.lock`; the file holds the pid of its holder.
+/// The OS lock on `check.lock`; the file holds the line of its holder, `<KEY>, pid <pid>, since <time>`
+/// (an older file holds the pid alone).
 pub struct Lock {
     file: File,
 }
 
 pub enum LockError {
+    /// The lock is held; the text of the holder file, trimmed (empty while the holder writes it).
     Held(String),
     Io(String),
 }
 
+/// The pid in a holder text: the digits after `pid `, else the text as it is (a file with the pid alone).
+pub fn holder_pid(text: &str) -> String {
+    let text = text.trim();
+    if let Some((_, rest)) = text.split_once("pid ") {
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() {
+            return digits;
+        }
+    }
+    text.to_string()
+}
+
+/// The text of a holder file as one line of at most 200 characters: control characters (line
+/// breaks too) become spaces.
+pub fn holder_line(text: &str) -> String {
+    text.trim()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect()
+}
+
 impl Lock {
-    /// Takes the lock; returns the pid a previous holder left in the file, if any.
-    pub fn take(dir: &Path) -> Result<(Lock, Option<String>), LockError> {
+    /// Takes the lock without waiting and writes `holder` into the file once the lock is held; returns
+    /// the text a previous holder left in the file, if any. A held lock leaves the file as it is.
+    pub fn take(dir: &Path, holder: &str) -> Result<(Lock, Option<String>), LockError> {
         let path = dir.join("check.lock");
         let mut file = OpenOptions::new()
             .read(true)
@@ -153,8 +178,8 @@ impl Lock {
         let own = std::process::id().to_string();
         let _ = file.set_len(0);
         let _ = file.seek(SeekFrom::Start(0));
-        let _ = writeln!(file, "{own}");
-        let previous = (!previous.is_empty() && previous != own).then_some(previous);
+        let _ = file.write_all(format!("{holder}\n").as_bytes());
+        let previous = (!previous.is_empty() && holder_pid(&previous) != own).then_some(previous);
         Ok((Lock { file }, previous))
     }
 }
