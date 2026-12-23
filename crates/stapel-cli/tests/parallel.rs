@@ -499,7 +499,7 @@ fn stopped_ticket_waits() {
     // A `code` stop, the earlier ticket not closed on the base branch: the fact and the action.
     put_dependency_stop(&pair, &code_stop_body());
     let said = next(b, None);
-    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (dependency)"), "{said}");
+    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (needs its code)"), "{said}");
     assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
     assert!(!said.contains("run-check"), "{said}");
     let json = {
@@ -607,7 +607,7 @@ fn stopped_ticket_waits() {
     std::fs::write(pair.b.join("src/dirty.txt"), "dirty\n").unwrap();
     put_dependency_stop(&pair, &code_stop_body());
     let said = next(&pair.b, None);
-    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (dependency)"), "{said}");
+    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (needs its code)"), "{said}");
     assert!(said.lines().any(|l| l.starts_with("next: commit")), "{said}");
     assert!(!said.contains("next: wait"), "{said}");
 
@@ -615,7 +615,7 @@ fn stopped_ticket_waits() {
     let pair = two_ticket_worktrees();
     put_dependency_stop(&pair, &code_stop_body());
     let said = next(&pair.b, None);
-    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (dependency)"), "{said}");
+    assert!(said.contains("blocked: ABC-2 waits for ABC-1 (needs its code)"), "{said}");
     assert!(!said.contains("next: wait"), "{said}");
 }
 
@@ -655,6 +655,82 @@ fn spec_kind_waits_for_the_spec() {
     spec_confirmation(&pair.a, "ABC-1", true);
     let said = next(b, None);
     assert!(!said.contains("waits for"), "{said}");
+}
+
+const CODE_WAIT: &str = "blocked: ABC-2 waits for ABC-1 (needs its code)";
+
+/// The stop file of a `spec` and a `code` record of one pair.
+fn spec_and_code_stop_body() -> String {
+    serde_json::json!({
+        "stops": [{"kind": "spec"}, {"kind": "code"}],
+        "files": [],
+        "at": "2026-01-01T10:00:00Z",
+    })
+    .to_string()
+}
+
+#[test]
+fn code_kind_waits_for_the_merge() {
+    let pair = two_ticket_worktrees();
+    build_ready(&pair.b, "ABC-2");
+    let b = &pair.b;
+    let base = base_name(&pair);
+    dependency_asked_and_done(&pair);
+
+    // The earlier Spec is confirmed, and then stale: the `code` stop stays with its own reason.
+    for fresh in [true, false] {
+        spec_confirmation(&pair.a, "ABC-1", fresh);
+        // Each new confirmation of the earlier Spec is a new dependency round.
+        dependency_done(&pair);
+        put_dependency_stop(&pair, &code_stop_body());
+        let said = next(b, None);
+        assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+        assert!(said.lines().any(|l| l == "next: wait — ABC-1"), "{said}");
+        assert_eq!(said.matches("waits for").count(), 1, "{said}");
+        write_hook(b, "crates/x.rs").code(2);
+    }
+
+    // A `spec` and a `code` record of one pair, the Spec fresh: one wait, the `code` one.
+    spec_confirmation(&pair.a, "ABC-1", true);
+    put_dependency_stop(&pair, &spec_and_code_stop_body());
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert_eq!(said.matches("waits for").count(), 1, "{said}");
+    write_hook(b, "crates/x.rs").code(2);
+
+    // The base branch holds the close and `HEAD` does not: the stop stays, `merge-main` takes the
+    // place of `wait`; the worktree and the branch of the earlier ticket are there.
+    let stop = put_dependency_stop(&pair, &code_stop_body());
+    let closed = serde_json::json!({
+        "key": "ABC-1",
+        "closed": {"by": "test-user", "at": "2026-01-02T10:00:00Z", "reason": "done"},
+    })
+    .to_string();
+    commit_on_base(&pair, ".stapel/tickets/ABC-1/state.json", &closed);
+    let merge_main = format!("next: merge-main — git merge {base}");
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert!(said.lines().any(|l| l == merge_main), "{said}");
+    assert!(!said.contains("next: wait"), "{said}");
+    assert!(stop.is_file(), "the stop was removed");
+    write_hook(b, "crates/x.rs").code(2);
+
+    // The worktree and the branch of the earlier ticket are removed: the stop stays.
+    git_in(pair.repo.path(), &["worktree", "remove", "--force", pair.a.to_str().unwrap()]);
+    git_in(pair.repo.path(), &["branch", "-D", "ABC-1"]);
+    let said = next(b, None);
+    assert!(said.lines().any(|l| l == CODE_WAIT), "{said}");
+    assert!(said.lines().any(|l| l == merge_main), "{said}");
+    assert!(stop.is_file(), "the stop was removed");
+    write_hook(b, "crates/x.rs").code(2);
+
+    // `HEAD` holds the close: the stop is gone.
+    git_in(b, &["merge", "-q", "--no-edit", &base]);
+    let said = next(b, None);
+    assert!(!said.contains("waits for"), "{said}");
+    assert!(!said.contains("merge-main"), "{said}");
+    assert!(!stop.exists(), "the stop stayed after the merge");
+    write_hook(b, "crates/x.rs").success();
 }
 
 // ---- STP-79 AC-7 to AC-9: a Warning stops nothing ----
