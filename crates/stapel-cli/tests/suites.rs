@@ -1636,3 +1636,284 @@ fn many_members() {
         "{text}"
     );
 }
+
+// AC-11: the Messages of the failing Members, in Member order.
+#[test]
+fn failing_messages() {
+    use std::os::unix::fs::PermissionsExt;
+    // The text of one test file as libtest prints it: the result lines in the order of completion,
+    // then, for each failing name that has output, its heading and its captured output (sorted by
+    // name), then the closing list of every failing name of the file.
+    fn file(results: &[&str], headings: &[(&str, &str)], failing: &[&str]) -> String {
+        let mut t = format!("\nrunning {} tests\n", results.len());
+        for r in results {
+            t.push_str(&format!("test {r}\n"));
+        }
+        if failing.is_empty() {
+            t.push_str("\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+            return t;
+        }
+        t.push_str("\nfailures:\n\n");
+        for (name, body) in headings {
+            t.push_str(&format!("---- {name} stdout ----\n{body}\n"));
+        }
+        t.push_str("\nfailures:\n");
+        for name in failing {
+            t.push_str(&format!("    {name}\n"));
+        }
+        t.push_str("\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+        t
+    }
+    let none = "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    // The lines of the output after the line `list: <path>`.
+    let tail = |stdout: &str| -> Vec<String> {
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.push]\nlevels = [\"unit\", \"library-api\"]\n",
+    );
+    let dir = repo.path();
+    // Members: `u`, `v`, `dup`, `more::panics`, `more::quiet` (unit) and `twin` of `tests/a.rs` and
+    // of `tests/b.rs` (library-api). `dup` is also a test of `tests/sys.rs`, outside the suite.
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn u() {}\n#[test]\nfn v() {}\n#[test]\nfn dup() {}\nmod more;\n",
+    );
+    write(
+        dir,
+        "src/more.rs",
+        "#[test]\n#[should_panic]\nfn panics() {}\n#[test]\nfn quiet() {}\n",
+    );
+    write(dir, "tests/a.rs", "#[test]\nfn twin() {}\n");
+    write(dir, "tests/b.rs", "#[test]\nfn twin() {}\n");
+    write(
+        dir,
+        "tests/sys.rs",
+        "fn m() { let _ = env!(\"CARGO_BIN_EXE_pkg\"); }\n#[test]\nfn sys() {}\n#[test]\nfn dup() {}\n",
+    );
+    let output = [
+        file(
+            &[
+                "u ... ok",
+                "v ... FAILED",
+                "dup ... FAILED",
+                "more::panics - should panic ... FAILED",
+                "more::quiet ... FAILED",
+            ],
+            &[
+                (
+                    "dup",
+                    "lib dup says hi\n\nthread 'dup' panicked at src/lib.rs:6:10:\nlib dup broke\n",
+                ),
+                (
+                    "more::panics",
+                    "note: test did not panic as expected at src/more.rs:3:4",
+                ),
+                (
+                    "v",
+                    "::error::from v\n\nthread 'v' panicked at src/lib.rs:4:8:\nv broke\n",
+                ),
+            ],
+            &["dup", "more::panics", "more::quiet", "v"],
+        ),
+        none.to_string(),
+        file(
+            &["twin ... FAILED"],
+            &[("twin", "\nthread 'twin' panicked at tests/a.rs:2:11:\na twin broke\n")],
+            &["twin"],
+        ),
+        file(
+            &["twin ... FAILED"],
+            &[("twin", "thread 'twin' panicked at tests/b.rs:2:11:\nb twin broke\n")],
+            &["twin"],
+        ),
+        file(
+            &["sys ... ok", "dup ... FAILED"],
+            &[("dup", "sys dup says hi\n")],
+            &["dup"],
+        ),
+        none.to_string(),
+    ]
+    .concat();
+    write(scratch.path(), "libtest.txt", &output);
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    assert_eq!(
+        tail(&stdout),
+        [
+            // Two failing files and a third after them; the name of a Member, with its place.
+            "failed: src/lib.rs:4 v",
+            // A line that looks like a command starts with a bar; a blank line is a bar and a blank.
+            "| ::error::from v",
+            "| ",
+            "| thread 'v' panicked at src/lib.rs:4:8:",
+            "| v broke",
+            // A Shared name (a Member and a test outside the suite): the name only, a block for each
+            // Message in the order of the output.
+            "failed: dup",
+            "| lib dup says hi",
+            "| ",
+            "| thread 'dup' panicked at src/lib.rs:6:10:",
+            "| lib dup broke",
+            "failed: dup",
+            "| sys dup says hi",
+            // `should panic`: the result line has the suffix, the heading has the name only.
+            "failed: src/more.rs:3 more::panics",
+            "| note: test did not panic as expected at src/more.rs:3:4",
+            // `more::quiet` has no output, so no heading and no block, only the line `failing:`.
+            // A Shared name of two Members; a Message with a blank line at its start.
+            "failed: twin",
+            "| thread 'twin' panicked at tests/a.rs:2:11:",
+            "| a twin broke",
+            "failed: twin",
+            "| thread 'twin' panicked at tests/b.rs:2:11:",
+            "| b twin broke",
+            "result: 1 passed, 7 failed, 0 ignored, 0 not run",
+            "failing: v, dup, more::panics, more::quiet, twin",
+        ]
+    );
+
+    // The release suite prints the blocks too, before `result:`.
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(
+        scratch.path(),
+        "[suites.release]\nlevels = [\"unit\"]\n\n[guards]\ndir = \"guards\"\n",
+    );
+    let dir = repo.path();
+    write(dir, "guards/pyramid.toml", "[levels]\nunit = 1\nsystem = 1\n");
+    write(
+        scratch.path(),
+        "libtest.txt",
+        &file(
+            &["u ... ok", "v ... FAILED"],
+            &[("v", "release v says hi\n")],
+            &["v"],
+        ),
+    );
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "release", 1);
+    assert_eq!(
+        tail(&stdout)[..4],
+        [
+            "failed: src/lib.rs:4 v",
+            "| release v says hi",
+            "result: 1 passed, 1 failed, 0 ignored, 0 not run",
+            "failing: v"
+        ],
+        "{stdout}"
+    );
+}
+
+// AC-13: a Message that holds the output of another test run is whole; its result lines do not count.
+#[test]
+fn nested_output() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn alpha() {}\n#[test]\nfn omega() {}\n#[test]\nfn u() {}\n",
+    );
+    // The Message of `omega` holds the result lines of a run in which `alpha` failed, `u` passed and
+    // an unknown `zzz` failed, the heading of `alpha` (a failing name before `omega`) and of an
+    // unknown name, a closing list of other names, and its result line.
+    let nested = "running 3 tests\n\
+                  test alpha ... FAILED\n\
+                  test u ... ok\n\
+                  test zzz ... FAILED\n\
+                  ---- alpha stdout ----\n\
+                  nested alpha text\n\
+                  ---- unknown stdout ----\n\
+                  nested unknown text\n\
+                  \n\
+                  failures:\n\
+                  \x20   unknown\n\
+                  \x20   zzz\n\
+                  \n\
+                  test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
+                  \n\
+                  thread 'omega' panicked at src/lib.rs:4:10:\n\
+                  omega broke\n";
+    let output = format!(
+        "\nrunning 3 tests\n\
+         test alpha ... FAILED\n\
+         test omega ... FAILED\n\
+         test u ... ok\n\
+         \n\
+         failures:\n\
+         \n\
+         ---- alpha stdout ----\n\
+         alpha broke\n\
+         \n\
+         ---- omega stdout ----\n\
+         {nested}\n\
+         \n\
+         failures:\n\
+         \x20   alpha\n\
+         \x20   omega\n\
+         \n\
+         test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n"
+    );
+    write(scratch.path(), "libtest.txt", &output);
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    let tail: Vec<&str> = stdout
+        .lines()
+        .skip_while(|l| !l.starts_with("list: "))
+        .skip(1)
+        .collect();
+    assert_eq!(
+        tail,
+        [
+            "failed: src/lib.rs:2 alpha",
+            "| alpha broke",
+            "failed: src/lib.rs:4 omega",
+            "| running 3 tests",
+            "| test alpha ... FAILED",
+            "| test u ... ok",
+            "| test zzz ... FAILED",
+            "| ---- alpha stdout ----",
+            "| nested alpha text",
+            "| ---- unknown stdout ----",
+            "| nested unknown text",
+            "| ",
+            "| failures:",
+            "|     unknown",
+            "|     zzz",
+            "| ",
+            "| test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+            "| ",
+            "| thread 'omega' panicked at src/lib.rs:4:10:",
+            "| omega broke",
+            // The nested result lines are not counted: `alpha` and `omega` failed once each.
+            "result: 1 passed, 2 failed, 0 ignored, 0 not run",
+            "failing: alpha, omega",
+        ]
+    );
+}
