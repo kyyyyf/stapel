@@ -217,7 +217,7 @@ fn change_stops_the_build() {
         (
             "the promise missing",
             FRAME.replace("**Promise (closed list).** One item.\n\n", ""),
-            "contract: promise missing",
+            "contract: promise missing: a line of the Frame must start with **Promise",
         ),
         (
             "the promise twice",
@@ -275,7 +275,7 @@ fn change_stops_the_build() {
         (
             "no risk tags",
             FRAME.replace("**Risk tags:** `guard`.\n\n", ""),
-            "contract: risk tags missing",
+            "contract: risk tags missing: a line of the Frame must start with **Risk tags",
         ),
         (
             "the promise twice",
@@ -787,7 +787,7 @@ fn broken_part_is_written_first() {
         (
             "no non-goals",
             FRAME.replace("**Non-goals.** None.\n\n", ""),
-            "contract: non-goals missing",
+            "contract: non-goals missing: a line of the Frame must start with **Non-goals",
             "contract: non-goals changed since confirmed",
         ),
         (
@@ -960,4 +960,54 @@ fn the_denial_names_the_facts() {
         "a Held ticket has no waits line"
     );
     assert!(write_allowed(dir), "a Held ticket: write allowed");
+}
+
+// AC-5
+#[test]
+fn missing_part_names_its_label() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    // (name, part, the Frame without it)
+    let cases: [(&str, &str, String); 3] = [
+        (
+            "risk tags",
+            "risk tags",
+            FRAME.replace("**Risk tags:** `guard`.\n\n", ""),
+        ),
+        (
+            "non-goals",
+            "non-goals",
+            FRAME.replace("**Non-goals.** None.\n\n", ""),
+        ),
+        (
+            "promise",
+            "promise",
+            FRAME.replace("**Promise (closed list).** One item.\n\n", ""),
+        ),
+    ];
+    let expected = [
+        ("risk tags", "**Risk tags"),
+        ("non-goals", "**Non-goals"),
+        ("promise", "**Promise"),
+    ];
+    for (name, part, body) in cases {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &body);
+        let text = next_text(dir);
+        let prefix = format!("blocked: contract: {part} missing: a line of the Frame must start with ");
+        let fact = text
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .unwrap_or_else(|| panic!("{name}: no missing fact in: {text}"));
+        let label = &fact[prefix.len()..];
+        let want = expected.iter().find(|e| e.0 == part).unwrap().1;
+        assert_eq!(label, want, "{name}: the label of the fact");
+        // A line that starts with the label repairs the Frame.
+        set_section(dir, "ABC-1", "Description", &format!("{body}\n\n{label}** Written again."));
+        let text = next_text(dir);
+        assert!(
+            !text.lines().any(|l| l.contains(&format!("contract: {part} missing"))),
+            "{name}: the fact stays after a line with {label}: {text}"
+        );
+    }
 }

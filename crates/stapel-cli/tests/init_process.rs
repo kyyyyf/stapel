@@ -2322,7 +2322,25 @@ fn skill_names_the_spec_level() {
     );
 }
 
-/// STP-37 AC-18: the starter names `[check] project` with `{files}`; the skill names the history
+/// STP-75 AC-22: the skill gives the labels of the required Contract parts and says that the close with no
+// dialog needs `close` as the next action.
+#[test]
+fn skill_names_the_labels() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let flat = collapsed(&body_of(dir, SKILL));
+    for phrase in [
+        "starts a line with its label: `**Risk tags`, `**Non-goals` and `**Promise`",
+        "`**Not promised`",
+        "only when `stapel next` names `close`",
+        "otherwise the dialog names the findings or the work left",
+    ] {
+        assert!(flat.contains(phrase), "the skill lacks {phrase:?}");
+    }
+}
+
+// STP-37 AC-18: the starter names `[check] project` with `{files}`; the skill names the history
 /// line, the round numbers and the ledger records of the close.
 #[test]
 fn starter_names_project_and_history() {
