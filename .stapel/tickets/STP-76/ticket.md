@@ -173,8 +173,8 @@ Terms:
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `stapel_core::answer` reads a Transcript THE result is the newest Question record with its id, its questions, options and Chosen answers, or the reason why there is none: `no question dialog in this session`, `the person wrote a message after the question dialog`, `the person refused a dialog after the question dialog`, `the transcript cannot be read` (also for a line after the Question record that is not JSON, and when the last 64 MiB hold no Person's input). | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
-| AC-2 | WHEN the main agent runs `stapel ledger add --kind decision --answer <n> --note TEXT [KEY]` in a dialog mode and there is a Permitting answer `<n>` THE guard answers `allow` with the command and its grant, no dialog comes, and the command prints `recorded: decision for <KEY>`. | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason` |
+| AC-1 | WHEN `stapel_core::answer` reads a Transcript THE result is the newest Question record with its id, its questions, options and Chosen answers, or the reason why there is none: `no question dialog in this session`, `the person wrote a message after the question dialog`, `the person refused a dialog after the question dialog`, `the transcript cannot be read` (also for a line after the Question record that is not JSON, and when the last 64 MiB hold no Person's input). | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person`, `answer_read::origins_and_modes` |
+| AC-2 | WHEN the main agent runs `stapel ledger add --kind decision --answer <n> --note TEXT [KEY]` in a dialog mode and there is a Permitting answer `<n>` THE guard answers `allow` with the command and its grant, no dialog comes, and the command prints `recorded: decision for <KEY>`. | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason`, `answer_permit::long_answer_is_recorded` |
 | AC-3 | WHEN AC-2 writes its record THE line has after `note` the object `"answer":{"id":"<id>","n":<n>,"question":"<question>","answer":"<answer>"}`, both texts as in the Transcript. | `answer_permit::record_holds_the_answer` |
 | AC-4 | IF there is no Permitting answer `<n>`, or a subagent runs the command, THEN the guard asks with the reason of today and `; the answer does not permit it: <reason>`; the reason is the first that holds of `a subagent runs it`, those of AC-1, `question <n> does not exist`, `question <n> was answered in the person's own words: <answer>`, `question <n> is already recorded` and `the answer is longer than 16 KiB`; the record after such a dialog has no `answer`. | `answer_permit::asks_when_nothing_permits` |
 | AC-5 | IF `--answer` comes with another kind than `decision`, with a value that is not 1 to 99 in digits with no sign and no leading zero, or in a shell without a grant THEN the command exits 2 with `--answer: only --kind decision has it` or `--answer: must be a whole number from 1 to 99`, or exits 1 with `--answer works only in Claude Code; leave it out`, and writes nothing. | `answer_permit::refusals` |
@@ -211,7 +211,9 @@ of step 6, a fixture without the Rules file; it passes before and after.
 |---|---|---|
 | Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut line after the record (the dialog) and before it (no matter); a refused permission dialog after the record; a dismissed dialog whose result is only a text, with no `permissionDecision`, and the same text of another tool (no input); a queued message of the person after and before the record, with no origin, with an origin without a kind, of a peer, of a task and of a sidechain; after the record a command (`<command-name>`), a `<bash-input>`, a message with only a picture and an interruption (each the typed reason), and a meta line, a command output and a line of another origin (no input); a denial by a hook after it (no input); a missing file; an empty file; a file of 20 MiB with the record 1 MiB from its end, read within 2 seconds | `answer_read::newest_answer`, `answer_read::each_line_of_the_person` |
 | System lines | after the record a local command of a `system` line and a queued `!` command (the typed reason); a `system` line with the output of a command, of another `subtype`, a meta line and a sidechain one (no input) | `answer_read::system_lines_of_the_person` |
+| Origins and modes | after the record a `user` line with `origin.kind` `human`, a queued line with no `commandMode` and one with an unknown mode (the typed reason) | `answer_read::origins_and_modes` |
 | Permit | question 1 of one, question 3 of four; `multiSelect` with one label and with two; a label with a comma; the key given and left out; the reason of an `allow` of the close stays as before | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason` |
+| Long answer | a label full of quotes whose answer object is just under 16 KiB: permitted, recorded word for word | `answer_permit::long_answer_is_recorded` |
 | Record | a question and an answer with quotes, a line end and non-ASCII letters | `answer_permit::record_holds_the_answer` |
 | Asked | each reason of AC-4; a second record from the same answer; two records from two questions of one dialog (both permitted); a dismissed dialog after an answered one; two reasons at once (the first of the order); an answer over 16 KiB | `answer_permit::asks_when_nothing_permits` |
 | Option refusals | `--kind finding`; `0`, `01`, `+1`, `-1`, `1e0`, `100`, `x`, empty; a terminal without a grant; the mode `bypassPermissions` (denied as today) | `answer_permit::refusals` |
@@ -230,8 +232,8 @@ of step 6, a fixture without the Rules file; it passes before and after.
 
 | Level | Technique | Tests |
 |---|---|---|
-| library-api | example | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
-| system | example | `answer_permit::records_without_a_dialog`, `answer_permit::record_holds_the_answer`, `answer_permit::asks_when_nothing_permits`, `answer_permit::refusals`, `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before`, `process_rules::init_writes_the_file`, `process_rules::skill_names_each_id`, `process_rules::import_checks_the_id`, `process_rules::missing_and_bad_file`, `ledger_rules::quiet_needs_ids`, `ledger_rules::counts_per_rule_and_ticket`, `init_process::this_repository_has_the_rules_file`, `init_process::texts_name_the_ids_and_the_answer`, `init_process::ledger_bullets_are_whole`, `answer_permit::close_keeps_its_reason` |
+| library-api | example | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person`, `answer_read::origins_and_modes` |
+| system | example | `answer_permit::records_without_a_dialog`, `answer_permit::record_holds_the_answer`, `answer_permit::asks_when_nothing_permits`, `answer_permit::refusals`, `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before`, `process_rules::init_writes_the_file`, `process_rules::skill_names_each_id`, `process_rules::import_checks_the_id`, `process_rules::missing_and_bad_file`, `ledger_rules::quiet_needs_ids`, `ledger_rules::counts_per_rule_and_ticket`, `init_process::this_repository_has_the_rules_file`, `init_process::texts_name_the_ids_and_the_answer`, `init_process::ledger_bullets_are_whole`, `answer_permit::close_keeps_its_reason`, `answer_permit::long_answer_is_recorded` |
 | system | golden | `ledger_rules::rows_by_id` |
 
 ### Inputs
@@ -251,7 +253,7 @@ of step 6, a fixture without the Rules file; it passes before and after.
 | claude-code | transcripts: main and subagent files | the main file; a subagent gets the dialog | `answer_permit::asks_when_nothing_permits` |
 | claude-code | transcripts: resumed sessions, compaction | the newest Person's input of the file counts; what the file lacks gives the dialog | `answer_read::newest_answer` |
 | claude-code | the answer is in the file when the hook runs | seen on 2026-12-22 in this session; a line that comes later gives the dialog | `answer_read::newest_answer` |
-| claude-code | the line types of the person's own input | `user`, `attachment` (`queued_command`) and `system` (`local_command`), measured on 2026-12-23 | `answer_read::system_lines_of_the_person` |
+| claude-code | the line types of the person's own input | `user`, `attachment` (`queued_command`) and `system` (`local_command`), measured on 2026-12-23; `origin` stands at the top of a `user` line and inside `attachment` of a queued line | `answer_read::system_lines_of_the_person` |
 | claude-code | another form of the record in a later version | no Question record is found: the dialog comes | `answer_read::newest_answer` |
 | claude-code | permission mode; hook environment; allow rules | as for the `allow` of STP-75; another mode is denied as today | `answer_permit::refusals` |
 | claude-code | PostToolUseFailure | not read | not promised |
@@ -347,8 +349,8 @@ hints (the state of today); the answer in the replaced command line (long, and t
 
 | Criterion | Tests |
 |---|---|
-| AC-1 | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
-| AC-2 | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason` |
+| AC-1 | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person`, `answer_read::origins_and_modes` |
+| AC-2 | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason`, `answer_permit::long_answer_is_recorded` |
 | AC-3 | `answer_permit::record_holds_the_answer` |
 | AC-4 | `answer_permit::asks_when_nothing_permits` |
 | AC-5 | `answer_permit::refusals` |
@@ -413,6 +415,10 @@ STP-75 is on main and main is merged into the branch.
     `answer_read::system_lines_of_the_person`): RED in `crates/stapel-core/tests/answer_read.rs`; GREEN in
     `crates/stapel-core/src/answer.rs`.
 
+11. Tests only, for code review round 3 (AC-1, AC-2; tests `answer_read::origins_and_modes`,
+    `answer_permit::long_answer_is_recorded`): one coverage commit `step 11 coverage:` in
+    `crates/stapel-core/tests/answer_read.rs` and `crates/stapel-cli/tests/answer_permit.rs`; no code changes.
+
 ## Review
 
 TODO
@@ -427,6 +433,7 @@ Findings:
 | spec-review | 1 | external | 0 | 7 | 4 | 0 | defer 2, patch 9 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 12 | 0 | defer 4, no-change 5, patch 5 |
 | code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | defer 3, no-change 1, patch 3 |
+| code-review | 3 | external, reviewer | 0 | 1 | 4 | 0 | defer 1, patch 4 |
 | criteria-review | c-09cec4a0f15a | external | 0 | 0 | 1 | 0 | defer 1 |
 | criteria-review | c-1cc08b22c578 | external | 0 | 0 | 3 | 0 | open 3 |
 | criteria-review | c-73f2c03ea937 | external | 0 | 1 | 3 | 0 | defer 1, open 2, patch 1 |
