@@ -171,7 +171,7 @@ pub fn judge_close(
         return CloseJudgment::default();
     };
     let round = crate::contract::current_round(config, sections, state);
-    let current = crate::triage::without_old_criteria(&records, round.as_deref());
+    let current = crate::triage::without_old_criteria(&records, round.as_ref());
     let open = open_findings(&current);
     let standing = crate::contract::standing(config, sections, state, &records);
     let settled = matches!(standing, crate::contract::Standing::Held { settled: true });

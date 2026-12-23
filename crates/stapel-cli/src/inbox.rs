@@ -63,7 +63,7 @@ fn read_entries(
     // A Criteria record of an older round stops nothing (STP-75).
     let current = stapel_core::triage::without_old_criteria(
         &records,
-        stapel_core::contract::current_round(&config, &sections, state).as_deref(),
+        stapel_core::contract::current_round(&config, &sections, state).as_ref(),
     );
     let mut entries: Vec<Entry> = owed_findings(&current)
         .into_iter()

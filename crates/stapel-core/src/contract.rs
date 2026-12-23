@@ -332,13 +332,27 @@ pub fn removed_criteria(confirmed: &str, current: &str) -> Vec<u64> {
 }
 
 /// The current Criteria round of a ticket: `None` when the Spec did not change since confirmed.
-pub fn current_round(config: &Config, sections: &[Section], state: &State) -> Option<String> {
+pub fn current_round(config: &Config, sections: &[Section], state: &State) -> Option<Round> {
     let (old, new) = spec_change(config, sections, state)?;
     let description = match config.section("description").map(|d| find(sections, &d.title)) {
         Some(Lookup::Found(body)) => body,
         _ => "",
     };
-    Some(criteria_round(description, old, new))
+    let spec = config.section("spec")?;
+    Some(Round {
+        id: criteria_round(description, old, new),
+        confirmed_spec: latest(state, &spec.id)?.hash.clone(),
+    })
+}
+
+/// The current Criteria round with the `hash` of the latest confirmation of the Spec. The one value that
+/// every reader of the unanswered records takes, so that none can forget the hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    /// The Criteria round, `c-` and 12 hex digits.
+    pub id: String,
+    /// The hash of the latest confirmation of the section `spec`.
+    pub confirmed_spec: String,
 }
 
 /// The standing of a ticket; `records` are the finding records of its `findings.jsonl`. A Rejected change
@@ -396,7 +410,7 @@ pub fn standing(
     }
     Standing::Held {
         settled: round
-            .as_deref()
-            .is_none_or(|round| crate::triage::has_criteria_record(records, round)),
+            .as_ref()
+            .is_none_or(|round| crate::triage::has_criteria_record(records, &round.id)),
     }
 }

@@ -71,9 +71,9 @@ pub fn dependency_rounds(root: &Path, own: &Ticket) -> Vec<String> {
 
 /// The current Criteria round of `own` (STP-75), the round of the pack of `review start --stage criteria`:
 /// `None` when the level is not `spec` or the Spec did not change since confirmed.
-pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<String> {
+pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<crate::contract::Round> {
     use crate::contract;
-    use crate::ticket::{Lookup, find};
+    use crate::ticket::parse;
     let Status::Open(state) = &own.status else {
         return None;
     };
@@ -83,16 +83,8 @@ pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<String> {
         return None;
     }
     let ticket_text = crate::ticket::read(&own.dir.join("ticket.md")).ok()?;
-    let sections = crate::ticket::parse(&ticket_text);
-    let (old, new) = contract::spec_change(&config, &sections, state)?;
-    let description = match config
-        .section("description")
-        .map(|d| find(&sections, &d.title))
-    {
-        Some(Lookup::Found(body)) => body,
-        _ => "",
-    };
-    Some(contract::criteria_round(description, old, new))
+    let sections = parse(&ticket_text);
+    contract::current_round(&config, &sections, state)
 }
 
 /// A findings import that passed every check.
@@ -120,6 +112,14 @@ pub fn with_importer(line: &str, importer: &str) -> Option<String> {
     Some(format!("{body},\"imported_by\":{importer}}}"))
 }
 
+/// `line` with `,"<name>":<text as JSON>` put before its last `}`, as `with_importer` does. `None` when
+/// the line does not end in `}`.
+fn with_field(line: &str, name: &str, value: &str) -> Option<String> {
+    let body = line.trim_end().strip_suffix('}')?;
+    let value = serde_json::to_string(value).expect("a string is JSON");
+    Some(format!("{body},\"{name}\":{value}}}"))
+}
+
 /// Every check of `findings import FILE [KEY]`; `base` is the directory that a relative `FILE`
 /// is read from.
 pub fn plan_findings(
@@ -143,7 +143,7 @@ pub fn plan_findings(
         &label,
         importer,
         &rounds,
-        criteria.as_deref(),
+        criteria.as_ref(),
     )?;
     Ok(FindingsPlan {
         closed: matches!(ticket.status, Status::Closed(_)),
@@ -1053,10 +1053,13 @@ fn check_record(
     m: &Map<String, Value>,
     key: &str,
     rounds: &[String],
-    criteria: Option<&str>,
+    criteria: Option<&crate::contract::Round>,
 ) -> Result<(), String> {
     if m.contains_key("imported_by") {
         return Err("imported_by: written by stapel, not by the file".into());
+    }
+    if m.contains_key("confirmed_spec") {
+        return Err("confirmed_spec: written by stapel, not by the file".into());
     }
     text_field(m, "id")?;
     if let Some(Value::String(id)) = m.get("id")
@@ -1110,6 +1113,7 @@ fn check_record(
         let Some(current) = criteria else {
             return Err("round: the Spec did not change since confirmed".into());
         };
+        let current = current.id.as_str();
         if m.get("round").and_then(Value::as_str) != Some(current) {
             return Err(format!("round: must be the current criteria round {current}"));
         }
@@ -1172,7 +1176,7 @@ pub fn check_findings(
     target_label: &str,
     importer: &str,
     rounds: &[String],
-    criteria: Option<&str>,
+    criteria: Option<&crate::contract::Round>,
 ) -> Result<Findings, String> {
     let mut lines: Vec<String> = Vec::new();
     let mut ids: Vec<String> = Vec::new();
@@ -1209,7 +1213,15 @@ pub fn check_findings(
             ));
         }
         check_record(&map, key, rounds, criteria).map_err(|reason| format!("{file}:{n}: {reason}"))?;
-        let line = with_importer(raw, importer)
+        // A Criteria record carries the hash of the Confirmed Spec it was imported under.
+        let marked = match criteria {
+            Some(round) if map.get("stage").and_then(Value::as_str) == Some("criteria-review") => {
+                with_field(raw, "confirmed_spec", &round.confirmed_spec)
+            }
+            _ => Some(raw.to_string()),
+        };
+        let line = marked
+            .and_then(|l| with_importer(&l, importer))
             .ok_or_else(|| format!("{file}:{n}: not a JSON object"))?;
         if line.len() + 1 > MAX_LINE {
             return Err(format!("{file}:{n}: longer than 64 KiB"));
