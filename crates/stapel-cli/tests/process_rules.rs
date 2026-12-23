@@ -2,8 +2,10 @@
 
 mod common;
 
-use common::{git_repo, read, stapel};
+use common::{git_repo, read, repo_with_ticket, stapel};
 use predicates::str::contains;
+use serde_json::{Value, json};
+use std::path::Path;
 
 const RULES: &str = ".stapel/config/process-rules.toml";
 const SKILL: &str = ".claude/skills/stapel/SKILL.md";
@@ -156,4 +158,237 @@ fn skill_names_each_id() {
     assert_eq!(marks.len(), rules.iter().filter(|r| !r.retired).count());
     // The text of a rule is a sentence for the reviewer, with no mark of its own.
     assert!(rules.iter().all(|r| !r.text.contains("[rule:")));
+}
+
+const TARGET: &str = ".stapel/tickets/ABC-1/findings.jsonl";
+const FILE_PLACE: &str = "the ids are in .stapel/config/process-rules.toml";
+
+/// A valid finding of ABC-1.
+fn finding(id: &str) -> Value {
+    json!({
+        "id": id,
+        "ticket": "ABC-1",
+        "stage": "code-review",
+        "round": 1,
+        "role": "reviewer",
+        "severity": "HIGH",
+        "promise": "inside",
+        "claim": "a claim",
+        "catchable_at": "code",
+        "fate": "patch",
+    })
+}
+
+fn put(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The lines as the file text.
+fn text_of(records: &[Value]) -> String {
+    records.iter().map(|r| format!("{r}\n")).collect()
+}
+
+fn target_text(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(TARGET)).ok()
+}
+
+/// Imports `in.jsonl` and returns the stderr of the exit 2; nothing is on stdout or in the target.
+fn import_refused(dir: &Path) -> String {
+    let before = target_text(dir);
+    let out = stapel(dir)
+        .args(["findings", "import", "in.jsonl"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(out.stdout.is_empty());
+    assert_eq!(target_text(dir), before, "wrote something");
+    String::from_utf8(out.stderr).unwrap()
+}
+
+/// Imports `in.jsonl` and expects success.
+fn import_ok(dir: &Path) {
+    stapel(dir)
+        .args(["findings", "import", "in.jsonl"])
+        .assert()
+        .success();
+}
+
+// STP-76 AC-9: with the Rules file the `rule` is a known id, `none` or absent; `rule_note` is
+// absent or 1 to 500 characters; the refusal names the place of today and imports nothing.
+#[test]
+fn import_checks_the_id() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    put(
+        dir,
+        RULES,
+        "[[rule]]\nid = \"first-rule\"\ntext = \"One.\"\n\n\
+         [[rule]]\nid = \"old-rule\"\ntext = \"Two.\"\nretired = true\n",
+    );
+    // The accepted forms, one file: a known id, `none`, no rule, a note of 500 characters.
+    let mut a = finding("F-1");
+    a["rule"] = json!("first-rule");
+    let mut b = finding("F-2");
+    b["rule"] = json!("none");
+    b["rule_note"] = json!("é".repeat(500));
+    let c = finding("F-3");
+    let mut d = finding("F-4");
+    d["rule"] = json!("first-rule");
+    d["rule_note"] = json!("a note");
+    let all = text_of(&[a, b, c, d]);
+    put(dir, "in.jsonl", &all);
+    import_ok(dir);
+    let stored = target_text(dir).unwrap();
+    assert_eq!(stored.lines().count(), 4);
+    // The note is kept as it was given.
+    let second: Value = serde_json::from_str(stored.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(second["rule_note"], json!("é".repeat(500)));
+    assert_eq!(second["rule"], json!("none"));
+    std::fs::remove_file(dir.join(TARGET)).unwrap();
+
+    // Each refusal: the record, the reason after `in.jsonl:2: `.
+    let refusals: Vec<(String, Value, String)> = {
+        let with = |name: &str, value: Value| {
+            let mut v = finding("F-2");
+            v[name] = value;
+            v
+        };
+        let mut out = vec![
+            (
+                "free words".to_string(),
+                with("rule", json!("rule 3")),
+                format!("rule: unknown id rule 3; {FILE_PLACE}"),
+            ),
+            (
+                "another case".to_string(),
+                with("rule", json!("First-Rule")),
+                format!("rule: unknown id First-Rule; {FILE_PLACE}"),
+            ),
+            (
+                "retired".to_string(),
+                with("rule", json!("old-rule")),
+                "rule: old-rule is retired".to_string(),
+            ),
+        ];
+        let note = "rule_note: must be a text of at most 500 characters";
+        for (name, value) in [
+            ("note of 501", json!("é".repeat(501))),
+            ("note a number", json!(7)),
+            ("note empty", json!("")),
+            ("note null", Value::Null),
+        ] {
+            out.push((name.to_string(), with("rule_note", value), note.to_string()));
+        }
+        out
+    };
+    for (name, record, reason) in &refusals {
+        // The first record is good: a refusal of the second imports nothing.
+        put(dir, "in.jsonl", &text_of(&[finding("F-1"), record.clone()]));
+        let err = import_refused(dir);
+        assert_eq!(err, format!("stapel: in.jsonl:2: {reason}\n"), "{name}");
+    }
+    // A mark of the rule is judged by the exact text: spaces count.
+    let mut spaced = finding("F-1");
+    spaced["rule"] = json!(" first-rule");
+    put(dir, "in.jsonl", &text_of(&[spaced]));
+    assert!(import_refused(dir).contains("rule: unknown id  first-rule; "));
+
+    // Finding that stand in the file already do not stop an import of valid records.
+    let mut old = finding("F-0");
+    old["rule"] = json!("a free text of the old days");
+    put(dir, TARGET, &text_of(&[old]));
+    let mut good = finding("F-1");
+    good["rule"] = json!("first-rule");
+    put(dir, "in.jsonl", &text_of(&[good]));
+    import_ok(dir);
+    assert_eq!(target_text(dir).unwrap().lines().count(), 2);
+
+    // No `[[rule]]` at all: only `none` is allowed.
+    put(dir, RULES, "");
+    let mut none = finding("F-5");
+    none["rule"] = json!("none");
+    put(dir, "in.jsonl", &text_of(&[none]));
+    import_ok(dir);
+    let mut free = finding("F-6");
+    free["rule"] = json!("first-rule");
+    put(dir, "in.jsonl", &text_of(&[free]));
+    assert!(import_refused(dir).contains("rule: unknown id first-rule; "));
+}
+
+// STP-76 AC-10: no Rules file: as before; a bad file: exit 2 for the import and `ledger rules`.
+#[test]
+fn missing_and_bad_file() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    // No file: any text is the `rule`, `rule_note` is not judged.
+    std::fs::remove_file(dir.join(RULES)).unwrap();
+    let mut free = finding("F-1");
+    free["rule"] = json!("rule 3");
+    free["rule_note"] = json!(7);
+    let mut long = finding("F-2");
+    long["rule_note"] = json!("x".repeat(600));
+    put(dir, "in.jsonl", &text_of(&[free, long]));
+    import_ok(dir);
+    assert_eq!(target_text(dir).unwrap().lines().count(), 2);
+    std::fs::remove_file(dir.join(TARGET)).unwrap();
+
+    let ok_rule = "[[rule]]\nid = \"first-rule\"\ntext = \"One.\"\n";
+    let bad: Vec<(&str, String)> = vec![
+        ("not toml", "this is [ not toml".to_string()),
+        (
+            "id twice",
+            format!("{ok_rule}\n{ok_rule}"),
+        ),
+        (
+            "id none",
+            "[[rule]]\nid = \"none\"\ntext = \"One.\"\n".to_string(),
+        ),
+        (
+            "id with a blank",
+            "[[rule]]\nid = \"a b\"\ntext = \"One.\"\n".to_string(),
+        ),
+        (
+            "empty text",
+            "[[rule]]\nid = \"first-rule\"\ntext = \"\"\n".to_string(),
+        ),
+        (
+            "text with a carriage return",
+            "[[rule]]\nid = \"first-rule\"\ntext = \"one\\rtwo\"\n".to_string(),
+        ),
+        (
+            "unknown key",
+            "[[rule]]\nid = \"first-rule\"\ntext = \"One.\"\nextra = 1\n".to_string(),
+        ),
+    ];
+    let mut good = finding("F-1");
+    good["rule"] = json!("none");
+    put(dir, "in.jsonl", &text_of(&[good]));
+    let place = format!("stapel: {RULES}: ");
+    for (name, text) in &bad {
+        put(dir, RULES, text);
+        let err = import_refused(dir);
+        assert!(err.starts_with(&place), "{name}: {err}");
+        assert!(err.ends_with('\n') && err.matches('\n').count() == 1, "{name}: {err}");
+        let out = stapel(dir)
+            .args(["ledger", "rules"])
+            .assert()
+            .code(2)
+            .get_output()
+            .clone();
+        assert!(out.stdout.is_empty(), "{name}");
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.starts_with(&place), "{name}: {err}");
+    }
+    // A path that cannot be read as a file is a bad file, not a missing one.
+    std::fs::remove_file(dir.join(RULES)).unwrap();
+    std::fs::create_dir(dir.join(RULES)).unwrap();
+    assert!(import_refused(dir).starts_with(&place));
+    stapel(dir).args(["ledger", "rules"]).assert().code(2);
+    std::fs::remove_dir(dir.join(RULES)).unwrap();
+    std::os::unix::fs::symlink("no-such-target.toml", dir.join(RULES)).unwrap();
+    assert!(import_refused(dir).starts_with(&place));
+    stapel(dir).args(["ledger", "rules"]).assert().code(2);
 }
