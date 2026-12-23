@@ -355,6 +355,8 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
     // Each result line of a member name, in the order of the lines.
     let mut results: Vec<(String, String)> = Vec::new();
+    // Each Message of a failing test, in the order of the output.
+    let mut messages: Vec<(String, Vec<String>)> = Vec::new();
     // The words for the first Run that had results and a status other than 0.
     let mut odd_status: Option<String> = None;
     for chunk in names.chunks(NAMES_PER_RUN) {
@@ -395,13 +397,10 @@ pub fn run(name: &str) -> Result<(), Fail> {
             say!("result: time limit after {} s", check.timeout_secs);
             return Err(Fail::failed(format!("suite {name}: time limit")));
         };
-        let mut ran = false;
-        for line in stdout.lines() {
-            if let Some((test, result)) = result_line(line) {
-                ran = true;
-                results.push((test.to_string(), result.to_string()));
-            }
-        }
+        let parsed = crate::libtest_output::parse(&stdout);
+        let ran = !parsed.results.is_empty();
+        results.extend(parsed.results);
+        messages.extend(parsed.messages);
         if !status.success() {
             let both = format!("{stdout}\n{stderr}");
             // A Run with a result line is a Run of tests: the texts of cargo may come from a test.
@@ -456,6 +455,23 @@ pub fn run(name: &str) -> Result<(), Fail> {
     let failing = named(&|own| own.iter().any(|r| r.starts_with("FAILED")));
     let missing = named(&|own| own.is_empty());
     let not_run = missing.len();
+    // The Messages of the failing Members, in Member order: a name that no other test of the
+    // repository has shows its place, a Shared name shows the name only.
+    for name in &failing {
+        let shared = found.iter().filter(|t| t.libtest == *name).count() > 1;
+        let head = match members.iter().find(|m| m.0.libtest == *name) {
+            Some((test, _, _)) if !shared => {
+                format!("failed: {} {name}", crate::pyramid::shown(test))
+            }
+            _ => format!("failed: {name}"),
+        };
+        for (_, text) in messages.iter().filter(|(n, _)| n.as_str() == *name) {
+            say!("{head}");
+            for line in text {
+                say!("| {line}");
+            }
+        }
+    }
     say!("result: {passed} passed, {failed} failed, {ignored} ignored, {not_run} not run");
     if failed > 0 {
         say!("failing: {}", failing.join(", "));
