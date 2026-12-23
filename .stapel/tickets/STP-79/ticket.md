@@ -211,7 +211,8 @@ files, and `check_times`, `next`, `next_points`, `next_provisional`, `hook`, `ho
 `close_agent`, `check_failing`, `check_levels` and `flow` in the steps that change their code; before each GREEN also
 `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
-Old tests that ask for the old behaviour change in the RED of their step: `depends::dependency_review_named` (step 1);
+Old tests that ask for the old behaviour change in the RED of their step (`depends::dependency_review_named` stays: its
+fixture confirms no Description text, so its Half is the Spec hash); `parallel::stopped_ticket_waits` again in step 4;
 `depends::confirmed_dependency_stops` and `depends::false_verdict_lifts_the_stop` (step 3); `parallel::conflict_stops_the_later`,
 `parallel::stopped_ticket_waits`, `parallel::trial_merge_edges` and
 `hook_post::config_fault_with_parallel_conflict` (step 3);
@@ -390,6 +391,9 @@ merged into the branch.
 4. The kind `code` (AC-10, AC-11; test `parallel::code_kind_waits_for_the_merge`): RED in
    `crates/stapel-cli/tests/parallel.rs`; GREEN in `crates/stapel-core/src/parallel.rs`,
    `crates/stapel-core/src/guard.rs` and `crates/stapel-cli/src/next.rs`.
+4a. The merge while a step is open (AC-11; test `parallel::code_kind_waits_for_the_merge`): step 4 named `merge-main` only
+   after the last step. RED in `crates/stapel-cli/tests/parallel.rs`; GREEN in `crates/stapel-core/src/parallel.rs` and
+   `crates/stapel-cli/src/next.rs`.
 5. The free step (AC-12, AC-13, AC-15; tests `step_stop::next_gives_the_free_step`, `step_stop::whole_ticket_stops`,
    `step_stop::unreadable_and_old_stop_files`): RED in `crates/stapel-cli/tests/step_stop.rs`; GREEN in
    `crates/stapel-core/src/depends.rs`, `crates/stapel-core/src/parallel.rs`, `crates/stapel-core/src/next.rs` and
