@@ -339,6 +339,19 @@ fn import_rules() {
         "Spec",
         &NEW_SPEC.replace("does more.", "does much more."),
     );
+    // The HIGH and MEDIUM records of the first round wait for an answer before a new round.
+    let answers: Vec<String> = ["CR1-1", "CR1-2"]
+        .iter()
+        .map(|id| {
+            serde_json::json!({"id": id, "ticket": "ABC-1", "fate": "no-change", "note": "answered"})
+                .to_string()
+        })
+        .collect();
+    std::fs::write(dir.join("criteria-answers.jsonl"), format!("{}\n", answers.join("\n"))).unwrap();
+    stapel(dir)
+        .args(["findings", "triage", "criteria-answers.jsonl", "ABC-1"])
+        .assert()
+        .success();
     let second = pack_round(dir);
     assert_ne!(first, second);
     let (code, err) = import(dir, &record("CR2-1", "external", &first, "HIGH", "weaker"));
