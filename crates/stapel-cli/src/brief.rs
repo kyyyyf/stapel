@@ -63,6 +63,32 @@ pub fn run(key: &str, step: &str) -> Result<(), Fail> {
             .collect::<Vec<&str>>(),
     )
     .map_err(Fail::failed)?;
-    say_raw!("{brief}");
+    say_raw!("{brief}{}", parallel_part(&root, &ticket.key, step));
     Ok(())
+}
+
+/// The last part of the brief (STP-79 AC-16): `## Parallel tickets` with the `warning:` and the
+/// `blocked:` lines that concern `step`; one that names no step concerns every step. It is empty
+/// when `key` is not the ticket of the branch or no line concerns the step. The size limit of the
+/// brief does not count it.
+fn parallel_part(root: &std::path::Path, key: &str, step: &str) -> String {
+    if stapel_core::tickets::branch_ticket(root).is_none_or(|own| own.key != key) {
+        return String::new();
+    }
+    let concerns = |steps: &[String]| steps.is_empty() || steps.iter().any(|s| s == step);
+    let mut lines: Vec<String> = stapel_core::parallel::warnings(root)
+        .iter()
+        .filter(|w| concerns(&w.steps))
+        .map(|w| w.line())
+        .collect();
+    lines.extend(
+        stapel_core::parallel::waits(root)
+            .iter()
+            .filter(|w| concerns(&w.steps))
+            .map(|w| format!("blocked: {}", w.line())),
+    );
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("\n## Parallel tickets\n{}\n", lines.join("\n"))
 }

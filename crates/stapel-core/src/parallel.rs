@@ -236,6 +236,9 @@ const STOP_LIMIT: u64 = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warning {
     pub text: String,
+    /// The labels of the Plan steps that a `merge` entry names and the Plan has; empty when the
+    /// warning concerns every step (STP-79 AC-16).
+    pub steps: Vec<String>,
 }
 
 impl Warning {
@@ -263,7 +266,7 @@ pub(crate) fn one_line_claim(claim: Option<&str>) -> String {
 
 /// One dependency of a stop file.
 enum StopEntry {
-    Merge(Option<String>),
+    Merge(Option<String>, Vec<String>),
     /// The step labels the entry names; empty when it names none.
     Spec(Vec<String>),
     Code(Vec<String>),
@@ -281,7 +284,7 @@ fn read_stop(path: &Path) -> Option<serde_json::Value> {
 
 fn entry_of(kind: Option<&str>, claim: Option<&str>, steps: Vec<String>) -> StopEntry {
     match kind {
-        Some("merge") => StopEntry::Merge(claim.map(String::from)),
+        Some("merge") => StopEntry::Merge(claim.map(String::from), steps),
         Some("spec") => StopEntry::Spec(steps),
         Some("code") => StopEntry::Code(steps),
         _ => StopEntry::Unreadable,
@@ -566,6 +569,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                     "{} conflicts with {earlier} in {files}; the one merged second solves it",
                     own.key
                 ),
+                steps: Vec::new(),
             });
             continue;
         }
@@ -581,10 +585,10 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                 StopEntry::Spec(_) => "spec",
                 StopEntry::Code(_) => "code",
                 StopEntry::Unreadable => "unreadable",
-                StopEntry::Merge(_) => "merge",
+                StopEntry::Merge(..) => "merge",
             };
             let raw = match &entry {
-                StopEntry::Spec(s) | StopEntry::Code(s) => s.clone(),
+                StopEntry::Spec(s) | StopEntry::Code(s) | StopEntry::Merge(_, s) => s.clone(),
                 _ => Vec::new(),
             };
             let steps = if raw.is_empty() {
@@ -607,13 +611,14 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                 continue;
             }
             let why = match entry {
-                StopEntry::Merge(claim) => {
+                StopEntry::Merge(claim, _) => {
                     notes.push(Warning {
                         text: format!(
                             "{} and {earlier}: {}",
                             own.key,
                             one_line_claim(claim.as_deref())
                         ),
+                        steps,
                     });
                     continue;
                 }
