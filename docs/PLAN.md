@@ -43,7 +43,7 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-78, built:
+On top of it the closed tickets up to STP-79, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -54,6 +54,8 @@ On top of it the closed tickets up to STP-78, built:
 - one approval per ticket: the person confirms the contract, a criteria review reads each later change, and finished
   work closes with a report and no dialog; one answer in a question dialog records its decision, and findings name
   fixed ids of the process rules (3b-6);
+- parallel tickets that stop only the steps that depend on each other, warn on a text conflict, and wait in a queue for
+  `stapel check` (3b-7);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -76,7 +78,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3b-7, fewer stops of parallel tickets; then 5.8, the security review; then 3b-8, the review records and the close.
+1. 5.8, the security review; then 3b-8, the review records and the close.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -90,7 +92,7 @@ comfort of this repository, and the first tree comes before the tools that read 
 **Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
 item that shares no code file with the open tickets and depends on none of them; it may take such an item before
 its turn. Lane C writes the spec of the next ticket of A or B and no code, with at most two specs ahead. The
-first pairs: 3b-6 with 5.14, then 3b-7 and 5.8 with the rest of 5.14, then 5.15 with 5.11a
+first pairs: 3b-6 with 5.14, then 3b-7 (closed) and 5.8 with the rest of 5.14, then 5.15 with 5.11a
 (which changes no file of stapel), then 5.9 with 5.4 and 5.10, then 6.2 with 5.12. No second code build runs
 beside 5.15, because it changes most shared files. One ticket at a time is merged into main; the other build
 merges main between two steps, not between a RED and its GREEN. One `stapel check` runs at a time on the
@@ -126,21 +128,9 @@ and before 5.8, which reviews the changed guard). Measured in the findings of 16
 dependency rounds found nothing, because every change of a Spec text starts a new round; 23 of 27 dependencies
 were of kind `merge`; and a stop blocks the whole later ticket (STP-73: the dependency is in step 5, steps 1
 to 3 share no file with STP-72 and wait too).
+Closed as STP-79, see `docs/HISTORY.md`.
 
-- 3b-7a only a dependency of kind `spec` or `code` stops the later ticket. `spec` stops until the earlier Spec is
-  confirmed; `code` (ledger 2026-12-23), for a step that needs the code of the earlier ticket, stops until that
-  ticket is closed and merged into the branch. One of kind `merge`, and a conflict of the
-  trial merge, is a warning in `stapel next` and in the brief of the step: the later ticket goes on and solves
-  the conflict when it merges main; the check and the merge review after that merge stay required.
-- 3b-7b the stop is of a step, not of the ticket: a dependency names the Plan steps it concerns, `stapel next`
-  gives the next step that is free, and the guard denies only the files of the stopped steps. A dependency that
-  names no step stops the ticket.
-- 3b-7c fewer rounds: a new round only when the contract (3b-6a) or the named files of one of the two tickets
-  changed. With no common file and no common blast radius the program records `no dependency found` itself,
-  with no agent.
-- 3b-7d a second `stapel check` waits in a queue, with a line that names the running one, instead of a refusal.
-
-Measured: the hours a confirmed ticket waits for another one, the rounds per pair, and the steps built again
+To be measured on the next pairs: the hours a confirmed ticket waits for another one, the rounds per pair, and the steps built again
 after a merge. At most two tickets build at once on this machine (16 GB); a third may be in its spec.
 
 **Ticket 3b-8, the review records and the close** (ledger 2026-12-23; taken after 5.8, whose spec was already in work,
