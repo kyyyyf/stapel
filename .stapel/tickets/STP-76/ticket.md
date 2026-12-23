@@ -135,6 +135,8 @@ system crates/stapel-cli/tests/inbox.rs
 - 2026-12-23: Decision (agent, CR1X-1): every line that the person makes is a Person's input, not only what
   `stapel_core::attention` counts, which leaves out commands and messages without text. Measured on the sessions of this
   project: lines of other agents are meta lines, notifications have their own `origin.kind`.
+- 2026-12-23: Decision (agent, CR2X-1, CR2X-2): a local command and a queued `!` command count too. Measured on all
+  sessions of this machine: 6 of 26 commands of the person are `system` lines.
 - 2026-12-23: Decision (agent, CR1X-5): AC-6 names no kind, because AC-5 refuses another kind first.
 - 2026-12-22: Decision (agent): old findings keep their text and count in one row. Rejected: a mapping of about 310
   texts to ids, which nobody can check.
@@ -149,8 +151,10 @@ Terms:
 - **Person's input**: a Question record; a **typed line**: a `user` line that is no sidechain, no meta line, no summary of a
   compaction and no tool result, also a command (`/…`, `!…`), an interruption and a message with only a picture, but not a
   line whose `origin.kind` is another than `human` and not a text that starts with `<task-notification>`,
-  `<local-command-stdout>`, `<local-command-stderr>`, `<bash-stdout>` or `<bash-stderr>`; a **queued message**: an
-  `attachment` line that is no sidechain, of the type `queued_command` with `commandMode` `prompt`, whose `origin.kind` is
+  `<local-command-stdout>`, `<local-command-stderr>`, `<bash-stdout>` or `<bash-stderr>`; a **local command**: a `system`
+  line that is no sidechain and no meta line, with `subtype` `local_command`, whose `content` starts with `<command-name>`
+  or `<command-message>`; a **queued message**: an
+  `attachment` line that is no sidechain, of the type `queued_command` with another `commandMode` than `task-notification`, whose `origin.kind` is
   `human` or that has no `origin.kind` (the person wrote it while the agent worked); or a **refusal**: a
   tool result that is no sidechain, with `permissionDecision.decision` `reject` and a source that starts with `user`,
   or the result of a question dialog that is no Question record.
@@ -169,7 +173,7 @@ Terms:
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN `stapel_core::answer` reads a Transcript THE result is the newest Question record with its id, its questions, options and Chosen answers, or the reason why there is none: `no question dialog in this session`, `the person wrote a message after the question dialog`, `the person refused a dialog after the question dialog`, `the transcript cannot be read` (also for a line after the Question record that is not JSON, and when the last 64 MiB hold no Person's input). | `answer_read::newest_answer`, `answer_read::each_line_of_the_person` |
+| AC-1 | WHEN `stapel_core::answer` reads a Transcript THE result is the newest Question record with its id, its questions, options and Chosen answers, or the reason why there is none: `no question dialog in this session`, `the person wrote a message after the question dialog`, `the person refused a dialog after the question dialog`, `the transcript cannot be read` (also for a line after the Question record that is not JSON, and when the last 64 MiB hold no Person's input). | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
 | AC-2 | WHEN the main agent runs `stapel ledger add --kind decision --answer <n> --note TEXT [KEY]` in a dialog mode and there is a Permitting answer `<n>` THE guard answers `allow` with the command and its grant, no dialog comes, and the command prints `recorded: decision for <KEY>`. | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason` |
 | AC-3 | WHEN AC-2 writes its record THE line has after `note` the object `"answer":{"id":"<id>","n":<n>,"question":"<question>","answer":"<answer>"}`, both texts as in the Transcript. | `answer_permit::record_holds_the_answer` |
 | AC-4 | IF there is no Permitting answer `<n>`, or a subagent runs the command, THEN the guard asks with the reason of today and `; the answer does not permit it: <reason>`; the reason is the first that holds of `a subagent runs it`, those of AC-1, `question <n> does not exist`, `question <n> was answered in the person's own words: <answer>`, `question <n> is already recorded` and `the answer is longer than 16 KiB`; the record after such a dialog has no `answer`. | `answer_permit::asks_when_nothing_permits` |
@@ -177,7 +181,7 @@ Terms:
 | AC-6 | IF the note, the key or the answer differs from what the guard judged THEN the command exits 1 with the grant mismatch of today and writes nothing; IF the ledger got a record of that question after the guard judged THEN it exits 1 with `stapel: question <n> is already recorded; run the command again without --answer`; WHEN `--answer` is absent THE dialog, its reason and the record are as before. | `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before` |
 | AC-7 | WHEN `stapel init` runs in a project without the Rules file THE file is written, and it is valid; WHEN the file is there THE file stays as it is; the file of this repository is the one that `stapel init` writes. | `process_rules::init_writes_the_file`, `init_process::this_repository_has_the_rules_file` |
 | AC-8 | THE skill that `stapel init` writes has the Id mark of each known id of the Rules file exactly once, and no Id mark of a retired id or of an id that the file has not. | `process_rules::skill_names_each_id` |
-| AC-9 | WHEN `stapel findings import` reads a finding in a project with the Rules file THE `rule` is a known id, `none` or absent, and `rule_note` is absent or a text of at most 500 characters; IF not THEN it exits 2 with, after the place `<file>:<line>: ` of today, `rule: unknown id <rule>; the ids are in .stapel/config/process-rules.toml`, `rule: <id> is retired` or `rule_note: must be a text of at most 500 characters`, and imports nothing. | `process_rules::import_checks_the_id` |
+| AC-9 | WHEN `stapel findings import` reads a finding in a project with the Rules file THE `rule` is a known id, `none` or absent, and `rule_note` is absent or a text of 1 to 500 characters; IF not THEN it exits 2 with, after the place `<file>:<line>: ` of today, `rule: unknown id <rule>; the ids are in .stapel/config/process-rules.toml`, `rule: <id> is retired` or `rule_note: must be a text of at most 500 characters`, and imports nothing. | `process_rules::import_checks_the_id` |
 | AC-10 | WHEN the project has no Rules file THE import takes any text as `rule` and does not judge `rule_note`, as before; IF the file is not valid THEN the import and `stapel ledger rules` exit 2 with `.stapel/config/process-rules.toml: <reason>`. | `process_rules::missing_and_bad_file` |
 | AC-11 | WHEN `stapel ledger rules` runs in a project with the Rules file THE rows count the Counted findings: the known ids in file order, then the retired ids that have a count, marked `retired` and never `quiet`, then `none`, then `(free text)` with the sum of all Free text, equal to the golden file `ledger_rules.txt`. | `ledger_rules::rows_by_id` |
 | AC-12 | WHEN the newest three tickets with findings, whatever `--last` shows, have no Free text and no count of a known id THE row of that id ends with `quiet`; IF one of the three has Free text, or there are fewer than three, THEN no row is `quiet` and the last line is `quiet: not judged, <newest such KEY> has free-text rules` or `quiet: not judged, fewer than three tickets with findings`. | `ledger_rules::quiet_needs_ids` |
@@ -205,7 +209,7 @@ of step 6, a fixture without the Rules file; it passes before and after.
 
 | Category | Cases | Tests |
 |---|---|---|
-| Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut line after the record (the dialog) and before it (no matter); a refused permission dialog after the record; a dismissed dialog whose result is only a text, with no `permissionDecision`, and the same text of another tool (no input); a queued message of the person after and before the record, with no origin, with an origin without a kind, of a peer, of a task and of a sidechain; after the record a command (`<command-name>`), a `<bash-input>`, a message with only a picture and an interruption (each the typed reason), and a meta line, a command output and a line of another origin (no input); a denial by a hook after it (no input); a missing file; an empty file; a file of 20 MiB with the record 1 MiB from its end, read within 2 seconds | `answer_read::newest_answer`, `answer_read::each_line_of_the_person` |
+| Transcript | one and two Question records; a typed message after and before the record; a `<task-notification>` after it (no input); a sidechain record; a source `hook`; a dismissed dialog with no `answers`; a cut line after the record (the dialog) and before it (no matter); a refused permission dialog after the record; a dismissed dialog whose result is only a text, with no `permissionDecision`, and the same text of another tool (no input); a queued message of the person after and before the record, with no origin, with an origin without a kind, of a peer, of a task and of a sidechain; after the record a command (`<command-name>`), a `<bash-input>`, a message with only a picture and an interruption, a local command of a `system` line and a queued `!` command (each the typed reason), and a meta line, a `system` line with the output of a command or of another `subtype`, a command output and a line of another origin (no input); a denial by a hook after it (no input); a missing file; an empty file; a file of 20 MiB with the record 1 MiB from its end, read within 2 seconds | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
 | Permit | question 1 of one, question 3 of four; `multiSelect` with one label and with two; a label with a comma; the key given and left out; the reason of an `allow` of the close stays as before | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason` |
 | Record | a question and an answer with quotes, a line end and non-ASCII letters | `answer_permit::record_holds_the_answer` |
 | Asked | each reason of AC-4; a second record from the same answer; two records from two questions of one dialog (both permitted); a dismissed dialog after an answered one; two reasons at once (the first of the order); an answer over 16 KiB | `answer_permit::asks_when_nothing_permits` |
@@ -225,7 +229,7 @@ of step 6, a fixture without the Rules file; it passes before and after.
 
 | Level | Technique | Tests |
 |---|---|---|
-| library-api | example | `answer_read::newest_answer`, `answer_read::each_line_of_the_person` |
+| library-api | example | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
 | system | example | `answer_permit::records_without_a_dialog`, `answer_permit::record_holds_the_answer`, `answer_permit::asks_when_nothing_permits`, `answer_permit::refusals`, `answer_permit::grant_is_bound`, `records::ledger_dialog_as_before`, `process_rules::init_writes_the_file`, `process_rules::skill_names_each_id`, `process_rules::import_checks_the_id`, `process_rules::missing_and_bad_file`, `ledger_rules::quiet_needs_ids`, `ledger_rules::counts_per_rule_and_ticket`, `init_process::this_repository_has_the_rules_file`, `init_process::texts_name_the_ids_and_the_answer`, `init_process::ledger_bullets_are_whole`, `answer_permit::close_keeps_its_reason` |
 | system | golden | `ledger_rules::rows_by_id` |
 
@@ -246,6 +250,7 @@ of step 6, a fixture without the Rules file; it passes before and after.
 | claude-code | transcripts: main and subagent files | the main file; a subagent gets the dialog | `answer_permit::asks_when_nothing_permits` |
 | claude-code | transcripts: resumed sessions, compaction | the newest Person's input of the file counts; what the file lacks gives the dialog | `answer_read::newest_answer` |
 | claude-code | the answer is in the file when the hook runs | seen on 2026-12-22 in this session; a line that comes later gives the dialog | `answer_read::newest_answer` |
+| claude-code | the line types of the person's own input | `user`, `attachment` (`queued_command`) and `system` (`local_command`), measured on 2026-12-23 | `answer_read::system_lines_of_the_person` |
 | claude-code | another form of the record in a later version | no Question record is found: the dialog comes | `answer_read::newest_answer` |
 | claude-code | permission mode; hook environment; allow rules | as for the `allow` of STP-75; another mode is denied as today | `answer_permit::refusals` |
 | claude-code | PostToolUseFailure | not read | not promised |
@@ -341,7 +346,7 @@ hints (the state of today); the answer in the replaced command line (long, and t
 
 | Criterion | Tests |
 |---|---|
-| AC-1 | `answer_read::newest_answer`, `answer_read::each_line_of_the_person` |
+| AC-1 | `answer_read::newest_answer`, `answer_read::each_line_of_the_person`, `answer_read::system_lines_of_the_person` |
 | AC-2 | `answer_permit::records_without_a_dialog`, `answer_permit::close_keeps_its_reason` |
 | AC-3 | `answer_permit::record_holds_the_answer` |
 | AC-4 | `answer_permit::asks_when_nothing_permits` |
@@ -403,6 +408,10 @@ STP-75 is on main and main is merged into the branch.
    no longer uses it. After the GREEN, a coverage commit adds `answer_permit::close_keeps_its_reason` in
    `crates/stapel-cli/tests/answer_permit.rs`.
 
+10. The other line types of the person, a fix of code review round 2 (AC-1; test
+    `answer_read::system_lines_of_the_person`): RED in `crates/stapel-core/tests/answer_read.rs`; GREEN in
+    `crates/stapel-core/src/answer.rs`.
+
 ## Review
 
 TODO
@@ -416,6 +425,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 7 | 4 | 0 | defer 2, patch 9 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 12 | 0 | defer 4, no-change 5, patch 5 |
+| code-review | 2 | external, reviewer | 0 | 1 | 6 | 0 | defer 3, no-change 1, patch 3 |
 | criteria-review | c-1cc08b22c578 | external | 0 | 0 | 3 | 0 | open 3 |
 | criteria-review | c-ff311cabb2fd | external | 0 | 0 | 1 | 0 | open 1 |
 
