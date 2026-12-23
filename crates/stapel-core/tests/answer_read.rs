@@ -511,3 +511,102 @@ fn each_line_of_the_person() {
     );
     assert_eq!(record(&p).id, "toolu_1");
 }
+
+#[test]
+fn system_lines_of_the_person() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+
+    fn system_line(subtype: &str, content: &str, extra: Value) -> String {
+        let mut v = json!({
+            "type": "system",
+            "subtype": subtype,
+            "content": content,
+            "isMeta": false,
+            "isSidechain": false,
+            "timestamp": "2026-12-23T10:01:00.000Z"
+        });
+        for (k, f) in extra.as_object().unwrap() {
+            v[k] = f.clone();
+        }
+        v.to_string()
+    }
+    fn queued(mode: &str, origin: Option<&str>) -> String {
+        let mut attachment = json!({
+            "type": "queued_command",
+            "commandMode": mode,
+            "prompt": "an invented queued text"
+        });
+        if let Some(kind) = origin {
+            attachment["origin"] = json!({ "kind": kind });
+        }
+        json!({"type": "attachment", "isSidechain": false, "attachment": attachment}).to_string()
+    }
+    let after = |name: &str, line: String| {
+        write(d, name, &[simple("toolu_1", "Which?", "Red"), line])
+    };
+
+    let typed: Vec<(&str, String)> = vec![
+        (
+            "local_name",
+            system_line("local_command", "<command-name>/model</command-name>", json!({})),
+        ),
+        (
+            "local_message",
+            system_line("local_command", "<command-message>model</command-message>", json!({})),
+        ),
+        ("queued_bash_human", queued("bash", Some("human"))),
+        ("queued_bash_no_origin", queued("bash", None)),
+    ];
+    for (name, line) in typed {
+        let p = after(&format!("{name}.jsonl"), line);
+        assert_eq!(reason(&p), TYPED, "{name}");
+    }
+
+    let none: Vec<(&str, String)> = vec![
+        (
+            "local_stdout",
+            system_line(
+                "local_command",
+                "<local-command-stdout>an invented output</local-command-stdout>",
+                json!({}),
+            ),
+        ),
+        (
+            "other_subtype",
+            system_line("informational", "<command-name>/model</command-name>", json!({})),
+        ),
+        (
+            "meta",
+            system_line(
+                "local_command",
+                "<command-name>/model</command-name>",
+                json!({"isMeta": true}),
+            ),
+        ),
+        (
+            "sidechain",
+            system_line(
+                "local_command",
+                "<command-name>/model</command-name>",
+                json!({"isSidechain": true}),
+            ),
+        ),
+        ("queued_bash_peer", queued("bash", Some("peer"))),
+        ("queued_task_no_origin", queued("task-notification", None)),
+    ];
+    for (name, line) in none {
+        let p = after(&format!("{name}.jsonl"), line);
+        assert_eq!(record(&p).id, "toolu_1", "{name}");
+    }
+
+    let p = write(
+        d,
+        "local_before.jsonl",
+        &[
+            system_line("local_command", "<command-name>/model</command-name>", json!({})),
+            simple("toolu_1", "Which?", "Red"),
+        ],
+    );
+    assert_eq!(record(&p).id, "toolu_1");
+}
