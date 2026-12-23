@@ -209,8 +209,9 @@ pub fn stapel_root(start: &Path) -> Option<PathBuf> {
 }
 
 /// Files under `.stapel/tickets/<key>/` that only `stapel` itself writes.
-const MACHINE_FILES: [&str; 6] = [
+const MACHINE_FILES: [&str; 7] = [
     "merge-request.md",
+    "report.md",
     "state.json",
     "decisions.jsonl",
     "findings.jsonl",

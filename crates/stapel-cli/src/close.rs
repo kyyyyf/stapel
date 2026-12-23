@@ -228,6 +228,18 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         restore(&root, &undo);
         return Err(e);
     }
+    if report.is_some() {
+        // Intent to add: the close commit that `stapel next` names (`git commit <ticket folder>`) takes
+        // the new file in. Nothing is undone after this point, so a failure of git is no matter.
+        let _ = std::process::Command::new("git")
+            .args(["add", "--intent-to-add", "--"])
+            .arg(&report_rel)
+            .current_dir(&root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
     say!("closed: {}", ticket.key);
     say!("ledger: {} records", ledger.len());
     if report.is_some() {
