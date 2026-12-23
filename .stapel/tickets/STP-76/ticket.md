@@ -299,9 +299,8 @@ in the Test plan, the Proof and the Plan.
 ### Shape
 
 - `crates/stapel-core/src/answer.rs` (new): reads the Transcript, gives the newest Question record or the reason, and
-  judges question `<n>`. It reads blocks from the end of the file until it has a Person's input; the test of a typed
-  message that `crates/stapel-core/src/attention.rs` counts is one shared function, and the reader takes the other lines of
-  the person on top of it.
+  judges question `<n>`. It reads blocks from the end of the file until it has a Person's input; it judges the
+  lines of the person itself, because `stapel_core::attention` counts fewer of them for its own purpose.
 - `crates/stapel-core/src/guard.rs`: `HookInput.transcript_path`, given to `dialog::ask`.
 - `crates/stapel-core/src/dialog.rs`: with `--answer` and a Permitting answer, a grant with the action
   `ledger-answer`, whose facts hold the kind, `<n>`, the key and the note, and `allow`; else the dialog with the reason, and
@@ -400,7 +399,8 @@ STP-75 is on main and main is merged into the branch.
    `crates/stapel-core/tests/answer_read.rs`; GREEN in `crates/stapel-core/src/answer.rs`.
 9. The bullets of the skill, a fix of code review round 1 (AC-14; test `init_process::ledger_bullets_are_whole`): RED in
    `crates/stapel-cli/tests/init_process.rs`; GREEN in `crates/stapel-cli/assets/skill.md` and the installed
-   `.claude/skills/stapel/SKILL.md`. After the GREEN, a coverage commit adds `answer_permit::close_keeps_its_reason` in
+   `.claude/skills/stapel/SKILL.md`; `crates/stapel-core/src/attention.rs` goes back to its text on main, because step 8
+   no longer uses it. After the GREEN, a coverage commit adds `answer_permit::close_keeps_its_reason` in
    `crates/stapel-cli/tests/answer_permit.rs`.
 
 ## Review
