@@ -766,4 +766,56 @@ fn merge_in_progress_lifts_the_denial() {
         &format!("writing src/two.rs is denied: {LINE2}{STEP_END}"),
     );
     allowed(b, "src/one.rs");
+    // The usual action stays, with step 1 open (STP-79 step 6a).
+    let text = said(b);
+    assert_eq!(action(&text), BUILD_1, "{text}");
+
+    // A conflicted merge of the base branch with a step still open: `commit` takes the place of the
+    // build action, of `green-step` and of `merge-main`, and the usual action comes back with the
+    // merge commit.
+    let base_merge = |stop: String, prepare: &dyn Fn(&Path), before: Option<&str>| {
+        let pair = ticket(PLAN_FILES, Some("[\"close\"]"));
+        let b = pair.b.as_path();
+        put_stop(&pair, "ABC-1", &stop);
+        prepare(b);
+        close_with_conflict(&pair, "ABC-1");
+        let text = said(b);
+        // `None`: the close on the base branch asks for the merge.
+        let want = before.map_or_else(
+            || format!("next: merge-main — git merge {}", base_name(&pair)),
+            str::to_string,
+        );
+        assert_eq!(action(&text), want, "before the merge: {text}");
+        conflicted_merge(b, &base_name(&pair));
+        let text = said(b);
+        assert_eq!(action(&text), COMMIT, "during the merge: {text}");
+        assert!(!text.contains("blocked:"), "{text}");
+        pair
+    };
+    // A Stop of step 2, step 1 open.
+    let pair = base_merge(code_stop(Some(&["2"])), &|_| {}, Some(BUILD_1));
+    let b = pair.b.as_path();
+    // All conflicts solved and added, the merge not committed: `commit` still.
+    std::fs::write(b.join("src/note.txt"), "solved\n").unwrap();
+    git_in(b, &["add", "src/note.txt"]);
+    let text = said(b);
+    assert_eq!(action(&text), COMMIT, "{text}");
+    // The merge commit: the usual action again, no blocked line.
+    git_in(b, &["commit", "-q", "--no-edit"]);
+    let text = said(b);
+    assert_eq!(action(&text), BUILD_1, "{text}");
+    assert!(!text.contains("blocked:"), "{text}");
+    // The same with the RED of step 1 open.
+    base_merge(code_stop(Some(&["2"])), &|b| red(b, 1), Some(GREEN_1));
+    // The RED of the stopped step 2 open.
+    base_merge(
+        code_stop(Some(&["2"])),
+        &|b| {
+            built(b, 1);
+            red(b, 2);
+        },
+        None,
+    );
+    // A whole-ticket Stop, step 1 open.
+    base_merge(code_stop(None), &|_| {}, None);
 }
