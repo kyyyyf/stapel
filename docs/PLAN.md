@@ -154,7 +154,9 @@ dependency rounds found nothing, because every change of a Spec text starts a ne
 were of kind `merge`; and a stop blocks the whole later ticket (STP-73: the dependency is in step 5, steps 1
 to 3 share no file with STP-72 and wait too).
 
-- 3b-7a only a dependency of kind `spec` stops the later ticket. One of kind `merge`, and a conflict of the
+- 3b-7a only a dependency of kind `spec` or `code` stops the later ticket. `spec` stops until the earlier Spec is
+  confirmed; `code` (ledger 2026-12-23), for a step that needs the code of the earlier ticket, stops until that
+  ticket is closed and merged into the branch. One of kind `merge`, and a conflict of the
   trial merge, is a warning in `stapel next` and in the brief of the step: the later ticket goes on and solves
   the conflict when it merges main; the check and the merge review after that merge stay required.
 - 3b-7b the stop is of a step, not of the ticket: a dependency names the Plan steps it concerns, `stapel next`
