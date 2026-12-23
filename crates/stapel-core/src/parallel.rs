@@ -365,6 +365,7 @@ pub fn prune_stops(root: &Path) {
         .map(|b| b.name)
         .collect();
     held.extend(worktrees(root).iter().filter_map(|w| current_branch(&w.path)));
+    let base = state_of(&own).and_then(|s| s.base_branch.clone());
     for path in stop_files(&stops, &own.key).unwrap_or_default() {
         let earlier = path
             .file_name()
@@ -372,10 +373,21 @@ pub fn prune_stops(root: &Path) {
             .and_then(|n| n.strip_suffix(".json"))
             .and_then(|n| n.rsplit_once('-'))
             .map(|(e, _)| e);
+        // A `code` stop whose earlier ticket is closed on the base branch stays when the worktree
+        // and the branch of that ticket are gone: it waits for the merge (STP-79 AC-11).
+        let waits_for_merge = |earlier: &str| {
+            base.as_deref()
+                .is_some_and(|b| closed_on_base(root, b, earlier))
+                && stop_entries_of(read_stop(&path))
+                    .iter()
+                    .any(|e| matches!(e, StopEntry::Code))
+        };
         if let Some(earlier) = earlier
             && !earlier.is_empty()
             && (closed_at(root, "HEAD", earlier)
-                || (listed && !held.iter().any(|h| h.eq_ignore_ascii_case(earlier))))
+                || (listed
+                    && !held.iter().any(|h| h.eq_ignore_ascii_case(earlier))
+                    && !waits_for_merge(earlier)))
         {
             let _ = std::fs::remove_file(&path);
         }
@@ -441,10 +453,12 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
         if closed_at(root, "HEAD", earlier) {
             continue;
         }
-        if base
+        // A close on the base branch ends every stop but a `code` one: that one waits for the close
+        // in `HEAD` (STP-79 AC-11).
+        let on_base = base
             .as_deref()
-            .is_some_and(|b| closed_on_base(root, b, earlier))
-        {
+            .is_some_and(|b| closed_on_base(root, b, earlier));
+        if on_base && reason == "conflict" {
             continue;
         }
         let json = read_stop(&path);
@@ -462,6 +476,9 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
         // Each kind of wait is named once for the pair.
         let mut named: Vec<&str> = Vec::new();
         for entry in stop_entries_of(json) {
+            if on_base && !matches!(entry, StopEntry::Code) {
+                continue;
+            }
             let why = match entry {
                 StopEntry::Merge(claim) => {
                     notes.push(Warning {
@@ -484,7 +501,7 @@ fn scan(root: &Path) -> (Vec<Wait>, Vec<Warning>) {
                 StopEntry::Code if named.contains(&"code") => continue,
                 StopEntry::Code => {
                     named.push("code");
-                    reason.to_string()
+                    "needs its code".to_string()
                 }
                 StopEntry::Unreadable if named.contains(&"unreadable") => continue,
                 StopEntry::Unreadable => {
