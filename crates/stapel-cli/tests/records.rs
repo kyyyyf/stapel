@@ -98,7 +98,7 @@ fn import_appends_all_in_order() {
     let two = line(&{
         let mut v = base();
         v["id"] = json!("F-2");
-        v["rule"] = json!("item 3");
+        v["rule"] = json!("inputs-table");
         v["v"] = json!(1);
         v
     });
