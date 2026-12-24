@@ -509,3 +509,119 @@ fn cd_moves_the_paths() {
         "a.rs",
     );
 }
+
+// AC-7
+#[test]
+fn allowed_shell_writes() {
+    let repo = initialized_repo();
+    let dir = repo.path();
+    // Folders that are always writable, and a file of the ticket.
+    for command in [
+        "echo x > docs/a.md",
+        "echo x >> docs/deep/a.md",
+        "echo x > ./docs/../docs/a.md",
+        "echo x > .stapel/tickets/ABC-1/ticket.md",
+        "echo x > .stapel/notes.md",
+        "cd docs && echo x > a.md",
+        "sh -c 'echo x > docs/a.md'",
+        "bash <<EOF\necho x > docs/a.md\nEOF",
+    ] {
+        shell(dir, command, None, None).success();
+    }
+    // Files that are no files of the repository.
+    let elsewhere = common::bare_dir();
+    let outside = elsewhere.path().join("x.rs").display().to_string();
+    for command in [
+        "echo x > /dev/null".to_string(),
+        "echo x 2> /dev/null".to_string(),
+        "echo x &> /dev/null".to_string(),
+        "echo x > /dev/stderr".to_string(),
+        "cat /dev/null > /dev/stdout".to_string(),
+        "echo x > /dev/fd/3".to_string(),
+        "echo x > /dev/./null".to_string(),
+        // The arguments of a wrapper are no scripts, whatever their text.
+        "timeout 5 grep \"a -> .git/config\" x".to_string(),
+        "ssh host \"echo x > .git/config\"".to_string(),
+        "env X=1 echo \"a > .git/config\"".to_string(),
+        "nice -n 5 echo 'x > src/main.rs'".to_string(),
+        format!("echo x > {outside}"),
+        format!("echo x >> '{outside}'"),
+        format!("cd {} && echo x > x.rs", elsewhere.path().display()),
+    ] {
+        shell(dir, &command, None, None).success();
+    }
+    // Redirections that move a descriptor or read.
+    for command in [
+        "ls 2>&1",
+        "echo x >&2",
+        "echo x 1>&2",
+        "echo x >&-",
+        "echo x 2>&1 | cat",
+        "cat < src/main.rs",
+        "cat <<< x",
+        "sort < src/in.txt > /dev/null",
+        "diff <(ls) <(ls)",
+        "echo x > ''",
+    ] {
+        shell(dir, command, None, None).success();
+    }
+    // A path that the shell fills in at run time is not judged.
+    for command in [
+        "echo x > $F",
+        "echo x > \"$F\"",
+        "echo x > ${F}.rs",
+        "echo x > *.rs",
+        "echo x > src/*.rs",
+        "echo x > src/?.rs",
+        "echo x > src/[ab].rs",
+        "echo x > {a,b}.rs",
+        "echo x > ~/x",
+        "echo x > ~",
+        "echo x > $(mktemp)",
+        "echo x > `mktemp`",
+        "echo x > \"$HOME/x\"",
+    ] {
+        shell(dir, command, None, None).success();
+    }
+    // Signs of a comparison and an arrow in a text are no redirections.
+    for command in [
+        "[[ a > b ]]",
+        "[[ a < b ]] && echo yes",
+        "[[ -f x && a > b ]]",
+        "if [[ a > b ]]; then echo yes; fi",
+        "(( a > 3 ))",
+        "(( a < 3 || b > 4 ))",
+        "if (( a > 3 )); then echo yes; fi",
+        "echo $(( 3 > 2 ))",
+        "echo \"a > b\"",
+        "echo 'src/main.rs > src/lib.rs'",
+        "echo a \\> src/main.rs",
+        "echo $'a > src/main.rs'",
+        "cat <<EOF\na -> b\nEOF",
+        "cat <<EOF\nx > src/main.rs\nEOF",
+        "git commit -m \"$(cat <<'EOF'\nmove a -> b\nEOF\n)\"",
+    ] {
+        shell(dir, command, None, None).success();
+    }
+    // A code write with the permit of a ticket.
+    let state = dir.join(".stapel/tickets/ABC-3");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        state.join("state.json"),
+        r#"{"key": "ABC-3", "build": {"allowed": true}}"#,
+    )
+    .unwrap();
+    for command in [
+        "echo x > src/main.rs",
+        "cat >> src/lib.rs <<EOF\nx\nEOF",
+        "sh -c 'echo x > src/main.rs'",
+        "cd crates && echo x > a.rs",
+    ] {
+        shell(dir, command, None, None).success();
+    }
+    // No stapel repository: nothing is judged.
+    let plain = git_repo();
+    shell(plain.path(), "echo x > src/main.rs", None, None).success();
+    shell(plain.path(), "echo x > .claude/settings.json", None, None).success();
+    shell(elsewhere.path(), "echo x > state.json", None, None).success();
+}
