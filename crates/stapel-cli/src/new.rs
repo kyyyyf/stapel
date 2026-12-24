@@ -79,9 +79,8 @@ fn create(title: &str, tracker: Option<&str>) -> Result<(), Refusal> {
     if std::fs::symlink_metadata(&dir).is_ok() {
         return Err(format!("ticket {key} already exists at {}", dir.display()).into());
     }
-    std::fs::create_dir_all(dir.parent().expect("tickets dir"))
-        .and_then(|()| std::fs::create_dir(&dir))
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    stapel_core::safe_write::create_dir_all(&dest, dir.parent().expect("tickets dir"))?;
+    std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
 
     // A configured `description` section is the Description; without one, write it here.
     let is_description = |id: &str| id.eq_ignore_ascii_case("description");
@@ -100,7 +99,7 @@ fn create(title: &str, tracker: Option<&str>) -> Result<(), Refusal> {
         }
         text.push_str("TODO\n");
     }
-    std::fs::write(dir.join("ticket.md"), text).map_err(|e| format!("ticket.md: {e}"))?;
+    stapel_core::safe_write::write(&dest, &dir.join("ticket.md"), text)?;
 
     let mut state = State::new(&key, title);
     state.tracker = tracker.map(String::from);
@@ -243,6 +242,8 @@ fn add_worktree(
         .map_err(|e| format!("{}: {e}", lock_path.display()))?;
     let key = next_key(config, root);
     let path = main.join(".claude/worktrees").join(&key);
+    // A link on the way (`.claude` or `.claude/worktrees`) would put the worktree outside the checkout.
+    stapel_core::safe_write::check(&main, &path)?;
     let path_arg = path.to_string_lossy().into_owned();
     git(root, &["worktree", "add", "-q", "-b", &key, &path_arg, "HEAD"])?;
     Ok((key, path))

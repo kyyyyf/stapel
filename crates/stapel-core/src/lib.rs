@@ -30,6 +30,7 @@ pub mod review;
 pub mod review_block;
 pub mod runner;
 pub mod rust_tests;
+pub mod safe_write;
 pub mod shell_writes;
 pub mod spec_delta;
 pub mod spec_links;

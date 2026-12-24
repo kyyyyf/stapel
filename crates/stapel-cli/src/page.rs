@@ -39,7 +39,7 @@ pub fn run(key: Option<&str>) -> Result<(), String> {
         ));
     }
     let text = page_text(&config, &waiting);
-    std::fs::write(root.join(&rel), &text).map_err(|e| format!("{rel}: {e}"))?;
+    stapel_core::safe_write::write(&root, &root.join(&rel), &text)?;
     let hash = page_hash(text.as_bytes());
     let short = &hash[..hash.len().min("sha256:".len() + 12)];
     say!("page: {rel} ({short})");
