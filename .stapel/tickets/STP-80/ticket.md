@@ -296,7 +296,7 @@ after goes in a commit of its own before the RED, with a `history:` line.
 | Folders | `rm -r .stapel`, `.git/stapel/stops`, the top folder; `mv` of a ticket folder; `rm -r .stapel/scratch` (allowed) | `guard_programs::folders_with_protected_files` |
 | Recursive copies | `cp -r`, `-R`, `-a` and `--recursive` of a folder with the name of a ticket folder into `.stapel/tickets`; `cp -rT`; a source that ends in `/.`; a folder with code and no permit; the same forms with a source that has no Protected file, a copy out of a ticket folder and a copy without `-r` (allowed); a folder that cannot be read and one of more than 2000 entries, over a ticket folder (denied) and into `docs` (allowed) | `guard_programs::recursive_copies_judge_each_file` |
 | Copies with unknown files | a source that is not there, also one that the same command makes; a relative source after a `cd` to an Open path; more than 2000 entries in two copies of a command; `-L`, `-H` and `--parents`; each over a ticket folder (denied) and into `docs` (allowed); two Protected files in one source give the reason of the first by name | `guard_programs::recursive_copies_with_unknown_files` |
-| Copies of changed folders | a source that is there, empty or with a harmless file, and that an earlier `cp`, `mv` or redirection of the command writes, as the folder, in it or above it: over a ticket folder (denied), into `docs` (allowed); an earlier write elsewhere (allowed); `--parents` with a folder and with a plain file from a folder that holds `.stapel/tickets/ABC-1`, into the project root (denied); `-rLT` | `guard_programs::copies_of_changed_folders` |
+| Copies of changed folders | a source that is there, empty or with a harmless file, and that an earlier `cp`, `mv` or redirection of the command writes, as the folder, in it or above it, also with `--parents` or a glob as the source of the earlier copy: over a ticket folder (denied), into `docs` (allowed); an earlier write elsewhere (allowed); `--parents` with a folder and with a plain file from a folder that holds `.stapel/tickets/ABC-1`, into the project root (denied); `-rLT` | `guard_programs::copies_of_changed_folders` |
 | Files made by the command | `--parents` with a source that is not there, with and without `-r`, over a Protected file and over code with no permit (denied), into `docs` (allowed); a file copied or moved into the project root or a folder, then a copy of another folder below it, with a permit (allowed); a missing source over the project root with a permit (denied, with the reason of AC-9) | `guard_programs::copies_of_files_made_by_the_command` |
 | Hash file | the four write tools; `>` | `guard_programs::spec_hashes_are_protected` |
 | Other tools | Monitor and PowerShell with a push, a denied write, `stapel ok`, `git status`; Monitor with `ws` | `hook_failures::other_shell_tools` |
@@ -397,7 +397,7 @@ command that is now denied by mistake (`guard_forms::allowed_shell_writes`); a r
 number (its old Seen review counts; not promised); a clone whose `.git` is a file (`trust::new_waits_for_trust` in a
 worktree); the hook of an earlier `stapel` that is still installed (`hooks_install::earlier_pre_entry_is_upgraded`).
 
-**Author self-check.** Done on 2026-12-23, again after spec review rounds 1 and 2 and on 2026-12-24 after code review rounds 1 to 4: each promise item maps to criteria in Guarantees, each criterion to a test in
+**Author self-check.** Done on 2026-12-23, again after spec review rounds 1 and 2 and on 2026-12-24 after code review rounds 1 to 5: each promise item maps to criteria in Guarantees, each criterion to a test in
 the Test plan, the Proof and the Plan.
 
 ## Design
@@ -475,7 +475,9 @@ As built, where the text above leaves room:
   system. A copy of a folder that is not there yet over the top folder is denied too. A folder that another program fills
   (`tar -C`) is judged as it is at the time of the hook: the Contract does not promise writes by other programs.
   A redirection anywhere in a command counts as earlier than its copies, which can only deny more; the writes of `$( )` and
-  of a heredoc body count as later than the commands around them.
+  of a heredoc body count as later than the commands around them. The sources of a copy are judged in turn, so the reason
+  is the one of the first source that is denied. With `--parents` a file lands at its whole source path below the
+  destination; for files that are not known the destination is judged as a place too, which can only deny more.
 - `crates/stapel-cli/src/tokens.rs` did not change in step 9: its records go through `append_all` of the journal, and its
   other files are in the git folder.
 
@@ -592,6 +594,8 @@ merged into the branch.
 18. Files made by the command (AC-31, CX4-3; test `guard_programs::copies_of_files_made_by_the_command`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
     `crates/stapel-core/src/shell_writes.rs`.
+19. Places of an earlier copy (AC-31, CX5-1; test `guard_programs::copies_of_changed_folders`): RED in
+    `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs`.
 
 ## Review
 
@@ -610,6 +614,7 @@ Findings:
 | code-review | 2 | drift, external, reviewer | 0 | 4 | 11 | 0 | defer 5, patch 10 |
 | code-review | 3 | drift, external, reviewer | 0 | 3 | 9 | 0 | defer 2, no-change 1, patch 9 |
 | code-review | 4 | external, reviewer | 0 | 1 | 6 | 0 | defer 2, patch 5 |
+| code-review | 5 | external, reviewer | 0 | 2 | 2 | 0 | patch 4 |
 | criteria-review | c-47972d6afc73 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-5e9e0a4ab2f3 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
