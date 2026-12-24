@@ -1099,3 +1099,112 @@ fn mark_is_a_count() {
         assert_eq!(write_allowed(dir), !waits, "{name}: write");
     }
 }
+
+/// `findings import` of the records `lines`, from a file outside the repository: the exit code, the
+/// stderr and whether any file of the repository changed.
+fn import_lines(dir: &Path, lines: &[serde_json::Value]) -> (Option<i32>, String, bool) {
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("in.jsonl");
+    let text: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    std::fs::write(&file, format!("{}\n", text.join("\n"))).unwrap();
+    let before = snapshot(dir);
+    let out = stapel(dir)
+        .args(["findings", "import"])
+        .arg(&file)
+        .arg("ABC-1")
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        snapshot(dir) != before,
+    )
+}
+
+// AC-8
+#[test]
+fn changes_are_checked() {
+    let form = "changes: must be a list of AC-<n> or rest";
+    // Only AC-1 changes, so `rest` and every other criterion did not change in this round.
+    let one = OLD_SPEC.replace("THE command does it.", "THE command does it, always.");
+    let repo = spec_ticket(FRAME, &one);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", &one.replace("always", "twice"));
+    // The ticket holds the Spec `one` as confirmed; the current Spec differs in AC-1 only.
+    let round = round_of(dir);
+    let with = |id: &str, severity: &str, changes: serde_json::Value| {
+        let mut r = criteria_record(id, &round, severity, "weaker");
+        r["changes"] = changes;
+        r
+    };
+    let refused = |name: &str, severity: &str, changes: serde_json::Value, want: &str| {
+        let (code, err, changed) = import_lines(dir, &[with("CR1-9", severity, changes)]);
+        assert_eq!(code, Some(2), "{name}: {err}");
+        assert!(err.contains(want), "{name}: {err}");
+        assert!(!changed, "{name}: files changed");
+    };
+    for severity in ["HIGH", "LOW"] {
+        // The form of the whole list.
+        refused("a text", severity, serde_json::json!("AC-1"), form);
+        refused("an empty list", severity, serde_json::json!([]), form);
+        refused("AC-x", severity, serde_json::json!(["AC-x"]), form);
+        refused("a name twice", severity, serde_json::json!(["AC-1", "AC-1"]), form);
+        refused("no text", severity, serde_json::json!([1]), form);
+        // The form comes before the first name that did not change.
+        refused("AC-x after a change", severity, serde_json::json!(["AC-1", "AC-x"]), form);
+        refused("AC-x before an unchanged name", severity, serde_json::json!(["AC-x", "AC-2"]), form);
+        // The first name that did not change.
+        let none = |name: &str| format!("changes: {name} did not change in this round");
+        refused("a criterion with no change", severity, serde_json::json!(["AC-2"]), &none("AC-2"));
+        refused("rest with no change", severity, serde_json::json!(["rest"]), &none("rest"));
+        refused("a changed and an unchanged name", severity, serde_json::json!(["AC-1", "AC-2"]), &none("AC-2"));
+        refused("two unchanged names", severity, serde_json::json!(["rest", "AC-3"]), &none("rest"));
+    }
+
+    // A good list: taken, also for a LOW record.
+    let (code, err, _) = import_lines(dir, &[with("CR1-1", "HIGH", serde_json::json!(["AC-1"]))]);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "a HIGH record with a good list");
+    let (code, err, _) = import_lines(dir, &[with("CR1-2", "LOW", serde_json::json!(["AC-1"]))]);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "a LOW record with a good list");
+
+    // `rest` and an added criterion are Changes of a round too: NEW_SPEC changes AC-1, adds AC-4 and
+    // changes a Term.
+    let repo = spec_ticket(FRAME, OLD_SPEC);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let round = round_of(dir);
+    let mut record = criteria_record("CR2-1", &round, "MEDIUM", "outside");
+    record["changes"] = serde_json::json!(["AC-1", "AC-4", "rest"]);
+    let (code, err, _) = import_lines(dir, &[record]);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "AC-1, AC-4 and rest");
+}
+
+// AC-16
+#[test]
+fn changes_are_of_one_stage() {
+    let repo = spec_ticket(FRAME, OLD_SPEC);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let only = "changes: only the stage criteria-review has it";
+    for stage in ["code-review", "spec-review"] {
+        let record = |id: &str| {
+            serde_json::json!({
+                "v": 1, "id": id, "ticket": "ABC-1", "stage": stage, "round": 1,
+                "role": "reviewer", "severity": "HIGH", "promise": "inside",
+                "claim": format!("claim of {id}"), "catchable_at": "code", "fate": "open"
+            })
+        };
+        // The record is good without the field.
+        let (code, err, _) = import_lines(dir, &[record(&format!("{stage}-1"))]);
+        assert_eq!((code, err.as_str()), (Some(0), ""), "{stage}: no field");
+        // With the field, a list that is good for the stage criteria-review or not: refused, nothing written.
+        for (name, changes) in [("a good list", serde_json::json!(["AC-1"])), ("a text", serde_json::json!("x"))] {
+            let mut bad = record(&format!("{stage}-2"));
+            bad["changes"] = changes;
+            let (code, err, changed) = import_lines(dir, &[bad]);
+            assert_eq!(code, Some(2), "{stage}, {name}: {err}");
+            assert!(err.contains(only), "{stage}, {name}: {err}");
+            assert!(!changed, "{stage}, {name}: files changed");
+        }
+    }
+}
