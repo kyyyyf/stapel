@@ -448,7 +448,17 @@ fn shell_write_denial(
         if !receives_names && !parents {
             landed.push(named.clone());
         }
-        landed.extend(judged.iter().cloned());
+        // A source that is open or has no known name: the names that land are not known, so the
+        // destination itself is changed (also with `--parents`).
+        let unknown_names = write.into.iter().any(|name| is_open_path(name))
+            || write.tree.as_ref().is_some_and(|tree| {
+                tree.sources.iter().any(|s| !s.is_empty() && is_open_path(s))
+            });
+        if unknown_names {
+            landed.push(named.clone());
+        }
+        // Every place that is judged as written, also those taken early.
+        let mut every_judged: Vec<PathBuf> = Vec::new();
         // A recursive copy writes each file of its source folders, where the copy lands.
         if let Some(tree) = &write.tree {
             let dest_is_folder = !tree.no_target_folder
@@ -521,6 +531,7 @@ fn shell_write_denial(
                 }
                 if !complete {
                     for written in std::mem::take(&mut judged) {
+                        every_judged.push(written.clone());
                         if let Some(deny) = judge_written(input, hook_root, &written, &mut seen) {
                             return Some(deny);
                         }
@@ -533,11 +544,13 @@ fn shell_write_denial(
                 }
             }
         }
+        every_judged.extend(judged.iter().cloned());
         for written in judged {
             if let Some(deny) = judge_written(input, hook_root, &written, &mut seen) {
                 return Some(deny);
             }
         }
+        landed.extend(every_judged);
         earlier.extend(landed.iter().map(|place| resolve(place)));
     }
     None
