@@ -45,7 +45,8 @@ fn contract_of(description: &str) -> String {
 
 /// The Half of a ticket (STP-79 AC-1): the first 8 hex digits of a SHA-256 over the Confirmed Contract
 /// and the sorted set of the Named files and Folders of the Plan at the `HEAD` of its checkout (the file
-/// of the checkout when `HEAD` lacks `ticket.md` or `stapel.toml`); the Spec hash when the confirmation of
+/// of the checkout in the place of each of `ticket.md` and `stapel.toml` that `HEAD` lacks, and both
+/// files of the checkout when `git` cannot answer); the Spec hash when the confirmation of
 /// the Description holds no text.
 fn half(ticket: &Ticket, state: &State) -> Option<String> {
     use sha2::{Digest, Sha256};

@@ -94,9 +94,11 @@ impl Ticket {
 
     /// The text of the Plan section of this ticket as the `HEAD` of its checkout has it, under the
     /// title that the `stapel.toml` at `HEAD` gives the section `plan` (STP-81 AC-18). When `HEAD` does
-    /// not have `stapel.toml` or `ticket.md` (git answers `missing`), the files of the checkout take
-    /// their place, as `plan_body` reads them. None when a file cannot be read or parsed, or the
-    /// section is missing or twice there. One `git cat-file --batch` reads both files.
+    /// not have `stapel.toml` or `ticket.md` (git answers `missing`), the file of the checkout takes
+    /// the place of that file alone. When git cannot be started, ends early or answers in another
+    /// form, both files of the checkout count, as `plan_body` reads them. None when a file cannot be
+    /// read or parsed, or the section is missing or twice there. One `git cat-file --batch` reads
+    /// both files.
     pub fn plan_body_at_head(&self) -> Option<String> {
         let root = self.dir.parent()?.parent()?.parent()?;
         let name = self.dir.file_name()?.to_str()?;
@@ -104,8 +106,16 @@ impl Ticket {
             ".stapel/stapel.toml".to_string(),
             format!(".stapel/tickets/{name}/ticket.md"),
         ];
-        let (Some(toml), Some(ticket)) = batch_at_head(root, &paths)? else {
+        let Some((toml, ticket)) = batch_at_head(root, &paths) else {
             return self.plan_body();
+        };
+        let toml = match toml {
+            Some(text) => text,
+            None => std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?,
+        };
+        let ticket = match ticket {
+            Some(text) => text,
+            None => crate::ticket::read(&self.dir.join("ticket.md")).ok()?,
         };
         let config = Config::parse_at(&toml, root).ok()?;
         let title = config.section("plan")?.title.clone();
