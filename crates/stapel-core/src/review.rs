@@ -155,7 +155,7 @@ pub struct OpenPatch {
 /// for which no finding record of a whole round stands in file order after the line that gave the
 /// current fate `patch` (the triage line, or the finding record itself when it was imported with that
 /// fate). Of a finding of a whole round only a higher whole round answers; of a finding of a merge
-/// round each whole round does. Of several triage lines in a row that give `patch`, the first of the
+/// round only a whole round higher than every whole round up to that line. Of several triage lines in a row that give `patch`, the first of the
 /// last unbroken run counts.
 pub fn open_patches(records: &[Map<String, Value>]) -> Vec<OpenPatch> {
     let mut seen: Vec<&str> = Vec::new();
@@ -195,7 +195,17 @@ pub fn open_patches(records: &[Map<String, Value>]) -> Vec<OpenPatch> {
                 run = false;
             }
         }
-        let own = finding.get("round").and_then(whole_round);
+        // A merge round is answered by a whole round higher than every whole round up to that line.
+        let own = finding.get("round").and_then(whole_round).or_else(|| {
+            let high = records[..=start]
+                .iter()
+                .filter(|r| {
+                    !r.contains_key("kind") && text(r, "stage") == Some("code-review")
+                })
+                .filter_map(|r| r.get("round").and_then(whole_round))
+                .max();
+            Some(high.unwrap_or(0))
+        });
         let answered = records[start + 1..].iter().any(|r| {
             !r.contains_key("kind")
                 && text(r, "stage") == Some("code-review")
