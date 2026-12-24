@@ -180,7 +180,7 @@ Terms (Criteria round, Criteria record, Confirmed Spec, Open patch and Held are 
 | AC-15 | THE same agent text says that `changes` of a HIGH or MEDIUM Criteria record names each changed criterion, or `rest`, that the claim is about. | `init_process::spec_reviewer_names_the_changes` |
 | AC-16 | IF an imported record of another stage has `changes` THEN `stapel findings import` exits 2 with `changes: only the stage criteria-review has it`. | `criteria_review::changes_are_of_one_stage` |
 | AC-17 | WHILE an edit of the Plan in `ticket.md` of the earlier or the later ticket is not committed and `HEAD` has that `ticket.md` THE Round stays and `stapel next` names no new `dependency-review`; WHEN a commit brings another set of Named files or Folders THE Round is a new one, as today. | `depends::draft_starts_no_round` |
-| AC-18 | WHEN `stapel depends` runs THE judgment of the Areas and the parts `### Plan` and `### Named files` of the pack use the Plan at `HEAD` of each checkout, under the title that `stapel.toml` at `HEAD` gives it; IF `HEAD` does not have one of the two files THEN the file of the checkout takes its place, for the Round too. The other parts of the pack stay as today. | `depends::pack_has_the_committed_plan` |
+| AC-18 | WHEN `stapel depends` runs THE judgment of the Areas and the parts `### Plan` and `### Named files` of the pack use the Plan at `HEAD` of each checkout, under the title that `stapel.toml` at `HEAD` gives it; IF `HEAD` does not have one of the two files THEN the file of the checkout takes its place, for the Round too. The other parts of the pack stay as today. | `depends::pack_has_the_committed_plan`, `depends::one_missing_file_is_replaced` |
 | AC-19 | WHEN `stapel findings import` checks the `steps` of a record of the stage `dependency` THE labels are those of the Plan at `HEAD`, read as in AC-18; the text of the refusal stays. | `depends::steps_are_of_the_committed_plan` |
 
 The orders of records that decide AC-12 (R is a record of a whole round, M a HIGH finding of a merge round):
@@ -240,13 +240,14 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 | Agent text | the sentence of each; the installed file of this repository | `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes` |
 | Draft | an edit that adds a file, in the earlier and in the later ticket; the edit staged and not committed; the edit committed; the edit taken back; a Folder committed; a `ticket.md` in no commit (each edit starts a Round, as today) | `depends::draft_starts_no_round` |
 | Committed Plan | a draft that names a common file (recorded as disjoint); a committed common file that the draft takes out (the agent); a draft with another title of the Plan in `stapel.toml`; a `ticket.md` and a `stapel.toml` that are in no commit; a committed `ticket.md` with no Plan section (no Plan step, as today) | `depends::pack_has_the_committed_plan` |
+| One file in no commit | `stapel.toml` in no commit and a draft of the committed `ticket.md` (the Plan of the commit counts); `ticket.md` in no commit and a draft of the title in the committed `stapel.toml` (the title of the commit counts); a `git cat-file` that fails (the files count, the Round is not that of an empty Plan) | `depends::one_missing_file_is_replaced` |
 | Steps of a record | a step that only the draft lacks (taken); a step that only the draft has (refused) | `depends::steps_are_of_the_committed_plan` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan` |
+| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan`, `depends::one_missing_file_is_replaced` |
 
 ### Inputs
 
@@ -272,7 +273,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 | git | paths with spaces, newlines, glob characters or non-UTF-8 bytes; renames | the judgment of today | `history_speed::same_judgment` |
 | git | commit messages with control bytes | a message ends at NUL, as today | not promised |
 | git | dirty tree | the history is read from commits only; a Plan that is not committed starts no Round | `depends::draft_starts_no_round` |
-| git | the read of the Plan at `HEAD` fails | the file is read; `stapel depends` then fails in its judgment, as today | not promised |
+| git | the read of the Plan at `HEAD` fails | the file is read; `stapel depends` then fails in its judgment, as today | `depends::one_missing_file_is_replaced` |
 | git | configuration, hooks, GIT_* environment | as today; a lock file of the index stops `git add` | `close_report::git_refuses_the_report` |
 | cargo | every dimension | no cargo run changes | not promised |
 | claude-code | permission mode | the denial of AC-5 comes in the dialog modes; without dialogs the denial of today | `close_agent::broken_findings_ask_nobody` |
@@ -361,7 +362,7 @@ Rejected: a library that reads git objects (a new dependency for one reader); th
 | AC-15 | `init_process::spec_reviewer_names_the_changes` |
 | AC-16 | `criteria_review::changes_are_of_one_stage` |
 | AC-17 | `depends::draft_starts_no_round` |
-| AC-18 | `depends::pack_has_the_committed_plan` |
+| AC-18 | `depends::pack_has_the_committed_plan`, `depends::one_missing_file_is_replaced` |
 | AC-19 | `depends::steps_are_of_the_committed_plan` |
 
 Before code review, on copies of STP-75, STP-76 and STP-78 before their closes: the output of `stapel check --history` of the
@@ -417,6 +418,10 @@ branch (2c709747).
     `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan`): RED
     in `crates/stapel-cli/tests/depends.rs`; GREEN in `crates/stapel-core/src/tickets.rs`,
     `crates/stapel-core/src/depends.rs`, `crates/stapel-core/src/records.rs` and `crates/stapel-cli/src/depends.rs`.
+10a. One file in no commit (AC-18; test `depends::one_missing_file_is_replaced`): step 10 takes both files from the
+    checkout when one is missing in `HEAD`, and an empty Plan when `git` fails. RED in `crates/stapel-cli/tests/depends.rs`,
+    where the case of a missing `stapel.toml` of `depends::pack_has_the_committed_plan` gets the outcome of AC-18; GREEN in
+    `crates/stapel-core/src/tickets.rs`.
 
 ## Review
 
