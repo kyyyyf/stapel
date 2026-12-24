@@ -1507,13 +1507,17 @@ fn pack_has_the_committed_plan() {
     set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["src/shared.txt"]));
     assert_agent(&pair, "agent: in common: src/shared.txt");
 
-    // A `stapel.toml` in no commit: the file of the checkout stands in for both files.
+    // A `stapel.toml` in no commit: the committed `ticket.md` counts with the config of the checkout,
+    // so the draft that names `docs/a.txt` stays unseen and the pair is recorded as disjoint.
     let pair = two_ticket_worktrees();
     name_files(&pair, &["docs/a.txt"], &["docs/b.txt"]);
     git_in(&pair.b, &["rm", "-q", "--cached", ".stapel/stapel.toml"]);
     git_in(&pair.b, &["commit", "-q", "-m", "no config"]);
     set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/a.txt"]));
-    assert_agent(&pair, "agent: in common: docs/a.txt");
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "a draft with a stapel.toml in no commit: {lines:?}");
+    assert_eq!(lines[1], RECORDED_DISJOINT, "{lines:?}");
+    assert!(!pack_of(&pair.b).exists());
 
     // A committed `ticket.md` with no Plan section: no Plan step, whatever the draft says.
     let pair = two_ticket_worktrees();
@@ -1526,6 +1530,76 @@ fn pack_has_the_committed_plan() {
     std::fs::write(&ticket, &original).unwrap();
     set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/a.txt"]));
     assert_agent(&pair, "agent: ABC-2 has no Plan step");
+}
+
+/// AC-18: a file that `HEAD` lacks is replaced by the file of the checkout, alone; a failing
+/// `git cat-file` leaves the files of the checkout, not an empty Plan.
+#[test]
+fn one_missing_file_is_replaced() {
+    /// A directory with a `git` that exits 128 for `cat-file` and runs the real git for the rest;
+    /// the value for `PATH` that puts it first.
+    fn failing_cat_file_path(dir: &Path) -> std::ffi::OsString {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::var_os("PATH").unwrap();
+        let real = std::env::split_paths(&path)
+            .map(|p| p.join("git"))
+            .find(|p| p.is_file())
+            .expect("a real git");
+        let script = dir.join("git");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = cat-file ]; then exit 128; fi\nexec \"{}\" \"$@\"\n",
+                real.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut dirs = vec![dir.to_path_buf()];
+        dirs.extend(std::env::split_paths(&path));
+        std::env::join_paths(dirs).unwrap()
+    }
+
+    // A `stapel.toml` in no commit and a draft of the committed `ticket.md`: the Plan of the commit counts.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    git_in(&pair.b, &["rm", "-q", "--cached", ".stapel/stapel.toml"]);
+    git_in(&pair.b, &["commit", "-q", "-m", "no config"]);
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/b.txt"]));
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+
+    // A `ticket.md` in no commit and a draft of the title in the committed `stapel.toml`: the title
+    // of the commit counts.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    git_in(&pair.b, &["rm", "-q", "--cached", ".stapel/tickets/ABC-2/ticket.md"]);
+    git_in(&pair.b, &["commit", "-q", "-m", "no ticket"]);
+    let toml = pair.b.join(".stapel/stapel.toml");
+    let config = std::fs::read_to_string(&toml).unwrap();
+    assert!(config.contains("title = \"Plan\""), "{config}");
+    std::fs::write(&toml, config.replacen("title = \"Plan\"", "title = \"Delivery\"", 1)).unwrap();
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+
+    // A `git cat-file` that fails: the files of the checkout count, the Round is not that of an empty Plan.
+    let pair = described_pair(true);
+    let (a, b) = (pair.a.as_path(), pair.b.as_path());
+    set_section(a, "ABC-1", "Plan", &plan_naming(&["docs/a.txt"]));
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["docs/b.txt"]));
+    commit_all(a);
+    commit_all(b);
+    let normal = round_of(b);
+    let bin = tempfile::tempdir().unwrap();
+    let path = failing_cat_file_path(bin.path());
+    let out = stapel(b)
+        .arg("depends")
+        .env("PATH", path)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let lines: Vec<String> = String::from_utf8(out).unwrap().lines().map(String::from).collect();
+    assert_eq!(round_in(&lines), normal, "{lines:?}");
 }
 
 /// AC-19: the labels of the `steps` of a record are those of the Plan at `HEAD`.
