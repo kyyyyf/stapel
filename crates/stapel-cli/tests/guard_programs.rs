@@ -764,16 +764,16 @@ fn copies_of_changed_folders() {
         denied.push(format!("{earlier}; cp -rT {b}/empty .stapel/tickets/ABC-1"));
     }
     denied.extend([
-        // The source lies in the place of the earlier write.
-        format!("mv {b}/h.txt {b}/outer/ && cp -r {b}/outer/inner/. .stapel/tickets/ABC-1"),
+        // The source lies in the place of the earlier write: a folder that receives the contents
+        // of another folder is changed itself.
         format!("cp -r .stapel/tickets/ABC-1/. {b}/outer && cp -rT {b}/outer/inner .stapel/tickets/ABC-1"),
+        format!("cp -r .stapel/tickets/ABC-1/. {b}/outer && cp -r {b}/outer/inner/. .stapel/tickets/ABC-1"),
         // The source holds the place of the earlier write.
         format!("touch {b}/outer/inner/x && cp -r {b}/outer/. .stapel/tickets/ABC-1"),
         format!("echo hi > {b}/outer/inner/x; cp -rT {b}/outer .stapel/tickets/ABC-1"),
         // A folder with a harmless file, changed by the command.
         format!("touch {b}/harmless/y && cp -r {b}/harmless/. .stapel/tickets/ABC-1"),
-        // The restore of a backup that the command fills.
-        // A missing source over the project root, and links followed.
+        // Links followed: the files of the source are not known.
         format!("cp -rLT {b}/harmless .stapel/tickets/ABC-1"),
     ]);
     for command in &denied {
@@ -781,6 +781,13 @@ fn copies_of_changed_folders() {
     }
     // A missing source over the project root: denied (the root holds a ticket folder).
     shell(dir, &format!("cp -rT {b}/none {d}")).code(DENY);
+    // A file moved into a folder changes the file in it, not the folder: a copy out of a folder
+    // below it is not a copy of a changed source.
+    shell(
+        dir,
+        &format!("mv {b}/h.txt {b}/outer/ && cp -r {b}/outer/inner/. .stapel/tickets/ABC-1"),
+    )
+    .success();
     // `--parents`: the whole source path lands below the destination, the project root.
     let state = ".stapel/tickets/ABC-1/state.json";
     for command in [
@@ -809,5 +816,105 @@ fn copies_of_changed_folders() {
         format!("cd {b}/proj && cp --parents .stapel/tickets/ABC-1/notes.md {d}"),
     ] {
         shell(dir, &command).success();
+    }
+}
+
+// AC-31, CX4-3: `--parents` judges the whole source path below the destination also when the
+// source is not there; a file that a command puts into a folder changes that file, not the folder.
+#[test]
+fn copies_of_files_made_by_the_command() {
+    let repo = repo_with_guards();
+    let dir = repo.path();
+    let d = dir.display().to_string();
+    std::fs::create_dir_all(dir.join(".stapel/tickets/ABC-1")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    let bak = tempfile::tempdir().unwrap();
+    let b = bak.path().display().to_string();
+    let put = |rel: &str| {
+        let path = bak.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    };
+    // A folder with no file: a relative source path there is not there.
+    std::fs::create_dir_all(bak.path().join("empty")).unwrap();
+    // `--parents`, with and without -r, a source that is not there, over a Protected file.
+    let state = ".stapel/tickets/ABC-1/state.json";
+    for command in [
+        format!("cd {b}/empty && cp --parents {state} {d}"),
+        format!("cd {b}/empty && cp -r --parents {state} {d}"),
+        format!("cd {b}/empty && cp --parents -t {d} {state}"),
+        format!("cd {b}/empty && cp -r --parents -t {d} {state}"),
+    ] {
+        denies_as_write(dir, &command, state);
+    }
+    // The same copies into `docs`, and a source that is there below a folder that is not known.
+    for command in [
+        format!("cd {b}/empty && cp --parents {state} docs"),
+        format!("cd {b}/empty && cp -r --parents {state} docs"),
+        format!("cd $WORK && cp --parents {state} {d}"),
+    ] {
+        shell(dir, &command).success();
+    }
+    // With -r a source that is not known is a folder whose files are not known.
+    shell(dir, &format!("cd $WORK && cp -r --parents {state} {d}"))
+        .code(DENY)
+        .stderr(contains(HOLDS));
+
+    // Code of a ticket branch with no build permit, and then with one.
+    let guarded = common::repo_with_ticket();
+    let g = guarded.path();
+    common::git_in(g, &["symbolic-ref", "HEAD", "refs/heads/ABC-1"]);
+    std::fs::create_dir_all(g.join("docs/template")).unwrap();
+    std::fs::write(g.join("docs/template/t.md"), "x\n").unwrap();
+    put("h.txt");
+    put("outer/inner/o.md");
+    put("large/f0");
+    let code = "crates/x/lib.rs";
+    let refused = [
+        format!("cd {b}/empty && cp --parents {code} {}", g.display()),
+        format!("cd {b}/empty && cp -r --parents {code} {}", g.display()),
+    ];
+    for command in &refused {
+        shell(g, command)
+            .code(DENY)
+            .stderr(contains("the build is not allowed"));
+    }
+    common::confirm_sections(g, "ABC-1");
+    shell(g, &refused[0]).success();
+    // With -r the missing source is a folder whose files are not known, over the root with a
+    // ticket folder.
+    shell(g, &refused[1]).code(DENY).stderr(contains(HOLDS));
+    // With the permit: a file, or a folder, copied or moved into the project root or a folder, and
+    // then a copy of another folder below it.
+    for command in [
+        format!("cp {b}/h.txt . && cp -r docs/template/. ."),
+        format!("mv {b}/h.txt . && cp -r docs/template/. ."),
+        format!("cp {b}/h.txt ./ && cp -rT docs/template ."),
+        format!("cp -r {b}/outer . && cp -r docs/template/. ."),
+        format!("cp {b}/h.txt docs/ && cp -r docs/template/. docs"),
+        format!("install {b}/h.txt . && cp -r docs/template/. ."),
+        format!("ln -s {b}/h.txt . && cp -r docs/template/. ."),
+    ] {
+        shell(g, &command).success();
+    }
+    // The contents of a folder into the root change the root itself.
+    for command in [
+        "cp -r docs/template/. . && cp -r docs/template/. .",
+        "cp -rT docs/template . && cp -r docs/template/. .",
+    ] {
+        shell(g, command).code(DENY).stderr(contains(HOLDS));
+    }
+    // A missing source over the project root, and a folder of more than 2000 files that is
+    // harmless: the files are not known and the root holds a ticket folder.
+    for i in 0..2100 {
+        put(&format!("large/f{i}"));
+    }
+    for command in [
+        format!("cp -rT {b}/none ."),
+        format!("cp -r {b}/none/. ."),
+        format!("cp -rT {b}/large ."),
+        format!("cp -r {b}/large/. ."),
+    ] {
+        shell(g, &command).code(DENY).stderr(contains(HOLDS));
     }
 }
