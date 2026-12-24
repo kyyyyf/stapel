@@ -424,3 +424,74 @@ fn spec_hashes_are_protected() {
     shell(dir, "cat .stapel/spec-hashes.jsonl").success();
     shell(dir, "cp .stapel/spec-hashes.jsonl docs/h.jsonl").success();
 }
+
+// AC-8
+#[test]
+fn many_paths_are_fast() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = initialized_repo();
+    let dir = repo.path();
+    // A `git` first on `PATH` that counts its starts, so that the load of the machine does not
+    // matter.
+    let real = String::from_utf8(
+        std::process::Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let count = bin.path().join("count");
+    let fake = bin.path().join("git");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho start >> '{}'\nexec '{}' \"$@\"\n",
+            count.display(),
+            real.trim()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let starts = |command: &str| -> usize {
+        let _ = std::fs::remove_file(&count);
+        stapel(dir)
+            .env("PATH", &path)
+            .args(["hook", "pre-tool-use"])
+            .write_stdin(payload(dir, "Bash", json!({ "command": command })))
+            .assert()
+            .success();
+        std::fs::read_to_string(&count).map_or(0, |text| text.lines().count())
+    };
+    let one = starts("touch docs/a0.md");
+    assert!(one >= 1, "the fake git is not started");
+    let many = format!(
+        "touch {}",
+        (0..500)
+            .map(|i| format!("docs/a{i}.md"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    assert_eq!(starts(&many), one);
+    // The same for the other programs and for redirections.
+    let many = format!(
+        "rm -f {}",
+        (0..500)
+            .map(|i| format!("docs/b{i}.md"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    assert_eq!(starts(&many), starts("rm -f docs/b0.md"));
+    let many = (0..500)
+        .map(|i| format!("echo x > docs/c{i}.md"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(starts(&many), starts("echo x > docs/c0.md"));
+}
