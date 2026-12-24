@@ -141,7 +141,7 @@ fn hook_records_the_pack() {
     stop(dir, "stapel-reviewer", &[]);
     assert!(seen_lines(dir).is_empty(), "{:?}", seen_lines(dir));
 
-    // A pack of another folder name is read by the end of its path: the folder holds the name.
+    // A pack at a path outside the clone records nothing (step 14).
     stop(
         dir,
         "stapel-reviewer",
@@ -151,7 +151,72 @@ fn hook_records_the_pack() {
             Path::new("/elsewhere/.stapel/scratch/review/ABC-1-r1/pack.md"),
         )],
     );
+    assert!(seen_lines(dir).is_empty(), "{:?}", seen_lines(dir));
+}
+
+/// A commit in the repository at `dir`, so that it can have worktrees.
+fn first_commit(dir: &Path) {
+    for args in [vec!["add", "-A"], vec!["commit", "-q", "-m", "first", "--allow-empty"]] {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.email=t@example.invalid", "-c", "user.name=test-user"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+
+// AC-23
+#[test]
+fn pack_is_read_where_the_reviewer_read_it() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    first_commit(dir);
+    let wt = dir.join(".claude/worktrees/W");
+    let status = std::process::Command::new("git")
+        .args(["worktree", "add", "-q", "-b", "w-branch"])
+        .arg(&wt)
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    // The hook in the main checkout, the pack in the worktree: one Seen review.
+    put_pack(&wt, "ABC-1-r1", "1", "aaaa1111");
+    stop(dir, "stapel-reviewer", &[call("Read", "file_path", &pack_path(&wt, "ABC-1-r1"))]);
     assert_eq!(seen_lines(dir), vec!["ABC-1-r1 1 stapel-reviewer".to_string()]);
+
+    // The hook in the worktree, the pack in the main checkout.
+    put_pack(dir, "ABC-1-r2", "2", "bbbb2222");
+    stop(&wt, "stapel-reviewer", &[call("Read", "file_path", &pack_path(dir, "ABC-1-r2"))]);
+    assert!(seen_lines(dir).contains(&"ABC-1-r2 2 stapel-reviewer".to_string()), "{:?}", seen_lines(dir));
+
+    // A pack of the same name in both: each is read, and the round comes from the pack that was read.
+    put_pack(dir, "ABC-1-r3", "3", "cccc3333");
+    put_pack(&wt, "ABC-1-r3", "4", "dddd4444");
+    stop(dir, "stapel-reviewer", &[call("Read", "file_path", &pack_path(&wt, "ABC-1-r3"))]);
+    let seen = seen_lines(dir);
+    assert!(seen.contains(&"ABC-1-r3 4 stapel-reviewer".to_string()), "{seen:?}");
+    assert!(!seen.contains(&"ABC-1-r3 3 stapel-reviewer".to_string()), "{seen:?}");
+
+    // A decoy under a folder that is no checkout, a pack of another repository, a pack in no repository: none.
+    let before = seen_lines(dir).len();
+    put_pack(&dir.join("decoy"), "ABC-1-r5", "5", "eeee5555");
+    let other = repo_with_ticket();
+    put_pack(other.path(), "ABC-1-r6", "6", "ffff6666");
+    let bare = tempfile::tempdir().unwrap();
+    put_pack(bare.path(), "ABC-1-r7", "7", "gggg7777");
+    stop(
+        dir,
+        "stapel-reviewer",
+        &[
+            call("Read", "file_path", &pack_path(&dir.join("decoy"), "ABC-1-r5")),
+            call("Read", "file_path", &pack_path(other.path(), "ABC-1-r6")),
+            call("Read", "file_path", &pack_path(bare.path(), "ABC-1-r7")),
+        ],
+    );
+    assert_eq!(seen_lines(dir).len(), before, "{:?}", seen_lines(dir));
 }
 
 const FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
