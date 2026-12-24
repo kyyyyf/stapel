@@ -638,18 +638,9 @@ pub fn analyse_in(
                 } else {
                     format!("{folder}/")
                 };
-                let mut args = vec!["ls-tree", "-z", "--name-only", red.as_str(), "--"];
-                let literal = format!(":(literal){prefix}");
-                if !prefix.is_empty() {
-                    args.push(&literal);
-                }
-                let mut listed = git(root, &args)?;
+                let mut listed = crate::git_read::tree_children(root, &red, &folder)?;
                 // A file a later commit adds or deletes in the folder is protected as well.
-                let range = format!("{red}..{head}");
-                let touched = git(
-                    root,
-                    &["log", "-z", "--format=", "--name-only", "--no-renames", &range],
-                )?;
+                let touched = crate::git_read::touched_names(root, &red, head)?;
                 for path in touched.split(|b| *b == 0).filter(|p| !p.is_empty()) {
                     let direct = std::str::from_utf8(path)
                         .ok()

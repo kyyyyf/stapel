@@ -166,46 +166,56 @@ pub fn history_commits(
 /// that is an ancestor of `refs/heads/<base_branch>` (STP-28 AC-43).
 pub(crate) fn base_merge_parent(root: &Path, sha: &str, base_branch: Option<&str>) -> Option<String> {
     let branch = base_branch?;
-    if git(root, &["rev-parse", "--verify", "-q", &format!("{sha}^3")]).is_ok() {
-        return None;
-    }
-    let second = git(
-        root,
-        &["rev-parse", "--verify", "-q", &format!("{sha}^2")],
-    )
-    .ok()?;
-    let second = String::from_utf8_lossy(&second).trim().to_string();
+    let second = match crate::git_read::parents(root, sha) {
+        // An octopus merge has a third parent, a commit with fewer than two is no merge.
+        Some(parents) if parents.len() == 2 => parents[1].clone(),
+        Some(_) => return None,
+        None => {
+            if git(root, &["rev-parse", "--verify", "-q", &format!("{sha}^3")]).is_ok() {
+                return None;
+            }
+            let second = git(
+                root,
+                &["rev-parse", "--verify", "-q", &format!("{sha}^2")],
+            )
+            .ok()?;
+            String::from_utf8_lossy(&second).trim().to_string()
+        }
+    };
     let reference = format!("refs/heads/{branch}");
-    git(
-        root,
-        &["merge-base", "--is-ancestor", &second, &reference],
-    )
-    .ok()?;
-    Some(second)
+    crate::git_read::is_ancestor(root, &second, &reference).then_some(second)
+}
+
+/// The entry that `git ls-tree -z <commit> -- <path>` lists, trimmed; the reader answers from the
+/// tree listing it keeps.
+fn entry_at(root: &Path, commit: &str, path: &str) -> Option<String> {
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim_end_matches('\0').to_string();
+    match crate::git_read::entry(root, commit, path) {
+        Some(found) => found.map(|b| text(&b)).filter(|s| !s.is_empty()),
+        None => git(root, &["ls-tree", "-z", commit, "--", path])
+            .ok()
+            .map(|b| text(&b))
+            .filter(|s| !s.is_empty()),
+    }
 }
 
 /// Whether the merge base of the two parents of the merge `sha` had `path`. A failed git call
 /// counts as no, so the deletion is not taken as equal.
 pub(crate) fn merge_base_had(root: &Path, sha: &str, second: &str, path: &str) -> bool {
-    let first = format!("{sha}^1");
-    let Ok(base) = git(root, &["merge-base", &first, second]) else {
+    let first = match crate::git_read::parents(root, sha).and_then(|p| p.first().cloned()) {
+        Some(first) => first,
+        None => format!("{sha}^1"),
+    };
+    let Some(base) = crate::git_read::merge_base(root, &first, second) else {
         return false;
     };
-    let base = String::from_utf8_lossy(&base).trim().to_string();
-    git(root, &["ls-tree", "-z", &base, "--", path])
-        .is_ok_and(|b| b.iter().any(|c| *c != 0))
+    entry_at(root, &base, path).is_some()
 }
 
 /// Whether `path` has the same content and mode at the merge as at its second parent. Absent at
 /// both counts only when the merge base had it (the base branch deleted it).
 pub(crate) fn same_as_parent(root: &Path, sha: &str, second: &str, path: &str) -> bool {
-    let id = |commit: &str| {
-        git(root, &["ls-tree", "-z", commit, "--", path])
-            .ok()
-            .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_string())
-            .filter(|s| !s.is_empty())
-    };
-    let (at_merge, at_second) = (id(sha), id(second));
+    let (at_merge, at_second) = (entry_at(root, sha, path), entry_at(root, second, path));
     if at_merge.is_none() && at_second.is_none() {
         return merge_base_had(root, sha, second, path);
     }

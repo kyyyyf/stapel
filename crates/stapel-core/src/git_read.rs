@@ -20,6 +20,13 @@ struct Walk {
     commits: Vec<(String, String)>,
     /// For each path, the indexes in `commits` of the commits that touch it, ascending.
     touched: HashMap<Vec<u8>, Vec<usize>>,
+    /// All parents of each commit, in order of `commits`.
+    parents: Vec<Vec<String>>,
+    /// The raw changes of each commit against its first parent, in the form of
+    /// `git diff --raw -M -z`.
+    raws: Vec<Vec<u8>>,
+    /// The index in `commits` of each commit id.
+    index: HashMap<String, usize>,
 }
 
 /// The first parent of a commit, its raw changes against it (`git diff --raw -M -z` form) and its
@@ -35,6 +42,14 @@ struct Reader {
     failed: std::collections::HashSet<(String, String)>,
     infos: HashMap<String, Info>,
     trees: HashMap<String, Option<Vec<u8>>>,
+    /// The entries of a tree listing by path: the commit, then the path, then the listing line.
+    entries: HashMap<String, HashMap<Vec<u8>, Vec<u8>>>,
+    /// The answers of `merge-base --is-ancestor`.
+    ancestors: HashMap<(String, String), bool>,
+    /// The answers of `merge-base` for a pair of commits.
+    bases: HashMap<(String, String), Option<String>>,
+    /// The output of `git log --name-only` for a range.
+    touched_logs: HashMap<(String, String), Result<Vec<u8>, String>>,
 }
 
 thread_local! {
@@ -61,6 +76,10 @@ impl GitRead {
                 failed: std::collections::HashSet::new(),
                 infos: HashMap::new(),
                 trees: HashMap::new(),
+                entries: HashMap::new(),
+                ancestors: HashMap::new(),
+                bases: HashMap::new(),
+                touched_logs: HashMap::new(),
             });
             true
         });
@@ -224,7 +243,7 @@ fn read_walk(root: &Path, from: &str, head: &str) -> Option<Walk> {
             "-r",
             "-M",
             "--no-abbrev",
-            "--format=%H%x00%B",
+            "--format=%H%x00%P%x00%B",
             &format!("{from}..{head}"),
         ])
         .current_dir(root)
@@ -238,6 +257,9 @@ fn read_walk(root: &Path, from: &str, head: &str) -> Option<Walk> {
         from: from.to_string(),
         commits: Vec::new(),
         touched: HashMap::new(),
+        parents: Vec::new(),
+        raws: Vec::new(),
+        index: HashMap::new(),
     };
     let mut i = 0;
     while i < fields.len() {
@@ -250,10 +272,21 @@ fn read_walk(root: &Path, from: &str, head: &str) -> Option<Walk> {
         if !full_id(&id) {
             return None;
         }
-        let message = String::from_utf8_lossy(fields.get(i + 1)?).into_owned();
-        i += 2;
+        let parents: Vec<String> = std::str::from_utf8(fields.get(i + 1)?)
+            .ok()?
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        if !parents.iter().all(|p| full_id(p)) {
+            return None;
+        }
+        let message = String::from_utf8_lossy(fields.get(i + 2)?).into_owned();
+        i += 3;
         let index = walk.commits.len();
+        walk.index.insert(id.clone(), index);
         walk.commits.push((id, message));
+        walk.parents.push(parents);
+        let mut raw: Vec<u8> = Vec::new();
         // The raw records of the commit: `:modes ids status`, then one path or two for R and C.
         while i < fields.len() {
             // The first raw record of a commit follows a line end.
@@ -267,14 +300,19 @@ fn read_walk(root: &Path, from: &str, head: &str) -> Option<Walk> {
             };
             let status = meta.split(|b| *b == b' ').nth(4)?.first().copied()?;
             let paths = if status == b'R' || status == b'C' { 2 } else { 1 };
+            raw.extend_from_slice(record);
+            raw.push(0);
             for path in fields.get(i + 1..i + 1 + paths)? {
                 let list = walk.touched.entry(path.to_vec()).or_default();
                 if list.last() != Some(&index) {
                     list.push(index);
                 }
+                raw.extend_from_slice(path);
+                raw.push(0);
             }
             i += 1 + paths;
         }
+        walk.raws.push(raw);
     }
     Some(walk)
 }
@@ -337,12 +375,185 @@ pub fn parent_and_changes(root: &Path, sha: &str) -> Info {
     READER.with(|r| {
         let mut r = r.borrow_mut();
         let reader = r.as_mut().filter(|r| r.root == root)?;
+        // A commit of a read walk answers from it; a root commit has no parent to answer with.
+        if let Some((walk, at)) = reader.walks.values().find_map(|w| w.index.get(sha).map(|at| (w, *at))) {
+            let parent = walk.parents[at].first()?.clone();
+            return Some((parent, walk.raws[at].clone(), walk.commits[at].1.clone()));
+        }
         if !reader.infos.contains_key(sha) {
             let info = read_info(&reader.root, sha);
             reader.infos.insert(sha.to_string(), info);
         }
         reader.infos[sha].clone()
     })
+}
+
+/// Reads the first-parent range `from..head` now, so that its commits answer from one `git log`:
+/// parents, messages and raw changes. Nothing happens without an open reader.
+pub fn prefetch(root: &Path, from: &str, head: &str) {
+    if !full_id(from) || !full_id(head) {
+        return;
+    }
+    READER.with(|r| {
+        if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
+            let _ = reader.walk(from, head);
+        }
+    });
+}
+
+/// All parents of the commit `sha` when a read walk holds it.
+pub fn parents(root: &Path, sha: &str) -> Option<Vec<String>> {
+    READER.with(|r| {
+        let r = r.borrow();
+        let reader = r.as_ref().filter(|r| r.root == root)?;
+        reader
+            .walks
+            .values()
+            .find_map(|w| w.index.get(sha).map(|at| w.parents[*at].clone()))
+    })
+}
+
+/// Whether `commit` is an ancestor of `reference`; asked once for each pair while a reader is
+/// open. A failed `git` call counts as no.
+pub fn is_ancestor(root: &Path, commit: &str, reference: &str) -> bool {
+    let key = (commit.to_string(), reference.to_string());
+    let known = READER.with(|r| {
+        let r = r.borrow();
+        let reader = r.as_ref().filter(|r| r.root == root)?;
+        reader.ancestors.get(&key).copied()
+    });
+    if let Some(answer) = known {
+        return answer;
+    }
+    let answer =
+        crate::steps::git(root, &["merge-base", "--is-ancestor", commit, reference]).is_ok();
+    READER.with(|r| {
+        if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
+            reader.ancestors.insert(key, answer);
+        }
+    });
+    answer
+}
+
+/// The merge base of two commits; asked once for each pair while a reader is open. A failed
+/// `git` call gives `None`.
+pub fn merge_base(root: &Path, a: &str, b: &str) -> Option<String> {
+    let key = (a.to_string(), b.to_string());
+    let known = READER.with(|r| {
+        let r = r.borrow();
+        let reader = r.as_ref().filter(|r| r.root == root)?;
+        reader.bases.get(&key).cloned()
+    });
+    if let Some(answer) = known {
+        return answer;
+    }
+    let answer = crate::steps::git(root, &["merge-base", a, b])
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).trim().to_string());
+    READER.with(|r| {
+        if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
+            reader.bases.insert(key, answer.clone());
+        }
+    });
+    answer
+}
+
+/// The entry that `git ls-tree -z <commit> -- <path>` lists for `path`: its line for a file, a
+/// link or a submodule, the lines of the files below it for a folder, `None` for no entry. The
+/// outer `None` means the reader does not answer and the caller asks `git`.
+pub fn entry(root: &Path, commit: &str, path: &str) -> Option<Option<Vec<u8>>> {
+    if !full_id(commit) {
+        return None;
+    }
+    READER.with(|r| {
+        let mut r = r.borrow_mut();
+        let reader = r.as_mut().filter(|r| r.root == root)?;
+        if !reader.entries.contains_key(commit) {
+            if !reader.trees.contains_key(commit) {
+                let listed = crate::steps::git(&reader.root, &["ls-tree", "-r", "-z", commit]).ok();
+                reader.trees.insert(commit.to_string(), listed);
+            }
+            let listing = reader.trees[commit].as_ref()?;
+            let mut map: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
+            for line in listing.split(|b| *b == 0).filter(|l| !l.is_empty()) {
+                let at = line.iter().position(|b| *b == b'\t')?;
+                map.insert(line[at + 1..].to_vec(), line.to_vec());
+            }
+            reader.entries.insert(commit.to_string(), map);
+        }
+        let map = &reader.entries[commit];
+        if let Some(line) = map.get(path.as_bytes()) {
+            return Some(Some(line.clone()));
+        }
+        // A folder: the lines of the files below it, in the order of the listing.
+        let prefix = format!("{path}/");
+        let listing = reader.trees[commit].as_ref()?;
+        let mut folder: Vec<u8> = Vec::new();
+        for line in listing.split(|b| *b == 0).filter(|l| !l.is_empty()) {
+            let at = line.iter().position(|b| *b == b'\t')?;
+            if line[at + 1..].starts_with(prefix.as_bytes()) {
+                folder.extend_from_slice(line);
+                folder.push(0);
+            }
+        }
+        Some((!folder.is_empty()).then_some(folder))
+    })
+}
+
+/// The output of `git ls-tree -z --name-only <commit> [-- :(literal)<folder>/]`: the names
+/// directly in `folder` (a file or a folder name, the whole path), `folder` empty for the top.
+pub fn tree_children(root: &Path, commit: &str, folder: &str) -> Result<Vec<u8>, String> {
+    let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    if full_id(commit) && READER.with(|r| r.borrow().as_ref().is_some_and(|r| r.root == root)) {
+        let names = tree_listing(root, commit, true)?;
+        let mut out: Vec<u8> = Vec::new();
+        let mut last: Option<Vec<u8>> = None;
+        for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+            let Some(rest) = name.strip_prefix(prefix.as_bytes()) else {
+                continue;
+            };
+            let first = rest.split(|b| *b == b'/').next().unwrap_or(rest);
+            let mut child = prefix.as_bytes().to_vec();
+            child.extend_from_slice(first);
+            if last.as_ref() != Some(&child) {
+                out.extend_from_slice(&child);
+                out.push(0);
+                last = Some(child);
+            }
+        }
+        return Ok(out);
+    }
+    let literal = format!(":(literal){prefix}");
+    let mut args = vec!["ls-tree", "-z", "--name-only", commit, "--"];
+    if !prefix.is_empty() {
+        args.push(&literal);
+    }
+    crate::steps::git(root, &args)
+}
+
+/// The output of `git log -z --format= --name-only --no-renames <from>..<head>`, read once for
+/// each range while a reader is open.
+pub fn touched_names(root: &Path, from: &str, head: &str) -> Result<Vec<u8>, String> {
+    let key = (from.to_string(), head.to_string());
+    let known = READER.with(|r| {
+        let r = r.borrow();
+        let reader = r.as_ref().filter(|r| r.root == root)?;
+        reader.touched_logs.get(&key).cloned()
+    });
+    if let Some(answer) = known {
+        return answer;
+    }
+    let range = format!("{from}..{head}");
+    let answer = crate::steps::git(
+        root,
+        &["log", "-z", "--format=", "--name-only", "--no-renames", &range],
+    );
+    READER.with(|r| {
+        if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
+            reader.touched_logs.insert(key, answer.clone());
+        }
+    });
+    answer
 }
 
 /// The output of `git ls-tree -r -z <commit>` (or with `--name-only`), the same listing for both
