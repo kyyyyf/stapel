@@ -134,7 +134,7 @@ To be measured on the next pairs: the hours a confirmed ticket waits for another
 after a merge. At most two tickets build at once on this machine (16 GB); a third may be in its spec.
 
 **Ticket 3b-8, the review records and the close** (ledger 2026-12-23; taken after 5.8, whose spec was already in work,
-and before 5.11a). The deferred findings of STP-75 that disturb the daily work; the ids are in the ledger:
+and before 5.11a). The deferred findings of STP-75 and STP-79 that disturb the daily work; the ids are in the ledger:
 
 - 3b-8a a fast hook: after a passing check a new step commit does not make `stapel next` judge the whole history again
   (CR2X-7: about 40 s against a limit of 10 s; 23 s on STP-78 after a merge of main).
@@ -143,6 +143,9 @@ and before 5.11a). The deferred findings of STP-75 that disturb the daily work; 
 - 3b-8c an answer stays an answer: a Spec put back to an earlier confirmed text brings no answered question back
   (CR3R-1, CR3X-4, CR3X-5), and a late record of an old round answers no finding of a merge round (CR5X-2).
 - 3b-8d the second criteria review of a ticket gets free finding ids from its pack (CR1X-7).
+- 3b-8e a draft asks for no review (ledger 2026-12-24; STP-79 CX1-2): the dependency round reads the Plan of each ticket
+  at the `HEAD` of its branch, not the file in the worktree, so an edit that is not committed starts no new round for
+  the other ticket.
 
 ### Phase 3c — the editor (ledger 2026-11-20)
 
