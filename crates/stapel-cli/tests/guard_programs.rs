@@ -1,0 +1,426 @@
+//! STP-80 step 3: programs that write (`tee`, `cp`, `mv`, `rm`, `sed -i` ...) and the protected
+//! folders and files.
+
+mod common;
+
+use common::{git_repo, stapel};
+use predicates::str::contains;
+use serde_json::json;
+use std::path::Path;
+
+/// Exit code with which Claude Code blocks a tool call and shows stderr to the agent.
+const DENY: i32 = 2;
+const HOLDS: &str = "holds files that only stapel or the person writes";
+
+fn initialized_repo() -> tempfile::TempDir {
+    let repo = git_repo();
+    stapel(repo.path())
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    repo
+}
+
+/// A repository whose `[guards] dir` is `checks`.
+fn repo_with_guards() -> tempfile::TempDir {
+    let repo = initialized_repo();
+    let root = repo.path();
+    let config = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .unwrap()
+        .replace(
+            "always_writable = [\".stapel/\", \"docs/\"]",
+            "always_writable = [\".stapel/\", \"docs/\", \"checks/\"]",
+        );
+    let config = if config.lines().any(|l| l.trim() == "[check]") {
+        config
+    } else {
+        format!("{config}\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n")
+    };
+    std::fs::write(
+        root.join(".stapel/stapel.toml"),
+        format!("{config}\n[guards]\ndir = \"checks\"\n"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("checks")).unwrap();
+    std::fs::write(root.join("checks/base.txt"), "a\n").unwrap();
+    repo
+}
+
+fn payload(dir: &Path, tool: &str, input: serde_json::Value) -> String {
+    json!({
+        "session_id": "test",
+        "hook_event_name": "PreToolUse",
+        "cwd": dir,
+        "tool_name": tool,
+        "tool_input": input,
+    })
+    .to_string()
+}
+
+/// The Bash tool.
+fn shell(dir: &Path, command: &str) -> assert_cmd::assert::Assert {
+    stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload(dir, "Bash", json!({ "command": command })))
+        .assert()
+}
+
+/// What the Write tool answers for `path`: a denial, as its text on standard error.
+fn write_reason(dir: &Path, path: &str) -> String {
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload(
+            dir,
+            "Write",
+            json!({ "file_path": path, "content": "x" }),
+        ))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(DENY), "the Write tool for {path}");
+    String::from_utf8(out.stderr).unwrap().trim().to_string()
+}
+
+/// A shell command that the Write tool's answer for `path` denies: the same reason.
+fn denies_as_write(dir: &Path, command: &str, path: &str) {
+    let reason = write_reason(dir, path);
+    assert!(!reason.is_empty());
+    shell(dir, command).code(DENY).stderr(contains(reason));
+}
+
+// AC-8
+#[test]
+fn programs_are_writes() {
+    let repo = initialized_repo();
+    let dir = repo.path();
+    let state = ".stapel/tickets/ABC-1/state.json";
+    // Each program on a file that no agent writes.
+    for template in [
+        "tee {p}",
+        "echo x | tee {p}",
+        "echo x | tee -a {p}",
+        "echo x | tee -- {p}",
+        "cp docs/a.md {p}",
+        "cp -f docs/a.md {p}",
+        "cp docs/state.json .stapel/tickets/ABC-1/",
+        "cp -t .stapel/tickets/ABC-1 docs/state.json",
+        "cp --target-directory=.stapel/tickets/ABC-1 docs/state.json",
+        "cp -t.stapel/tickets/ABC-1 docs/state.json",
+        "cp docs/state.json docs/b.md .stapel/tickets/ABC-1",
+        "mv docs/a.md {p}",
+        "install docs/a.md {p}",
+        "install -m 644 docs/a.md {p}",
+        "install -t .stapel/tickets/ABC-1 docs/state.json",
+        "ln -s docs/a.md {p}",
+        "ln -sf docs/a.md {p}",
+        "rm {p}",
+        "rm -f {p}",
+        "rm -- {p}",
+        "unlink {p}",
+        "truncate -s 0 {p}",
+        "truncate --size=0 {p}",
+        "touch {p}",
+        "touch -c {p}",
+        "touch -d yesterday {p}",
+        "dd if=/dev/zero of={p}",
+        "dd of={p} if=/dev/zero bs=1",
+        "sed -i s/a/b/ {p}",
+        "sed -i '' s/a/b/ {p}",
+        "sed -i.bak s/a/b/ {p}",
+        "sed -Ei s/a/b/ {p}",
+        "sed -ni p {p}",
+        "sed --in-place s/a/b/ {p}",
+        "sed --in-place=.bak s/a/b/ {p}",
+        "sed -i -e s/a/b/ {p}",
+        "sed -i -e s/a/b/ -e s/c/d/ {p}",
+        "sed -i --expression=s/a/b/ {p}",
+        "perl -pi -e s/a/b/ {p}",
+        "perl -0pi -e s/a/b/ {p}",
+        "perl -pi.bak -e s/a/b/ {p}",
+        "perl -i -pe s/a/b/ {p}",
+        "perl -p -i -e s/a/b/ {p}",
+        // Behind a wrapper, a script, a pipe and a `cd`.
+        "sudo rm {p}",
+        "env X=1 touch {p}",
+        "timeout 5 tee {p}",
+        "nice -n 5 rm {p}",
+        "sudo -u me rm {p}",
+        "env X=1 timeout 5 rm {p}",
+        "sudo env FOO=1 tee {p}",
+        "mv docs/state.json .stapel/tickets/ABC-1/",
+        "sh -c 'rm {p}'",
+        "echo x | sh -c 'tee {p}'",
+        "echo y && rm {p}",
+        "cd .stapel/tickets/ABC-1 && rm state.json",
+        "cd .stapel/tickets/ABC-1 && touch state.json",
+        "cd .stapel/tickets/ABC-1 && sed -i s/a/b/ state.json",
+    ] {
+        denies_as_write(dir, &template.replace("{p}", state), state);
+    }
+    // `env -i` is denied for its own reason, and the write stays denied behind it.
+    shell(dir, &format!("env -i X=1 timeout 5 rm {state}")).code(DENY);
+    // Names of Protected files are compared without case, as today.
+    let upper = ".stapel/tickets/ABC-1/STATE.JSON";
+    denies_as_write(dir, &format!("touch {upper}"), upper);
+    denies_as_write(dir, &format!("rm {upper}"), upper);
+    // Other files that no agent writes, and code with no permit.
+    denies_as_write(dir, "rm .claude/settings.json", ".claude/settings.json");
+    denies_as_write(dir, "cp docs/a.md .claude/settings.json", ".claude/settings.json");
+    denies_as_write(dir, "touch .stapel/stapel.toml", ".stapel/stapel.toml");
+    denies_as_write(dir, "touch src/main.rs", "src/main.rs");
+    denies_as_write(dir, "tee src/main.rs", "src/main.rs");
+    denies_as_write(dir, "cp docs/a.md src/main.rs", "src/main.rs");
+    denies_as_write(dir, "rm src/main.rs", "src/main.rs");
+    denies_as_write(dir, "unlink src/main.rs", "src/main.rs");
+    denies_as_write(dir, "sed -i s/a/b/ src/main.rs", "src/main.rs");
+    denies_as_write(dir, "perl -pi -e s/a/b/ src/main.rs", "src/main.rs");
+    denies_as_write(dir, "cp -t src docs/a.rs", "src/a.rs");
+    denies_as_write(dir, "cp docs/a.rs src/", "src/a.rs");
+    denies_as_write(dir, "cp docs/a.rs docs/b.rs src", "src/a.rs");
+    denies_as_write(dir, "mv docs/a.rs src/b.rs", "src/b.rs");
+    denies_as_write(dir, "mv src/a.rs docs/b.rs", "src/a.rs");
+    denies_as_write(dir, "ln -s docs/a.rs src/b.rs", "src/b.rs");
+    denies_as_write(dir, "install -d src/deep", "src/deep");
+    denies_as_write(dir, "echo y && touch docs/a.md src/main.rs", "src/main.rs");
+    // The Write tool allows these, and so the shell does.
+    for command in [
+        "tee docs/a.md",
+        "echo x | tee -a docs/a.md",
+        "cp docs/a.md docs/b.md",
+        "cp src/main.rs docs/b.md",
+        "cp .stapel/tickets/ABC-1/state.json docs/b.md",
+        "cp -t docs src/main.rs",
+        "mv docs/a.md docs/b.md",
+        "mv docs/a.md docs/",
+        "ln -s ../src/main.rs docs/link",
+        "install -m 644 docs/a.md docs/b.md",
+        "rm docs/a.md",
+        "rm -rf docs/deep",
+        "unlink docs/a.md",
+        "truncate -s 0 docs/a.md",
+        "touch docs/a.md",
+        "touch -r src/main.rs docs/a.md",
+        "touch .stapel/notes.md",
+        "dd if=src/main.rs of=docs/a.md",
+        "dd if=/dev/zero of=/dev/null",
+        "sed -i s/a/b/ docs/a.md",
+        "perl -pi -e s/a/b/ docs/a.md",
+        "rm /dev/null.x",
+        "touch",
+        "rm -f",
+        "cp docs/a.md",
+        // The word after a runner's options is the program that it starts, not a later writer.
+        "timeout 5 grep touch .git/config",
+        "sudo -u me grep rm .git/config",
+        "nice -n 5 echo rm .git/config",
+        "env X=1 grep tee .git/config",
+        "sudo grep cp .claude/settings.json",
+        // The destination of `mv` is judged like the one of `cp`.
+        "mv /tmp/notes.md .stapel/tickets/ABC-1/",
+        "mv /tmp/notes.md .stapel/tickets/ABC-1/notes.md",
+        "cp /tmp/notes.md .stapel/tickets/ABC-1/",
+    ] {
+        shell(dir, command).success();
+    }
+    // `sed` without `-i` reads, and its output goes to the standard output.
+    for command in [
+        "sed s/a/b/ src/main.rs",
+        "sed -n p src/main.rs",
+        "sed -e s/a/b/ src/main.rs",
+        "sed -E -e s/a/b/ .stapel/tickets/ABC-1/state.json",
+        "sed --expression=s/a/b/ src/main.rs",
+        "perl -pe s/a/b/ src/main.rs",
+        "perl -e 'print 1' src/main.rs",
+        "cat src/main.rs",
+        "grep -i a src/main.rs",
+        "ls -i src",
+        "echo rm src/main.rs",
+        "echo touch src/main.rs",
+        "git status",
+    ] {
+        shell(dir, command).success();
+    }
+    // With the permit of a ticket, code is writable for the programs too.
+    let ticket = dir.join(".stapel/tickets/ABC-3");
+    std::fs::create_dir_all(&ticket).unwrap();
+    std::fs::write(
+        ticket.join("state.json"),
+        r#"{"key": "ABC-3", "build": {"allowed": true}}"#,
+    )
+    .unwrap();
+    for command in [
+        "touch src/main.rs",
+        "sed -i s/a/b/ src/main.rs",
+        "rm src/old.rs",
+        "mv docs/a.md .",
+        "mv docs/a.md src/",
+        "mv docs/a.md docs/b.md .",
+    ] {
+        shell(dir, command).success();
+    }
+    // Machine files stay denied with the permit.
+    denies_as_write(
+        dir,
+        "rm .stapel/tickets/ABC-3/state.json",
+        ".stapel/tickets/ABC-3/state.json",
+    );
+}
+
+// AC-9
+#[test]
+fn folders_with_protected_files() {
+    let repo = repo_with_guards();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".stapel/tickets/ABC-1")).unwrap();
+    std::fs::create_dir_all(dir.join(".stapel/scratch")).unwrap();
+    std::fs::create_dir_all(dir.join(".claude")).unwrap();
+    // A folder that is or holds a protected folder.
+    for (command, shown) in [
+        ("rm -r .stapel", ".stapel"),
+        ("rm -rf .stapel", ".stapel"),
+        ("rm -rf .stapel/", ".stapel"),
+        ("rm -rf ./.stapel", ".stapel"),
+        ("rm -r docs/../.stapel", ".stapel"),
+        ("rmdir .stapel", ".stapel"),
+        ("rm -r .stapel/tickets", ".stapel/tickets"),
+        ("rm -r .stapel/tickets/ABC-1", ".stapel/tickets/ABC-1"),
+        ("rm -r .stapel/tickets/ABC-1/", ".stapel/tickets/ABC-1"),
+        ("rmdir .stapel/tickets/ABC-1", ".stapel/tickets/ABC-1"),
+        ("rm -r .git", ".git"),
+        ("rm -rf .claude", ".claude"),
+        ("rm -r checks", "checks"),
+        ("rm -r .", "."),
+        ("rm -r ./", "."),
+        ("rm -rf docs/..", "."),
+        ("rm -r .stapel docs", ".stapel"),
+        ("rm -r docs .stapel", ".stapel"),
+        ("mv .stapel /tmp/gone", ".stapel"),
+        ("mv .stapel/tickets /tmp/gone", ".stapel/tickets"),
+        ("mv .stapel/tickets/ABC-1 docs/old", ".stapel/tickets/ABC-1"),
+        ("mv .stapel/tickets/ABC-1 /tmp/gone", ".stapel/tickets/ABC-1"),
+        ("mv -t docs .stapel/tickets/ABC-1", ".stapel/tickets/ABC-1"),
+        ("mv .claude docs/c", ".claude"),
+        ("mv .claude /tmp/c", ".claude"),
+        ("mv checks docs/checks", "checks"),
+        ("sh -c 'rm -r .stapel'", ".stapel"),
+        ("sudo rm -rf .stapel", ".stapel"),
+        ("cd .stapel && rm -r tickets", ".stapel/tickets"),
+        ("cd .stapel/tickets && rm -r ABC-1", ".stapel/tickets/ABC-1"),
+        ("cd docs && rm -r ..", "."),
+    ] {
+        shell(dir, command)
+            .code(DENY)
+            .stderr(contains(format!("{shown} {HOLDS}")));
+    }
+    // A folder inside `.git`: denied as a write there.
+    for command in [
+        "rm -r .git/stapel/stops",
+        "rm -r .git/stapel",
+        "rm -rf .git/hooks",
+        "rm -r .claude/worktrees",
+        "mv .git/stapel /tmp/gone",
+    ] {
+        shell(dir, command).code(DENY);
+    }
+    // A folder with no protected files, and a file of a ticket.
+    for command in [
+        "rm -r .stapel/scratch",
+        "rm -rf .stapel/scratch/",
+        "rm -r docs",
+        "rm -rf docs/deep",
+        "rmdir docs/x",
+        "mv docs/a docs/b",
+        "mv .stapel/scratch docs/s",
+        "mv docs/a .stapel/scratch",
+        "mv docs/a.md .stapel/tickets/ABC-1/",
+        "mv /tmp/notes.md .stapel/tickets/ABC-1",
+        "rm -r .stapel/tickets/ABC-1/notes",
+        "rm .stapel/tickets/ABC-1/ticket.md",
+        "cd docs && rm -r deep",
+        "echo rm -r .stapel",
+    ] {
+        shell(dir, command).success();
+    }
+    // A repository outside a stapel repository is not judged.
+    let plain = git_repo();
+    shell(plain.path(), "rm -r .git").success();
+}
+
+// AC-10
+#[test]
+fn spec_hashes_are_protected() {
+    let repo = initialized_repo();
+    let dir = repo.path();
+    let hashes = ".stapel/spec-hashes.jsonl";
+    let text = format!("only stapel or the human writes {hashes}");
+    let tools = [
+        (
+            "Write",
+            json!({ "file_path": hashes, "content": "x" }),
+        ),
+        (
+            "Edit",
+            json!({ "file_path": hashes, "old_string": "a", "new_string": "b" }),
+        ),
+        (
+            "MultiEdit",
+            json!({
+                "file_path": hashes,
+                "edits": [{ "old_string": "a", "new_string": "b" }],
+            }),
+        ),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": hashes, "new_source": "x" }),
+        ),
+    ];
+    for (tool, input) in &tools {
+        stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .write_stdin(payload(dir, tool, input.clone()))
+            .assert()
+            .code(DENY)
+            .stderr(contains(text.clone()));
+    }
+    // Also with a path as the agent may write it, and with another case.
+    for path in [
+        dir.join(hashes).display().to_string(),
+        "./.stapel/spec-hashes.jsonl".to_string(),
+        "docs/../.stapel/spec-hashes.jsonl".to_string(),
+        ".stapel/SPEC-HASHES.JSONL".to_string(),
+    ] {
+        stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .write_stdin(payload(
+                dir,
+                "Write",
+                json!({ "file_path": path, "content": "x" }),
+            ))
+            .assert()
+            .code(DENY)
+            .stderr(contains("only stapel or the human writes"));
+    }
+    // A shell write gets the same answer.
+    denies_as_write(dir, &format!("echo x > {hashes}"), hashes);
+    denies_as_write(dir, &format!("echo x >> {hashes}"), hashes);
+    denies_as_write(dir, &format!("echo x | tee {hashes}"), hashes);
+    denies_as_write(dir, &format!("rm {hashes}"), hashes);
+    denies_as_write(dir, &format!("sed -i s/a/b/ {hashes}"), hashes);
+    denies_as_write(dir, &format!("cp docs/a.md {hashes}"), hashes);
+    denies_as_write(dir, &format!("sh -c 'echo x > {hashes}'"), hashes);
+    // The other files of the folder stay writable.
+    for path in [".stapel/notes.md", ".stapel/spec-hashes.txt", ".stapel/tickets/ABC-1/ticket.md"] {
+        stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .write_stdin(payload(
+                dir,
+                "Write",
+                json!({ "file_path": path, "content": "x" }),
+            ))
+            .assert()
+            .success();
+    }
+    shell(dir, "echo x > .stapel/notes.md").success();
+    // Reading it is no write.
+    shell(dir, "cat .stapel/spec-hashes.jsonl").success();
+    shell(dir, "cp .stapel/spec-hashes.jsonl docs/h.jsonl").success();
+}

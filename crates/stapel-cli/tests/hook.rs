@@ -732,7 +732,7 @@ fn allows_lookalikes_after_round_four() {
     let repo = initialized_repo();
     for command in [
         "env RUST_LOG=debug grep -i foo file",
-        "env FOO=1 sed -i 's/a/b/' file",
+        "env FOO=1 sed 's/a/b/' file",
         "env FOO=1 ls -li",
         "env FOO=1 grep -rin foo .",
         "sudo env FOO=1 grep -i x f",
@@ -740,6 +740,10 @@ fn allows_lookalikes_after_round_four() {
     ] {
         bash(repo.path(), command).success();
     }
+    // STP-80 AC-8: `sed -i` writes its file, so the answer is that of the Write tool (no permit).
+    bash(repo.path(), "env FOO=1 sed -i 's/a/b/' file")
+        .code(DENY)
+        .stderr(contains("writing file is denied"));
     // STP-27 AC-13: bare cargo is denied, with the cargo reason.
     for command in [
         "exec cargo test --color always",
