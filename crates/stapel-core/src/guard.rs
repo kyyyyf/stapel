@@ -428,10 +428,12 @@ fn shell_write_denial(
         // With `--parents` the destination is a folder that is not written itself, and the names
         // are not the written files: the whole source paths below it are.
         let mut judged = if parents { Vec::new() } else { vec![named.clone()] };
+        let mut receives_names = false;
         if !write.into.is_empty()
             && !parents
             && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir())
         {
+            receives_names = true;
             judged = write
                 .into
                 .iter()
@@ -439,7 +441,13 @@ fn shell_write_denial(
                 .map(|name| named.join(name))
                 .collect();
         }
-        let mut landed: Vec<PathBuf> = vec![named.clone()];
+        // The destination itself is changed only when it is written itself or receives the
+        // contents of a folder (added below); a folder that receives a file or a named folder
+        // changes that file or folder in it.
+        let mut landed: Vec<PathBuf> = Vec::new();
+        if !receives_names && !parents {
+            landed.push(named.clone());
+        }
         landed.extend(judged.iter().cloned());
         // A recursive copy writes each file of its source folders, where the copy lands.
         if let Some(tree) = &write.tree {
@@ -451,7 +459,7 @@ fn shell_write_denial(
                 let open_source = matches!(write.dir, Dir::Open) && Path::new(source).is_relative();
                 if !tree.recursive {
                     // Only `--parents`: a folder is not copied, a plain file lands at its whole path.
-                    if !open_source && !from.is_dir() && from.symlink_metadata().is_ok() {
+                    if !open_source && !from.is_dir() {
                         judged.push(named.join(source.trim_start_matches('/')));
                     }
                     continue;
@@ -476,6 +484,11 @@ fn shell_write_denial(
                     }
                     continue;
                 } else {
+                    // Not there at hook time: a folder whose files are not known; with
+                    // `--parents` its whole path still lands below the destination.
+                    if tree.parents {
+                        judged.push(named.join(source.trim_start_matches('/')));
+                    }
                     false
                 };
                 let lands_here = tree.no_target_folder || file_name_of(source).is_none();
@@ -499,7 +512,8 @@ fn shell_write_denial(
                     }
                     places.clone_from(&bases);
                 }
-                landed.extend(places.iter().cloned());
+                // With `--parents` only the whole source path is changed, not the destination.
+                landed.extend(bases.iter().cloned());
                 // Not known to its end: a copy over a folder that is or holds a folder with
                 // Protected files is denied, after the files that were read.
                 for base in &bases {

@@ -80,12 +80,13 @@ pub struct ShellWrite {
     pub into: Vec<String>,
     /// `path` is a folder whatever the file system says (`cp -t dir`, several sources).
     pub is_folder: bool,
-    /// A recursive `cp`: the folders that it copies into `path`.
+    /// A recursive `cp`, or a `cp` with `--parents`: the sources that it copies into `path`.
     pub tree: Option<Tree>,
 }
 
-/// The sources of a recursive `cp`: the guard reads each source folder and judges each file at the
-/// place where it lands.
+/// The sources of a recursive `cp`, or of a `cp` with `--parents`: the guard reads each source
+/// folder (of a recursive copy) and judges each file at the place where it lands; with `--parents`
+/// a source is judged at its whole path below the destination, also when it is not there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
     /// `-r`, `-R` or `-a`: a source folder is copied. Without it only `--parents` is a reason for
@@ -94,7 +95,8 @@ pub struct Tree {
     pub sources: Vec<String>,
     /// `-T`: the target is the copy itself, never a folder that receives it.
     pub no_target_folder: bool,
-    /// `-L` or `-H`: links in the source are followed, so its files are not known.
+    /// `-L`, `-H` or `--dereference`: links in the source are followed, so the files of a source
+    /// folder are not known.
     pub follow_links: bool,
     /// `--parents`: the whole source path lands below the destination.
     pub parents: bool,
