@@ -74,6 +74,24 @@ pub fn is_open_path(path: &str) -> bool {
 pub struct ShellWrite {
     pub path: String,
     pub dir: Dir,
+    /// A program that removes or moves it (`rm`, `rmdir`, `mv`): a folder is judged by what it holds.
+    pub folder: bool,
+    /// The names of the files that go into `path` when it is a folder (`cp a b dir`).
+    pub into: Vec<String>,
+    /// `path` is a folder whatever the file system says (`cp -t dir`, several sources).
+    pub is_folder: bool,
+}
+
+impl ShellWrite {
+    fn plain(path: String, dir: Dir) -> ShellWrite {
+        ShellWrite {
+            path,
+            dir,
+            folder: false,
+            into: Vec::new(),
+            is_folder: false,
+        }
+    }
 }
 
 /// The Shell writes of `command`, in the order of the text; the scripts of `sh -c`, `eval`, `$( )`
@@ -92,13 +110,14 @@ fn collect(text: &str, base: &Dir, depth: usize, budget: &mut usize, found: &mut
     *budget -= text.len() + 1;
     let lexed = lex(text);
     for (path, dir) in &lexed.writes {
-        found.push(ShellWrite {
-            path: path.clone(),
-            dir: base.then(dir),
-        });
+        found.push(ShellWrite::plain(path.clone(), base.then(dir)));
     }
     for (words, dir) in lexed.commands.iter().zip(&lexed.command_dirs) {
         let dir = base.then(dir);
+        for mut write in program_writes(words) {
+            write.dir = dir.clone();
+            found.push(write);
+        }
         for script in scripts_of(words) {
             collect(&script, &dir, depth + 1, budget, found);
         }
@@ -112,6 +131,363 @@ fn collect(text: &str, base: &Dir, depth: usize, budget: &mut usize, found: &mut
         if runs {
             collect(script, &base.then(&info.dir), depth + 1, budget, found);
         }
+    }
+}
+
+/// Programs whose file arguments are Shell writes.
+const WRITERS: [&str; 13] = [
+    "tee", "cp", "mv", "ln", "install", "rm", "unlink", "rmdir", "truncate", "touch", "dd", "sed",
+    "perl",
+];
+
+/// Wrappers that run the program given after their own options, here and now.
+const RUNNERS: [&str; 14] = [
+    "env", "command", "builtin", "exec", "nohup", "time", "sudo", "doas", "nice", "ionice",
+    "timeout", "stdbuf", "setsid", "chronic",
+];
+
+/// The options and operands of a command line, as `getopt` splits them.
+#[derive(Default)]
+struct Opts {
+    seen: Vec<String>,
+    values: Vec<(String, String)>,
+    operands: Vec<String>,
+}
+
+impl Opts {
+    fn value(&self, names: &[&str]) -> Option<&str> {
+        self.values
+            .iter()
+            .find(|(name, _)| names.contains(&name.as_str()))
+            .map(|(_, v)| v.as_str())
+    }
+
+    fn has(&self, names: &[&str]) -> bool {
+        self.seen.iter().any(|s| names.contains(&s.as_str()))
+    }
+}
+
+/// Splits `args`: `short_values` are the short options that take a value, `long_values` the long
+/// ones that take it as the next word (`--name=value` always carries it).
+fn split_args(args: &[String], short_values: &str, long_values: &[&str]) -> Opts {
+    let mut opts = Opts::default();
+    let mut i = 0;
+    let mut ended = false;
+    while i < args.len() {
+        let arg = &args[i];
+        i += 1;
+        if ended || arg == "-" || !arg.starts_with('-') {
+            opts.operands.push(arg.clone());
+            continue;
+        }
+        if arg == "--" {
+            ended = true;
+            continue;
+        }
+        if let Some(long) = arg.strip_prefix("--") {
+            let (name, value) = match long.split_once('=') {
+                Some((name, value)) => (format!("--{name}"), Some(value.to_string())),
+                None => (format!("--{long}"), None),
+            };
+            let value = match value {
+                None if long_values.contains(&name.as_str()) => {
+                    i += 1;
+                    args.get(i - 1).cloned()
+                }
+                other => other,
+            };
+            opts.seen.push(name.clone());
+            if let Some(value) = value {
+                opts.values.push((name, value));
+            }
+            continue;
+        }
+        let cluster: Vec<char> = arg[1..].chars().collect();
+        let mut k = 0;
+        while k < cluster.len() {
+            let c = cluster[k];
+            k += 1;
+            opts.seen.push(format!("-{c}"));
+            if short_values.contains(c) {
+                let rest: String = cluster[k..].iter().collect();
+                let value = if rest.is_empty() {
+                    i += 1;
+                    args.get(i - 1).cloned()
+                } else {
+                    Some(rest)
+                };
+                if let Some(value) = value {
+                    opts.values.push((format!("-{c}"), value));
+                }
+                break;
+            }
+        }
+    }
+    opts
+}
+
+/// The last part of a path, as the file name that `cp` gives a copy inside a folder.
+fn file_name(path: &str) -> Option<String> {
+    let name = path.trim_end_matches('/').rsplit('/').next()?;
+    (!name.is_empty() && name != "." && name != "..").then(|| name.to_string())
+}
+
+/// The Shell writes of one simple command, apart from its folder (the caller sets it).
+fn program_writes(words: &[String]) -> Vec<ShellWrite> {
+    let mut start = 0;
+    while let Some(w) = words.get(start) {
+        if w == "function" {
+            start += 2;
+        } else if RESERVED.contains(&w.as_str()) || is_assignment(w) {
+            start += 1;
+        } else {
+            break;
+        }
+    }
+    let Some((program, args)) = words.get(start..).and_then(|w| w.split_first()) else {
+        return Vec::new();
+    };
+    if RUNNERS.contains(&base_name(program)) {
+        // The program that the runner starts: after its options and their values, assignments,
+        // numbers and durations, and further runners. A word after an option may be its value.
+        let mut after_option = false;
+        for (at, arg) in args.iter().enumerate() {
+            let name = base_name(arg);
+            if WRITERS.contains(&name) {
+                return writes_of(name, &args[at + 1..]);
+            }
+            let skipped = RUNNERS.contains(&name)
+                || is_assignment(arg)
+                || arg.starts_with(|c: char| c.is_ascii_digit());
+            if arg.starts_with('-') {
+                after_option = true;
+            } else if skipped {
+                after_option = false;
+            } else if after_option {
+                after_option = false;
+            } else {
+                break;
+            }
+        }
+        return Vec::new();
+    }
+    writes_of(base_name(program), args)
+}
+
+fn writes_of(name: &str, args: &[String]) -> Vec<ShellWrite> {
+    let plain = |paths: &[String], folder: bool| -> Vec<ShellWrite> {
+        paths
+            .iter()
+            .map(|p| ShellWrite {
+                folder,
+                ..ShellWrite::plain(p.clone(), Dir::Here)
+            })
+            .collect()
+    };
+    match name {
+        "tee" => plain(&split_args(args, "", &[]).operands, false),
+        "rm" | "rmdir" => plain(&split_args(args, "", &[]).operands, true),
+        "unlink" => {
+            let opts = split_args(args, "", &[]);
+            plain(&opts.operands[..opts.operands.len().min(1)], false)
+        }
+        "truncate" => plain(
+            &split_args(args, "sr", &["--size", "--reference"]).operands,
+            false,
+        ),
+        "touch" => plain(
+            &split_args(args, "dtr", &["--date", "--reference", "--time"]).operands,
+            false,
+        ),
+        "dd" => args
+            .iter()
+            .filter_map(|a| a.strip_prefix("of="))
+            .map(|p| ShellWrite::plain(p.to_string(), Dir::Here))
+            .collect(),
+        "cp" | "mv" | "ln" | "install" => copy_writes(name, args),
+        "sed" => plain(&sed_files(args), false),
+        "perl" => plain(&perl_files(args), false),
+        _ => Vec::new(),
+    }
+}
+
+/// `cp`, `mv`, `ln` and `install`: the target is written, and for `mv` the sources are removed.
+fn copy_writes(name: &str, args: &[String]) -> Vec<ShellWrite> {
+    let (short, long): (&str, &[&str]) = if name == "install" {
+        (
+            "tmogS",
+            &["--target-directory", "--mode", "--owner", "--group", "--suffix"],
+        )
+    } else {
+        ("tS", &["--target-directory", "--suffix"])
+    };
+    let opts = split_args(args, short, long);
+    let moves = name == "mv";
+    if name == "install" && opts.has(&["-d", "--directory"]) {
+        return opts
+            .operands
+            .iter()
+            .map(|p| ShellWrite::plain(p.clone(), Dir::Here))
+            .collect();
+    }
+    let mut out = Vec::new();
+    let (target, sources): (Option<String>, &[String]) =
+        match opts.value(&["-t", "--target-directory"]) {
+            Some(dir) => (Some(dir.to_string()), &opts.operands[..]),
+            None => match opts.operands.split_last() {
+                Some((last, rest)) if !rest.is_empty() => (Some(last.clone()), rest),
+                _ => (None, &[]),
+            },
+        };
+    if moves {
+        for source in sources {
+            out.push(ShellWrite {
+                folder: true,
+                ..ShellWrite::plain(source.clone(), Dir::Here)
+            });
+        }
+    }
+    if let Some(target) = target {
+        out.push(ShellWrite {
+            // Only what `mv` takes away is a removed folder; the target is judged by the names
+            // that land in it, as the one of `cp`.
+            folder: false,
+            into: sources.iter().filter_map(|s| file_name(s)).collect(),
+            is_folder: opts.value(&["-t", "--target-directory"]).is_some() || sources.len() > 1,
+            ..ShellWrite::plain(target, Dir::Here)
+        });
+    }
+    out
+}
+
+/// The files that `sed -i` edits; none when it is not an in-place edit.
+fn sed_files(args: &[String]) -> Vec<String> {
+    let mut in_place = false;
+    let mut has_script = false;
+    let mut operands = Vec::new();
+    let mut ended = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        i += 1;
+        if ended || arg == "-" || !arg.starts_with('-') {
+            operands.push(arg.clone());
+        } else if arg == "--" {
+            ended = true;
+        } else if let Some(long) = arg.strip_prefix("--") {
+            let (name, attached) = match long.split_once('=') {
+                Some((name, _)) => (name, true),
+                None => (long, false),
+            };
+            match name {
+                "in-place" => in_place = true,
+                "expression" | "file" => {
+                    has_script = true;
+                    i += usize::from(!attached);
+                }
+                "line-length" => i += usize::from(!attached),
+                _ => {}
+            }
+        } else {
+            let cluster: Vec<char> = arg[1..].chars().collect();
+            for (k, c) in cluster.iter().enumerate() {
+                let bare = k + 1 == cluster.len();
+                match c {
+                    'i' => {
+                        in_place = true;
+                        // The empty word after a bare `-i` is the suffix of BSD `sed`.
+                        if bare && args.get(i).is_some_and(String::is_empty) {
+                            i += 1;
+                        }
+                        break;
+                    }
+                    'e' | 'f' | 'l' => {
+                        has_script |= *c != 'l';
+                        i += usize::from(bare);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if !in_place {
+        return Vec::new();
+    }
+    if has_script {
+        operands
+    } else {
+        operands.into_iter().skip(1).collect()
+    }
+}
+
+/// The files that `perl -i` edits; none when it is not an in-place edit.
+fn perl_files(args: &[String]) -> Vec<String> {
+    let mut in_place = false;
+    let mut has_script = false;
+    let mut operands = Vec::new();
+    let mut ended = false;
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        i += 1;
+        if ended || arg == "-" || !arg.starts_with('-') {
+            operands.push(arg.clone());
+            // After the script file, every word is an argument of the script.
+            if !has_script && operands.len() == 1 {
+                ended = true;
+            }
+        } else if arg == "--" {
+            ended = true;
+        } else if arg.starts_with("--") {
+            // Perl has no long options.
+        } else {
+            let cluster: Vec<char> = arg[1..].chars().collect();
+            let mut k = 0;
+            while k < cluster.len() {
+                let c = cluster[k];
+                k += 1;
+                match c {
+                    '0' => {
+                        let hex = k < cluster.len() && matches!(cluster[k], 'x' | 'X');
+                        k += usize::from(hex);
+                        while k < cluster.len()
+                            && (cluster[k].is_ascii_digit() || (hex && cluster[k].is_ascii_hexdigit()))
+                        {
+                            k += 1;
+                        }
+                    }
+                    'l' => {
+                        while k < cluster.len() && cluster[k].is_ascii_digit() {
+                            k += 1;
+                        }
+                    }
+                    'i' => {
+                        in_place = true;
+                        break;
+                    }
+                    'e' | 'E' => {
+                        has_script = true;
+                        i += usize::from(k == cluster.len());
+                        break;
+                    }
+                    'I' => {
+                        i += usize::from(k == cluster.len());
+                        break;
+                    }
+                    'M' | 'm' | 'F' | 'C' | 'x' | 'd' | 'D' | 'V' => break,
+                    _ => {}
+                }
+            }
+        }
+    }
+    if !in_place {
+        return Vec::new();
+    }
+    if has_script {
+        operands
+    } else {
+        operands.into_iter().skip(1).collect()
     }
 }
 

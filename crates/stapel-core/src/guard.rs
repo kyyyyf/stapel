@@ -258,6 +258,7 @@ pub(crate) const MAX_DEPTH: usize = 16;
 /// Decides on a tool call. `cwd` is where the agent runs; `project_dir` is the Claude Code
 /// project (`CLAUDE_PROJECT_DIR`), which still counts when the agent has `cd`-ed elsewhere.
 pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Decision {
+    HOOKS.with(|h| h.borrow_mut().clear());
     let working_dir = cwd;
     let cwd = input.cwd.as_deref().unwrap_or(cwd);
     // The Hook root, computed once: the stapel root of the input `cwd`, else of the project dir,
@@ -397,24 +398,91 @@ fn shell_write_denial(
             Dir::Open if Path::new(&write.path).is_relative() => continue,
             Dir::Open => cwd.to_path_buf(),
         };
-        let written = folder.join(&write.path);
-        if seen.contains(&written) {
-            continue;
+        let named = folder.join(&write.path);
+        if write.folder
+            && let Some(reason) = folder_denial(hook_root, &named)
+        {
+            return Some(Decision::Deny(reason));
         }
-        seen.push(written.clone());
-        match write_decision(input, hook_root, &written, true) {
-            Decision::Allow => {}
-            Decision::AskEdit(_) => {
-                let target = resolve(&written);
-                let shown = stapel_root(&target)
-                    .and_then(|root| target.strip_prefix(root).ok().map(Path::to_path_buf))
-                    .unwrap_or(target);
-                return Some(Decision::Deny(format!(
-                    "a shell command writes {}; use the Edit tool, which asks the person",
-                    shown.display()
-                )));
+        // A copy into a folder writes a file of the folder for each source.
+        let mut judged = vec![named.clone()];
+        if !write.into.is_empty()
+            && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir())
+        {
+            judged = write
+                .into
+                .iter()
+                .filter(|name| !is_open_path(name))
+                .map(|name| named.join(name))
+                .collect();
+        }
+        for written in judged {
+            if seen.contains(&written) {
+                continue;
             }
-            other => return Some(other),
+            seen.push(written.clone());
+            match write_decision(input, hook_root, &written, true) {
+                Decision::Allow => {}
+                Decision::AskEdit(_) => {
+                    let target = resolve(&written);
+                    let shown = stapel_root(&target)
+                        .and_then(|root| target.strip_prefix(root).ok().map(Path::to_path_buf))
+                        .unwrap_or(target);
+                    return Some(Decision::Deny(format!(
+                        "a shell command writes {}; use the Edit tool, which asks the person",
+                        shown.display()
+                    )));
+                }
+                other => return Some(other),
+            }
+        }
+    }
+    None
+}
+
+/// The reason to deny the removal or the move of `named` (an absolute path, links not resolved):
+/// it is, or holds, `.git`, `.claude`, `.stapel/tickets`, a ticket folder or the guards folder
+/// (STP-80 AC-9). Compared without case, as the names of Protected files are.
+fn folder_denial(hook_root: Option<&Path>, named: &Path) -> Option<String> {
+    let target = resolve(named);
+    let mut roots: Vec<PathBuf> = hook_root.map(Path::to_path_buf).into_iter().collect();
+    for root in [stapel_root(named), stapel_root(&target)].into_iter().flatten() {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    let lower = |path: &Path| -> Vec<String> {
+        path.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let wanted = lower(&target);
+    for root in roots {
+        let root = resolve(&root);
+        let mut protected = vec![
+            root.join(".git"),
+            root.join(".claude"),
+            root.join(".stapel/tickets"),
+        ];
+        if let Some(guards) = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+            .ok()
+            .and_then(|text| Config::parse(&text).ok())
+            .and_then(|config| config.guards)
+        {
+            protected.push(resolve(&root.join(guards.dir.trim_end_matches('/'))));
+        }
+        let tickets = lower(&root.join(".stapel/tickets"));
+        let holds = protected.iter().any(|p| lower(p).starts_with(&wanted))
+            || (wanted.len() == tickets.len() + 1 && wanted.starts_with(&tickets));
+        if holds {
+            let shown = match target.strip_prefix(&root) {
+                Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
+                Ok(rel) => rel.display().to_string(),
+                Err(_) => target.display().to_string(),
+            };
+            return Some(format!(
+                "{shown} holds files that only stapel or the person writes"
+            ));
         }
     }
     None
@@ -564,7 +632,8 @@ fn is_machine_file(rel: &Path) -> bool {
         .collect();
     match parts.as_slice() {
         [a, b] => {
-            (a == ".stapel" && (b == "stapel.toml" || b == "process-ledger.jsonl"))
+            (a == ".stapel"
+                && (b == "stapel.toml" || b == "process-ledger.jsonl" || b == "spec-hashes.jsonl"))
                 || (a == ".claude" && b == "settings.json")
         }
         [a, b, _, f] => a == ".stapel" && b == "tickets" && MACHINE_FILES.contains(&f.as_str()),
@@ -580,21 +649,39 @@ fn is_git_or_claude_config(rel: &Path) -> bool {
     })
 }
 
+thread_local! {
+    /// The hooks folder of each root, read once for a decision: a command with many paths starts
+    /// `git` as often as one with a single path (STP-80). `decide` empties it.
+    static HOOKS: std::cell::RefCell<Vec<(PathBuf, Option<PathBuf>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// True when `target` is inside the hooks directory git uses, `core.hooksPath` included.
 fn in_hooks_dir(root: &Path, target: &Path) -> bool {
-    let Ok(out) = std::process::Command::new("git")
-        .args(["rev-parse", "--git-path", "hooks"])
-        .current_dir(root)
-        .output()
-    else {
-        return false;
+    let cached = HOOKS.with(|h| {
+        h.borrow()
+            .iter()
+            .find(|(r, _)| r == root)
+            .map(|(_, hooks)| hooks.clone())
+    });
+    let hooks = match cached {
+        Some(hooks) => hooks,
+        None => {
+            let hooks = std::process::Command::new("git")
+                .args(["rev-parse", "--git-path", "hooks"])
+                .current_dir(root)
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| {
+                    let hooks = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end());
+                    resolve(&root.join(hooks))
+                });
+            HOOKS.with(|h| h.borrow_mut().push((root.to_path_buf(), hooks.clone())));
+            hooks
+        }
     };
-    if !out.status.success() {
-        return false;
-    }
-    let hooks = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end());
-    let hooks = resolve(&root.join(hooks));
-    target.starts_with(&hooks)
+    hooks.is_some_and(|hooks| target.starts_with(&hooks))
 }
 
 /// Follows every symlink on the way, dangling ones included, and resolves `.` and `..` in
