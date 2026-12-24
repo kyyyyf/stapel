@@ -164,7 +164,7 @@ Terms (Criteria round, Criteria record, Confirmed Spec, Open patch and Held are 
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN a step has more test files, or a commit has more changed files, THE number of `git` processes of `stapel check --history`, of `stapel next` and of the hooks `post-tool-use` and `session-start` stays the same. | `history_speed::files_start_no_git` |
-| AC-2 | WHEN the range has one more commit THE number of `git` processes of `stapel check --history` grows by at most 2, and for a merge of the base branch by at most 8, whatever number of files the merge brings. | `history_speed::commits_start_few` |
+| AC-2 | WHEN the range has one more commit THE number of `git` processes of `stapel check --history` grows by at most 2, and for a merge of the base branch by at most 8, whatever number of files the merge brings. | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few` |
 | AC-3 | THE History judgment is the one of today, also for a path with a space, a line end or a byte that is not UTF-8, for a symbolic link, for a submodule, for a file that a later commit or a merge renames, and for a file that a merge of the base branch changed or deleted. | `history_speed::same_judgment` |
 | AC-4 | WHEN a step commit that changes only `docs/` comes after the passing check and the agent runs `stapel close` THE hook asks with `work left: ` and the action of `stapel next`, and its number of `git` processes does not grow with the test files of the steps. | `close_agent::step_after_the_check` |
 | AC-5 | IF `findings.jsonl` has a line for which `stapel close` refuses, or cannot be read, THEN the guard denies `stapel close` with the text of that refusal, `.stapel/tickets/<KEY>/findings.jsonl:<n>: <reason>` for a line, and writes no grant; a refusal that the guard gives today comes first, and a line of an unknown version is passed over as today. | `close_agent::broken_findings_ask_nobody` |
@@ -224,6 +224,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 |---|---|---|
 | Files | 1 and 8 test files in a step; 1 and 8 changed files in a commit with no step; `stapel check --history`, `stapel next` and the two hooks with no check record | `history_speed::files_start_no_git` |
 | Commits | 2 and 6 steps; a merge of the base branch with 1 and with 8 files | `history_speed::commits_start_few` |
+| Commits of a ticket with a base branch | `base_branch` in `state.json`: 2 and 6 steps; a merge of that branch that changes 1 and 8 protected data files, and one that deletes them; the same with the runner of a JUnit report | `history_speed::base_branch_starts_few` |
 | Same judgment | a data file with a space, a line end and a byte that is not UTF-8 in its name; a link and a submodule under `tests/`; a merge that changes and one that deletes a protected file; a changed protected test (`tests-changed`); a protected test file and a data file renamed by a commit and by a merge; `session-start` with a second open ticket in another worktree (each its own action) | `history_speed::same_judgment` |
 | Step after the check | a RED that changes only `docs/`, with 1 and 8 test files in the steps before it | `close_agent::step_after_the_check` |
 | Broken findings | a cut line; a line that is no object; a folder in place of the file; the levels `spec` and `all`; a line with `"v":2` (the dialog as today); a section that waits too (the text of today first); a stale check too (this denial) | `close_agent::broken_findings_ask_nobody` |
@@ -245,7 +246,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::same_judgment`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan` |
+| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan` |
 
 ### Inputs
 
@@ -344,7 +345,7 @@ Rejected: a library that reads git objects (a new dependency for one reader); th
 | Criterion | Tests |
 |---|---|
 | AC-1 | `history_speed::files_start_no_git` |
-| AC-2 | `history_speed::commits_start_few` |
+| AC-2 | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few` |
 | AC-3 | `history_speed::same_judgment` |
 | AC-4 | `close_agent::step_after_the_check` |
 | AC-5 | `close_agent::broken_findings_ask_nobody` |
@@ -383,6 +384,12 @@ branch (2c709747).
    `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/git_read.rs`,
    `crates/stapel-core/src/steps.rs` and `crates/stapel-core/src/build_inputs.rs`. After the GREEN, a coverage commit
    `step 2 coverage:` adds only `history_speed::same_judgment` (AC-3), which passes before the code too.
+2a. The base branch in the history (AC-2; test `history_speed::base_branch_starts_few`): with `base_branch` in
+   `state.json`, which each ticket of `stapel new` has, step 2 starts a process for each parent asked and each file of a merge.
+   RED in `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/git_read.rs`,
+   `crates/stapel-core/src/build_inputs.rs`, `crates/stapel-core/src/outcomes.rs` and `crates/stapel-core/src/steps.rs`: the
+   parents, messages and raw changes of the range come from one walk, as Design says, and the entries of a merge from the trees
+   that the reader has.
 3. A late record and a merge finding (AC-12; test `close_agent::late_record_answers_no_merge_finding`): RED in
    `crates/stapel-cli/tests/close_agent.rs`; GREEN in `crates/stapel-core/src/review.rs`.
 4. The mark is a count (AC-10, AC-11; tests `criteria_review::earlier_text_confirmed_again`,
