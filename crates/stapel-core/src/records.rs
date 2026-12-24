@@ -1251,6 +1251,34 @@ fn check_record(
     } else {
         listed(m, "role", &ROLES)?;
     }
+    if let Some(changes) = m.get("changes") {
+        let Some(round) = criteria.filter(|_| criteria_stage) else {
+            return Err("changes: only the stage criteria-review has it".into());
+        };
+        let form = "changes: must be a list of AC-<n> or rest";
+        let Value::Array(items) = changes else {
+            return Err(form.into());
+        };
+        let mut seen: Vec<&str> = Vec::new();
+        for item in items {
+            let name = item.as_str().filter(|s| {
+                *s == "rest"
+                    || s.strip_prefix("AC-").is_some_and(|n| {
+                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                    })
+            });
+            match name {
+                Some(name) if !seen.contains(&name) => seen.push(name),
+                _ => return Err(form.into()),
+            }
+        }
+        if seen.is_empty() {
+            return Err(form.into());
+        }
+        if let Some(name) = seen.iter().find(|n| !round.changes.iter().any(|c| c == *n)) {
+            return Err(format!("changes: {name} did not change in this round"));
+        }
+    }
     listed(m, "severity", &SEVERITIES)?;
     let low = m.get("severity").and_then(Value::as_str) == Some("LOW");
     if dependency && low {
