@@ -31,3 +31,9 @@ code: the check of a ticket branch then runs a `stapel` that the branch did not 
 `main`. `check_install` needs `install`. Its limit: that `stapel` does not know what the branch adds. The check of
 a ticket that changes the format of `stapel.toml`, or that needs its own new `stapel`, fails until the change is on
 `main`.
+
+## After an update
+
+Run `stapel init` once after you install a build that holds the new hook entry. In a clone whose
+`.stapel/stapel.toml` holds commands, run `stapel trust` once; the permission dialog shows the commands, and
+changed commands ask again. A linked `.stapel/scratch` or `.claude` must become a folder.

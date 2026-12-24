@@ -351,9 +351,14 @@ fn kill_tree(pid: u32) {
 #[cfg(not(unix))]
 fn kill_tree(_pid: u32) {}
 
+/// The variable that a running `stapel check` sets to the path of its held check lock, so that a
+/// check started inside the run is refused and does not wait for it (STP-79 AC-19).
+pub const CHECK_LOCK_MARK: &str = "STAPEL_CHECK_LOCK_HELD";
+
 /// Variables of the caller that reach a cargo run (STP-6 AC-8); the check adds its own.
-pub const ENV_ALLOW: [&str; 10] = [
+pub const ENV_ALLOW: [&str; 11] = [
     "STAPEL_CARGO_LOCK_HELD",
+    CHECK_LOCK_MARK,
     "HOME",
     "USER",
     "PATH",

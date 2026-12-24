@@ -102,6 +102,11 @@ pub struct History {
     pub merge_main: Option<String>,
     /// The merge round of `HEAD` that has no code review record yet (STP-27 AC-19).
     pub merge_review: Option<String>,
+    /// The labels (`step 2`) of the Stopped steps when every Stop names steps (STP-79 AC-12); empty
+    /// when no Stop holds or the whole ticket stops (the caller then replaces the build action).
+    pub stopped: Vec<String>,
+    /// The earlier ticket of the first Stop while `stopped` is not empty: `wait` names it.
+    pub stop_for: Option<String>,
 }
 
 /// Whether `subject` is `<KEY> <label> <word>: …` with a word other than `RED:` and `GREEN:`
@@ -321,16 +326,39 @@ fn history_action(
             _ => Action::new(name, Some(label.clone()), Some(Target::Path(path.clone()))),
         }
     };
+    // A Stopped step is not built: `wait` takes the place of its build action (STP-79 AC-12).
+    let stop_wait = || {
+        Action::new(
+            "wait",
+            None,
+            Some(Target::Command(h.stop_for.clone().unwrap_or_default())),
+        )
+    };
     if let Some(label) = &h.open_red {
+        if h.stopped.contains(label) {
+            return stop_wait();
+        }
         return step_action("green-step", label, facts);
     }
-    // A word commit closes a step that has no RED and no GREEN (AC-15).
-    let open = labels.iter().find(|l| {
-        !h.greens.contains(l)
-            && (h.labels.contains(l) || !h.subjects.iter().any(|s| closes_step(f.key, l, s)))
-    });
+    // A word commit closes a step that has no RED and no GREEN (AC-15). A free step comes before a
+    // Stopped one.
+    let is_open = |l: &&String| {
+        !h.greens.contains(*l)
+            && (h.labels.contains(*l) || !h.subjects.iter().any(|s| closes_step(f.key, l, s)))
+    };
+    let open = labels
+        .iter()
+        .filter(is_open)
+        .find(|l| !h.stopped.contains(*l))
+        .or_else(|| labels.iter().find(is_open));
     match open {
-        Some(label) if h.labels.contains(label) => step_action("green-step", label, facts),
+        Some(label) if h.labels.contains(label) => {
+            if h.stopped.contains(label) {
+                stop_wait()
+            } else {
+                step_action("green-step", label, facts)
+            }
+        }
         Some(label) => {
             // The step point (STP-35 AC-14): after a GREEN, the next step waits for a check of
             // level `steps`; a dirty tree is committed first.
@@ -359,9 +387,23 @@ fn history_action(
                     ))),
                 );
             }
-            step_action("build-step", label, facts)
+            if h.stopped.contains(label) {
+                stop_wait()
+            } else {
+                step_action("build-step", label, facts)
+            }
         }
-        None => after_the_steps(f, h, wait, unsettled, facts),
+        None => {
+            let action = after_the_steps(f, h, wait, unsettled, facts);
+            // A Stop that names steps still holds the close once every step is done (AC-13).
+            if h.stop_for.is_some()
+                && matches!(action.name, "run-check" | "code-review" | "close")
+            {
+                stop_wait()
+            } else {
+                action
+            }
+        }
     }
 }
 

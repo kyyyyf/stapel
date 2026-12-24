@@ -109,8 +109,7 @@ pub fn run() -> Result<(), Fail> {
     found.sort_by(|a, b| a.0.cmp(&b.0));
     let entries: Vec<Entry> = found.into_iter().flat_map(|(_, e)| e).collect();
     let path = root.join(".stapel/inbox.md");
-    std::fs::write(&path, render(&entries))
-        .map_err(|e| Fail::failed(format!("{}: {e}", path.display())))?;
+    stapel_core::safe_write::write(&root, &path, render(&entries)).map_err(Fail::failed)?;
     match entries.len() {
         0 => say!("inbox: nothing waits"),
         1 => say!("inbox: 1 decision waits in .stapel/inbox.md"),

@@ -26,6 +26,9 @@ fn head(top: &Path) -> Result<String, Fail> {
 /// Runs the indexer of `language` and stores its index; returns the counts line.
 fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str) -> Result<String, String> {
     let new = store.join(format!("{language}.scip.new"));
+    for name in [format!("{language}.scip.new"), format!("{language}.scip"), format!("{language}.commit")] {
+        stapel_core::safe_write::check(top, &store.join(name))?;
+    }
     let _ = std::fs::remove_file(&new);
     let output = new.to_string_lossy().into_owned();
     let words: Vec<String> = command
@@ -315,12 +318,14 @@ pub fn refs(top: &Path, name: &str) -> Option<Refs> {
 
 /// `stapel index --precise`.
 pub fn run(top: &Path) -> Result<(), Fail> {
+    crate::pyramid::require_trust(top, &["precise."])?;
     let config = crate::repo::load(top)?;
     let Some(table) = config.precise.as_ref().filter(|t| !t.is_empty()) else {
         return Err(Fail::failed("precise: no [precise] table in .stapel/stapel.toml"));
     };
     let commit = head(top)?;
     let store = top.join(".stapel/index/precise");
+    stapel_core::safe_write::check(top, &store.join("x")).map_err(Fail::failed)?;
     std::fs::create_dir_all(&store)
         .map_err(|e| Fail::failed(format!("cannot make {}: {e}", store.display())))?;
     let lock = crate::cargo::take("stapel index --precise")?;

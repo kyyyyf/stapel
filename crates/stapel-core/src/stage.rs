@@ -339,6 +339,10 @@ pub fn permit_report(root: &Path, config: &Config) -> String {
         {
             missing.extend(facts);
         }
+        missing.extend(crate::contract::broken_facts(config, &sections));
+        if let Some(problem) = findings_problem(config, &ticket.dir, &ticket.key) {
+            missing.push(problem);
+        }
         parts.push(format!("{}: {}", ticket.key, missing.join(", ")));
     }
     if parts.is_empty() {
@@ -346,6 +350,24 @@ pub fn permit_report(root: &Path, config: &Config) -> String {
     } else {
         parts.join("; ")
     }
+}
+
+/// At the level `spec`, why the `findings.jsonl` of ticket `key` in `dir` gives no permit: it exists and
+/// cannot be read, or has a line that is no record (STP-80 AC-28).
+fn findings_problem(config: &Config, dir: &Path, key: &str) -> Option<String> {
+    if !crate::contract::is_spec_level(config) {
+        return None;
+    }
+    let why = match crate::journal::read(&dir.join("findings.jsonl")) {
+        Err(e) => e,
+        Ok(entries) => entries.into_iter().find_map(|(n, e)| match e {
+            crate::journal::Entry::Problem(p) => Some(format!("line {n}: {p}")),
+            _ => None,
+        })?,
+    };
+    Some(format!(
+        "findings.jsonl of {key} cannot be read: {why}; the person repairs it"
+    ))
 }
 
 /// The repository-wide permit: the first open ticket whose required sections are fresh, else the
@@ -373,6 +395,11 @@ pub fn build_permit(root: &Path, config: Option<&Config>) -> Option<Permit> {
                 continue;
             };
             let sections = parse(&text);
+            if findings_problem(config, &ticket.dir, &ticket.key).is_some()
+                || !crate::contract::broken_facts(config, &sections).is_empty()
+            {
+                continue;
+            }
             let records = crate::triage::ticket_records(&ticket.dir);
             match crate::contract::standing(config, &sections, state, &records) {
                 crate::contract::Standing::Held { .. } => return Some(Permit::Contract(ticket.key)),

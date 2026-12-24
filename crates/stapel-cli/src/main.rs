@@ -36,6 +36,7 @@ mod precise;
 mod pyramid;
 mod test_kinds;
 mod tokens;
+mod trust;
 mod unnamed;
 mod upkeep;
 
@@ -137,6 +138,12 @@ enum Command {
     Status {
         /// The ticket key; without it, the only open ticket.
         key: Option<String>,
+    },
+    /// Trust the commands of `.stapel/stapel.toml` for this clone; an agent needs the permission dialog.
+    Trust {
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long, hide = true)]
+        grant: Option<String>,
     },
     /// Name the next action of a ticket from the facts on disk. Writes nothing.
     Next {
@@ -634,6 +641,7 @@ fn main() -> ExitCode {
             note,
         } => return fail::finish(findings::answer(&key, &id, &fate, &note)),
         Command::Next { key, json } => return fail::finish(next::run(key.as_deref(), json)),
+        Command::Trust { grant } => return fail::finish(trust::run(grant.as_deref())),
         Command::Status { key } => match status::run(key.as_deref()) {
             Ok(code) => return code,
             Err(message) => Err(message),

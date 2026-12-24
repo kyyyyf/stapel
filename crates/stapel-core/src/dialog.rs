@@ -97,6 +97,9 @@ pub struct CloseJudgment {
     pub gone: Vec<String>,
     /// The ticket is Held at the level `spec`: the work left is judged for it (STP-75 AC-15).
     pub held: bool,
+    /// The review folders of the Counted reviews that no reviewer agent read, at the level `spec`
+    /// (STP-80 AC-24).
+    pub unseen: Vec<String>,
 }
 
 /// The function that gives the action line of `stapel next KEY` without `next: `; the binary registers
@@ -164,6 +167,7 @@ fn open_findings(records: &[serde_json::Map<String, serde_json::Value>]) -> Vec<
 
 /// The one judgment of a close: the dialog and `stapel close` both ask it.
 pub fn judge_close(
+    root: &Path,
     config: &Config,
     sections: &[crate::ticket::Section],
     state: &crate::state::State,
@@ -182,11 +186,18 @@ pub fn judge_close(
     } else {
         Vec::new()
     };
+    let key = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let criteria = round
+        .as_ref()
+        .filter(|r| crate::triage::has_criteria_record(&records, &r.id))
+        .map(|r| r.id.as_str());
+    let unseen = crate::seen::missing(root, config, key, criteria, &records);
     CloseJudgment {
-        quiet: settled && open.is_empty() && gone.is_empty() && config.check.is_some(),
+        quiet: settled && open.is_empty() && gone.is_empty() && unseen.is_empty() && config.check.is_some(),
         open,
         gone,
         held: matches!(standing, crate::contract::Standing::Held { .. }),
+        unseen,
     }
 }
 
@@ -278,6 +289,9 @@ fn prepare_ask(
         ));
     }
     let root = stapel_root(cwd).ok_or("not inside a stapel repository")?;
+    if inv.action == "trust" {
+        return prepare_trust(inv, &root);
+    }
     if inv.action == "pyramid accept" || inv.action == "pyramid set" {
         let path = root.join(".stapel/stapel.toml");
         let text =
@@ -381,7 +395,7 @@ fn prepare_ask(
         {
             return Err(r);
         }
-        let judged = judge_close(&config, &sections, state, &ticket.dir);
+        let judged = judge_close(&root, &config, &sections, state, &ticket.dir);
         let check = crate::checkstate::current(&root, &config, &ticket.dir);
         let open = if crate::contract::is_spec_level(&config) && !judged.open.is_empty() {
             format!("{}; ", open_findings_text(&judged.open))
@@ -390,6 +404,11 @@ fn prepare_ask(
         };
         let open = if !judged.gone.is_empty() {
             format!("{open}{}; ", gone_steps_text(&judged.gone))
+        } else {
+            open
+        };
+        let open = if !judged.unseen.is_empty() {
+            format!("{open}no reviewer agent read the pack of {}; ", judged.unseen.join(", "))
         } else {
             open
         };
@@ -534,6 +553,16 @@ fn answer_decision(
             question.answer.as_deref().unwrap_or("")
         ));
     };
+    let ticket = crate::records::journal_ticket(root, key)?;
+    if !crate::answer::names_ticket(&question.question, &ticket.key) {
+        return unmet(format!("question {n} does not name {}", ticket.key));
+    }
+    if crate::answer::declines(&answer) {
+        return unmet(format!("the answer declines: {answer}"));
+    }
+    if matches!(ticket.status, Status::Closed(_)) {
+        return unmet(format!("{} is closed", ticket.key));
+    }
     if answer_used(root, &record.id, n) {
         return unmet(format!("question {n} is already recorded"));
     }
@@ -630,6 +659,33 @@ fn prepare_set(inv: &Invocation, root: &Path) -> Result<Decision, String> {
         quote(&plan.reason)
     );
     finish(inv, root, set_facts(&plan), text, tail)
+}
+
+/// The dialog of `stapel trust` (STP-80 AC-19, AC-20): the reason has every line of the Commands as
+/// Shown; a list of more than 4000 characters is denied; the grant is bound to the hash of the list.
+fn prepare_trust(inv: &Invocation, root: &Path) -> Result<Decision, String> {
+    use crate::trust;
+    if let Some(arg) = inv.args.first() {
+        return Err(format!("unexpected argument {arg} for stapel trust"));
+    }
+    let path = root.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let config = Config::parse_at(&text, root).map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let commands = trust::commands(&config);
+    if commands.is_empty() {
+        return Err("nothing to trust: .stapel/stapel.toml names no commands".into());
+    }
+    let lines = trust::shown(&commands);
+    if lines.iter().map(|l| l.chars().count()).sum::<usize>() > trust::DIALOG_MAX_CHARS {
+        return Err(trust::TOO_LONG.into());
+    }
+    let reason = format!(
+        "stapel: trust these {} commands of .stapel/stapel.toml in this clone; stapel then runs them \
+         with no question until one changes:\n{}\nAnswer Yes or No; do not choose \"don't ask again\".",
+        commands.len(),
+        lines.join("\n")
+    );
+    finish(inv, root, trust::facts(&commands), reason, "trust".into())
 }
 
 /// The dialog of `pyramid accept`: the same checks as the command, then the grant.
@@ -825,6 +881,7 @@ fn prepare_records(
 /// The command without its grant; refuses when an allow rule would skip the dialog.
 fn command_without_grant(inv: &Invocation, root: &Path, tail: &str) -> Result<String, String> {
     let command_without_grant = format!("{} {tail}", program(inv).join(" "));
+    let command_without_grant = command_without_grant.trim_end().to_string();
     let with_placeholder = format!("{command_without_grant} --grant {}", "0".repeat(32));
     let rule =
         allow_rule(root, &command_without_grant).or_else(|| allow_rule(root, &with_placeholder));

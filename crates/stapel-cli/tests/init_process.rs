@@ -2157,7 +2157,7 @@ fn depends_agent_fields() {
     let fm = frontmatter(&read(dir, DEPENDS));
     assert!(fm.contains(&"permissionMode: default".to_string()), "{fm:?}");
     let flat = collapsed(&body_of(dir, DEPENDS));
-    for phrase in ["\"stage\":\"dependency\"", "\"role\":\"depends\"", "\"waits\":\"spec|merge\""] {
+    for phrase in ["\"stage\":\"dependency\"", "\"role\":\"depends\"", "\"waits\":\"spec|code|merge\""] {
         assert!(flat.contains(phrase), "missing {phrase:?}");
     }
     let skill = collapsed(&body_of(dir, SKILL));
@@ -2661,4 +2661,84 @@ fn ledger_bullets_are_whole() {
         "after the continuation line: {:?}",
         lines[at + 2]
     );
+}
+
+// STP-79 AC-20: the skill and the agent `stapel-depends` name the kinds, the steps, the warning, the record
+// without an agent and the queue; the installed files of this repository hold the same sentences.
+#[test]
+fn texts_name_the_kinds_and_steps() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let depends = ".claude/agents/stapel-depends.md";
+    let skill = collapsed(&body_of(dir, SKILL));
+    let agent = collapsed(&body_of(dir, depends));
+    let description = read(dir, depends);
+    let installed_skill = collapsed(&body_of(&repo_root().to_path_buf(), SKILL));
+    let installed_agent = collapsed(&body_of(&repo_root().to_path_buf(), depends));
+
+    for (name, text) in [("skill", &skill), ("installed skill", &installed_skill)] {
+        for phrase in [
+            "`spec` waits until the Spec of the earlier ticket is confirmed",
+            "`code` waits until its close is merged into the branch",
+            "only warn",
+            "`merge-main`",
+            "`stapel depends` records `no dependency found` itself",
+            "only the named steps stop",
+            "without `steps` the whole ticket stops",
+            "waiting for stapel check:",
+            "run the check in the background",
+        ] {
+            assert!(text.contains(phrase), "{name} lacks {phrase:?}");
+        }
+        assert!(
+            !text.contains("`spec` or `merge` stops the later ticket"),
+            "{name} still says that merge stops the later ticket"
+        );
+    }
+    for (name, text) in [("agent", &agent), ("installed agent", &installed_agent)] {
+        for phrase in [
+            "`code` for a step that needs the merged code",
+            "`merge` only for a conflict of text",
+            "\"waits\":\"spec|code|merge\"",
+            "[\"5\",\"5a\"]",
+            "each later step that needs a stopped step",
+            "leave `steps` out when the whole ticket depends",
+        ] {
+            assert!(text.contains(phrase), "{name} lacks {phrase:?}");
+        }
+    }
+    assert!(
+        description.contains("kind spec, code or merge"),
+        "the description of the agent names no three kinds"
+    );
+}
+
+// STP-80 AC-30: the skill says that a shell write is judged as the Write tool, names `stapel trust`, says
+// that a review counts only when a reviewer agent read the pack, and asks for the ticket key in the question
+// of a ledger decision; the installed files of this repository say the same.
+#[test]
+fn texts_name_trust_and_seen_reviews() {
+    const SENTENCES: [&str; 4] = [
+        "A shell write (a redirection, or a file argument of tee, cp, mv, ln, install, rm, unlink, rmdir, truncate, touch, dd, sed -i and perl -i) is judged as the Write tool for the same path; where that tool asks the person, the shell write is denied.",
+        "In a clone whose `.stapel/stapel.toml` holds commands, the person runs `stapel trust` in a permission dialog; until then `stapel` starts none of them in an agent's shell, and changed commands ask again.",
+        "A review counts for a close with no dialog only when a reviewer agent read the pack of that review.",
+        "Name the ticket key in the question of a ledger decision, and do not start its label with a declining word.",
+    ];
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let asset = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/skill.md"),
+    )
+    .unwrap();
+    for (name, flat) in [
+        ("init", collapsed(&body_of(dir, SKILL))),
+        ("repository", collapsed(&body_of(repo_root(), SKILL))),
+        ("asset", collapsed(&asset)),
+    ] {
+        for sentence in SENTENCES {
+            assert!(flat.contains(sentence), "{name}: missing {sentence:?}");
+        }
+    }
 }

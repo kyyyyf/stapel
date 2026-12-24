@@ -833,6 +833,7 @@ pub fn create_new(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
     let cannot = |e: &std::io::Error| format!("close: cannot write {rel}: {e}; nothing changed");
     let path = root.join(rel);
     let tmp = root.join(format!("{rel}.close-tmp"));
+    crate::safe_write::check(root, &path)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| cannot(&e))?;
     }

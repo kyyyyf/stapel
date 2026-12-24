@@ -17,6 +17,7 @@ use stapel_core::runner::{
     summary_counts,
 };
 use stapel_core::rust_tests::test_functions;
+use stapel_core::runner::CHECK_LOCK_MARK;
 use stapel_core::steps::{
     Marker, Step, TestId, git_text, junit_step_tests, package_name, show, step_commits, step_tests,
     steps,
@@ -25,7 +26,8 @@ use stapel_core::tickets::{Status, Ticket, resolve};
 use stapel_core::time::now_rfc3339;
 use stapel_core::ts_tests::{has_only_call, test_calls};
 use stapel_core::worktree::{
-    Lock, LockError, Worktree, build_input_outside, dirty_paths, resolve_tmpdir, stapel_dir,
+    Lock, LockError, Worktree, build_input_outside, dirty_paths, holder_line, holder_pid,
+    resolve_tmpdir, stapel_dir,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -426,7 +428,107 @@ fn plan_hash(dir: &Path) -> String {
     }
 }
 
+/// How a try for the check lock ended.
+enum Turn {
+    /// The lock was free at the first try.
+    Now(Lock),
+    /// The lock was taken after a wait: everything is judged again with it held.
+    Later(Lock),
+    /// The check ends with this code.
+    Refused(ExitCode),
+}
+
+/// Reads the holder text again for up to a second while it is empty.
+const EMPTY_HOLDER_SECS: u64 = 1;
+
+/// The canonical path of `path`, or the path as it is when it cannot be resolved.
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Takes the check lock. A held lock is waited for with no time limit, with one line on standard
+/// error for each holder (AC-17), unless the check runs inside a run of the check that holds it:
+/// that is refused (AC-19). The holder file is read only; this process writes its own line after the
+/// lock is its own.
+fn take_lock(dir: &Path, key: &str) -> Turn {
+    let mut printed: Option<String> = None;
+    let mut empty_since: Option<std::time::Instant> = None;
+    let mut waited = false;
+    loop {
+        let line = format!(
+            "{key}, pid {}, since {}",
+            std::process::id(),
+            now_rfc3339()
+        );
+        match Lock::take(dir, &line) {
+            Ok((lock, previous)) => {
+                if let Some(text) = previous {
+                    warn!(
+                        "notice: took over the check lock of process {}, which is not running",
+                        holder_pid(&text)
+                    );
+                }
+                return if waited { Turn::Later(lock) } else { Turn::Now(lock) };
+            }
+            Err(LockError::Io(e)) => return Turn::Refused(refuse(e)),
+            Err(LockError::Held(text)) => {
+                let mark = std::env::var_os(CHECK_LOCK_MARK).filter(|v| !v.is_empty());
+                if mark.is_some_and(|m| canonical(Path::new(&m)) == canonical(&dir.join("check.lock")))
+                {
+                    let pid = holder_pid(&text);
+                    return Turn::Refused(refuse(format!(
+                        "another stapel check runs in this repository (pid {})",
+                        if pid.is_empty() { "unknown" } else { &pid }
+                    )));
+                }
+                waited = true;
+                let name = if text.trim().is_empty() {
+                    let since = *empty_since.get_or_insert_with(std::time::Instant::now);
+                    if since.elapsed() < Duration::from_secs(EMPTY_HOLDER_SECS) {
+                        std::thread::sleep(Duration::from_millis(20));
+                        continue;
+                    }
+                    "an unknown holder".to_string()
+                } else {
+                    empty_since = None;
+                    let one = holder_line(&text);
+                    if one.chars().all(|c| c.is_ascii_digit()) {
+                        format!("pid {one}")
+                    } else {
+                        one
+                    }
+                };
+                if printed.as_deref() != Some(name.as_str()) {
+                    warn!("waiting for stapel check: {name}");
+                    printed = Some(name);
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
 pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) -> ExitCode {
+    let mut waited = None;
+    let code = run_turn(key, list, history, level, None, &mut waited);
+    // A check that waited for the lock judges everything again, with the lock held (AC-17).
+    match waited {
+        Some(lock) => run_turn(key, list, history, level, Some(lock), &mut None),
+        None => code,
+    }
+}
+
+/// One judgement of the check. `turn` is the lock taken after a wait; `waited` gets the lock when the
+/// first judgement had to wait for it, and the call then returns at once.
+fn run_turn(
+    key: Option<&str>,
+    list: bool,
+    history: bool,
+    level: Option<&str>,
+    turn: Option<Lock>,
+    waited: &mut Option<Lock>,
+) -> ExitCode {
+    let second = turn.is_some();
     if let Some(level) = level {
         if list || history {
             return refuse("--level does not go with --list or --history");
@@ -454,6 +556,13 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
+    // A run that starts a Command that is not Trusted is refused before any run and any wait (STP-80 AC-16).
+    if !list && !history {
+        let keys = ["check.cargo", "check.command", "check.project", "guards.check."];
+        if crate::pyramid::waits_for_trust(&root, &keys) {
+            return refuse(crate::pyramid::NOT_TRUSTED);
+        }
+    }
     if let Err(e) = stapel_core::tickets::match_branch(&root, key) {
         return refuse(e);
     }
@@ -519,8 +628,11 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         let open_key = ticket.key.as_str();
         match crate::spec_check::findings_at(&root, &dir, checked, base.as_deref(), open_key) {
             Ok((lines, clean)) => {
-                for line in &lines {
-                    say!("{line}");
+                // After a wait the lines of the first judgement are printed already.
+                if !second || !clean {
+                    for line in &lines {
+                        say!("{line}");
+                    }
                 }
                 if !clean {
                     return ExitCode::from(1);
@@ -555,21 +667,23 @@ pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) ->
         Ok(d) => d,
         Err(e) => return refuse(e),
     };
-    let _lock = match Lock::take(&dir) {
-        Ok((lock, previous)) => {
-            if let Some(pid) = previous {
-                warn!("notice: took over the check lock of process {pid}, which is not running");
+    let _lock = match turn {
+        Some(lock) => lock,
+        None => match take_lock(&dir, &ticket.key) {
+            Turn::Now(lock) => lock,
+            Turn::Later(lock) => {
+                *waited = Some(lock);
+                return ExitCode::SUCCESS;
             }
-            lock
-        }
-        Err(LockError::Held(pid)) => {
-            return refuse(format!(
-                "another stapel check runs in this repository (pid {})",
-                if pid.is_empty() { "unknown" } else { &pid }
-            ));
-        }
-        Err(LockError::Io(e)) => return refuse(e),
+            Turn::Refused(code) => return code,
+        },
     };
+    // The mark of the held lock reaches every process of this check, the cargo runs and `stapel cargo`
+    // among them; a check started inside is refused (AC-19).
+    // SAFETY: the check is still single-threaded here; no cargo run or reader thread has started.
+    unsafe {
+        std::env::set_var(CHECK_LOCK_MARK, canonical(&dir.join("check.lock")));
+    }
     let at = end.clone().unwrap_or_else(|| head.clone());
     let junit = globs.is_some();
     let analyses = match analyse_in(
@@ -1503,10 +1617,9 @@ impl CheckLog {
         if !matches!(*state, LogState::Fresh) {
             return;
         }
-        let made = self
-            .path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
+        let made = stapel_core::safe_write::check_here(&self.path)
+            .map_err(std::io::Error::other)
+            .and_then(|()| self.path.parent().map_or(Ok(()), std::fs::create_dir_all))
             .and_then(|()| {
                 std::fs::OpenOptions::new()
                     .write(true)
@@ -2597,7 +2710,7 @@ impl Runner<'_> {
                             done.push(("pass", 0, 0));
                             continue;
                         }
-                        match std::fs::write(&target, text) {
+                        match stapel_core::safe_write::write(self.root, &target, text) {
                             Ok(()) => {
                                 say!(
                                     "guard: {shown}: pass, {fixed} fixed removed from {}; commit it",

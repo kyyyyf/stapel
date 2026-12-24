@@ -230,8 +230,13 @@ pub fn set(kind_option: Option<&str>, reason: &str, grant: Option<&str>) -> Resu
         )
         .map_err(Fail::failed)?;
     }
-    std::fs::write(root.join(".stapel/stapel.toml"), &plan.file)
-        .map_err(|e| Fail::refused(format!(".stapel/stapel.toml: {e}")))?;
+    stapel_core::safe_write::write(&root, &root.join(".stapel/stapel.toml"), &plan.file).map_err(|e| {
+        if e.ends_with(" is a symbolic link") {
+            Fail::refused(e)
+        } else {
+            Fail::refused(format!(".stapel/stapel.toml: {e}"))
+        }
+    })?;
     stapel_core::journal::append_all(
         &root.join(stapel_core::records::LEDGER),
         std::slice::from_ref(&plan.record.line),

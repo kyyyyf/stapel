@@ -25,8 +25,13 @@ pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<()
         .map_err(Fail::failed)?;
     }
     // The baseline first: when the append fails, a repeat writes the same baseline and the decision.
-    store(&root.join(&plan.baseline), &plan.file)
-        .map_err(|e| Fail::refused(format!("{}: {e}", plan.baseline)))?;
+    store(&root.join(&plan.baseline), &plan.file).map_err(|e| {
+        if e.ends_with(" is a symbolic link") {
+            Fail::refused(e)
+        } else {
+            Fail::refused(format!("{}: {e}", plan.baseline))
+        }
+    })?;
     stapel_core::journal::append_all(
         &root.join(stapel_core::records::LEDGER),
         std::slice::from_ref(&plan.record.line),
@@ -446,6 +451,33 @@ pub(crate) fn check_settings(top: &std::path::Path) -> Result<stapel_core::confi
     Ok(check)
 }
 
+/// The refusal of a run that would start a Command that is not Trusted (STP-80 AC-15, AC-16).
+pub(crate) const NOT_TRUSTED: &str =
+    "the commands of .stapel/stapel.toml are not trusted in this clone; run stapel trust";
+
+/// Whether, in an agent's shell, the Commands of the repository at `top` are not Trusted and one of them
+/// has a key that starts with one of `prefixes`. A `stapel.toml` that does not load is no case: the
+/// caller reports it as before.
+pub(crate) fn waits_for_trust(top: &std::path::Path, prefixes: &[&str]) -> bool {
+    if !stapel_core::identity::in_agent_shell() {
+        return false;
+    }
+    let Ok(config) = crate::repo::load(top) else {
+        return false;
+    };
+    let all = stapel_core::trust::commands(&config);
+    all.iter().any(|(key, _)| prefixes.iter().any(|p| key.starts_with(p)))
+        && !stapel_core::trust::is_trusted(top, &all)
+}
+
+/// `Err` with the refusal (exit 2) when `waits_for_trust`.
+pub(crate) fn require_trust(top: &std::path::Path, prefixes: &[&str]) -> Result<(), Fail> {
+    if waits_for_trust(top, prefixes) {
+        return Err(Fail::refused(NOT_TRUSTED));
+    }
+    Ok(())
+}
+
 /// The `[check] runner` of the raw TOML of the project's `stapel.toml`; `cargo` when it has none. A
 /// `stapel.toml` that is not TOML is refused.
 pub(crate) fn runner_of(top: &std::path::Path) -> Result<String, Fail> {
@@ -768,6 +800,7 @@ fn run_junit(
         pending: Vec::new(),
     };
     let path = top.join(report);
+    stapel_core::safe_write::check(top, &path).map_err(Fail::failed)?;
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1088,14 +1121,9 @@ pub(crate) fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec
         .collect()
 }
 
-/// Writes the baseline file; a symlink is refused.
+/// Writes the baseline file; a symbolic link on its path is refused.
 fn store(target: &std::path::Path, file: &str) -> Result<(), String> {
-    let linked = std::fs::symlink_metadata(target)
-        .map(|m| m.file_type().is_symlink())
-        .unwrap_or(false);
-    if linked {
-        return Err("a symlink".to_string());
-    }
+    stapel_core::safe_write::check_here(target)?;
     target
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
@@ -1319,6 +1347,9 @@ pub fn guard_run_warned(top: &std::path::Path) {
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let junit = runner_of(&top)? == "junit";
+    if time {
+        require_trust(&top, &[if junit { "check.command" } else { "check.cargo" }])?;
+    }
     let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
     // After the refusals of the `[pyramid]` tables, before the index is read.
     let target = read_target(&top, &kinds)?;

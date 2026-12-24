@@ -5,7 +5,7 @@ use crate::fail::Fail;
 use crate::repo;
 use stapel_core::identity::{in_agent_shell, user_name};
 use stapel_core::journal::append_all;
-use stapel_core::records::{importer_json, plan_findings, with_importer};
+use stapel_core::records::{FindingsPlan, importer_json, plan_findings, with_importer};
 use stapel_core::triage::plan_triage;
 use std::path::Path;
 
@@ -47,15 +47,22 @@ pub fn guard_block(dir: &Path) -> Result<(), Fail> {
     }
 }
 
+/// Appends the records of a checked import: the guard of the Review block, the lines, the block and the
+/// dependency stops. `stapel depends` writes its own record through it as well.
+pub fn append(root: &Path, plan: &FindingsPlan) -> Result<(), Fail> {
+    guard_block(plan.target.parent().unwrap_or(Path::new("")))?;
+    append_all(&plan.target, &plan.findings.lines).map_err(Fail::refused)?;
+    write_block(&plan.target);
+    sync_stops(root, &plan.key);
+    Ok(())
+}
+
 pub fn import(file: &str, key: Option<&str>) -> Result<(), Fail> {
     let (root, _config) = repo::open().map_err(Fail::failed)?;
     let user = user_name(&root).map_err(Fail::failed)?;
     let importer = importer_json(in_agent_shell(), &user);
     let plan = plan_findings(&root, Path::new(""), file, key, &importer).map_err(Fail::refused)?;
-    guard_block(plan.target.parent().unwrap_or(Path::new("")))?;
-    append_all(&plan.target, &plan.findings.lines).map_err(Fail::refused)?;
-    write_block(&plan.target);
-    sync_stops(&root, &plan.key);
+    append(&root, &plan)?;
     say!(
         "imported: {} findings into {}",
         plan.findings.lines.len(),

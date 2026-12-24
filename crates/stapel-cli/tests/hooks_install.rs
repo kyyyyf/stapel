@@ -234,7 +234,8 @@ fn hook_command_runs_stapel_when_present() {
         &installed_command(repo.path()),
         &format!("{}:/usr/bin:/bin", bin.path().display()),
     );
-    assert_eq!(out.status.code(), Some(7));
+    // A failing `stapel` is a denial: the line ends with `|| exit 2`.
+    assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("hook pre-tool-use"));
 }
 
@@ -509,7 +510,7 @@ fn installs_the_post_tool_use_hook() {
 // STP-14 AC-17: an existing install gets the PostToolUse entry, with a label per case.
 #[test]
 fn adds_the_post_hook_to_an_existing_install() {
-    const PRE_LINE: &str = "command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use";
+    const PRE_LINE: &str = "command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use || exit 2";
     let foreign_pre =
         json!({ "matcher": "Bash", "hooks": [{ "type": "command", "command": "other-guard" }] });
     let foreign_stop = json!([{ "hooks": [{ "type": "command", "command": "notify" }] }]);
@@ -546,8 +547,8 @@ fn adds_the_post_hook_to_an_existing_install() {
         let mut pre_list = vec![foreign_pre.clone()];
         if let Some(command) = pre {
             pre_list.push(json!({
-                "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
-                "hooks": [{ "type": "command", "command": command, "timeout": 10 }]
+                "matcher": "Bash|Monitor|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
+                "hooks": [{ "type": "command", "command": command, "timeout": 10, "onFailure": "block" }]
             }));
         }
         let mut start = json!({
@@ -692,4 +693,111 @@ fn token_hooks_installed() {
         assert!(s["hooks"][event].is_array(), "{event}");
     }
     assert_eq!(s["hooks"]["PreToolUse"].as_array().unwrap().len(), 1);
+}
+
+// AC-12: the new entry names seven tools, blocks on every failure and has the field `onFailure`.
+#[test]
+fn pre_entry_blocks_on_failure() {
+    let repo = git_repo();
+    stapel(repo.path())
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+
+    let s = settings(repo.path());
+    let entries = stapel_entries(&s);
+    assert_eq!(entries.len(), 1, "{s:#}");
+    let matcher = entries[0]["matcher"].as_str().unwrap();
+    for tool in [
+        "Bash",
+        "Monitor",
+        "PowerShell",
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+    ] {
+        assert!(
+            matcher.split('|').any(|m| m == tool),
+            "{tool} not in {matcher}"
+        );
+    }
+    assert_eq!(entries[0]["hooks"][0]["onFailure"], "block");
+    let line = installed_command(repo.path());
+    assert!(line.trim_end().ends_with("exit 2"), "{line}");
+
+    for script in [
+        "#!/bin/sh\nexit 1\n",
+        "#!/bin/sh\nexit 134\n",
+        "#!/bin/sh\nkill -9 $$\n",
+    ] {
+        let bin = fake_stapel(script);
+        let out = run_line(
+            &line,
+            &format!("{}:/usr/bin:/bin", bin.path().display()),
+        );
+        assert_eq!(out.status.code(), Some(2), "{script:?}");
+    }
+}
+
+// AC-13: an earlier line gets the new line and field; the earlier matcher is replaced, a matcher
+// of the person and a changed line stay.
+#[test]
+fn earlier_pre_entry_is_upgraded() {
+    let repo = git_repo();
+    let dir = repo.path();
+    let earlier_matcher = "Bash|Write|Edit|MultiEdit|NotebookEdit";
+    let v010 = "command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use";
+    let changed = "stapel hook pre-tool-use --my-flag";
+    let old = json!({
+        "hooks": { "PreToolUse": [
+            { "matcher": earlier_matcher, "hooks": [{ "type": "command", "command": HOOK_COMMAND }] },
+            { "matcher": earlier_matcher, "hooks": [{ "type": "command", "command": v010, "timeout": 10 }] },
+            { "matcher": "Bash|Task", "hooks": [{ "type": "command", "command": v010, "timeout": 10 }] },
+            { "matcher": earlier_matcher, "hooks": [{ "type": "command", "command": changed }] }
+        ] }
+    });
+    std::fs::create_dir_all(dir.join(".claude")).unwrap();
+    std::fs::write(
+        dir.join(SETTINGS),
+        serde_json::to_string_pretty(&old).unwrap(),
+    )
+    .unwrap();
+
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+
+    let s = settings(dir);
+    let entries = stapel_entries(&s);
+    assert_eq!(entries.len(), 4, "{s:#}");
+    let new_line = entries[0]["hooks"][0]["command"].as_str().unwrap();
+    assert_ne!(new_line, HOOK_COMMAND);
+    assert_ne!(new_line, v010);
+    assert!(new_line.trim_end().ends_with("exit 2"), "{new_line}");
+    let new_matcher = entries[0]["matcher"].as_str().unwrap();
+    for tool in ["Monitor", "PowerShell"] {
+        assert!(new_matcher.split('|').any(|m| m == tool), "{new_matcher}");
+    }
+    assert_eq!(entries[0]["hooks"][0]["onFailure"], "block");
+
+    assert_eq!(entries[1]["hooks"][0]["command"], new_line);
+    assert_eq!(entries[1]["matcher"], entries[0]["matcher"]);
+    assert_eq!(entries[1]["hooks"][0]["onFailure"], "block");
+
+    assert_eq!(entries[2]["hooks"][0]["command"], new_line);
+    assert_eq!(entries[2]["matcher"], "Bash|Task");
+    assert_eq!(entries[2]["hooks"][0]["onFailure"], "block");
+
+    assert_eq!(entries[3]["hooks"][0]["command"], changed);
+    assert_eq!(entries[3]["matcher"], earlier_matcher);
+    assert!(entries[3]["hooks"][0].get("onFailure").is_none());
+
+    let before = read(dir, SETTINGS);
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    assert_eq!(read(dir, SETTINGS), before);
 }

@@ -25,6 +25,39 @@ pub fn answer_number(text: &str) -> Option<u32> {
     text.parse::<u32>().ok().filter(|n| (1..=99).contains(n)).filter(|n| n.to_string() == text)
 }
 
+/// Whether `question` holds `key` as a whole word, in any case: the characters around it are no letters,
+/// digits, `-` or `_` (STP-80 AC-25).
+pub fn names_ticket(question: &str, key: &str) -> bool {
+    if key.is_empty() {
+        return false;
+    }
+    let text = question.to_lowercase();
+    let key = key.to_lowercase();
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    text.match_indices(&key).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + key.len()..].chars().next();
+        !before.is_some_and(word) && !after.is_some_and(word)
+    })
+}
+
+/// Whether `label` starts with a declining word as a whole word, in any case: `no`, `not`, `do not`,
+/// `don't`, `cancel`, `skip`, `нет`, `не` or `отмена`; `’` counts as `'` (STP-80 AC-26).
+pub fn declines(label: &str) -> bool {
+    let text = label.to_lowercase().replace('\u{2019}', "'");
+    let mut words = text
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty());
+    match words.next() {
+        Some("do") => words.next() == Some("not"),
+        Some(w) => matches!(
+            w,
+            "no" | "not" | "don't" | "cancel" | "skip" | "\u{43d}\u{435}\u{442}" | "\u{43d}\u{435}" | "\u{43e}\u{442}\u{43c}\u{435}\u{43d}\u{430}"
+        ),
+        None => false,
+    }
+}
+
 /// The most that is read from the end of a Transcript: 64 MiB.
 pub const MAX_READ: u64 = 64 * 1024 * 1024;
 

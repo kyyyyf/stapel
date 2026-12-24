@@ -97,41 +97,41 @@ fn records_without_a_dialog() {
     let dir = repo.path();
     let files = tempfile::tempdir().unwrap();
     // (the dialog's questions with their answers, the question to record, the key as typed)
-    let colour = question("Which colour?", &["Red", "Blue"], false);
-    let size = question("Which size?", &["Small", "Large"], false);
-    let comma = question("Go on?", &["Yes, go on", "No"], false);
-    let multi = question("Which colours?", &["Red", "Green", "Blue"], true);
+    let colour = question("Which colour for ABC-1?", &["Red", "Blue"], false);
+    let size = question("Which size for ABC-1?", &["Small", "Large"], false);
+    let comma = question("Go on with ABC-1?", &["Yes, go on", "Wait"], false);
+    let multi = question("Which colours for ABC-1?", &["Red", "Green", "Blue"], true);
     let cases: Vec<(Vec<Value>, Value, usize, Option<&str>)> = vec![
         (
             vec![colour.clone()],
-            json!({"Which colour?": "Blue"}),
+            json!({"Which colour for ABC-1?": "Blue"}),
             1,
             Some("ABC-1"),
         ),
         (
             vec![colour.clone(), size.clone(), comma.clone(), multi.clone()],
             json!({
-                "Which colour?": "Red", "Which size?": "Large",
-                "Go on?": "No", "Which colours?": "Red"
+                "Which colour for ABC-1?": "Red", "Which size for ABC-1?": "Large",
+                "Go on with ABC-1?": "Wait", "Which colours for ABC-1?": "Red"
             }),
             3,
             None,
         ),
         (
             vec![multi.clone()],
-            json!({"Which colours?": "Green"}),
+            json!({"Which colours for ABC-1?": "Green"}),
             1,
             Some("abc-1"),
         ),
         (
             vec![multi.clone()],
-            json!({"Which colours?": "Red, Blue"}),
+            json!({"Which colours for ABC-1?": "Red, Blue"}),
             1,
             None,
         ),
         (
             vec![comma.clone()],
-            json!({"Go on?": "Yes, go on"}),
+            json!({"Go on with ABC-1?": "Yes, go on"}),
             1,
             Some("ABC-1"),
         ),
@@ -180,7 +180,7 @@ fn record_holds_the_answer() {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let files = tempfile::tempdir().unwrap();
-    let text = "Which \"colour\" of the caf\u{e9}\nwall \u{2014} \u{fc}ber \u{4e2d}\u{6587}?";
+    let text = "Which \"colour\" of the caf\u{e9}\nwall \u{2014} \u{fc}ber \u{4e2d}\u{6587} ABC-1?";
     let label = "Gr\u{fc}n \"mint\"\nsoft \u{2014} \u{e9}t\u{e9}";
     let transcript = transcript(
         files.path(),
@@ -242,7 +242,7 @@ fn one_answer(files: &Path) -> (PathBuf, &'static str) {
         transcript_of(
             files,
             "toolu_bound",
-            "Which colour?",
+            "Which colour for ABC-1?",
             &["Mauve", "Teal"],
             "Mauve",
         ),
@@ -331,7 +331,7 @@ fn grant_is_bound() {
     let again = transcript_of(
         other.path(),
         "toolu_again",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &["Mauve", "Teal"],
         "Teal",
     );
@@ -486,12 +486,12 @@ fn asks_when_nothing_permits() {
         std::fs::create_dir_all(&sub).unwrap();
         sub
     };
-    let colour = || question("Which colour?", &["Mauve", "Teal"], false);
+    let colour = || question("Which colour for ABC-1?", &["Mauve", "Teal"], false);
     let one_dialog = |name: &str| {
         transcript_of(
             &folder(name),
             "toolu_one",
-            "Which colour?",
+            "Which colour for ABC-1?",
             &["Mauve", "Teal"],
             "Mauve",
         )
@@ -527,7 +527,7 @@ fn asks_when_nothing_permits() {
     let typed = transcript(
         &folder("sub-typed"),
         &[
-            record_line("toolu_t", vec![colour()], json!({"Which colour?": "Mauve"})),
+            record_line("toolu_t", vec![colour()], json!({"Which colour for ABC-1?": "Mauve"})),
             typed_line(),
         ],
     );
@@ -553,7 +553,7 @@ fn asks_when_nothing_permits() {
     let mut lines = vec![record_line(
         "toolu_d",
         vec![colour()],
-        json!({"Which colour?": "Mauve"}),
+        json!({"Which colour for ABC-1?": "Mauve"}),
     )];
     lines.extend(dismissed_lines("toolu_x"));
     let refused = transcript(&folder("refused"), &lines);
@@ -580,7 +580,7 @@ fn asks_when_nothing_permits() {
     let own = transcript_of(
         &folder("own"),
         "toolu_own",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &["Mauve", "Teal"],
         "Purple",
     );
@@ -595,7 +595,7 @@ fn asks_when_nothing_permits() {
     let own_huge = transcript_of(
         &folder("own-huge"),
         "toolu_own_huge",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &["Mauve", "Teal"],
         &huge,
     );
@@ -610,7 +610,7 @@ fn asks_when_nothing_permits() {
     let long = transcript_of(
         &folder("long"),
         "toolu_long",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &[&long_label, "Teal"],
         &long_label,
     );
@@ -627,8 +627,8 @@ fn asks_when_nothing_permits() {
         &folder("two"),
         &[record_line(
             "toolu_two",
-            vec![colour(), question("Which size?", &["Small", "Large"], false)],
-            json!({"Which colour?": "Teal", "Which size?": "Large"}),
+            vec![colour(), question("Which size for ABC-1?", &["Small", "Large"], false)],
+            json!({"Which colour for ABC-1?": "Teal", "Which size for ABC-1?": "Large"}),
         )],
     );
     check_recorded_once(dir, &two, &check);
@@ -812,6 +812,10 @@ fn close_keeps_its_reason() {
     common::set_section(dir, "ABC-1", "Summary", "Done.");
     std::fs::write(dir.join(".stapel/tickets/ABC-1/findings.jsonl"), format!("{finding}\n")).unwrap();
     commit(dir, "ABC-1: review and summary");
+    // A reviewer agent read the pack of the code round 1 (STP-80 AC-23).
+    std::fs::create_dir_all(dir.join(".git/stapel")).unwrap();
+    let seen = json!({ "v": 1, "name": "ABC-1-r1", "agent": "stapel-reviewer", "round": "1", "head": "0".repeat(40) });
+    std::fs::write(dir.join(".git/stapel/reviews.jsonl"), format!("{seen}\n")).unwrap();
     let head = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
     let record = json!({
         "v": 1, "kind": "check", "id": "c1", "at": "2026-12-22T10:00:00Z",
@@ -839,7 +843,7 @@ fn long_answer_is_recorded() {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let files = tempfile::tempdir().unwrap();
-    let text = "Which?";
+    let text = "Which for ABC-1?";
     let object_of = |label: &str| {
         json!({"id": "toolu_long", "n": 1, "question": text, "answer": label}).to_string()
     };
@@ -887,4 +891,160 @@ fn long_answer_is_recorded() {
     assert_eq!(v["answer"]["question"], text);
     let size = serde_json::to_string(&v["answer"]).unwrap().len();
     assert!((16_000..=16_384).contains(&size), "the answer object holds {size} bytes");
+}
+
+/// The dialog of `command` with `transcript` ends with `why` after the reason of today, or it is permitted
+/// when `why` is `None`.
+fn judge(dir: &Path, transcript: &Path, n: u32, why: Option<&str>) {
+    let command = format!("stapel ledger add --kind decision --answer {n} --note 'chose it' ABC-1");
+    let out = hook_out(dir, &command, "auto", Some(transcript), None);
+    let h = hook_answer(&out);
+    match why {
+        Some(why) => {
+            assert_eq!(h["permissionDecision"], "ask", "{why}: {h}");
+            let reason = h["permissionDecisionReason"].as_str().unwrap();
+            assert!(
+                reason.ends_with(&format!("{NOT_PERMITTED}{why}")),
+                "{why}: {reason}"
+            );
+        }
+        None => assert_eq!(h["permissionDecision"], "allow", "{command}: {h}"),
+    }
+}
+
+// AC-25: a Permitting answer needs the key of the ticket as a whole word in its question, in any case.
+#[test]
+fn question_names_the_ticket() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let mut at = 0;
+    let mut dialog = |text: &str| {
+        at += 1;
+        let sub = files.path().join(format!("d{at}"));
+        std::fs::create_dir_all(&sub).unwrap();
+        transcript_of(&sub, &format!("toolu_{at}"), text, &["Mauve", "Teal"], "Mauve")
+    };
+    let fails = "question 1 does not name ABC-1";
+    for text in [
+        "Which colour for ABC-1?",
+        "Which colour for abc-1?",
+        "Which colour for Abc-1.",
+        "(ABC-1) which colour?",
+        "ABC-1",
+    ] {
+        judge(dir, &dialog(text), 1, None);
+    }
+    for text in [
+        "Which colour?",
+        "Which colour for ABC-10?",
+        "Which colour for ABC-2?",
+        "Which colour for XABC-1?",
+        "Which colour for ABC-1x?",
+        "Which colour for ABC-1-b?",
+        "Which colour for ABC 1?",
+        "",
+    ] {
+        judge(dir, &dialog(text), 1, Some(fails));
+        assert!(ledger(dir).is_none(), "{text}");
+    }
+
+    // The second question of a dialog is judged by its own text.
+    let sub = files.path().join("two");
+    std::fs::create_dir_all(&sub).unwrap();
+    let two = transcript(
+        &sub,
+        &[record_line(
+            "toolu_two",
+            vec![
+                question("Which colour for ABC-1?", &["Mauve", "Teal"], false),
+                question("Which size?", &["Small", "Large"], false),
+            ],
+            json!({"Which colour for ABC-1?": "Mauve", "Which size?": "Large"}),
+        )],
+    );
+    judge(dir, &two, 1, None);
+    judge(dir, &two, 2, Some("question 2 does not name ABC-1"));
+}
+
+// AC-26: a label that starts with a declining word does not permit; the words are whole, in any case.
+#[test]
+fn declining_answer_asks() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let mut at = 0;
+    let mut dialog = |label: &str| {
+        at += 1;
+        let sub = files.path().join(format!("d{at}"));
+        std::fs::create_dir_all(&sub).unwrap();
+        transcript_of(
+            &sub,
+            &format!("toolu_{at}"),
+            "Merge ABC-1?",
+            &[label, "Other"],
+            label,
+        )
+    };
+    for label in [
+        "No",
+        "no",
+        "NO, thanks",
+        "Not now",
+        "NOT",
+        "Do not merge",
+        "do   not",
+        "Don't merge",
+        "Don\u{2019}t merge",
+        "DON'T",
+        "Cancel",
+        "cancel it",
+        "Skip",
+        "Skip this one",
+        "\u{43d}\u{435}\u{442}",
+        "\u{41d}\u{435}\u{442}, \u{441}\u{43f}\u{430}\u{441}\u{438}\u{431}\u{43e}",
+        "\u{43d}\u{435}",
+        "\u{41d}\u{435} \u{43d}\u{430}\u{434}\u{43e}",
+        "\u{43e}\u{442}\u{43c}\u{435}\u{43d}\u{430}",
+        "\u{41e}\u{442}\u{43c}\u{435}\u{43d}\u{430}.",
+    ] {
+        judge(dir, &dialog(label), 1, Some(&format!("the answer declines: {label}")));
+        assert!(ledger(dir).is_none(), "{label}");
+    }
+    for label in [
+        "Nothing changes",
+        "Notes",
+        "Nobody",
+        "Yes, not now",
+        "Do it",
+        "Do nothing",
+        "Donut",
+        "Cancelled",
+        "Skipped",
+        "Merge, do not wait",
+        "\u{43d}\u{435}\u{434}\u{435}\u{43b}\u{44f}",
+    ] {
+        judge(dir, &dialog(label), 1, None);
+    }
+}
+
+// AC-27: a decision of a closed ticket does not permit.
+#[test]
+fn closed_ticket_asks() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let good = transcript_of(files.path(), "toolu_c", "Merge ABC-1?", &["Mauve", "Teal"], "Mauve");
+    judge(dir, &good, 1, None);
+
+    let mut state = common::state_json(dir, "ABC-1");
+    state["closed"] =
+        json!({"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"});
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/state.json"),
+        format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    )
+    .unwrap();
+    judge(dir, &good, 1, Some("ABC-1 is closed"));
+    assert!(ledger(dir).is_none());
 }
