@@ -43,7 +43,7 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-79, built:
+On top of it the closed tickets up to STP-80, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -56,6 +56,9 @@ On top of it the closed tickets up to STP-79, built:
   fixed ids of the process rules (3b-6);
 - parallel tickets that stop only the steps that depend on each other, warn on a text conflict, and wait in a queue for
   `stapel check` (3b-7);
+- a guard that judges the writes of a shell command as the Write tool and denies when its hook fails, commands of
+  `stapel.toml` that an agent starts only after the person trusted them, and a close with no dialog only after a reviewer
+  agent read the pack (5.8);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -78,7 +81,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 5.8, the security review; then 3b-8, the review records and the close.
+1. 3b-8, the review records and the close.
 2. 5.11a, the early comparison on one bug.
 3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
@@ -92,7 +95,7 @@ comfort of this repository, and the first tree comes before the tools that read 
 **Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
 item that shares no code file with the open tickets and depends on none of them; it may take such an item before
 its turn. Lane C writes the spec of the next ticket of A or B and no code, with at most two specs ahead. The
-first pairs: 3b-6 with 5.14, then 3b-7 (closed) and 5.8 with the rest of 5.14, then 5.15 with 5.11a
+first pairs: 3b-6 with 5.14, then 3b-7 and 5.8 (both closed) with the rest of 5.14, then 5.15 with 5.11a
 (which changes no file of stapel), then 5.9 with 5.4 and 5.10, then 6.2 with 5.12. No second code build runs
 beside 5.15, because it changes most shared files. One ticket at a time is merged into main; the other build
 merges main between two steps, not between a RED and its GREEN. One `stapel check` runs at a time on the
@@ -168,18 +171,6 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   second time (3b-6).
 - 5.4a the public API snapshot (ledger 2026-12-22: split from 5.4, taken in phase 7): computed from the index
   and kept in the guards folder; a change of it is a ratchet failure until the person confirms it.
-- 5.8 the security review (ledger 2026-12-22; taken after 3b-7, before 5.11a): a review of the guard
-  (forms of a command or a write it does not know), of the hooks (a failure denies the call, it does not
-  let it pass), of the commands stapel starts (`git`, `cargo`, the commands of `.stapel/stapel.toml`; names
-  of files and branches and ticket text as arguments) and of a foreign repository with a prepared
-  `stapel.toml`. The threat model (the person, ledger 2026-12-22): a careless agent and also a foreign
-  repository whose files and settings are hostile. The result is a list of findings with a severity; HIGH and MEDIUM ones are fixed with a
-  test that fails first, and when they outgrow the ticket the fixes become tickets of their own by a ledger
-  decision. Inputs from closed tickets (ledger 2026-12-23): an agent writes a clean review record itself and closes
-  with no dialog (CR1R-1 of STP-75); the answer to any question permits any decision, also the option that declines
-  it (CR1R-1 and SR1-10 of STP-76), and a decision goes into a closed ticket with no dialog (CR1X-8 of STP-76); the
-  pack is written through a symlink (CR1R-4 of STP-75); the build permit is laxer than the close (CR1X-8 and CR2X-8
-  of STP-75).
 - 5.8a the second security review (ledger 2026-12-22; in question, without a place): the same review
   of what changed since 5.8, such as the dialog of 5.4 and the buttons of 3c.2.
 - 5.6 one query for the agent (ledger 2026-12-22; without a place, see section 5): `stapel q explore

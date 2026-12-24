@@ -1070,6 +1070,13 @@ documents, not the orchestrator).
   of each failing test and on GitHub up to 10 error annotations, and fails when cargo fails and no test failed; the
   first `stapel init` writes the suite workflows. A ticket that changes the format of `stapel.toml` has a red check on
   GitHub until it is on `main`. The build took 12 steps, 3 of them from code review.
+- 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and
+  `$'…'` words hide no command from the guard; a redirection and the file arguments of the named programs get the answer of
+  the Write tool, a recursive `cp` for each file; a PreToolUse hook that fails or needs more than 8 seconds denies;
+  `stapel trust` asks the person once for each clone before an agent's shell starts a command of `stapel.toml`; no file is
+  written through a link; a close with no dialog needs a reviewer agent that read the pack; an answer permits a decision
+  only when its question names the open ticket and the label does not decline. Not judged: a path with a variable or a
+  glob, and writes by other programs. The build took 19 steps, 7 of them from code review, 5 of these for `cp -r`.
 - 3b-7 fewer stops of parallel tickets (STP-79): a dependency has the kind `spec` (until the earlier Spec is confirmed),
   `code` (until the earlier ticket is closed and merged into the branch) or `merge`; `merge` and a conflict of the trial
   merge only warn. A dependency can name Plan steps: then `stapel next` gives the first free step and the guard denies only
