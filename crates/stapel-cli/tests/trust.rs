@@ -360,3 +360,241 @@ fn grant_is_needed() {
     assert_eq!(code, Some(1), "second use");
     assert_eq!(trusted(dir).len(), 1, "second use adds no line");
 }
+
+/// The refusal of a command that would start a Command that is not Trusted.
+const NOT_TRUSTED: &str =
+    "the commands of .stapel/stapel.toml are not trusted in this clone; run stapel trust";
+
+/// `stapel` in an agent's shell.
+fn agent(dir: &Path) -> assert_cmd::Command {
+    let mut cmd = stapel(dir);
+    cmd.env("CLAUDECODE", "1").timeout(std::time::Duration::from_secs(120));
+    cmd
+}
+
+/// The person trusts the Commands of the clone at `dir` in their own terminal.
+fn person_trusts_commands(dir: &Path) {
+    stapel(dir).arg("trust").assert().success();
+}
+
+fn git_ok(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Commits the repository on the branch `main`, so that `stapel new` makes a worktree.
+fn commit_base(dir: &Path) {
+    git_ok(dir, &["branch", "-m", "main"]);
+    git_ok(dir, &["config", "user.email", "test-user"]);
+    git_ok(dir, &["add", "-A"]);
+    git_ok(dir, &["commit", "-q", "-m", "base"]);
+}
+
+/// The text of a run's stderr and its exit code.
+fn refused(out: &std::process::Output) -> (Option<i32>, String) {
+    (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+// AC-15: in an agent's shell `stapel new` with a setup command that is not Trusted exits 2 and makes no
+// branch, folder or ticket; a trusted, a changed, another worktree of the clone and no agent.
+#[test]
+fn new_waits_for_trust() {
+    let repo = fixture("[worktree]\nsetup = \"touch setup-ran\"\n");
+    let dir = repo.path();
+    commit_base(dir);
+
+    // Not Trusted: nothing is made.
+    let out = agent(dir).args(["new", "First"]).output().unwrap();
+    let (code, stderr) = refused(&out);
+    assert!(
+        code == Some(2) && stderr.contains(&format!("stapel: {NOT_TRUSTED}")),
+        "not trusted: exit {code:?}, stderr `{stderr}`"
+    );
+    assert!(git_ok(dir, &["branch", "--list", "ABC-1"]).trim().is_empty());
+    assert!(!dir.join(".claude/worktrees").exists());
+    assert!(!dir.join(".stapel/tickets/ABC-1").exists());
+
+    // Trusted: the setup runs.
+    person_trusts_commands(dir);
+    let out = agent(dir).args(["new", "First"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(dir.join(".claude/worktrees/ABC-1/setup-ran").exists());
+
+    // Another worktree of the clone shares the trust.
+    let outside = tempfile::tempdir().unwrap();
+    let other = outside.path().join("other");
+    git_ok(dir, &["worktree", "add", "-q", other.to_str().unwrap(), "-b", "side"]);
+    let out = agent(&other).args(["new", "Second"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    // Changed after the trust: asks again.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, text.replace("touch setup-ran", "touch setup-ran-2")).unwrap();
+    git_ok(dir, &["commit", "-q", "-am", "changed"]);
+    let out = agent(dir).args(["new", "Third"]).output().unwrap();
+    let (code, stderr) = refused(&out);
+    assert!(
+        code == Some(2) && stderr.contains(NOT_TRUSTED),
+        "changed: exit {code:?}, stderr `{stderr}`"
+    );
+    assert!(!dir.join(".stapel/tickets/ABC-3").exists());
+
+    // No agent: the setup runs with no trust.
+    let plain = fixture("[worktree]\nsetup = \"touch setup-ran\"\n");
+    commit_base(plain.path());
+    stapel(plain.path()).args(["new", "First"]).assert().success();
+    assert!(plain.path().join(".claude/worktrees/ABC-1/setup-ran").exists());
+
+    // No setup command, but another Command: runs.
+    let editor = fixture("[editor]\nopen = \"zed {path}\"\n");
+    commit_base(editor.path());
+    let out = agent(editor.path()).args(["new", "First"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// A `[check]` table of the cargo runner with `extra` lines.
+fn cargo_check(extra: &str) -> String {
+    format!("[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n{extra}\n")
+}
+
+// AC-16: in an agent's shell `stapel check`, `stapel suite`, `stapel pyramid --time` and `stapel index
+// --precise` that would start a Command that is not Trusted exit 2 before any run and any wait.
+#[test]
+fn runs_wait_for_trust() {
+    let guard = "[guards]\ndir = \"guards\"\n\n[[guards.check]]\nname = \"no-todo\"\ncommand = \"grep -rn TODO src\"\n";
+    let junit = "[check]\nrunner = \"junit\"\ncommand = \"npx jest {file}\"\nreport = \"junit.xml\"\n";
+    let cases: Vec<(&str, String, Vec<&str>)> = vec![
+        ("project", cargo_check("project = [\"echo done\"]"), vec!["check"]),
+        ("guard", format!("{}\n{guard}", cargo_check("")), vec!["check"]),
+        ("junit command", junit.to_string(), vec!["check"]),
+        ("check.cargo", cargo_check("cargo = \"/bin/sh\""), vec!["check"]),
+        ("junit command, pyramid", junit.to_string(), vec!["pyramid", "--time"]),
+        (
+            "check.cargo, pyramid",
+            cargo_check("cargo = \"/bin/sh\""),
+            vec!["pyramid", "--time"],
+        ),
+        (
+            "check.cargo, suite",
+            cargo_check("cargo = \"/bin/sh\""),
+            vec!["suite", "fast"],
+        ),
+        (
+            "indexer",
+            "[precise]\nrust = \"true --output {output}\"\n".to_string(),
+            vec!["index", "--precise"],
+        ),
+    ];
+    for (name, toml, args) in &cases {
+        let repo = fixture(toml);
+        let dir = repo.path();
+        let out = agent(dir).args(args).output().unwrap();
+        let (code, stderr) = refused(&out);
+        assert!(
+            code == Some(2) && stderr.contains(&format!("stapel: {NOT_TRUSTED}")),
+            "{name}: exit {code:?}, stderr `{stderr}`"
+        );
+        // Trusted: the text is gone, whatever else the run says.
+        person_trusts_commands(dir);
+        let out = agent(dir).args(args).output().unwrap();
+        let (_, stderr) = refused(&out);
+        assert!(!stderr.contains(NOT_TRUSTED), "{name} trusted: `{stderr}`");
+        // No agent: no trust is needed.
+        let plain = fixture(toml);
+        let out = stapel(plain.path()).args(args).output().unwrap();
+        let (_, stderr) = refused(&out);
+        assert!(!stderr.contains(NOT_TRUSTED), "{name} no agent: `{stderr}`");
+    }
+
+    // `--history` starts none of them.
+    let repo = fixture(&cargo_check("project = [\"echo done\"]"));
+    let out = agent(repo.path()).args(["check", "--history"]).output().unwrap();
+    let (_, stderr) = refused(&out);
+    assert!(!stderr.contains(NOT_TRUSTED), "history: `{stderr}`");
+
+    // Only an editor command: no refusal.
+    let repo = fixture(&format!("{}[editor]\nopen = \"zed {{path}}\"\n", cargo_check("")));
+    let out = agent(repo.path()).arg("check").output().unwrap();
+    let (_, stderr) = refused(&out);
+    assert!(!stderr.contains(NOT_TRUSTED), "editor only: `{stderr}`");
+
+    // A held check lock is not waited for: the refusal comes first.
+    let repo = fixture(&cargo_check("project = [\"echo done\"]"));
+    let dir = repo.path();
+    let lock = dir.join(".git/stapel/check.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock)
+        .unwrap();
+    file.try_lock().unwrap();
+    let out = agent(dir).arg("check").output().unwrap();
+    let (code, stderr) = refused(&out);
+    assert!(
+        code == Some(2) && stderr.contains(NOT_TRUSTED) && !stderr.contains("waiting for stapel check"),
+        "held lock: exit {code:?}, stderr `{stderr}`"
+    );
+}
+
+// AC-17: in an agent's shell `stapel page` with an editor command that is not Trusted writes the page,
+// starts no editor and warns; the exit code stays.
+#[test]
+fn page_starts_no_editor() {
+    let tools = tempfile::tempdir().unwrap();
+    let script = tools.path().join("editor.sh");
+    std::fs::write(&script, "echo \"$1\" > \"$(dirname \"$0\")/args\"\n").unwrap();
+    let repo = common::repo_with_ticket();
+    let dir = repo.path();
+    let ignore = dir.join(".gitignore");
+    let mut text = std::fs::read_to_string(&ignore).unwrap_or_default();
+    text.push_str("\n/.stapel/tickets/*/page.md\n");
+    std::fs::write(&ignore, text).unwrap();
+    let path = dir.join(".stapel/stapel.toml");
+    let mut config = std::fs::read_to_string(&path).unwrap();
+    config.push_str(&format!("\n[editor]\nopen = \"sh {} {{path}}\"\n", script.display()));
+    std::fs::write(&path, config).unwrap();
+    let page = dir.join(".stapel/tickets/ABC-1/page.md");
+    let started = tools.path().join("args");
+    let appears = || {
+        for _ in 0..100 {
+            if started.exists() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        false
+    };
+
+    // Not Trusted: the page is written, no editor starts, the exit code is 0.
+    let out = agent(dir).args(["page", "ABC-1"]).output().unwrap();
+    let (code, stderr) = refused(&out);
+    assert_eq!(code, Some(0), "stderr `{stderr}`");
+    assert!(
+        stderr.contains(&format!("warning: editor: not started: {NOT_TRUSTED}")),
+        "stderr `{stderr}`"
+    );
+    assert!(page.exists());
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!started.exists(), "the editor started");
+
+    // Trusted: the editor starts.
+    person_trusts_commands(dir);
+    let out = agent(dir).args(["page", "ABC-1"]).output().unwrap();
+    let (code, stderr) = refused(&out);
+    assert_eq!(code, Some(0), "stderr `{stderr}`");
+    assert!(!stderr.contains(NOT_TRUSTED), "stderr `{stderr}`");
+    assert!(appears(), "the editor did not start");
+}
