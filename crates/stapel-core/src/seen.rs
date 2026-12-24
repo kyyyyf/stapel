@@ -77,9 +77,29 @@ fn folder_of(path: &str) -> Option<&str> {
     (!rest.is_empty() && !rest.contains('/') && rest != "." && rest != "..").then_some(rest)
 }
 
-/// The packs that a transcript reads with the tool `Read`, as review folder names in the order of first reading.
-fn packs_read(transcript: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+/// The canonical top folder and the canonical common git folder of the checkout at `dir`.
+fn checkout_of(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let git = |arg: &str| -> Option<PathBuf> {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", "--path-format=absolute", arg])
+            .current_dir(dir)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let text = text.trim_end();
+        (!text.is_empty()).then(|| PathBuf::from(text).canonicalize().ok())?
+    };
+    Some((git("--show-toplevel")?, git("--git-common-dir")?))
+}
+
+/// The packs that a transcript reads with the tool `Read`, as absolute paths in the order of first reading.
+fn packs_read(transcript: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
     for line in transcript.lines() {
         let Ok(Value::Object(m)) = serde_json::from_str::<Value>(line) else {
             continue;
@@ -104,10 +124,9 @@ fn packs_read(transcript: &str) -> Vec<String> {
             else {
                 continue;
             };
-            if let Some(name) = folder_of(path)
-                && !out.iter().any(|n| n == name)
-            {
-                out.push(name.to_string());
+            let path = PathBuf::from(path);
+            if path.is_absolute() && folder_of(&path.to_string_lossy()).is_some() && !out.contains(&path) {
+                out.push(path);
             }
         }
     }
@@ -134,9 +153,32 @@ pub fn record(root: &Path, agent: &str, transcript: &Path) -> Option<()> {
     }
     let bytes = std::fs::read(transcript).ok()?;
     let text = String::from_utf8_lossy(&bytes);
+    let (_, common) = checkout_of(root)?;
+    let file = seen_file(root)?;
+    let existing = std::fs::read_to_string(&file).unwrap_or_default();
     let mut lines = String::new();
-    for name in packs_read(&text) {
-        let Ok(pack) = std::fs::read_to_string(root.join(REVIEW_FOLDER).join(&name).join("pack.md")) else {
+    let mut done: Vec<PathBuf> = Vec::new();
+    for path in packs_read(&text) {
+        // The pack is read at the path of the transcript, when that is a review folder at the top of a
+        // Checkout of this clone.
+        let Ok(real) = path.canonicalize() else {
+            continue;
+        };
+        if done.contains(&real) {
+            continue;
+        }
+        let Some(name) = folder_of(&real.to_string_lossy()).map(str::to_string) else {
+            continue;
+        };
+        let Some(base) = real.ancestors().nth(5) else {
+            continue;
+        };
+        match checkout_of(base) {
+            Some((top, c)) if top == base && c == common => {}
+            _ => continue,
+        }
+        done.push(real.clone());
+        let Ok(pack) = std::fs::read_to_string(&real) else {
             continue;
         };
         let Some(round) = pack_value(&pack, "round") else {
@@ -144,12 +186,16 @@ pub fn record(root: &Path, agent: &str, transcript: &Path) -> Option<()> {
         };
         let head = pack_value(&pack, "head").unwrap_or_default();
         let line = serde_json::json!({ "v": 1, "name": name, "agent": agent, "round": round, "head": head });
-        lines.push_str(&format!("{line}\n"));
+        let line = format!("{line}\n");
+        // A line that the file has already is not added again.
+        if existing.contains(&line) || lines.contains(&line) {
+            continue;
+        }
+        lines.push_str(&line);
     }
     if lines.is_empty() {
         return None;
     }
-    let file = seen_file(root)?;
     std::fs::create_dir_all(file.parent()?).ok()?;
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(file).ok()?;
