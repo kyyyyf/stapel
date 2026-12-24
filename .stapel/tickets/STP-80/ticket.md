@@ -591,6 +591,7 @@ Findings:
 | spec-review | 2 | external | 0 | 1 | 5 | 0 | patch 6 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 20 | 0 | defer 18, patch 5 |
 | code-review | 2 | drift, external, reviewer | 0 | 4 | 11 | 0 | defer 5, patch 10 |
+| criteria-review | c-5e9e0a4ab2f3 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 | criteria-review | c-a3ab58ac3545 | external | 0 | 0 | 1 | 0 | no-change 1 |
 
