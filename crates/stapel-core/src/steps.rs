@@ -205,6 +205,9 @@ fn test_file(path: &str) -> Option<(String, String)> {
 
 /// The first parent of a commit, or the empty tree for a root commit.
 pub fn parent(root: &Path, sha: &str) -> String {
+    if let Some((parent, _, _)) =crate::git_read::parent_and_changes(root, sha) {
+        return parent;
+    }
     git_text(root, &["rev-parse", "--verify", "-q", &format!("{sha}^1")])
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|_| empty_tree(root))
@@ -233,6 +236,9 @@ pub struct Change {
 
 /// The changes of a commit against its first parent, renames detected, with file modes.
 pub fn changes(root: &Path, sha: &str) -> Result<Vec<Change>, String> {
+    if let Some((_, raw, _)) =crate::git_read::parent_and_changes(root, sha) {
+        return parse_changes(&raw);
+    }
     let base = parent(root, sha);
     let raw = git(root, &["diff", "--raw", "-M", "-z", &base, sha])?;
     parse_changes(&raw)

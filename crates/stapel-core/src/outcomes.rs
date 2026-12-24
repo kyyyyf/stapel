@@ -193,7 +193,7 @@ impl Files<'_> {
 
     fn read_named(&mut self, commit: &str) -> Option<HashSet<String>> {
         let mut set = HashSet::new();
-        let listed = git(self.root, &["ls-tree", "-r", "-z", "--name-only", commit]).ok()?;
+        let listed = crate::git_read::tree_listing(self.root, commit, true).ok()?;
         for path in listed.split(|b| *b == 0) {
             let path = String::from_utf8_lossy(path).into_owned();
             if path.rsplit('/').next() == Some("Cargo.toml") {
@@ -607,18 +607,8 @@ pub fn analyse_in(
         dirs.sort();
         dirs.dedup();
         for dir in dirs.into_iter().filter(|d| !d.is_empty()) {
-            let listed = git(
-                root,
-                &[
-                    "ls-tree",
-                    "-r",
-                    "-z",
-                    "--name-only",
-                    &red,
-                    "--",
-                    &format!(":(literal)crates/{dir}/tests/"),
-                ],
-            )?;
+            let listed =
+                crate::git_read::tree_names_under(root, &red, &format!("crates/{dir}/tests"))?;
             for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
                 let path = String::from_utf8_lossy(path).into_owned();
                 let known = units

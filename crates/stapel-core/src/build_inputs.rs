@@ -137,7 +137,10 @@ fn history_commit(root: &Path, key: &str, sha: &str) -> bool {
 
 /// The reason of `sha` when it is a history commit (a non-RED commit with a history line).
 fn history_reason_of(root: &Path, key: &str, sha: &str) -> Option<String> {
-    let message = crate::steps::git_text(root, &["log", "-1", "--format=%B", sha]).ok()?;
+    let message = match crate::git_read::message(root, sha) {
+        Some(message) => message,
+        None => crate::steps::git_text(root, &["log", "-1", "--format=%B", sha]).ok()?,
+    };
     let subject = message.lines().next().unwrap_or("");
     let red = matches!(parse_subject(key, subject), Some((_, Marker::Red)));
     if red {
@@ -327,7 +330,7 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     fn tree(&self, commit: &str) -> Result<Vec<Leaf>, String> {
-        let raw = git(self.root, &["ls-tree", "-r", "-z", commit])?;
+        let raw = crate::git_read::tree_listing(self.root, commit, false)?;
         let mut out = Vec::new();
         for rec in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let text = String::from_utf8_lossy(rec).into_owned();
@@ -389,19 +392,22 @@ impl Reader<'_> {
 /// The flag is set when a record is malformed or the output is short: the caller must not skip it.
 fn entries(root: &Path, sha: &str) -> Result<(String, Vec<Entry>, bool), String> {
     let base = parent(root, sha);
-    let raw = git(
-        root,
-        &[
-            "diff-tree",
-            "-r",
-            "-z",
-            "-M",
-            "--raw",
-            "--no-commit-id",
-            &base,
-            sha,
-        ],
-    )?;
+    let raw = match crate::git_read::parent_and_changes(root, sha) {
+        Some((_, raw, _)) => raw,
+        None => git(
+            root,
+            &[
+                "diff-tree",
+                "-r",
+                "-z",
+                "-M",
+                "--raw",
+                "--no-commit-id",
+                &base,
+                sha,
+            ],
+        )?,
+    };
     let fields: Vec<String> = raw
         .split(|b| *b == 0)
         .map(|f| String::from_utf8_lossy(f).into_owned())
@@ -641,22 +647,7 @@ pub fn analyse_junit(
         if history_commit(root, key, &sha) {
             continue;
         }
-        let raw = git(
-            root,
-            &[
-                "diff",
-                "--name-only",
-                "--no-renames",
-                "-z",
-                &parent(root, &sha),
-                &sha,
-            ],
-        )?;
-        let paths: Vec<String> = raw
-            .split(|b| *b == 0)
-            .filter(|p| !p.is_empty())
-            .map(|p| String::from_utf8_lossy(p).into_owned())
-            .collect();
+        let paths = changed_paths(root, &sha)?;
         // A Base merge input blocks nothing (AC-43); a fixed file stays a change.
         let merged = base_merge_parent(root, &sha, bounds.base_branch);
         let input = paths.iter().find(|p| {
@@ -684,6 +675,39 @@ pub fn analyse_junit(
     }
     out.changed = out.walk_changes.first().map(|(c, _)| c.clone());
     Ok(out)
+}
+
+/// The paths a commit changes against its first parent, a rename as its old and its new path, in
+/// the order of `git diff --name-only --no-renames -z`.
+fn changed_paths(root: &Path, sha: &str) -> Result<Vec<String>, String> {
+    if let Some((_, raw, _)) =crate::git_read::parent_and_changes(root, sha) {
+        let mut paths: Vec<Vec<u8>> = Vec::new();
+        for c in crate::steps::parse_changes(&raw)? {
+            paths.extend([c.old, c.new].into_iter().flatten().map(String::into_bytes));
+        }
+        paths.sort();
+        paths.dedup();
+        return Ok(paths
+            .into_iter()
+            .map(|p| String::from_utf8_lossy(&p).into_owned())
+            .collect());
+    }
+    let raw = git(
+        root,
+        &[
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            &parent(root, sha),
+            sha,
+        ],
+    )?;
+    Ok(raw
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect())
 }
 
 /// The crate folder of a path under `crates/*/tests/`.
@@ -836,7 +860,7 @@ fn inheritors_redirect(
     is_member: &dyn Fn(&str) -> bool,
     deps: (&toml::Table, &toml::Table),
 ) -> bool {
-    let Ok(listed) = git(root, &["ls-tree", "-r", "-z", sha]) else {
+    let Ok(listed) = crate::git_read::tree_listing(root, sha, false) else {
         return true;
     };
     listed
@@ -1118,7 +1142,7 @@ pub(crate) fn target_files(manifest_path: &str, text: &str) -> Vec<String> {
 fn member_folders(root: &Path, commit: &str) -> Option<BTreeSet<String>> {
     let text = show(root, commit, "Cargo.toml")?;
     let t: toml::Table = toml::from_str(&text).ok()?;
-    let listed = git(root, &["ls-tree", "-r", "-z", commit]).ok()?;
+    let listed = crate::git_read::tree_listing(root, commit, false).ok()?;
     let folders: Vec<String> = listed
         .split(|b| *b == 0)
         .map(|r| String::from_utf8_lossy(r).into_owned())
