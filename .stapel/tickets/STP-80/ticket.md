@@ -611,11 +611,12 @@ review:
 | 4 | step 17 | reviewer, external |
 | 5 | step 18, AC-31 | reviewer, external |
 | 6 | step 19 | reviewer, external |
+| merge | the merge 435193f3 of STP-79 | reviewer |
 
 No round has a HIGH finding. Round 1 found that a command with many files of code started `git` for each path, that a review
 pack was looked up in another place than where the reviewer read it, and that `cp -r` over a ticket folder replaced its
 journals. Rounds 2 to 5 are all about that `cp -r`: a source that the guard cannot know, and a source that the same command
-changes. Round 6 has no HIGH and no MEDIUM finding.
+changes. Round 6 has no HIGH and no MEDIUM finding, and the merge round has no finding.
 
 The person decided two criteria findings on 2026-12-24: the guard judges each file that a recursive `cp` writes (CC1-1), and
 this rule is a criterion of its own, AC-31 (CC5-1).
@@ -637,6 +638,7 @@ Findings:
 | code-review | 4 | external, reviewer | 0 | 1 | 6 | 0 | defer 2, patch 5 |
 | code-review | 5 | external, reviewer | 0 | 2 | 2 | 0 | patch 4 |
 | code-review | 6 | external, reviewer | 0 | 0 | 4 | 0 | defer 1, no-change 1, patch 2 |
+| code-review | merge:435193f3 | reviewer | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-47972d6afc73 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-5e9e0a4ab2f3 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
