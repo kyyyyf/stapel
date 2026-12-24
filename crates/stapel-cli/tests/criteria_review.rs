@@ -942,3 +942,160 @@ fn ok_answers_older_records() {
     );
     assert_eq!(snapshot(dir), before, "input field: files changed");
 }
+
+/// The count of the confirmations of the Spec in the `state.json` of ABC-1.
+fn spec_confirmations(dir: &Path) -> u64 {
+    common::state_json(dir, "ABC-1")["confirmations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["section"] == "spec")
+        .count() as u64
+}
+
+/// Replaces each record of the `findings.jsonl` of ABC-1 by `edit` of it; then a commit.
+fn edit_records(dir: &Path, edit: impl Fn(&mut serde_json::Map<String, serde_json::Value>)) {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let lines: Vec<String> = common::read(dir, findings)
+        .lines()
+        .map(|l| {
+            let mut v: serde_json::Value = serde_json::from_str(l).unwrap();
+            edit(v.as_object_mut().unwrap());
+            v.to_string()
+        })
+        .collect();
+    commit(dir, &[(findings, &format!("{}\n", lines.join("\n")))], "edited records");
+}
+
+/// A built ticket with the Spec changed to `NEW_SPEC` and the HIGH `open` record `CR1-1` of its round
+/// imported; the repository, the Spec still not confirmed.
+fn imported_ticket() -> tempfile::TempDir {
+    let repo = built_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    commit(dir, &[], "the Spec change");
+    let round = round_of(dir);
+    put_records(dir, "import", &[criteria_record("CR1-1", &round, "HIGH", "weaker")]);
+    repo
+}
+
+/// `imported_ticket` with `NEW_SPEC` confirmed and then `OLD_SPEC` confirmed again: the texts A, B and A
+/// confirmed, the record imported between A and B; the repository.
+fn confirmed_again() -> tempfile::TempDir {
+    let repo = imported_ticket();
+    let dir = repo.path();
+    stapel(dir).args(["ok", "spec"]).assert().success();
+    commit(dir, &[], "B confirmed");
+    set_section(dir, "ABC-1", "Spec", OLD_SPEC);
+    commit(dir, &[], "the Spec back");
+    stapel(dir).args(["ok", "spec"]).assert().success();
+    commit(dir, &[], "A confirmed again");
+    repo
+}
+
+// AC-10
+#[test]
+fn earlier_text_confirmed_again() {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let asks = format!("next: ask-human — {findings}");
+    let review = "next: criteria-review — stapel review start ABC-1 --stage criteria";
+    let repo = confirmed_again();
+    let dir = repo.path();
+    assert_eq!(spec_confirmations(dir), 3, "A, B and A confirmed");
+
+    // Another criterion changed: the record of the first text answers nothing more, so no question
+    // (fails at RED here: the record carries the hash of A, which is the latest hash again).
+    set_section(dir, "ABC-1", "Spec", &NEW_SPEC.replace("does more.", "does much more."));
+    commit(dir, &[], "another change");
+    let text = next_text(dir);
+    assert_ne!(action_line(&text), asks, "asked again: {text}");
+    assert_eq!(action_line(&text), review, "{text}");
+    assert!(write_allowed(dir), "write allowed");
+}
+
+// AC-11
+#[test]
+fn mark_is_a_count() {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let asks = format!("next: ask-human — {findings}");
+    let review = "next: criteria-review — stapel review start ABC-1 --stage criteria";
+    let again = NEW_SPEC.replace("does more.", "does much more.");
+
+    // One confirmation: the record has the count 1 (fails at RED here: no such field) and the hash.
+    let repo = imported_ticket();
+    let dir = repo.path();
+    assert_eq!(spec_confirmations(dir), 1);
+    let stored: serde_json::Value =
+        serde_json::from_str(common::read(dir, findings).lines().next().unwrap()).unwrap();
+    assert_eq!(stored["spec_confirmation"], serde_json::json!(1), "{stored}");
+    assert!(stored["confirmed_spec"].is_string(), "{stored}");
+
+    // Three confirmations.
+    let repo = built_ticket();
+    let dir = repo.path();
+    for _ in 0..2 {
+        stapel(dir).args(["ok", "spec"]).assert().success();
+    }
+    assert_eq!(spec_confirmations(dir), 3);
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let round = round_of(dir);
+    put_records(dir, "import", &[criteria_record("CR1-1", &round, "HIGH", "weaker")]);
+    let stored: serde_json::Value =
+        serde_json::from_str(common::read(dir, findings).lines().next().unwrap()).unwrap();
+    assert_eq!(stored["spec_confirmation"], serde_json::json!(3), "{stored}");
+
+    // The field in the file: exit 2 and nothing is written.
+    let repo = built_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    let round = round_of(dir);
+    let mut line = criteria_record("CR1-1", &round, "HIGH", "weaker");
+    line["spec_confirmation"] = serde_json::json!(1);
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("in.jsonl");
+    std::fs::write(&file, format!("{line}\n")).unwrap();
+    let before = snapshot(dir);
+    let out = stapel(dir)
+        .args(["findings", "import"])
+        .arg(&file)
+        .arg("ABC-1")
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "input field: {err}");
+    assert!(
+        err.contains("spec_confirmation: written by stapel, not by the file"),
+        "input field: {err}"
+    );
+    assert_eq!(snapshot(dir), before, "input field: files changed");
+
+    // The stored mark decides alone when both marks are there; a record without it, or with a value that
+    // is no whole number, is judged by `confirmed_spec`. The texts A, B and A confirmed: the hash of the
+    // record is the latest hash, the count of the record is 1 and the count now is 3.
+    type Edit = fn(&mut serde_json::Map<String, serde_json::Value>);
+    let cases: [(&str, Edit, bool); 5] = [
+        ("the count of the import", |_| {}, false),
+        ("the count now", |m| { m.insert("spec_confirmation".into(), serde_json::json!(3)); }, true),
+        ("no count", |m| { m.remove("spec_confirmation"); }, true),
+        ("no whole number", |m| { m.insert("spec_confirmation".into(), serde_json::json!("x")); }, true),
+        (
+            "a count now and another hash",
+            |m| {
+                m.insert("spec_confirmation".into(), serde_json::json!(3));
+                m.insert("confirmed_spec".into(), serde_json::json!("0000"));
+            },
+            true,
+        ),
+    ];
+    for (name, edit, waits) in cases {
+        let repo = confirmed_again();
+        let dir = repo.path();
+        edit_records(dir, edit);
+        set_section(dir, "ABC-1", "Spec", &again);
+        commit(dir, &[], "another change");
+        let text = next_text(dir);
+        let want = if waits { asks.as_str() } else { review };
+        assert_eq!(action_line(&text), want, "{name}: {text}");
+        assert_eq!(write_allowed(dir), !waits, "{name}: write");
+    }
+}
