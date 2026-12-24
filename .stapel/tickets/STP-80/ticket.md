@@ -257,12 +257,12 @@ of these files, and `hook`, `hook_guards`, `hook_post`, `hook_tokens`, `records`
 each GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
 Old tests that ask for the old behaviour change in the RED of their step: `hook::allows_non_push_commands` writes
-`notes.txt` before a permit and then writes under `docs/` (step 2); `hooks_install::hooks_into_missing_settings`,
-`hooks_install::upgrades_old_hook_line` and `hooks_install::adds_the_post_hook_to_an_existing_install` expect the new entry
-(step 4); `close_agent::closes_without_a_dialog`, `close_agent::judged_again` and the other tests of that file on the
-fixture `quiet_ticket` get a Seen review in the fixture (step 10); `answer_permit::records_without_a_dialog` and the tests
-on its helper `one_answer` name the key in the question (step 11). A helper that serves a test which passes before and
-after goes in a commit of its own before the RED, with a `history:` line.
+`notes.txt` before a permit and then writes under `docs/` (step 2); `hook::allows_lookalikes_after_round_four` expects a
+denial for `sed -i` with no permit (step 3); `hooks_install::hook_command_runs_stapel_when_present` and
+`hooks_install::adds_the_post_hook_to_an_existing_install` expect the new entry (step 4); the tests of `close_agent.rs` on
+the fixture `quiet_ticket`, `close_agent::refusals` and `answer_permit::close_keeps_its_reason` get a Seen review in the
+fixture (step 10); `answer_permit::records_without_a_dialog` and the tests on its helper `one_answer` name the key in the
+question (step 11). A change of a fixture whose tests pass before and after is in the RED too, with a `history:` line.
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -423,7 +423,26 @@ is outside the working tree); the paths of `[guards]`, `[spec]` and `[check] rep
   wrote it in the same call, so the refusal of step 8 stops it too.
 - `crates/stapel-core/src/seen.rs` (new): the Seen reviews and the Counted reviews; `judge_close` in
   `crates/stapel-core/src/dialog.rs` gets their missing names, so the dialog and `stapel close` ask the same.
-- `crates/stapel-core/src/stage.rs`: `build_permit` takes `strict_records` and `broken_facts`.
+- `crates/stapel-core/src/stage.rs`: `build_permit` and `permit_report` take `findings_problem` (each line of
+  `findings.jsonl` must be a record) and `broken_facts`.
+
+As built, where the text above leaves room:
+
+- Reading a command: the end of `$( … )` and `<( … )` is found as Bash finds it, so a parenthesis in a quote, a comment or a
+  heredoc body does not count. When the end is not found, the text is read again line by line, which can only deny more.
+- Shell writes: a path under `/dev`, after `..` is resolved, is not judged. Behind a runner such as `sudo` or `timeout`
+  the guard looks for the program that it starts. A runner option with no value makes the next word look like a value, so
+  `sudo -E grep rm x` is read as `rm x`; that can only deny more. The destination of `mv` is judged as that of `cp`; only
+  its sources are judged as folders that go away.
+- Only the hooks folder of git is stored for a decision; it was the one start of `git` for each path.
+- Trust: Shown escapes the whole line, the name of a guard too. The hook denies `stapel trust` when there are no Commands.
+  The judgment for the callers is `waits_for_trust` in `crates/stapel-cli/src/pyramid.rs`; `stapel check` asks it before the
+  lock, and again after a wait.
+- Links: `check_here` finds the top folder by its `.git` entry, for the journals and `state.json`. The list of tickets
+  passes over a ticket folder that is a link, so the command says `no ticket <KEY>` and writes nothing; the test
+  uses `.stapel/tickets` as the link. The hooks folder of git is left out of `stapel init`'s check, because a person may keep it
+  as a link. A `.github` that is a link gives the new line and the line of today.
+- Seen reviews: a review is matched by its folder and the `round:` value of its pack; `head` is stored and not compared.
 
 Rejected: a full shell parser as a dependency (its size, and the guard needs only words); trust of the whole file; a lock on
 the import of review records (a person may import too).
