@@ -557,3 +557,102 @@ fn many_code_paths_are_fast() {
         assert_eq!(starts(&many), one, "permit {permit}");
     }
 }
+
+// AC-8, CX1-3: a recursive copy is judged for each file that it writes, at the place where it
+// lands, with the answer of the Write tool.
+#[test]
+fn recursive_copies_judge_each_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = repo_with_guards();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".stapel/tickets/ABC-1")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    let bak = tempfile::tempdir().unwrap();
+    let b = bak.path().display().to_string();
+    let put = |rel: &str| {
+        let path = bak.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    };
+    // A backup of a ticket folder with Protected files, and one with notes only.
+    put("ABC-1/state.json");
+    put("ABC-1/findings.jsonl");
+    put("ABC-1/notes.md");
+    put("notes/n.md");
+    put("ABC-2/ticket.md");
+    put("code/lib.rs");
+    std::os::unix::fs::symlink(bak.path().join("ABC-1"), bak.path().join("ABC-2/link")).unwrap();
+    let state = ".stapel/tickets/ABC-1/state.json";
+    for command in [
+        format!("cp -r {b}/ABC-1 .stapel/tickets"),
+        format!("cp -R {b}/ABC-1 .stapel/tickets"),
+        format!("cp -a {b}/ABC-1 .stapel/tickets"),
+        format!("cp --recursive {b}/ABC-1 .stapel/tickets"),
+        format!("cp -r {b}/ABC-1 .stapel/tickets/"),
+        format!("cp -r {b}/ABC-1/ .stapel/tickets/"),
+        format!("cp -rT {b}/ABC-1 .stapel/tickets/ABC-1"),
+        format!("cp -r -T {b}/ABC-1 .stapel/tickets/ABC-1"),
+        format!("cp -r {b}/ABC-1/. .stapel/tickets/ABC-1"),
+        format!("cp -r {b}/ABC-1/. .stapel/tickets/ABC-1/"),
+        format!("cp -R {b}/ABC-1/ .stapel/tickets/ABC-1"),
+        format!("cp -r -t .stapel/tickets {b}/ABC-1"),
+        format!("cd {b} && cp -r ABC-1 {}/.stapel/tickets", dir.display()),
+        format!("cd .stapel/tickets/ABC-1 && cp -r {b}/ABC-1/. ."),
+    ] {
+        denies_as_write(dir, &command, state);
+    }
+    // Code of a ticket branch with no build permit.
+    let guarded = common::repo_with_ticket();
+    common::git_in(guarded.path(), &["symbolic-ref", "HEAD", "refs/heads/ABC-1"]);
+    shell(guarded.path(), &format!("cp -r {b}/code crates/x"))
+        .code(DENY)
+        .stderr(contains("the build is not allowed"));
+    common::confirm_sections(guarded.path(), "ABC-1");
+    shell(guarded.path(), &format!("cp -r {b}/code crates/x")).success();
+    // No Protected file lands: allowed.
+    for command in [
+        format!("cp -r {b}/notes .stapel/tickets/ABC-1"),
+        format!("cp -rT {b}/notes .stapel/tickets/ABC-1"),
+        format!("cp -r {b}/notes/. .stapel/tickets/ABC-1"),
+        format!("cp -r {b}/notes docs"),
+        format!("cp -r {b}/ABC-1 docs"),
+        format!("cp -rT {b}/ABC-1 docs/ABC-1"),
+        format!("cp -r {b}/ABC-1/. docs"),
+        // The links of a folder are copied as links, not followed.
+        format!("cp -r {b}/ABC-2 .stapel/tickets"),
+        // A source that is not there gives no file.
+        format!("cp -r {b}/none .stapel/tickets"),
+        // A copy without -r does not copy a folder.
+        format!("cp {b}/ABC-1 .stapel/tickets"),
+        // A copy out of a ticket folder.
+        format!("cp -r .stapel/tickets/ABC-1 {b}/out"),
+        format!("cp -r .stapel/tickets/ABC-1/. {b}/out"),
+        format!("cp -rT .stapel/tickets/ABC-1 {b}/out"),
+    ] {
+        shell(dir, &command).success();
+    }
+    // A folder too large to read to its end: only a copy over a folder with Protected files is denied.
+    for i in 0..2100 {
+        put(&format!("large/f{i}"));
+    }
+    for command in [
+        format!("cp -rT {b}/large .stapel/tickets/ABC-1"),
+        format!("cp -r {b}/large/. .stapel/tickets"),
+    ] {
+        shell(dir, &command).code(DENY).stderr(contains(HOLDS));
+    }
+    shell(dir, &format!("cp -r {b}/large docs")).success();
+    shell(dir, &format!("cp -r {b}/large .stapel")).success();
+    // A folder that cannot be read is not a silent allow for a folder with Protected files.
+    let locked = bak.path().join("locked");
+    std::fs::create_dir_all(locked.join("inner")).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_err() {
+        shell(dir, &format!("cp -r {b}/locked .stapel/tickets"))
+            .code(DENY)
+            .stderr(contains(HOLDS));
+        shell(dir, &format!("cp -r {b}/locked docs")).success();
+    }
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
