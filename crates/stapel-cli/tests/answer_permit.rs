@@ -97,41 +97,41 @@ fn records_without_a_dialog() {
     let dir = repo.path();
     let files = tempfile::tempdir().unwrap();
     // (the dialog's questions with their answers, the question to record, the key as typed)
-    let colour = question("Which colour?", &["Red", "Blue"], false);
-    let size = question("Which size?", &["Small", "Large"], false);
-    let comma = question("Go on?", &["Yes, go on", "No"], false);
-    let multi = question("Which colours?", &["Red", "Green", "Blue"], true);
+    let colour = question("Which colour for ABC-1?", &["Red", "Blue"], false);
+    let size = question("Which size for ABC-1?", &["Small", "Large"], false);
+    let comma = question("Go on with ABC-1?", &["Yes, go on", "Wait"], false);
+    let multi = question("Which colours for ABC-1?", &["Red", "Green", "Blue"], true);
     let cases: Vec<(Vec<Value>, Value, usize, Option<&str>)> = vec![
         (
             vec![colour.clone()],
-            json!({"Which colour?": "Blue"}),
+            json!({"Which colour for ABC-1?": "Blue"}),
             1,
             Some("ABC-1"),
         ),
         (
             vec![colour.clone(), size.clone(), comma.clone(), multi.clone()],
             json!({
-                "Which colour?": "Red", "Which size?": "Large",
-                "Go on?": "No", "Which colours?": "Red"
+                "Which colour for ABC-1?": "Red", "Which size for ABC-1?": "Large",
+                "Go on with ABC-1?": "Wait", "Which colours for ABC-1?": "Red"
             }),
             3,
             None,
         ),
         (
             vec![multi.clone()],
-            json!({"Which colours?": "Green"}),
+            json!({"Which colours for ABC-1?": "Green"}),
             1,
             Some("abc-1"),
         ),
         (
             vec![multi.clone()],
-            json!({"Which colours?": "Red, Blue"}),
+            json!({"Which colours for ABC-1?": "Red, Blue"}),
             1,
             None,
         ),
         (
             vec![comma.clone()],
-            json!({"Go on?": "Yes, go on"}),
+            json!({"Go on with ABC-1?": "Yes, go on"}),
             1,
             Some("ABC-1"),
         ),
@@ -180,7 +180,7 @@ fn record_holds_the_answer() {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let files = tempfile::tempdir().unwrap();
-    let text = "Which \"colour\" of the caf\u{e9}\nwall \u{2014} \u{fc}ber \u{4e2d}\u{6587}?";
+    let text = "Which \"colour\" of the caf\u{e9}\nwall \u{2014} \u{fc}ber \u{4e2d}\u{6587} ABC-1?";
     let label = "Gr\u{fc}n \"mint\"\nsoft \u{2014} \u{e9}t\u{e9}";
     let transcript = transcript(
         files.path(),
@@ -242,7 +242,7 @@ fn one_answer(files: &Path) -> (PathBuf, &'static str) {
         transcript_of(
             files,
             "toolu_bound",
-            "Which colour?",
+            "Which colour for ABC-1?",
             &["Mauve", "Teal"],
             "Mauve",
         ),
@@ -331,7 +331,7 @@ fn grant_is_bound() {
     let again = transcript_of(
         other.path(),
         "toolu_again",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &["Mauve", "Teal"],
         "Teal",
     );
@@ -486,12 +486,12 @@ fn asks_when_nothing_permits() {
         std::fs::create_dir_all(&sub).unwrap();
         sub
     };
-    let colour = || question("Which colour?", &["Mauve", "Teal"], false);
+    let colour = || question("Which colour for ABC-1?", &["Mauve", "Teal"], false);
     let one_dialog = |name: &str| {
         transcript_of(
             &folder(name),
             "toolu_one",
-            "Which colour?",
+            "Which colour for ABC-1?",
             &["Mauve", "Teal"],
             "Mauve",
         )
@@ -527,7 +527,7 @@ fn asks_when_nothing_permits() {
     let typed = transcript(
         &folder("sub-typed"),
         &[
-            record_line("toolu_t", vec![colour()], json!({"Which colour?": "Mauve"})),
+            record_line("toolu_t", vec![colour()], json!({"Which colour for ABC-1?": "Mauve"})),
             typed_line(),
         ],
     );
@@ -553,7 +553,7 @@ fn asks_when_nothing_permits() {
     let mut lines = vec![record_line(
         "toolu_d",
         vec![colour()],
-        json!({"Which colour?": "Mauve"}),
+        json!({"Which colour for ABC-1?": "Mauve"}),
     )];
     lines.extend(dismissed_lines("toolu_x"));
     let refused = transcript(&folder("refused"), &lines);
@@ -580,7 +580,7 @@ fn asks_when_nothing_permits() {
     let own = transcript_of(
         &folder("own"),
         "toolu_own",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &["Mauve", "Teal"],
         "Purple",
     );
@@ -595,7 +595,7 @@ fn asks_when_nothing_permits() {
     let own_huge = transcript_of(
         &folder("own-huge"),
         "toolu_own_huge",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &["Mauve", "Teal"],
         &huge,
     );
@@ -610,7 +610,7 @@ fn asks_when_nothing_permits() {
     let long = transcript_of(
         &folder("long"),
         "toolu_long",
-        "Which colour?",
+        "Which colour for ABC-1?",
         &[&long_label, "Teal"],
         &long_label,
     );
@@ -627,8 +627,8 @@ fn asks_when_nothing_permits() {
         &folder("two"),
         &[record_line(
             "toolu_two",
-            vec![colour(), question("Which size?", &["Small", "Large"], false)],
-            json!({"Which colour?": "Teal", "Which size?": "Large"}),
+            vec![colour(), question("Which size for ABC-1?", &["Small", "Large"], false)],
+            json!({"Which colour for ABC-1?": "Teal", "Which size for ABC-1?": "Large"}),
         )],
     );
     check_recorded_once(dir, &two, &check);
@@ -843,7 +843,7 @@ fn long_answer_is_recorded() {
     let repo = repo_with_ticket();
     let dir = repo.path();
     let files = tempfile::tempdir().unwrap();
-    let text = "Which?";
+    let text = "Which for ABC-1?";
     let object_of = |label: &str| {
         json!({"id": "toolu_long", "n": 1, "question": text, "answer": label}).to_string()
     };
