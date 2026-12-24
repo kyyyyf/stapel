@@ -585,7 +585,7 @@ merged into the branch.
 17. Copies of changed folders (AC-8, CX3-1, CX3-2; test `guard_programs::copies_of_changed_folders`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
     `crates/stapel-core/src/shell_writes.rs`.
-18. Files made by the command (AC-8, CR4-1, CX4-3; test `guard_programs::copies_of_files_made_by_the_command`): RED in
+18. Files made by the command (AC-8, CX4-3; test `guard_programs::copies_of_files_made_by_the_command`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
     `crates/stapel-core/src/shell_writes.rs`.
 
