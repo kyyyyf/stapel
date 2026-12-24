@@ -1170,3 +1170,109 @@ fn step_after_the_check() {
     assert!(small > 0, "the hook ran no git");
     assert_eq!(small, large, "git processes of the hook: {small} and {large}");
 }
+
+// AC-12
+#[test]
+fn late_record_answers_no_merge_finding() {
+    let record = |id: &str, severity: &str, fate: &str, round: serde_json::Value| {
+        let mut r = finding(id, severity, "inside", fate);
+        r["round"] = round;
+        r
+    };
+    let triage = |id: &str, fate: &str| {
+        serde_json::json!({"v": 1, "kind": "triage", "id": id, "ticket": "ABC-1", "fate": fate})
+    };
+    let merge = || serde_json::json!("merge:abc1234");
+    let write = |dir: &Path, lines: &[serde_json::Value]| {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(dir.join(FINDINGS), text).unwrap();
+        commit(dir, "the findings");
+        check_record(dir, "pass");
+    };
+    // `stapel next` names the code review of `round`, and the dialog of the close names the work left.
+    let due = |name: &str, dir: &Path, round: u64| {
+        let left = next_action(dir);
+        assert!(left.starts_with("code-review"), "{name}: next names {left}");
+        assert!(
+            left.contains(&format!("stapel review start ABC-1 --round {round}")),
+            "{name}: {left}"
+        );
+        let (reason, _) = asked_grant(dir, None);
+        assert!(reason.contains("work left: code-review"), "{name}: {reason}");
+    };
+    // `stapel next` names the close, and the close needs no dialog.
+    let finished = |name: &str, dir: &Path| {
+        let left = next_action(dir);
+        assert!(left.starts_with("close"), "{name}: next names {left}");
+        let token = quiet_grant(dir);
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent", "{name}");
+    };
+    let one = || serde_json::json!(1);
+    let two = || serde_json::json!(2);
+
+    // R1, M, `patch` of M, R1 (late): no answer, round 2.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "open", merge()),
+            triage("M1", "patch"),
+            record("R1b", "LOW", "open", one()),
+        ],
+    );
+    due("a late record of round 1", repo.path(), 2);
+
+    // R1, M, `patch` of M, R2: R2 answers, no round.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "open", merge()),
+            triage("M1", "patch"),
+            record("R2", "LOW", "open", two()),
+        ],
+    );
+    finished("a higher round after the patch", repo.path());
+
+    // R1, M, R2, `patch` of M, R2 (late): no answer, round 3.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "open", merge()),
+            record("R2", "LOW", "open", two()),
+            triage("M1", "patch"),
+            record("R2b", "LOW", "open", two()),
+        ],
+    );
+    due("a late record of round 2", repo.path(), 3);
+
+    // M, `patch` of M, R1: R1 answers, no round.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("M1", "HIGH", "open", merge()),
+            triage("M1", "patch"),
+            record("R1", "LOW", "open", one()),
+        ],
+    );
+    finished("round 1 after the patch", repo.path());
+
+    // R1, M imported with the fate `patch`, R1 (late): no answer, round 2.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "patch", merge()),
+            record("R1b", "LOW", "open", one()),
+        ],
+    );
+    due("a late record after an imported patch", repo.path(), 2);
+}
