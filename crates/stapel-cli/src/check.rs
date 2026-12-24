@@ -3152,6 +3152,8 @@ pub(crate) fn history_report(
     steps: &[Step],
     bounds: Bounds,
 ) -> Result<HistoryReport, String> {
+    // One reader for the whole judgment; it closes when this function ends, also on an error.
+    let _reader = stapel_core::git_read::GitRead::open(root);
     let globs = junit_globs_at(root)?;
     let analyses = analyse_in(
         root,

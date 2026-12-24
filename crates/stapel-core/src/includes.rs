@@ -391,7 +391,10 @@ impl<'a> Includes<'a> {
                     continue;
                 }
                 if !self.by_blob.contains_key(id) {
-                    let blob = git(self.root, &["cat-file", "blob", id])?;
+                    let blob = match crate::git_read::blob(self.root, Some(id), id) {
+                        Some(Some(blob)) => blob,
+                        _ => git(self.root, &["cat-file", "blob", id])?,
+                    };
                     let found = literals(&String::from_utf8_lossy(&blob));
                     self.by_blob.insert(id.to_string(), found);
                 }

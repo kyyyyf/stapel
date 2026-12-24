@@ -212,9 +212,12 @@ pub fn parent(root: &Path, sha: &str) -> String {
 
 /// The file at a commit, or `None` when it does not exist there.
 pub fn show(root: &Path, commit: &str, path: &str) -> Option<String> {
-    git(root, &["show", &format!("{commit}:{path}")])
-        .ok()
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
+    let spec = format!("{commit}:{path}");
+    let read = match crate::git_read::blob(root, Some(commit), &spec) {
+        Some(answer) => answer,
+        None => git(root, &["show", &spec]).ok(),
+    };
+    read.map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// One entry of `git diff --name-status -M -z`: the status letter, the old and the new path.

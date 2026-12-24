@@ -11,6 +11,7 @@ pub mod contract;
 pub mod depends;
 pub mod dialog;
 pub mod grant;
+pub mod git_read;
 pub mod guard;
 pub mod hash;
 pub mod identity;

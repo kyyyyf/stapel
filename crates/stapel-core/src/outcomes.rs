@@ -407,6 +407,9 @@ fn touching(
     head: &str,
     path: &str,
 ) -> Result<Vec<(String, String)>, String> {
+    if let Some(found) = crate::git_read::touching(root, from, head, path) {
+        return Ok(found);
+    }
     let raw = git(
         root,
         &[
