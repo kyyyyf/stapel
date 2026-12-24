@@ -1073,6 +1073,40 @@ fn spec_reviewer_judges_the_criteria() {
     }
 }
 
+/// The spec reviewer text that `init` writes in a new repository and the one of this repository, collapsed.
+fn spec_reviewer_texts() -> [String; 2] {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let fresh = collapsed(&body_of(dir, AGENTS[3]));
+    let ours = collapsed(&body_of(repo_root(), AGENTS[3]));
+    [fresh, ours]
+}
+
+// STP-81 AC-14: the criteria records are numbered from the first id of the pack on.
+#[test]
+fn spec_reviewer_uses_the_first_id() {
+    for flat in spec_reviewer_texts() {
+        let phrase = "The ids of the records go from the `first id` of the pack on, one number more for each record.";
+        assert!(flat.contains(phrase), "spec reviewer text lacks {phrase:?}");
+    }
+}
+
+// STP-81 AC-15: `changes` of a HIGH or MEDIUM record names each changed criterion, or `rest`.
+#[test]
+fn spec_reviewer_names_the_changes() {
+    for flat in spec_reviewer_texts() {
+        for phrase in [
+            "`changes` of a HIGH or MEDIUM record names each changed criterion (`AC-<n>`), or `rest`, that the claim is about, as a list.",
+            "The names come from `## Changed criteria` and `## Rest of the Spec` of the pack.",
+            "\"changes\":[\"AC-<n>\"]",
+            "A removed criterion never appears in a pack.",
+        ] {
+            assert!(flat.contains(phrase), "spec reviewer text lacks {phrase:?}");
+        }
+    }
+}
+
 // AC-20: the skill agrees with the process it describes.
 #[test]
 fn skill_text_is_consistent() {
