@@ -44,7 +44,8 @@ fn contract_of(description: &str) -> String {
 }
 
 /// The Half of a ticket (STP-79 AC-1): the first 8 hex digits of a SHA-256 over the Confirmed Contract
-/// and the sorted set of the Named files and Folders of the current Plan; the Spec hash when the confirmation of
+/// and the sorted set of the Named files and Folders of the Plan at the `HEAD` of its checkout (the file
+/// of the checkout when `HEAD` lacks `ticket.md` or `stapel.toml`); the Spec hash when the confirmation of
 /// the Description holds no text.
 fn half(ticket: &Ticket, state: &State) -> Option<String> {
     use sha2::{Digest, Sha256};
@@ -52,7 +53,7 @@ fn half(ticket: &Ticket, state: &State) -> Option<String> {
     else {
         return spec_hash8(state);
     };
-    let plan = ticket.plan_body().unwrap_or_default();
+    let plan = ticket.plan_body_at_head().unwrap_or_default();
     let mut files = named_files(&plan);
     files.extend(folder_words(&plan));
     files.sort();

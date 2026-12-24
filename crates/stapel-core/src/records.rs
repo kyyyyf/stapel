@@ -87,28 +87,15 @@ pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<crate::contract::
     contract::current_round(&config, &sections, state)
 }
 
-/// The labels of the steps of the current Plan of `own`, as the Plan shows them (`5`, `5a`); none when
-/// the ticket has no readable Plan.
-fn plan_labels(root: &Path, own: &Ticket) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(root.join(".stapel/stapel.toml")) else {
-        return Vec::new();
-    };
-    let Ok(config) = crate::config::Config::parse_at(&text, root) else {
-        return Vec::new();
-    };
-    let Some(def) = config.section("plan") else {
-        return Vec::new();
-    };
-    let Ok(ticket_text) = crate::ticket::read(&own.dir.join("ticket.md")) else {
-        return Vec::new();
-    };
-    let sections = crate::ticket::parse(&ticket_text);
-    match crate::ticket::find(&sections, &def.title) {
-        crate::ticket::Lookup::Found(body) => crate::next::plan_steps(body)
+/// The labels of the steps of the Plan of `own` at the `HEAD` of its checkout (STP-81 AC-19), as the Plan
+/// shows them (`5`, `5a`); none when the ticket has no readable Plan.
+fn plan_labels(own: &Ticket) -> Vec<String> {
+    match own.plan_body_at_head() {
+        Some(body) => crate::next::plan_steps(&body)
             .into_iter()
             .map(|l| l.strip_prefix("step ").unwrap_or(&l).to_string())
             .collect(),
-        _ => Vec::new(),
+        None => Vec::new(),
     }
 }
 
@@ -178,7 +165,7 @@ pub fn plan_findings_text(
     let rounds = dependency_rounds(root, &ticket);
     let criteria = criteria_round_now(root, &ticket);
     let rules = crate::process_rules::load(root)?;
-    let plan = plan_labels(root, &ticket);
+    let plan = plan_labels(&ticket);
     let findings = check_findings(
         file,
         text,
