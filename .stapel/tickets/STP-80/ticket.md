@@ -615,6 +615,7 @@ Findings:
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 | criteria-review | c-a3ab58ac3545 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-a6ac76ee4a53 | external | 0 | 1 | 2 | 0 | no-change 2, patch 1 |
+| criteria-review | c-a8c75553d960 | external | 0 | 0 | 2 | 0 | no-change 2 |
 
 Check runs:
 
