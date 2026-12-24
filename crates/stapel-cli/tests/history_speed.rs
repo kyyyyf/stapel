@@ -255,3 +255,390 @@ fn files_start_no_git() {
         "git processes grow with the files: {grown:?}; all runs: {counts:?}"
     );
 }
+
+// AC-3
+#[test]
+fn same_judgment() {
+    use std::ffi::OsStr;
+    use std::io::Write;
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::Stdio;
+
+    /// `git` with arguments of any bytes; the standard output, trimmed.
+    fn raw_git(dir: &Path, args: &[&[u8]], stdin: &[u8]) -> String {
+        let mut child = std::process::Command::new("git")
+            .args(args.iter().map(|a| OsStr::from_bytes(a)))
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(stdin).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?}: {}",
+            args.iter().map(|a| String::from_utf8_lossy(a)).collect::<Vec<_>>(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+    /// An entry of the index only, as a file system that refuses the name needs it.
+    fn put(dir: &Path, path: &[u8], mode: &str, text: &str) {
+        let id = raw_git(dir, &[b"hash-object", b"-w", b"--stdin"], text.as_bytes());
+        put_id(dir, path, mode, &id);
+    }
+    fn put_id(dir: &Path, path: &[u8], mode: &str, id: &str) {
+        let mut arg = format!("{mode},{id},").into_bytes();
+        arg.extend_from_slice(path);
+        raw_git(dir, &[b"update-index", b"--add", b"--cacheinfo", &arg], b"");
+    }
+    fn drop_entry(dir: &Path, path: &[u8]) {
+        raw_git(dir, &[b"update-index", b"--force-remove", b"--", path], b"");
+    }
+    /// A commit of the index as it is: an entry that has no file stays.
+    fn save(dir: &Path, message: &str) {
+        raw_git(
+            dir,
+            &[b"commit", b"-q", b"--allow-empty", b"-m", message.as_bytes()],
+            b"",
+        );
+    }
+    /// The commit ids of a text replaced by `<sha>`.
+    fn masked(text: &str) -> String {
+        text.split_inclusive(|c: char| !c.is_ascii_hexdigit())
+            .map(|word| {
+                let digits = word.trim_end_matches(|c: char| !c.is_ascii_hexdigit());
+                if matches!(digits.len(), 7 | 40) && !digits.chars().any(|c| c.is_ascii_uppercase()) {
+                    format!("<sha>{}", &word[digits.len()..])
+                } else {
+                    word.to_string()
+                }
+            })
+            .collect()
+    }
+    /// The exit code and the output of `stapel check ABC-1 --history`.
+    fn judge(dir: &Path) -> String {
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--history"])
+            .output()
+            .unwrap();
+        let mut text = format!(
+            "exit {:?}\n{}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        if !out.stderr.is_empty() {
+            text.push_str(&format!("stderr:\n{}", String::from_utf8_lossy(&out.stderr)));
+        }
+        masked(&text)
+    }
+    const DATA: &str = "crates/tiny/tests/data/table.txt";
+    /// The step 1: a RED of one test file, with the entries `data` puts into the index, and a GREEN;
+    /// then `later` makes more commits.
+    fn after_step(data: &dyn Fn(&Path), later: &dyn Fn(&Path)) -> TempDir {
+        let repo = speed_repo();
+        let dir = repo.path();
+        write(
+            dir,
+            "crates/tiny/tests/s1.rs",
+            "#[test]\nfn s1() {\n    assert_eq!(tiny::s1(), 1);\n}\n",
+        );
+        git(dir, &["add", "-A"]);
+        data(dir);
+        save(dir, "ABC-1 step 1 RED: tests");
+        write(dir, "crates/tiny/src/lib.rs", "pub fn s1() -> u32 {\n    1\n}\n");
+        git(dir, &["add", "--", "crates/tiny/src/lib.rs"]);
+        save(dir, "ABC-1 step 1 GREEN: code");
+        later(dir);
+        repo
+    }
+    let table = |dir: &Path| {
+        write(dir, DATA, "one\n");
+        git(dir, &["add", "--", DATA]);
+    };
+    let nothing = |_: &Path| {};
+    /// A ticket with a base branch: `before` commits on it first, `on_base` commits on it after
+    /// step 1, and the merge of it into the ticket branch is resolved by `resolve`.
+    fn merged(
+        before: &dyn Fn(&Path),
+        on_base: &dyn Fn(&Path),
+        resolve: &dyn Fn(&Path),
+    ) -> TempDir {
+        let repo = speed_repo();
+        let dir = repo.path();
+        let main = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_string();
+        before(dir);
+        commit(dir, "a data file");
+        let mut state = common::state_json(dir, "ABC-1");
+        state["base_branch"] = serde_json::json!(main);
+        state["base"] = serde_json::json!(git(dir, &["rev-parse", "HEAD"]).trim());
+        write(
+            dir,
+            ".stapel/tickets/ABC-1/state.json",
+            &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+        );
+        commit(dir, "ABC-1: base branch");
+        git(dir, &["checkout", "-q", "-b", "ticket"]);
+        write(
+            dir,
+            "crates/tiny/tests/s1.rs",
+            "#[test]\nfn s1() {\n    assert_eq!(tiny::s1(), 1);\n}\n",
+        );
+        commit(dir, "ABC-1 step 1 RED: tests");
+        write(dir, "crates/tiny/src/lib.rs", "pub fn s1() -> u32 {\n    1\n}\n");
+        commit(dir, "ABC-1 step 1 GREEN: code");
+        git(dir, &["checkout", "-q", &main]);
+        on_base(dir);
+        git(dir, &["checkout", "-q", "ticket"]);
+        git(
+            dir,
+            &[
+                "-c",
+                "user.name=test-user",
+                "-c",
+                "user.email=test-user.invalid",
+                "merge",
+                "-q",
+                "--no-ff",
+                "--no-commit",
+                &main,
+            ],
+        );
+        resolve(dir);
+        commit(dir, "ABC-1: merge the base branch");
+        repo
+    }
+    let edit_table = |text: &'static str| {
+        move |dir: &Path| {
+            write(dir, DATA, text);
+            commit(dir, "main: the table");
+        }
+    };
+    let own_table = |dir: &Path| {
+        write(dir, DATA, "three\n");
+    };
+    let odd: [(&str, &[u8]); 3] = [
+        ("space", b"crates/tiny/tests/data/with space.txt"),
+        ("line end", b"crates/tiny/tests/data/line\nend.txt"),
+        ("byte", b"crates/tiny/tests/data/bad\xffbyte.txt"),
+    ];
+
+    let mut cases: Vec<(String, String)> = Vec::new();
+    for (label, path) in odd {
+        let there = move |dir: &Path| put(dir, path, "100644", "one\n");
+        let delete = move |dir: &Path| {
+            drop_entry(dir, path);
+            save(dir, "ABC-1: a data file goes");
+        };
+        let rename = move |dir: &Path| {
+            drop_entry(dir, path);
+            let mut renamed = path.to_vec();
+            renamed.extend_from_slice(b".moved");
+            put(dir, &renamed, "100644", "one\n");
+            save(dir, "ABC-1: a data file moves");
+        };
+        let kept = after_step(&there, &nothing);
+        cases.push((format!("{label}: kept"), judge(kept.path())));
+        let deleted = after_step(&there, &delete);
+        cases.push((format!("{label}: deleted"), judge(deleted.path())));
+        let renamed = after_step(&there, &rename);
+        cases.push((format!("{label}: renamed"), judge(renamed.path())));
+    }
+    let link = b"crates/tiny/tests/data/link";
+    let sub = b"crates/tiny/tests/data/sub";
+    let head = |dir: &Path| raw_git(dir, &[b"rev-parse", b"HEAD"], b"");
+    let r = after_step(&|dir| put(dir, link, "120000", "target.txt"), &|dir| {
+        put(dir, link, "120000", "other.txt");
+        save(dir, "ABC-1: the link points elsewhere");
+    });
+    cases.push(("link: retargeted".into(), judge(r.path())));
+    let r = after_step(&|dir| put(dir, link, "120000", "target.txt"), &|dir| {
+        drop_entry(dir, link);
+        save(dir, "ABC-1: the link goes");
+    });
+    cases.push(("link: deleted".into(), judge(r.path())));
+    let r = after_step(&nothing, &|dir| {
+        put(dir, link, "120000", "target.txt");
+        save(dir, "ABC-1: a link comes");
+    });
+    cases.push(("link: added later".into(), judge(r.path())));
+    let r = after_step(&nothing, &|dir| {
+        let id = head(dir);
+        put_id(dir, sub, "160000", &id);
+        save(dir, "ABC-1: a submodule comes");
+    });
+    cases.push(("submodule: added later".into(), judge(r.path())));
+    let r = after_step(
+        &|dir| {
+            let id = head(dir);
+            put_id(dir, sub, "160000", &id);
+        },
+        &|dir| {
+            let id = head(dir);
+            put_id(dir, sub, "160000", &id);
+            save(dir, "ABC-1: the submodule moves");
+        },
+    );
+    cases.push(("submodule: moved".into(), judge(r.path())));
+    let r = after_step(
+        &|dir| {
+            let id = head(dir);
+            put_id(dir, sub, "160000", &id);
+        },
+        &|dir| {
+            drop_entry(dir, sub);
+            save(dir, "ABC-1: the submodule goes");
+        },
+    );
+    cases.push(("submodule: deleted".into(), judge(r.path())));
+
+    let r = after_step(&table, &|dir| {
+        write(dir, "crates/tiny/tests/s1.rs", "#[test]\nfn s1() {\n    assert_eq!(1, 1);\n}\n");
+        commit(dir, "ABC-1: the test changes");
+    });
+    cases.push(("test: changed".into(), judge(r.path())));
+    let r = after_step(&table, &|dir| {
+        git(dir, &["mv", "crates/tiny/tests/s1.rs", "crates/tiny/tests/s1b.rs"]);
+        save(dir, "ABC-1: the test moves");
+    });
+    cases.push(("test: renamed by a commit".into(), judge(r.path())));
+    let r = after_step(&table, &|dir| {
+        git(dir, &["mv", DATA, "crates/tiny/tests/data/table2.txt"]);
+        save(dir, "ABC-1: the data moves");
+    });
+    cases.push(("data: renamed by a commit".into(), judge(r.path())));
+    let r = after_step(&table, &|dir| {
+        write(dir, DATA, "two\n");
+        commit(dir, "ABC-1: the data changes");
+    });
+    cases.push(("data: changed by a commit".into(), judge(r.path())));
+
+    let r = merged(&|_| {}, &|_| {}, &|_| {});
+    cases.push(("merge: nothing comes".into(), judge(r.path())));
+    let r = merged(&|dir| write(dir, DATA, "one\n"), &edit_table("two\n"), &|_| {});
+    cases.push(("merge: the base changes the data".into(), judge(r.path())));
+    let r = merged(&|dir| write(dir, DATA, "one\n"), &edit_table("two\n"), &own_table);
+    cases.push(("merge: the merge changes the data".into(), judge(r.path())));
+    let r = merged(
+        &|dir| write(dir, DATA, "one\n"),
+        &|dir| {
+            git(dir, &["rm", "-q", DATA]);
+            commit(dir, "main: the table goes");
+        },
+        &|_| {},
+    );
+    cases.push(("merge: the base deletes the data".into(), judge(r.path())));
+    let r = merged(&|dir| write(dir, DATA, "one\n"), &edit_table("two\n"), &|dir| {
+        std::fs::remove_file(dir.join(DATA)).unwrap();
+    });
+    cases.push(("merge: the merge deletes the data".into(), judge(r.path())));
+    let r = merged(
+        &|dir| write(dir, DATA, "one\n"),
+        &|dir| {
+            git(dir, &["mv", DATA, "crates/tiny/tests/data/table2.txt"]);
+            commit(dir, "main: the table moves");
+        },
+        &|_| {},
+    );
+    cases.push(("merge: the base renames the data".into(), judge(r.path())));
+    let r = merged(&|dir| write(dir, DATA, "one\n"), &edit_table("two\n"), &|dir| {
+        git(dir, &["mv", "crates/tiny/tests/s1.rs", "crates/tiny/tests/s1b.rs"]);
+    });
+    cases.push(("merge: the merge renames the test".into(), judge(r.path())));
+    let r = merged(&|dir| write(dir, DATA, "one\n"), &edit_table("two\n"), &|dir| {
+        git(dir, &["mv", DATA, "crates/tiny/tests/data/table2.txt"]);
+    });
+    cases.push(("merge: the merge renames the data".into(), judge(r.path())));
+
+    /// The exit code and the output of `stapel hook session-start` in `dir`.
+    fn session(dir: &Path) -> String {
+        let out = stapel(dir).args(["hook", "session-start"]).output().unwrap();
+        masked(&format!(
+            "exit {:?}\n{}{}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ))
+    }
+    for (label, fault) in [("clean", false), ("changed test", true)] {
+        let r = after_step(&table, &|dir| {
+            if fault {
+                write(dir, "crates/tiny/tests/s1.rs", "#[test]\nfn s1() {\n    assert_eq!(1, 1);\n}\n");
+                commit(dir, "ABC-1: the test changes");
+            }
+        });
+        let dir = r.path();
+        stapel(dir).args(["new", "Second"]).assert().success();
+        cases.push((format!("session-start, {label}: first ticket"), session(dir)));
+        let second = dir.join(".claude/worktrees/ABC-2");
+        cases.push((format!("session-start, {label}: second ticket"), session(&second)));
+    }
+
+    // The lines of the code before STP-81, each case as it prints (a path as the lossy text).
+    let pass = "exit Some(0)\nticket: ABC-1 at <sha>\nstep 1: needs-run\nresult: no history faults\n";
+    let fail = |line: String| {
+        format!("exit Some(1)\nticket: ABC-1 at <sha>\n{line}\nresult: fail\n")
+    };
+    let moved = |path: &str| fail(format!("step 1: unverified: build-input-changed: {path} at <sha>"));
+    let changed = |path: &str| fail(format!("step 1: tests-changed: {path}"));
+    let session_start = |ticket: &str, next: &str| {
+        format!(
+            "exit Some(0)\nThis repository follows the stapel process: load the skill stapel and follow it.\nstapel next:\nticket: {ticket}\n{next}"
+        )
+    };
+    let mut expected: Vec<(String, String)> = Vec::new();
+    for (label, path) in odd {
+        let path = String::from_utf8_lossy(path).into_owned();
+        expected.push((format!("{label}: kept"), pass.to_string()));
+        expected.push((format!("{label}: deleted"), moved(&path)));
+        expected.push((format!("{label}: renamed"), moved(&path)));
+    }
+    let data = "crates/tiny/tests/data";
+    expected.extend([
+        ("link: retargeted".to_string(), fail(format!("step 1: red-changes-code: {data}/link"))),
+        ("link: deleted".to_string(), fail(format!("step 1: red-changes-code: {data}/link"))),
+        ("link: added later".to_string(), moved(&format!("{data}/link"))),
+        ("submodule: added later".to_string(), moved(&format!("{data}/sub"))),
+        ("submodule: moved".to_string(), changed(&format!("{data}/sub"))),
+        ("submodule: deleted".to_string(), moved(&format!("{data}/sub"))),
+        ("test: changed".to_string(), changed("tiny/s1::s1")),
+        ("test: renamed by a commit".to_string(), moved("crates/tiny/tests/s1b.rs")),
+        ("data: renamed by a commit".to_string(), moved(&format!("{data}/table.txt"))),
+        ("data: changed by a commit".to_string(), changed(&format!("{data}/table.txt"))),
+        ("merge: nothing comes".to_string(), pass.to_string()),
+        ("merge: the base changes the data".to_string(), pass.to_string()),
+        ("merge: the merge changes the data".to_string(), changed(&format!("{data}/table.txt"))),
+        ("merge: the base deletes the data".to_string(), pass.to_string()),
+        ("merge: the merge deletes the data".to_string(), moved(&format!("{data}/table.txt"))),
+        ("merge: the base renames the data".to_string(), pass.to_string()),
+        ("merge: the merge renames the test".to_string(), moved("crates/tiny/tests/s1b.rs")),
+        ("merge: the merge renames the data".to_string(), moved(&format!("{data}/table.txt"))),
+        (
+            "session-start, clean: first ticket".to_string(),
+            session_start("ABC-1 — First", "next: build-step step 2 — stapel brief ABC-1 2\n"),
+        ),
+        (
+            "session-start, clean: second ticket".to_string(),
+            session_start("ABC-2 — Second", "next: write-frame — .stapel/tickets/ABC-2/ticket.md\n"),
+        ),
+        (
+            "session-start, changed test: first ticket".to_string(),
+            session_start(
+                "ABC-1 — First",
+                "blocked: step 1: tests-changed at <sha> — tiny/s1::s1\nnext: fix-history step 1 — stapel check --history ABC-1\n",
+            ),
+        ),
+        (
+            "session-start, changed test: second ticket".to_string(),
+            session_start("ABC-2 — Second", "next: write-frame — .stapel/tickets/ABC-2/ticket.md\n"),
+        ),
+    ]);
+    let names: Vec<&String> = cases.iter().map(|c| &c.0).collect();
+    assert_eq!(names, expected.iter().map(|c| &c.0).collect::<Vec<_>>(), "the cases");
+    for (got, want) in cases.iter().zip(&expected) {
+        assert_eq!(got.1, want.1, "{}", got.0);
+    }
+}
