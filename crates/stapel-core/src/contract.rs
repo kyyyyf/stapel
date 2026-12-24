@@ -345,6 +345,11 @@ pub fn current_round(config: &Config, sections: &[Section], state: &State) -> Op
     Some(Round {
         id: criteria_round(description, old, new),
         confirmed_spec: latest(state, &spec.id)?.hash.clone(),
+        spec_confirmation: state
+            .confirmations
+            .iter()
+            .filter(|c| c.section.eq_ignore_ascii_case(&spec.id))
+            .count() as u64,
     })
 }
 
@@ -356,6 +361,8 @@ pub struct Round {
     pub id: String,
     /// The hash of the latest confirmation of the section `spec`.
     pub confirmed_spec: String,
+    /// The count of the confirmations of the section `spec` in `state.json`.
+    pub spec_confirmation: u64,
 }
 
 /// The standing of a ticket; `records` are the finding records of its `findings.jsonl`. A Rejected change

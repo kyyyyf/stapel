@@ -1183,6 +1183,9 @@ fn check_record(
     if m.contains_key("confirmed_spec") {
         return Err("confirmed_spec: written by stapel, not by the file".into());
     }
+    if m.contains_key("spec_confirmation") {
+        return Err("spec_confirmation: written by stapel, not by the file".into());
+    }
     text_field(m, "id")?;
     if let Some(Value::String(id)) = m.get("id")
         && (id.chars().count() > 64 || id.chars().any(|c| c.is_whitespace() || c.is_control()))
@@ -1388,7 +1391,13 @@ pub fn check_findings(
         // A Criteria record carries the hash of the Confirmed Spec it was imported under.
         let marked = match criteria {
             Some(round) if map.get("stage").and_then(Value::as_str) == Some("criteria-review") => {
-                with_field(raw, "confirmed_spec", &round.confirmed_spec)
+                with_field(raw, "confirmed_spec", &round.confirmed_spec).and_then(|l| {
+                    let body = l.trim_end().strip_suffix('}')?;
+                    Some(format!(
+                        "{body},\"spec_confirmation\":{}}}",
+                        round.spec_confirmation
+                    ))
+                })
             }
             _ => Some(raw.to_string()),
         };
