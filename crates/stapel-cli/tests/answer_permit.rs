@@ -812,6 +812,10 @@ fn close_keeps_its_reason() {
     common::set_section(dir, "ABC-1", "Summary", "Done.");
     std::fs::write(dir.join(".stapel/tickets/ABC-1/findings.jsonl"), format!("{finding}\n")).unwrap();
     commit(dir, "ABC-1: review and summary");
+    // A reviewer agent read the pack of the code round 1 (STP-80 AC-23).
+    std::fs::create_dir_all(dir.join(".git/stapel")).unwrap();
+    let seen = json!({ "v": 1, "name": "ABC-1-r1", "agent": "stapel-reviewer", "round": "1", "head": "0".repeat(40) });
+    std::fs::write(dir.join(".git/stapel/reviews.jsonl"), format!("{seen}\n")).unwrap();
     let head = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
     let record = json!({
         "v": 1, "kind": "check", "id": "c1", "at": "2026-12-22T10:00:00Z",

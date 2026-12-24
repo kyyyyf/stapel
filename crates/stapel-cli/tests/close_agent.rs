@@ -64,6 +64,28 @@ fn commit(dir: &Path, subject: &str) {
     common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
 }
 
+/// A Seen review of the review folder `name` with the `round:` value `round`, as a reviewer agent that read
+/// its pack leaves it in `stapel/reviews.jsonl` of the common git folder (STP-80 AC-23).
+fn see(dir: &Path, name: &str, round: &str) {
+    let folder = dir.join(".git/stapel");
+    std::fs::create_dir_all(&folder).unwrap();
+    let line = serde_json::json!({
+        "v": 1, "name": name, "agent": "stapel-reviewer", "round": round, "head": "0".repeat(40)
+    });
+    let path = folder.join("reviews.jsonl");
+    let mut text = std::fs::read_to_string(&path).unwrap_or_default();
+    text.push_str(&format!("{line}\n"));
+    std::fs::write(path, text).unwrap();
+}
+
+/// The Seen reviews of the code rounds 1 to 3 and of the merge round `merge:abc1234` of ABC-1.
+fn see_code_rounds(dir: &Path) {
+    see(dir, "ABC-1-r1", "1");
+    see(dir, "ABC-1-r2", "2");
+    see(dir, "ABC-1-r3", "3");
+    see(dir, "ABC-1-rmerge", "merge:abc1234");
+}
+
 /// The round line of the criteria pack of the ticket, written by `review start --stage criteria`.
 fn round_of(dir: &Path) -> String {
     stapel(dir)
@@ -182,6 +204,7 @@ fn refusals() {
     commit(dir, "the Spec change");
     let round = round_of(dir);
     put_record(dir, &round, "LOW");
+    see(dir, "ABC-1-criteria", &round);
     let (reason, replaced) = common::ask(dir, "stapel close --reason merged");
     assert!(reason.contains("ABC-1"), "{reason}");
     assert!(replaced.contains("--grant "), "{replaced}");
@@ -293,6 +316,7 @@ fn ticket_with_tests(what: Option<&str>, tests: usize) -> tempfile::TempDir {
         put_round_one(dir);
     }
     commit(dir, "ABC-1: review and summary");
+    see_code_rounds(dir);
     check_record(dir, "pass");
     if what == Some("commit") {
         std::fs::write(dir.join("notes.txt"), "work\n").unwrap();
