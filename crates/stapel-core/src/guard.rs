@@ -1428,24 +1428,319 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-/// Collects a `( ... )` body after its opening parenthesis, counting nested parentheses.
-fn take_balanced(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
-    let mut depth = 1;
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// Reads a `( ... )` group after its opening parenthesis and adds its text to `nested`. When the
+/// end is not found, the text is also added in forms that hide nothing (line by line, and with
+/// the quotes taken out), so that the call fails towards a denial.
+fn take_group(chars: &mut Chars, nested: &mut Vec<String>) {
+    let (body, closed) = take_balanced(chars, 0);
+    if !closed {
+        nested.extend(body.lines().map(str::to_string));
+        nested.push(body.replace(['\'', '"', '`'], " "));
+    }
+    nested.push(body);
+}
+
+/// The nesting of groups that is read exactly; deeper text is taken to the end unread.
+const MAX_GROUP_DEPTH: usize = 32;
+
+/// Collects the body of a `( ... )` group after its opening parenthesis, up to the parenthesis
+/// that closes it as Bash finds it: parentheses in quotes, in `$'...'`, in a comment, after a
+/// backslash and in heredoc bodies do not count. The flag tells whether the end was found.
+fn take_balanced(chars: &mut Chars, level: usize) -> (String, bool) {
     let mut body = String::new();
-    for c in chars.by_ref() {
+    if level > MAX_GROUP_DEPTH {
+        body.extend(chars.by_ref());
+        return (body, false);
+    }
+    let mut depth = 1;
+    let mut word_start = true;
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
+    while let Some(c) = chars.next() {
+        let was_start = word_start;
+        word_start = false;
         match c {
             '(' => depth += 1,
             ')' => {
                 depth -= 1;
                 if depth == 0 {
-                    break;
+                    return (body, true);
                 }
             }
+            '\\' => {
+                body.push(c);
+                if let Some(e) = chars.next() {
+                    body.push(e);
+                }
+                continue;
+            }
+            '\'' => {
+                body.push(c);
+                for q in chars.by_ref() {
+                    body.push(q);
+                    if q == '\'' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            '"' => {
+                body.push(c);
+                while let Some(q) = chars.next() {
+                    body.push(q);
+                    match q {
+                        '"' => break,
+                        '\\' => {
+                            if let Some(e) = chars.next() {
+                                body.push(e);
+                            }
+                        }
+                        '$' if chars.peek() == Some(&'(') => {
+                            chars.next();
+                            body.push('(');
+                            let (inner, closed) = take_balanced(chars, level + 1);
+                            body.push_str(&inner);
+                            if !closed {
+                                return (body, false);
+                            }
+                            body.push(')');
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            '$' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                body.push_str("$'");
+                while let Some(q) = chars.next() {
+                    body.push(q);
+                    match q {
+                        '\'' => break,
+                        '\\' => {
+                            if let Some(e) = chars.next() {
+                                body.push(e);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            '$' if chars.peek() == Some(&'(') => {
+                chars.next();
+                body.push_str("$(");
+                let (inner, closed) = take_balanced(chars, level + 1);
+                body.push_str(&inner);
+                if !closed {
+                    return (body, false);
+                }
+                body.push(')');
+                continue;
+            }
+            '#' if was_start => {
+                body.push(c);
+                while let Some(&n) = chars.peek() {
+                    if n == '\n' {
+                        break;
+                    }
+                    body.push(n);
+                    chars.next();
+                }
+                continue;
+            }
+            '<' if chars.peek() == Some(&'<') => {
+                chars.next();
+                if chars.peek() == Some(&'<') {
+                    // `<<<` is a here-string, no heredoc.
+                    chars.next();
+                    body.push_str("<<<");
+                    continue;
+                }
+                let strip = chars.peek() == Some(&'-');
+                if strip {
+                    chars.next();
+                }
+                let delimiter = read_heredoc_delimiter(chars);
+                body.push_str(if strip { "<<-" } else { "<<" });
+                if delimiter.is_empty() {
+                    continue;
+                }
+                body.push_str(" '");
+                body.push_str(&delimiter);
+                body.push('\'');
+                heredocs.push((delimiter, strip));
+                continue;
+            }
+            '\n' => {
+                body.push(c);
+                for (delimiter, strip) in std::mem::take(&mut heredocs) {
+                    body.push_str(&read_heredoc_body(chars, &delimiter, strip));
+                    body.push('\n');
+                    body.push_str(&delimiter);
+                    body.push('\n');
+                }
+                word_start = true;
+                continue;
+            }
+            c if c.is_whitespace() || matches!(c, ';' | '&' | '|') => word_start = true,
             _ => {}
         }
         body.push(c);
     }
-    body
+    (body, false)
+}
+
+/// Reads the body of a `$'...'` word after its opening quote into `word`, with the escapes
+/// Bash knows: one letter, `\'`, `\"`, `\\`, `\?`, octal, `\xHH`, `\uHHHH` and `\UHHHHHHHH`. An
+/// open quote reads to the end of the text.
+fn read_ansi_quoted(chars: &mut Chars, word: &mut String) {
+    fn number(chars: &mut Chars, radix: u32, most: usize) -> Option<u32> {
+        let mut value: Option<u32> = None;
+        for _ in 0..most {
+            let Some(d) = chars.peek().and_then(|c| c.to_digit(radix)) else {
+                break;
+            };
+            chars.next();
+            value = Some(value.unwrap_or(0).wrapping_mul(radix).wrapping_add(d));
+        }
+        value
+    }
+    while let Some(q) = chars.next() {
+        match q {
+            '\'' => break,
+            '\\' => {
+                let Some(e) = chars.next() else { break };
+                let pushed = match e {
+                    'a' => Some('\u{7}'),
+                    'b' => Some('\u{8}'),
+                    'e' | 'E' => Some('\u{1b}'),
+                    'f' => Some('\u{c}'),
+                    'n' => Some('\n'),
+                    'r' => Some('\r'),
+                    't' => Some('\t'),
+                    'v' => Some('\u{b}'),
+                    '\\' | '\'' | '"' | '?' => Some(e),
+                    '0'..='7' => {
+                        let mut value = e.to_digit(8).unwrap_or(0);
+                        for _ in 0..2 {
+                            let Some(d) = chars.peek().and_then(|c| c.to_digit(8)) else {
+                                break;
+                            };
+                            chars.next();
+                            value = value * 8 + d;
+                        }
+                        char::from_u32(value & 0xff)
+                    }
+                    'x' => match number(chars, 16, 2) {
+                        Some(v) => char::from_u32(v),
+                        None => {
+                            word.push_str("\\x");
+                            continue;
+                        }
+                    },
+                    'u' | 'U' => match number(chars, 16, if e == 'u' { 4 } else { 8 }) {
+                        Some(v) => char::from_u32(v),
+                        None => {
+                            word.push('\\');
+                            word.push(e);
+                            continue;
+                        }
+                    },
+                    _ => {
+                        word.push('\\');
+                        word.push(e);
+                        continue;
+                    }
+                };
+                // A value that is no character (a surrogate) keeps its place as `?`.
+                word.push(pushed.unwrap_or('?'));
+            }
+            _ => word.push(q),
+        }
+    }
+}
+
+/// Reads the delimiter word after `<<` or `<<-`, without its quotes and backslashes.
+fn read_heredoc_delimiter(chars: &mut Chars) -> String {
+    while chars.peek().is_some_and(|&c| c == ' ' || c == '\t') {
+        chars.next();
+    }
+    let mut delimiter = String::new();
+    while let Some(&c) = chars.peek() {
+        match c {
+            '\'' => {
+                chars.next();
+                for q in chars.by_ref() {
+                    if q == '\'' {
+                        break;
+                    }
+                    delimiter.push(q);
+                }
+            }
+            '"' => {
+                chars.next();
+                while let Some(q) = chars.next() {
+                    match q {
+                        '"' => break,
+                        '\\' => {
+                            if let Some(e) = chars.next() {
+                                delimiter.push(e);
+                            }
+                        }
+                        _ => delimiter.push(q),
+                    }
+                }
+            }
+            '\\' => {
+                chars.next();
+                if let Some(e) = chars.next() {
+                    delimiter.push(e);
+                }
+            }
+            c if c.is_whitespace() || ";&|()<>".contains(c) => break,
+            _ => {
+                chars.next();
+                delimiter.push(c);
+            }
+        }
+    }
+    delimiter
+}
+
+/// Reads the lines of a heredoc body up to its end line (not returned); without an end line the
+/// rest of the text is the body.
+fn read_heredoc_body(chars: &mut Chars, delimiter: &str, strip_tabs: bool) -> String {
+    let mut body = String::new();
+    loop {
+        let mut line = String::new();
+        let mut ended = true;
+        for c in chars.by_ref() {
+            if c == '\n' {
+                ended = false;
+                break;
+            }
+            line.push(c);
+        }
+        let compared = if strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line.as_str()
+        };
+        if compared == delimiter {
+            return body;
+        }
+        if !body.is_empty() || !line.is_empty() || !ended {
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            body.push_str(&line);
+        }
+        if ended {
+            return body;
+        }
+    }
 }
 
 /// Splits shell text into simple commands of unquoted words, plus the nested scripts found in
@@ -1469,6 +1764,8 @@ fn lex(text: &str) -> Lexed {
     let mut word = String::new();
     let mut in_word = false;
     let mut skip_next_word = false;
+    // Heredocs opened on the current line: the delimiter and whether `<<-` strips tabs.
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut chars = text.chars().peekable();
 
     fn end_word(
@@ -1512,7 +1809,7 @@ fn lex(text: &str) -> Lexed {
                         },
                         '$' if chars.peek() == Some(&'(') => {
                             chars.next();
-                            nested.push(take_balanced(&mut chars));
+                            take_group(&mut chars, &mut nested);
                             word.push('$');
                         }
                         '`' => {
@@ -1533,9 +1830,23 @@ fn lex(text: &str) -> Lexed {
             },
             '$' if chars.peek() == Some(&'(') => {
                 chars.next();
-                nested.push(take_balanced(&mut chars));
+                take_group(&mut chars, &mut nested);
                 in_word = true;
                 word.push('$');
+            }
+            // `$'...'`: Bash reads the escapes; the `$` is no part of the word.
+            '$' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                in_word = true;
+                read_ansi_quoted(&mut chars, &mut word);
+            }
+            // `$"..."` is read as `"..."`.
+            '$' if chars.peek() == Some(&'"') => {}
+            // A word that starts with `#` is a comment up to the end of the line.
+            '#' if !in_word => {
+                while chars.peek().is_some_and(|&n| n != '\n') {
+                    chars.next();
+                }
             }
             '`' => {
                 nested.push(chars.by_ref().take_while(|&s| s != '`').collect());
@@ -1552,7 +1863,7 @@ fn lex(text: &str) -> Lexed {
                     &mut skip_next_word,
                     &mut targets,
                 );
-                nested.push(take_balanced(&mut chars));
+                take_group(&mut chars, &mut nested);
             }
             '>' | '<' => {
                 // `2>&1`, `>log`, `<<EOF`, `<<<word`: drop a leading fd number and the target.
@@ -1567,10 +1878,21 @@ fn lex(text: &str) -> Lexed {
                     &mut skip_next_word,
                     &mut targets,
                 );
-                while chars.peek().is_some_and(|&n| n == '>' || n == '<') {
+                let mut op = String::from(c);
+                while let Some(&n) = chars.peek().filter(|&&n| n == '>' || n == '<') {
+                    op.push(n);
                     chars.next();
                 }
-                if chars.peek() == Some(&'&') {
+                if op == "<<" && chars.peek() != Some(&'&') {
+                    let strip = chars.peek() == Some(&'-');
+                    if strip {
+                        chars.next();
+                    }
+                    let delimiter = read_heredoc_delimiter(&mut chars);
+                    if !delimiter.is_empty() {
+                        heredocs.push((delimiter, strip));
+                    }
+                } else if chars.peek() == Some(&'&') {
                     chars.next();
                     while chars
                         .peek()
@@ -1593,6 +1915,17 @@ fn lex(text: &str) -> Lexed {
                 skip_next_word = false;
                 if !words.is_empty() {
                     commands.push(std::mem::take(&mut words));
+                }
+                if c == '\n' {
+                    for (delimiter, strip) in std::mem::take(&mut heredocs) {
+                        let body = read_heredoc_body(&mut chars, &delimiter, strip);
+                        // The body whole, and line by line, so that a quote in one line hides
+                        // no later line; the commands in it are checked as in any script.
+                        if body.contains('\n') {
+                            nested.extend(body.lines().map(str::to_string));
+                        }
+                        nested.push(body);
+                    }
                 }
             }
             c if c.is_whitespace() => end_word(
