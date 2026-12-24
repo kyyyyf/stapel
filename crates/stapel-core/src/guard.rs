@@ -5,6 +5,7 @@
 //! Claude Code has set `CLAUDECODE`, however the push was started.
 
 use crate::config::Config;
+use crate::shell_writes::{Dir, Nested, NestedKind, cd_target, is_open_path, runs_shell};
 use serde::Deserialize;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
@@ -92,7 +93,7 @@ fn edited_text(tool: &str, input: &serde_json::Value, current: &str) -> Option<S
 
 /// The dialog for an edit of `.stapel/stapel.toml` by the main agent in a dialog mode, when the
 /// file it would leave loads. Every other case is `None`: the denial stands.
-fn toml_edit_ask(input: &HookInput, target: &Path) -> Option<Decision> {
+fn toml_edit_ask(input: &HookInput, target: &Path, shell: bool) -> Option<Decision> {
     let root = stapel_root(target)?;
     let rel = target.strip_prefix(&root).ok()?;
     let parts: Vec<String> = rel
@@ -120,6 +121,10 @@ fn toml_edit_ask(input: &HookInput, target: &Path) -> Option<Decision> {
             "an edit of .stapel/stapel.toml needs the permission dialog, which Claude Code \
              does not show in permission mode \"{mode}\""
         )));
+    }
+    // A shell command writes whatever it writes: the person asks in the dialog of the Edit tool.
+    if shell {
+        return Some(Decision::AskEdit(TOML_ASK_REASON.into()));
     }
     let current = std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?;
     let Some(result) = edited_text(&input.tool_name, &input.tool_input, &current) else {
@@ -248,7 +253,7 @@ const HOOK_SELF_REASON: &str = "stapel hook is run only by Claude Code; an agent
 /// Longer commands are denied rather than parsed.
 const MAX_COMMAND_LEN: usize = 64 * 1024;
 /// Deeper nesting of `$( )`, backticks, `eval` and `sh -c` is denied rather than parsed.
-const MAX_DEPTH: usize = 16;
+pub(crate) const MAX_DEPTH: usize = 16;
 
 /// Decides on a tool call. `cwd` is where the agent runs; `project_dir` is the Claude Code
 /// project (`CLAUDE_PROJECT_DIR`), which still counts when the agent has `cd`-ed elsewhere.
@@ -287,6 +292,9 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
                     SUBAGENT_GIT.join(", ")
                 ));
             }
+            if let Some(denial) = shell_write_denial(input, cwd, hook_root.as_deref(), command) {
+                return denial;
+            }
             match plain_invocation(command) {
                 Some(invocation) => {
                     crate::dialog::ask(
@@ -309,47 +317,107 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
             let Some(path) = input.tool_input[field].as_str() else {
                 return Decision::Deny(format!("hook input has no tool_input.{field}"));
             };
-            let written = cwd.join(path);
-            let target = resolve(&written);
-            if hook_root.is_some() && is_global_config(&target) {
-                return Decision::Deny(format!(
-                    "only stapel or the human writes {}, not an agent's write tool \
-                     (global git or Claude Code configuration)",
-                    target.display()
-                ));
-            }
-            // D12-2: a hook rooted in a ticket worktree writes only inside that worktree.
-            if let Some(hook_root) = &hook_root {
-                let hook_root = resolve(hook_root);
-                let key = hook_root.file_name().and_then(|n| n.to_str());
-                let in_worktrees = hook_root
-                    .parent()
-                    .is_some_and(|p| p.ends_with(".claude/worktrees"));
-                if let (true, Some(key)) = (in_worktrees, key)
-                    && stapel_root(&target).is_some()
-                    && !in_own_worktree(&target, &hook_root)
-                {
-                    return Decision::Deny(format!(
-                        "{} is outside the worktree of {key}",
-                        target.display()
-                    ));
-                }
-            }
-            if let Some(ask) = toml_edit_ask(input, &target) {
-                return ask;
-            }
-            if let Some(root) = stapel_root(&target)
-                && let Some(deny) = hard_denial(&root, &target)
-            {
-                return deny;
-            }
-            if let Some(ask) = guards_write_ask(input, &written, &target, hook_root.as_deref()) {
-                return ask;
-            }
-            decide_write(&target)
+            write_decision(input, hook_root.as_deref(), &cwd.join(path), false)
         }
         _ => Decision::Allow,
     }
+}
+
+/// The answer for a write of `written` (an absolute path, links not yet resolved): the answer of
+/// the Write tool. With `shell` set, a shell command writes it, and an edit of `.stapel/stapel.toml`
+/// is not read: the dialog of the Edit tool is `AskEdit`.
+fn write_decision(
+    input: &HookInput,
+    hook_root: Option<&Path>,
+    written: &Path,
+    shell: bool,
+) -> Decision {
+    let target = resolve(written);
+    if hook_root.is_some() && is_global_config(&target) {
+        return Decision::Deny(format!(
+            "only stapel or the human writes {}, not an agent's write tool \
+             (global git or Claude Code configuration)",
+            target.display()
+        ));
+    }
+    // D12-2: a hook rooted in a ticket worktree writes only inside that worktree.
+    if let Some(hook_root) = hook_root {
+        let hook_root = resolve(hook_root);
+        let key = hook_root.file_name().and_then(|n| n.to_str());
+        let in_worktrees = hook_root
+            .parent()
+            .is_some_and(|p| p.ends_with(".claude/worktrees"));
+        if let (true, Some(key)) = (in_worktrees, key)
+            && stapel_root(&target).is_some()
+            && !in_own_worktree(&target, &hook_root)
+        {
+            return Decision::Deny(format!(
+                "{} is outside the worktree of {key}",
+                target.display()
+            ));
+        }
+    }
+    if let Some(ask) = toml_edit_ask(input, &target, shell) {
+        return ask;
+    }
+    if let Some(root) = stapel_root(&target)
+        && let Some(deny) = hard_denial(&root, &target)
+    {
+        return deny;
+    }
+    if let Some(ask) = guards_write_ask(input, written, &target, hook_root) {
+        return ask;
+    }
+    decide_write(&target)
+}
+
+/// The denial for the Shell writes of `command` (STP-80), or `None` when each of them is allowed:
+/// a path is asked once, as the Write tool is, and where that tool asks the person, the shell write
+/// is denied.
+fn shell_write_denial(
+    input: &HookInput,
+    cwd: &Path,
+    hook_root: Option<&Path>,
+    command: &str,
+) -> Option<Decision> {
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for write in crate::shell_writes::shell_writes(command) {
+        if write.path.is_empty() || is_open_path(&write.path) {
+            continue;
+        }
+        // A device (`/dev/null`, `/dev/fd/3`), also after `..` is resolved.
+        if Path::new(&write.path).is_absolute() && resolve(Path::new(&write.path)).starts_with("/dev")
+        {
+            continue;
+        }
+        let folder = match &write.dir {
+            Dir::Here => cwd.to_path_buf(),
+            Dir::Moved(folder) => cwd.join(folder),
+            // A relative path after a `cd` to a folder that is not known is not judged.
+            Dir::Open if Path::new(&write.path).is_relative() => continue,
+            Dir::Open => cwd.to_path_buf(),
+        };
+        let written = folder.join(&write.path);
+        if seen.contains(&written) {
+            continue;
+        }
+        seen.push(written.clone());
+        match write_decision(input, hook_root, &written, true) {
+            Decision::Allow => {}
+            Decision::AskEdit(_) => {
+                let target = resolve(&written);
+                let shown = stapel_root(&target)
+                    .and_then(|root| target.strip_prefix(root).ok().map(Path::to_path_buf))
+                    .unwrap_or(target);
+                return Some(Decision::Deny(format!(
+                    "a shell command writes {}; use the Edit tool, which asks the person",
+                    shown.display()
+                )));
+            }
+            other => return Some(other),
+        }
+    }
+    None
 }
 
 /// The user's global git and Claude Code configuration: changing it can switch off both layers
@@ -888,17 +956,17 @@ impl Found {
 }
 
 /// Roughly a millisecond of work per million units; far above any real command.
-const WORK_BUDGET: usize = 1_000_000;
+pub(crate) const WORK_BUDGET: usize = 1_000_000;
 
 /// Reserved words that may stand before the program of a simple command.
-const RESERVED: [&str; 13] = [
+pub(crate) const RESERVED: [&str; 13] = [
     "{", "}", "!", "if", "then", "elif", "else", "fi", "do", "done", "while", "until", "coproc",
 ];
 /// Programs that run another program given later on their command line, here or elsewhere
 /// (a container, a remote host, a terminal multiplexer). Any later word may start that
 /// program, and any argument with a space may be a whole command line, so wrapper options and
 /// their values need no special knowledge.
-const WRAPPERS: [&str; 35] = [
+pub(crate) const WRAPPERS: [&str; 35] = [
     "env",
     "rustup",
     "command",
@@ -935,7 +1003,7 @@ const WRAPPERS: [&str; 35] = [
     "docker",
     "podman",
 ];
-const SHELLS: [&str; 10] = [
+pub(crate) const SHELLS: [&str; 10] = [
     "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh",
 ];
 /// Git global options that take the next word as their value.
@@ -1314,7 +1382,7 @@ fn moves_config(word: &str) -> bool {
 }
 
 /// The script after `-c` (or a flag cluster with `c`, like `-lc`), skipping a `--`.
-fn shell_script(args: &[String]) -> Option<&str> {
+pub(crate) fn shell_script(args: &[String]) -> Option<&str> {
     let i = args
         .iter()
         .position(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))?;
@@ -1416,11 +1484,11 @@ fn is_alias_config(assignment: &str) -> bool {
     name.starts_with("GIT_CONFIG") && value.to_ascii_lowercase().contains("alias.")
 }
 
-fn base_name(program: &str) -> &str {
+pub(crate) fn base_name(program: &str) -> &str {
     program.rsplit('/').next().unwrap_or(program)
 }
 
-fn is_assignment(word: &str) -> bool {
+pub(crate) fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
             && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
@@ -1750,41 +1818,104 @@ fn read_heredoc_body(chars: &mut Chars, delimiter: &str, strip_tabs: bool) -> St
 /// and drops redirections, which is enough to find each program and its arguments. Heredoc
 /// bodies are read as commands, which can only deny more, never less.
 /// What `lex` found: simple commands, nested scripts, and redirection targets.
-struct Lexed {
-    commands: Vec<Vec<String>>,
-    nested: Vec<String>,
-    targets: Vec<String>,
+pub(crate) struct Lexed {
+    pub(crate) commands: Vec<Vec<String>>,
+    pub(crate) nested: Vec<String>,
+    pub(crate) targets: Vec<String>,
+    /// The folder each command runs in, as `cd` left it (STP-80); one for each of `commands`.
+    pub(crate) command_dirs: Vec<Dir>,
+    /// What each of `nested` is and the folder it starts in (STP-80).
+    pub(crate) nested_info: Vec<Nested>,
+    /// The targets of the redirections that write, with the folder they are relative to (STP-80).
+    pub(crate) writes: Vec<(String, Dir)>,
 }
 
-fn lex(text: &str) -> Lexed {
+// The two macros end a word and a command at the end of the text too, where they set state that
+// no later step reads.
+#[allow(unused_assignments)]
+pub(crate) fn lex(text: &str) -> Lexed {
     let mut commands = Vec::new();
-    let mut nested = Vec::new();
+    let mut nested: Vec<String> = Vec::new();
     let mut targets = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
     let mut skip_next_word = false;
+    // The word after the operator is the path of a write, not of a read.
+    let mut write_next_word = false;
     // Heredocs opened on the current line: the delimiter and whether `<<-` strips tabs.
     let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut chars = text.chars().peekable();
+    let mut command_dirs: Vec<Dir> = Vec::new();
+    let mut nested_info: Vec<Nested> = Vec::new();
+    let mut writes: Vec<(String, Dir)> = Vec::new();
+    // The folder of the next command, the folders outside the open `( )` groups, the first command
+    // of the current line, and the depth of an open `[[ ]]` and `(( ))`.
+    let mut dir = Dir::Here;
+    let mut dir_stack: Vec<Dir> = Vec::new();
+    let mut line_start = 0;
+    let mut in_test = false;
+    let mut arith = 0usize;
 
-    fn end_word(
-        word: &mut String,
-        in_word: &mut bool,
-        words: &mut Vec<String>,
-        skip: &mut bool,
-        targets: &mut Vec<String>,
-    ) {
-        if *in_word {
-            let w = std::mem::take(word);
-            if *skip {
-                *skip = false;
-                targets.push(w);
-            } else {
-                words.push(w);
+    macro_rules! end_word {
+        () => {
+            if in_word {
+                let w = std::mem::take(&mut word);
+                if skip_next_word {
+                    skip_next_word = false;
+                    if write_next_word {
+                        write_next_word = false;
+                        writes.push((w.clone(), dir.clone()));
+                    }
+                    targets.push(w);
+                } else {
+                    if w == "]]" {
+                        in_test = false;
+                    }
+                    if w == "[[" && words.iter().all(|r| RESERVED.contains(&r.as_str())) {
+                        in_test = true;
+                    }
+                    words.push(w);
+                }
+                in_word = false;
             }
-            *in_word = false;
-        }
+        };
+    }
+    macro_rules! end_command {
+        () => {
+            if !words.is_empty() {
+                let done = std::mem::take(&mut words);
+                command_dirs.push(dir.clone());
+                if let Some(target) = cd_target(&done) {
+                    dir = dir.after_cd(target);
+                }
+                commands.push(done);
+            }
+        };
+    }
+
+    // After `$(`: the nested script of the substitution. Written `$((`, it is arithmetic, and its
+    // signs `<` and `>` write nothing.
+    macro_rules! substitution {
+        () => {
+            let arithmetic = chars.peek() == Some(&'(');
+            let before = nested.len();
+            take_group(&mut chars, &mut nested);
+            if arithmetic {
+                while nested_info.len() < before {
+                    nested_info.push(Nested {
+                        dir: dir.clone(),
+                        kind: NestedKind::Script,
+                    });
+                }
+                while nested_info.len() < nested.len() {
+                    nested_info.push(Nested {
+                        dir: dir.clone(),
+                        kind: NestedKind::Arithmetic,
+                    });
+                }
+            }
+        };
     }
 
     while let Some(c) = chars.next() {
@@ -1809,7 +1940,7 @@ fn lex(text: &str) -> Lexed {
                         },
                         '$' if chars.peek() == Some(&'(') => {
                             chars.next();
-                            take_group(&mut chars, &mut nested);
+                            substitution!();
                             word.push('$');
                         }
                         '`' => {
@@ -1830,7 +1961,7 @@ fn lex(text: &str) -> Lexed {
             },
             '$' if chars.peek() == Some(&'(') => {
                 chars.next();
-                take_group(&mut chars, &mut nested);
+                substitution!();
                 in_word = true;
                 word.push('$');
             }
@@ -1853,16 +1984,15 @@ fn lex(text: &str) -> Lexed {
                 in_word = true;
                 word.push('$');
             }
+            // In `[[ ... ]]` and `(( ... ))` the signs are comparisons, no redirections.
+            '>' | '<' if in_test || arith > 0 => {
+                in_word = true;
+                word.push(c);
+            }
             '>' | '<' if chars.peek() == Some(&'(') => {
                 // Process substitution: a nested script, no redirection target.
                 chars.next();
-                end_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut words,
-                    &mut skip_next_word,
-                    &mut targets,
-                );
+                end_word!();
                 take_group(&mut chars, &mut nested);
             }
             '>' | '<' => {
@@ -1871,18 +2001,14 @@ fn lex(text: &str) -> Lexed {
                     word.clear();
                     in_word = false;
                 }
-                end_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut words,
-                    &mut skip_next_word,
-                    &mut targets,
-                );
+                end_word!();
                 let mut op = String::from(c);
                 while let Some(&n) = chars.peek().filter(|&&n| n == '>' || n == '<') {
                     op.push(n);
                     chars.next();
                 }
+                // `>`, `>>`, `>|`, `&>` and `<>` write; `>&word` writes when the word is no number.
+                let writes_file = op.starts_with('>') || op == "<>";
                 if op == "<<" && chars.peek() != Some(&'&') {
                     let strip = chars.peek() == Some(&'-');
                     if strip {
@@ -1894,67 +2020,115 @@ fn lex(text: &str) -> Lexed {
                     }
                 } else if chars.peek() == Some(&'&') {
                     chars.next();
+                    let mut moved = false;
                     while chars
                         .peek()
                         .is_some_and(|n| n.is_ascii_digit() || *n == '-')
                     {
+                        moved = true;
                         chars.next();
+                    }
+                    if !moved && op.starts_with('>') {
+                        skip_next_word = true;
+                        write_next_word = true;
                     }
                 } else {
                     skip_next_word = true;
+                    write_next_word = writes_file;
+                    if op.ends_with('>') && chars.peek() == Some(&'|') {
+                        chars.next();
+                    }
+                }
+            }
+            // `((` at the start of a command opens an arithmetic command.
+            '(' if arith == 0
+                && !in_word
+                && chars.peek() == Some(&'(')
+                && words.iter().all(|r| RESERVED.contains(&r.as_str())) =>
+            {
+                chars.next();
+                end_command!();
+                arith = 2;
+            }
+            '(' if arith > 0 => {
+                end_word!();
+                arith += 1;
+            }
+            ')' if arith > 0 => {
+                end_word!();
+                arith -= 1;
+                if arith == 0 {
+                    end_command!();
                 }
             }
             ';' | '&' | '|' | '(' | ')' | '\n' => {
-                end_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut words,
-                    &mut skip_next_word,
-                    &mut targets,
-                );
+                end_word!();
                 skip_next_word = false;
-                if !words.is_empty() {
-                    commands.push(std::mem::take(&mut words));
+                write_next_word = false;
+                end_command!();
+                if c == ';' || c == '\n' {
+                    in_test = false;
+                }
+                if c == '(' {
+                    dir_stack.push(dir.clone());
+                } else if c == ')'
+                    && let Some(outer) = dir_stack.pop()
+                {
+                    dir = outer;
                 }
                 if c == '\n' {
                     for (delimiter, strip) in std::mem::take(&mut heredocs) {
                         let body = read_heredoc_body(&mut chars, &delimiter, strip);
+                        let shell = commands[line_start..].iter().any(|w| runs_shell(w));
+                        while nested_info.len() < nested.len() {
+                            nested_info.push(Nested {
+                                dir: dir.clone(),
+                                kind: NestedKind::Script,
+                            });
+                        }
                         // The body whole, and line by line, so that a quote in one line hides
                         // no later line; the commands in it are checked as in any script.
                         if body.contains('\n') {
-                            nested.extend(body.lines().map(str::to_string));
+                            for line in body.lines() {
+                                nested.push(line.to_string());
+                                nested_info.push(Nested {
+                                    dir: dir.clone(),
+                                    kind: NestedKind::BodyLine(shell),
+                                });
+                            }
                         }
                         nested.push(body);
+                        nested_info.push(Nested {
+                            dir: dir.clone(),
+                            kind: NestedKind::Body(shell),
+                        });
                     }
+                    line_start = commands.len();
                 }
             }
-            c if c.is_whitespace() => end_word(
-                &mut word,
-                &mut in_word,
-                &mut words,
-                &mut skip_next_word,
-                &mut targets,
-            ),
+            c if c.is_whitespace() => end_word!(),
             c => {
                 in_word = true;
                 word.push(c);
             }
         }
+        // What a nested script found in this step starts in: the folder as `cd` left it.
+        while nested_info.len() < nested.len() {
+            nested_info.push(Nested {
+                dir: dir.clone(),
+                kind: NestedKind::Script,
+            });
+        }
     }
-    end_word(
-        &mut word,
-        &mut in_word,
-        &mut words,
-        &mut skip_next_word,
-        &mut targets,
-    );
-    if !words.is_empty() {
-        commands.push(words);
-    }
+    end_word!();
+    end_command!();
     Lexed {
         commands,
         nested,
         targets,
+        command_dirs,
+        nested_info,
+        writes,
     }
 }
 
