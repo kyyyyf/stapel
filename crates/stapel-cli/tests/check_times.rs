@@ -1481,7 +1481,59 @@ fn no_clean_without_a_cargo_check() {
         .open(&lock_path)
         .unwrap();
     held.try_lock().unwrap();
-    stays(dir, &head, Some(2), "lock held");
+    // A second check waits (STP-79 AC-17): the target stays while it waits. The guard ends the
+    // child also when an assertion fails; the wait ends after 60 s.
+    {
+        struct Guard(std::process::Child);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let target = seed_target(dir);
+        let mut cmd = std::process::Command::new(assert_cmd::cargo::cargo_bin("stapel"));
+        cmd.args(head)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("STAPEL_CHECK_LOCK_HELD")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut guard = Guard(cmd.spawn().unwrap());
+        let out = guard.0.stdout.take().unwrap();
+        let err = guard.0.stderr.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        for pipe in [
+            Box::new(out) as Box<dyn std::io::Read + Send>,
+            Box::new(err),
+        ] {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                for line in std::io::BufReader::new(pipe).lines().map_while(Result::ok) {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut seen = String::new();
+        loop {
+            let left = end.saturating_duration_since(std::time::Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(line) if line.starts_with("waiting for stapel check: ") => break,
+                Ok(line) => seen.push_str(&format!("{line}\n")),
+                Err(e) => panic!("lock held: no waiting line ({e}):\n{seen}"),
+            }
+        }
+        assert!(guard.0.try_wait().unwrap().is_none(), "{seen}");
+        assert!(target.join("marker").exists(), "lock held: {seen}");
+        assert!(target.join("debug/deps/old.o").exists(), "lock held: {seen}");
+        assert!(!seen.contains("clean: "), "lock held: {seen}");
+    }
     held.unlock().unwrap();
 
     // A `[check] cargo` that does not exist.

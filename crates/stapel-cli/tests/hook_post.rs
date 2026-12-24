@@ -1437,7 +1437,8 @@ fn config_fault_with_parallel_conflict() {
     commit(a, "ABC-1: wip");
     write(b, "src/shared.txt", &lines_with(2, "from b"));
     commit(b, "ABC-2: wip");
-    let conflict = "stapel: ABC-2 conflicts with ABC-1 in src/shared.txt; ABC-2 waits for ABC-1";
+    let conflict =
+        "stapel: ABC-2 conflicts with ABC-1 in src/shared.txt; the one merged second solves it";
 
     // Control: a valid config gives the conflict line.
     let (code, out, err) = hook(b);

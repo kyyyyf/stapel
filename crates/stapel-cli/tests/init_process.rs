@@ -2157,7 +2157,7 @@ fn depends_agent_fields() {
     let fm = frontmatter(&read(dir, DEPENDS));
     assert!(fm.contains(&"permissionMode: default".to_string()), "{fm:?}");
     let flat = collapsed(&body_of(dir, DEPENDS));
-    for phrase in ["\"stage\":\"dependency\"", "\"role\":\"depends\"", "\"waits\":\"spec|merge\""] {
+    for phrase in ["\"stage\":\"dependency\"", "\"role\":\"depends\"", "\"waits\":\"spec|code|merge\""] {
         assert!(flat.contains(phrase), "missing {phrase:?}");
     }
     let skill = collapsed(&body_of(dir, SKILL));
@@ -2660,5 +2660,56 @@ fn ledger_bullets_are_whole() {
         lines[at + 2].starts_with("- Ask the person for a decision"),
         "after the continuation line: {:?}",
         lines[at + 2]
+    );
+}
+
+// STP-79 AC-20: the skill and the agent `stapel-depends` name the kinds, the steps, the warning, the record
+// without an agent and the queue; the installed files of this repository hold the same sentences.
+#[test]
+fn texts_name_the_kinds_and_steps() {
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let depends = ".claude/agents/stapel-depends.md";
+    let skill = collapsed(&body_of(dir, SKILL));
+    let agent = collapsed(&body_of(dir, depends));
+    let description = read(dir, depends);
+    let installed_skill = collapsed(&body_of(&repo_root().to_path_buf(), SKILL));
+    let installed_agent = collapsed(&body_of(&repo_root().to_path_buf(), depends));
+
+    for (name, text) in [("skill", &skill), ("installed skill", &installed_skill)] {
+        for phrase in [
+            "`spec` waits until the Spec of the earlier ticket is confirmed",
+            "`code` waits until its close is merged into the branch",
+            "only warn",
+            "`merge-main`",
+            "`stapel depends` records `no dependency found` itself",
+            "only the named steps stop",
+            "without `steps` the whole ticket stops",
+            "waiting for stapel check:",
+            "run the check in the background",
+        ] {
+            assert!(text.contains(phrase), "{name} lacks {phrase:?}");
+        }
+        assert!(
+            !text.contains("`spec` or `merge` stops the later ticket"),
+            "{name} still says that merge stops the later ticket"
+        );
+    }
+    for (name, text) in [("agent", &agent), ("installed agent", &installed_agent)] {
+        for phrase in [
+            "`code` for a step that needs the merged code",
+            "`merge` only for a conflict of text",
+            "\"waits\":\"spec|code|merge\"",
+            "[\"5\",\"5a\"]",
+            "each later step that needs a stopped step",
+            "leave `steps` out when the whole ticket depends",
+        ] {
+            assert!(text.contains(phrase), "{name} lacks {phrase:?}");
+        }
+    }
+    assert!(
+        description.contains("kind spec, code or merge"),
+        "the description of the agent names no three kinds"
     );
 }

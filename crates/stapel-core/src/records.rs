@@ -87,6 +87,31 @@ pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<crate::contract::
     contract::current_round(&config, &sections, state)
 }
 
+/// The labels of the steps of the current Plan of `own`, as the Plan shows them (`5`, `5a`); none when
+/// the ticket has no readable Plan.
+fn plan_labels(root: &Path, own: &Ticket) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(root.join(".stapel/stapel.toml")) else {
+        return Vec::new();
+    };
+    let Ok(config) = crate::config::Config::parse_at(&text, root) else {
+        return Vec::new();
+    };
+    let Some(def) = config.section("plan") else {
+        return Vec::new();
+    };
+    let Ok(ticket_text) = crate::ticket::read(&own.dir.join("ticket.md")) else {
+        return Vec::new();
+    };
+    let sections = crate::ticket::parse(&ticket_text);
+    match crate::ticket::find(&sections, &def.title) {
+        crate::ticket::Lookup::Found(body) => crate::next::plan_steps(body)
+            .into_iter()
+            .map(|l| l.strip_prefix("step ").unwrap_or(&l).to_string())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// A findings import that passed every check.
 #[derive(Debug)]
 pub struct FindingsPlan {
@@ -104,6 +129,10 @@ pub fn importer_json(agent: bool, user: &str) -> String {
         serde_json::to_string(user).expect("a string is JSON")
     )
 }
+
+/// The importer of a record that `stapel` writes itself, with no agent and no person behind it: `by` and
+/// `user` are both `stapel`.
+pub const STAPEL_IMPORTER: &str = "{\"by\":\"stapel\",\"user\":\"stapel\"}";
 
 /// `line` with `,"imported_by":<importer>` put before its last `}`, after trailing whitespace is
 /// removed; the rest stays byte for byte. `None` when the line does not end in `}`.
@@ -131,19 +160,34 @@ pub fn plan_findings(
 ) -> Result<FindingsPlan, String> {
     let ticket = journal_ticket(root, key)?;
     let text = read_input(root, base, file)?;
+    plan_findings_text(root, ticket, file, &text, importer)
+}
+
+/// Every check of an import of `text`, the records of the ticket `ticket`; `file` is the name that the
+/// refusals show. `plan_findings` reads `text` from its file and calls this; `stapel depends` calls it
+/// with the record it writes itself.
+pub fn plan_findings_text(
+    root: &Path,
+    ticket: Ticket,
+    file: &str,
+    text: &str,
+    importer: &str,
+) -> Result<FindingsPlan, String> {
     let target = ticket.dir.join("findings.jsonl");
     let label = format!(".stapel/tickets/{}/findings.jsonl", ticket.key);
     let rounds = dependency_rounds(root, &ticket);
     let criteria = criteria_round_now(root, &ticket);
     let rules = crate::process_rules::load(root)?;
+    let plan = plan_labels(root, &ticket);
     let findings = check_findings(
         file,
-        &text,
+        text,
         &ticket.key,
         &target,
         &label,
         importer,
         &rounds,
+        &plan,
         criteria.as_ref(),
         rules.as_deref(),
     )?;
@@ -1129,6 +1173,7 @@ fn check_record(
     m: &Map<String, Value>,
     key: &str,
     rounds: &[String],
+    plan: &[String],
     criteria: Option<&crate::contract::Round>,
     rules: Option<&[crate::process_rules::Rule]>,
 ) -> Result<(), String> {
@@ -1215,12 +1260,36 @@ fn check_record(
     }
     match m.get("waits") {
         None if dependency && !low => {
-            return Err("waits: missing; HIGH and MEDIUM need spec or merge".into());
+            return Err("waits: missing; HIGH and MEDIUM need spec, code or merge".into());
         }
         None => {}
-        Some(Value::String(s)) if dependency && (s == "spec" || s == "merge") => {}
-        Some(_) if dependency => return Err("waits: must be spec or merge".into()),
+        Some(Value::String(s)) if dependency && (s == "spec" || s == "code" || s == "merge") => {}
+        Some(_) if dependency => return Err("waits: must be spec, code or merge".into()),
         Some(_) => return Err("waits: only the stage dependency has it".into()),
+    }
+    if let Some(steps) = m.get("steps") {
+        if !(dependency && !low) {
+            return Err(
+                "steps: only a HIGH or MEDIUM record of the stage dependency has it".into(),
+            );
+        }
+        let each_once = "steps: must be a list of step labels, each once";
+        let Value::Array(items) = steps else {
+            return Err(each_once.into());
+        };
+        let mut seen: Vec<&str> = Vec::new();
+        for item in items {
+            match item.as_str() {
+                Some(label) if !seen.contains(&label) => seen.push(label),
+                _ => return Err(each_once.into()),
+            }
+        }
+        if seen.is_empty() {
+            return Err(each_once.into());
+        }
+        if let Some(label) = seen.iter().find(|l| !plan.iter().any(|p| p == *l)) {
+            return Err(format!("steps: the Plan has no step {label}"));
+        }
     }
     listed(m, "promise", &PROMISES)?;
     text_field(m, "claim")?;
@@ -1277,6 +1346,7 @@ pub fn check_findings(
     target_label: &str,
     importer: &str,
     rounds: &[String],
+    plan: &[String],
     criteria: Option<&crate::contract::Round>,
     rules: Option<&[crate::process_rules::Rule]>,
 ) -> Result<Findings, String> {
@@ -1314,7 +1384,7 @@ pub fn check_findings(
                 "{file}:{n}: more than {MAX_RECORDS} records; split the file"
             ));
         }
-        check_record(&map, key, rounds, criteria, rules).map_err(|reason| format!("{file}:{n}: {reason}"))?;
+        check_record(&map, key, rounds, plan, criteria, rules).map_err(|reason| format!("{file}:{n}: {reason}"))?;
         // A Criteria record carries the hash of the Confirmed Spec it was imported under.
         let marked = match criteria {
             Some(round) if map.get("stage").and_then(Value::as_str) == Some("criteria-review") => {

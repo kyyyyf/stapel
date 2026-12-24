@@ -75,6 +75,24 @@ pub struct Ticket {
     pub status: Status,
 }
 
+impl Ticket {
+    /// The text of the Plan section of this ticket, under the title that the `stapel.toml` of its own
+    /// checkout gives the section `plan`. None when the config or `ticket.md` cannot be read, or the
+    /// section is missing or twice there: a reader then stays on the safe side.
+    pub fn plan_body(&self) -> Option<String> {
+        let root = self.dir.parent()?.parent()?.parent()?;
+        let text = std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?;
+        let config = Config::parse_at(&text, root).ok()?;
+        let title = config.section("plan")?.title.clone();
+        let ticket = crate::ticket::read(&self.dir.join("ticket.md")).ok()?;
+        let sections = crate::ticket::parse(&ticket);
+        match crate::ticket::find(&sections, &title) {
+            crate::ticket::Lookup::Found(body) => Some(body.to_string()),
+            _ => None,
+        }
+    }
+}
+
 /// Every ticket folder, sorted by name.
 pub fn list(root: &Path) -> Vec<Ticket> {
     let mut tickets: Vec<Ticket> = std::fs::read_dir(tickets_dir(root))
