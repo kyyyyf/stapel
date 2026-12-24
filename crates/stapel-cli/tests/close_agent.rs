@@ -1123,3 +1123,50 @@ fn removed_steps_ask() {
     let (reason, _) = asked_grant(dir, None);
     assert!(!reason.contains("steps gone"), "{reason}");
 }
+
+// AC-4
+#[test]
+fn step_after_the_check() {
+    /// The ticket of `ticket_with_tests` with `tests` test files in its step 1, and a step 2 RED
+    /// that changes only `docs/` after the passing check.
+    fn ticket_with_new_step(tests: usize) -> tempfile::TempDir {
+        let repo = ticket_with_tests(None, tests);
+        let dir = repo.path();
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/note.md"), "a note\n").unwrap();
+        commit(dir, "ABC-1 step 2 RED: docs");
+        repo
+    }
+
+    // The hook asks with the work left, and the git processes of the hook do not grow with the test
+    // files of the steps before the new step.
+    let git_processes = |tests: usize| {
+        let repo = ticket_with_new_step(tests);
+        let dir = repo.path();
+        let left = next_action(dir);
+        let outside = tempfile::tempdir().unwrap();
+        let trace = outside.path().join("git-trace.txt");
+        let payload = serde_json::json!({
+            "tool_name": "Bash", "cwd": dir, "permission_mode": "default",
+            "tool_input": { "command": CLOSE, "description": "test" },
+        });
+        let out = stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .env("GIT_TRACE", &trace)
+            .write_stdin(payload.to_string())
+            .output()
+            .unwrap();
+        let h = answer(&out);
+        assert_eq!(h["permissionDecision"], "ask", "{h}");
+        let reason = h["permissionDecisionReason"].as_str().unwrap();
+        assert!(reason.contains(&format!("work left: {left}")), "{left}: {reason}");
+        std::fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains("trace: built-in:") || l.contains("trace: exec:"))
+            .count()
+    };
+    let (small, large) = (git_processes(1), git_processes(8));
+    assert!(small > 0, "the hook ran no git");
+    assert_eq!(small, large, "git processes of the hook: {small} and {large}");
+}
