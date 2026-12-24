@@ -271,6 +271,7 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
 
 fn decide_tool(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Decision {
     HOOKS.with(|h| h.borrow_mut().clear());
+    GATES.with(|g| g.borrow_mut().clear());
     let working_dir = cwd;
     let cwd = input.cwd.as_deref().unwrap_or(cwd);
     // The Hook root, computed once: the stapel root of the input `cwd`, else of the project dir,
@@ -564,7 +565,8 @@ fn decide_write(target: &Path) -> Decision {
     {
         return Decision::Allow;
     }
-    if let Some(open) = crate::depends::pending(&root).first() {
+    let gate = gate_of(&root, config.as_ref());
+    if let Some(open) = gate.pending.first() {
         return Decision::Deny(format!(
             "writing {} is denied: {}; run stapel depends {} first",
             rel.display(),
@@ -572,13 +574,12 @@ fn decide_write(target: &Path) -> Decision {
             open.later
         ));
     }
-    let waits = crate::parallel::waits(&root);
-    if !waits.is_empty()
-        && let Some(deny) = wait_denial(&root, rel, &waits)
+    if !gate.waits.is_empty()
+        && let Some(deny) = wait_denial(rel, &gate.waits, gate.plan.as_deref())
     {
         return Decision::Deny(deny);
     }
-    if crate::stage::build_permit(&root, config.as_ref()).is_some() {
+    if gate.permit {
         return Decision::Allow;
     }
     let report = match &config {
@@ -595,7 +596,11 @@ fn decide_write(target: &Path) -> Decision {
 /// The reason to deny the write of `rel` while the Stops `waits` hold (STP-79 AC-14); none when the
 /// file is judged as without them. A Stop of the whole ticket, or a Plan that cannot be read, denies
 /// every file; otherwise only a file that a Stopped step names and no free step names.
-fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Option<String> {
+fn wait_denial(
+    rel: &Path,
+    waits: &[crate::parallel::Wait],
+    plan: Option<&str>,
+) -> Option<String> {
     let shown = rel.display();
     let whole = |w: &crate::parallel::Wait| {
         let ending = match &w.close_on_base {
@@ -607,7 +612,6 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     if let Some(w) = waits.iter().find(|w| w.steps.is_empty()) {
         return whole(w);
     }
-    let plan = crate::tickets::branch_ticket(root).and_then(|own| own.plan_body());
     let Some(plan) = plan else {
         return whole(&waits[0]);
     };
@@ -615,7 +619,7 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     // below it, by path parts; the words are the same for a Folder, one on disk or not there yet.
     let names = |name: &str| crate::depends::word_names(name, rel);
     let stopped: Vec<&String> = waits.iter().flat_map(|w| w.steps.iter()).collect();
-    let free_names = crate::next::plan_steps(&plan)
+    let free_names = crate::next::plan_steps(plan)
         .iter()
         .filter_map(|l| l.strip_prefix("step ").map(str::to_string))
         .filter(|l| !stopped.contains(&l))
@@ -659,6 +663,48 @@ fn is_git_or_claude_config(rel: &Path) -> bool {
         let first = c.as_os_str().to_string_lossy().to_lowercase();
         first == ".git" || first == ".claude"
     })
+}
+
+/// What the write gate reads for one repository: the open dependency rounds, the Stops, the Plan of
+/// the branch ticket and the build permit.
+#[derive(Clone)]
+struct Gate {
+    pending: Vec<crate::depends::Pending>,
+    waits: Vec<crate::parallel::Wait>,
+    plan: Option<String>,
+    permit: bool,
+}
+
+thread_local! {
+    /// The gate of each root, read once for a decision and bound to the root it was read for;
+    /// `decide` empties it.
+    static GATES: std::cell::RefCell<Vec<(PathBuf, Gate)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn gate_of(root: &Path, config: Option<&Config>) -> Gate {
+    if let Some(gate) = GATES.with(|g| {
+        g.borrow()
+            .iter()
+            .find(|(r, _)| r == root)
+            .map(|(_, gate)| gate.clone())
+    }) {
+        return gate;
+    }
+    let waits = crate::parallel::waits(root);
+    let plan = if waits.is_empty() {
+        None
+    } else {
+        crate::tickets::branch_ticket(root).and_then(|own| own.plan_body())
+    };
+    let gate = Gate {
+        pending: crate::depends::pending(root),
+        waits,
+        plan,
+        permit: crate::stage::build_permit(root, config).is_some(),
+    };
+    GATES.with(|g| g.borrow_mut().push((root.to_path_buf(), gate.clone())));
+    gate
 }
 
 thread_local! {
