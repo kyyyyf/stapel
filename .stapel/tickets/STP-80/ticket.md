@@ -193,8 +193,9 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
   `dd`; each argument that is an existing file of `sed` and `perl` with `-i` alone, in a cluster (`-Ei`, `-pi`, `-0pi`), with
   a suffix (`-i.bak`) or as `--in-place`. A destination that is a folder stands for the file of the same name in it. A folder that `cp` copies with
   `-r`, `-R`, `-a`, `--recursive` or `--archive` stands for each file in it, at the place where the file lands. The files are not known when the folder is not there or
-  cannot be read, its path is relative after a `cd` to an Open path, `cp` has `-L`, `-H` or `--parents`, or the copies of the
-  command have more than 2000 entries or take more than 2 seconds to read; the files read so far are judged, and the
+  cannot be read, its path is relative after a `cd` to an Open path, an earlier Shell write of the same command writes the
+  folder or a path in it or above it, `cp` has `-L`, `-H`, `--dereference` or `--parents`, the copies of the command have
+  more than 2000 entries, or 2 seconds have passed since the guard began with the command; the files read so far are judged, and the
   place of the copy is judged as a folder that `mv` takes (AC-9). The
   words of `[[ … ]]` and `(( … ))` give none. A script of `sh -c`, `eval` and `$( )` does, and so does a heredoc body when
   a program of its pipeline is `sh`, `bash`, `zsh`, `dash` or `ksh`, also behind `env` or `sudo`; another body does not.
@@ -223,7 +224,7 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
 | AC-5 | IF the path of a Shell write is `.stapel/stapel.toml` or in the guards folder THEN the guard denies the command, whatever the content, with `a shell command writes <path>; use the Edit tool, which asks the person`; a subagent and a mode without dialogs get the reason of the Write tool. | `guard_forms::asked_paths_need_the_edit_tool` |
 | AC-6 | WHEN `cd <folder>` with a folder that is no Open path comes before a Shell write in the same command THE guard judges a relative path from that folder. | `guard_forms::cd_moves_the_paths` |
 | AC-7 | WHEN a Shell write has an Open path, or a path for which the Write tool is allowed, THE guard judges the command as without it. | `guard_forms::allowed_shell_writes` |
-| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason; a command with 500 paths starts `git` as often as one with one path. | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files` |
+| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason; a command with 500 paths starts `git` as often as one with one path. | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders` |
 | AC-9 | IF `rm`, `rmdir` or `mv` takes a folder that is or holds `.git`, `.claude`, `.stapel/tickets`, a ticket folder or the guards folder THEN the guard denies the command with `<path> holds files that only stapel or the person writes`. | `guard_programs::folders_with_protected_files` |
 | AC-10 | IF the Write tool or a Shell write names `.stapel/spec-hashes.jsonl` THEN the guard denies it as another Protected file. | `guard_programs::spec_hashes_are_protected` |
 | AC-11 | WHEN the tool is Monitor or PowerShell THE guard judges its `command` as one of Bash; IF that command is a `stapel` call that needs a grant THEN it is denied with `run it with the Bash tool`; a Monitor call without `command` is allowed. | `hook_failures::other_shell_tools` |
@@ -290,8 +291,9 @@ after goes in a commit of its own before the RED, with a `history:` line.
 | Many paths | `touch` with 1 and with 500 paths under `docs/`; a `git` first on `PATH` counts its starts, so load does not matter | `guard_programs::many_paths_are_fast` |
 | Many code paths | `touch` with 1 and with 500 paths of code on the branch of a ticket, with a permit and with none; the same count of `git` starts | `guard_programs::many_code_paths_are_fast` |
 | Folders | `rm -r .stapel`, `.git/stapel/stops`, the top folder; `mv` of a ticket folder; `rm -r .stapel/scratch` (allowed) | `guard_programs::folders_with_protected_files` |
-| Recursive copies | `cp -r`, `-R`, `-a` and `--recursive` of a folder with the name of a ticket folder into `.stapel/tickets`; `cp -rT`; a source that ends in `/.`; a folder with code and no permit; the same forms with a source that has no Protected file, a copy out of a ticket folder and a copy without `-r` (allowed) | `guard_programs::recursive_copies_judge_each_file` |
-| Copies with unknown files | a source that is not there, also one that the same command makes; a relative source after a `cd` to an Open path; a folder that cannot be read; more than 2000 entries in one and in two copies of a command; `-L`, `-H` and `--parents`; each over a ticket folder (denied) and into `docs` (allowed); two Protected files in one source give the reason of the first by name | `guard_programs::recursive_copies_with_unknown_files` |
+| Recursive copies | `cp -r`, `-R`, `-a` and `--recursive` of a folder with the name of a ticket folder into `.stapel/tickets`; `cp -rT`; a source that ends in `/.`; a folder with code and no permit; the same forms with a source that has no Protected file, a copy out of a ticket folder and a copy without `-r` (allowed); a folder that cannot be read and one of more than 2000 entries, over a ticket folder (denied) and into `docs` (allowed) | `guard_programs::recursive_copies_judge_each_file` |
+| Copies with unknown files | a source that is not there, also one that the same command makes; a relative source after a `cd` to an Open path; more than 2000 entries in two copies of a command; `-L`, `-H` and `--parents`; each over a ticket folder (denied) and into `docs` (allowed); two Protected files in one source give the reason of the first by name | `guard_programs::recursive_copies_with_unknown_files` |
+| Copies of changed folders | a source that is there, empty or with a harmless file, and that an earlier `cp`, `mv` or redirection of the command writes, as the folder, in it or above it: over a ticket folder (denied), into `docs` (allowed); an earlier write elsewhere (allowed); `--parents` with a folder and with a plain file from a folder that holds `.stapel/tickets/ABC-1`, into the project root (denied); a missing source over the project root (denied); `-rLT` | `guard_programs::copies_of_changed_folders` |
 | Hash file | the four write tools; `>` | `guard_programs::spec_hashes_are_protected` |
 | Other tools | Monitor and PowerShell with a push, a denied write, `stapel ok`, `git status`; Monitor with `ws` | `hook_failures::other_shell_tools` |
 | Hook entry | a new file; the line run with a `stapel` that exits 1, 134 and ends by a signal (exit 2 each) | `hooks_install::pre_entry_blocks_on_failure` |
@@ -321,7 +323,7 @@ after goes in a commit of its own before the RED, with a `history:` line.
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `guard_forms::comments_hide_nothing`, `guard_forms::heredoc_hides_nothing`, `guard_forms::ansi_quotes`, `guard_forms::redirections_are_writes`, `guard_forms::asked_paths_need_the_edit_tool`, `guard_forms::cd_moves_the_paths`, `guard_forms::allowed_shell_writes`, `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::folders_with_protected_files`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::spec_hashes_are_protected`, `hook_failures::other_shell_tools`, `hook_failures::slow_check_denies`, `hooks_install::pre_entry_blocks_on_failure`, `hooks_install::earlier_pre_entry_is_upgraded`, `trust::new_waits_for_trust`, `trust::runs_wait_for_trust`, `trust::page_starts_no_editor`, `trust::person_trusts`, `trust::dialog_shows_every_command`, `trust::long_commands_need_a_terminal`, `trust::grant_is_needed`, `safe_writes::links_are_not_followed`, `safe_writes::records_follow_no_link`, `safe_writes::init_follows_no_link`, `seen_reviews::hook_records_the_pack`, `seen_reviews::pack_is_read_where_the_reviewer_read_it`, `seen_reviews::close_asks_without_a_seen_review`, `answer_permit::question_names_the_ticket`, `answer_permit::declining_answer_asks`, `answer_permit::closed_ticket_asks`, `build_permit::broken_findings_stop_the_build`, `build_permit::broken_frame_stops_the_build`, `init_process::texts_name_trust_and_seen_reviews` |
+| system | example | `guard_forms::comments_hide_nothing`, `guard_forms::heredoc_hides_nothing`, `guard_forms::ansi_quotes`, `guard_forms::redirections_are_writes`, `guard_forms::asked_paths_need_the_edit_tool`, `guard_forms::cd_moves_the_paths`, `guard_forms::allowed_shell_writes`, `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::folders_with_protected_files`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders`, `guard_programs::spec_hashes_are_protected`, `hook_failures::other_shell_tools`, `hook_failures::slow_check_denies`, `hooks_install::pre_entry_blocks_on_failure`, `hooks_install::earlier_pre_entry_is_upgraded`, `trust::new_waits_for_trust`, `trust::runs_wait_for_trust`, `trust::page_starts_no_editor`, `trust::person_trusts`, `trust::dialog_shows_every_command`, `trust::long_commands_need_a_terminal`, `trust::grant_is_needed`, `safe_writes::links_are_not_followed`, `safe_writes::records_follow_no_link`, `safe_writes::init_follows_no_link`, `seen_reviews::hook_records_the_pack`, `seen_reviews::pack_is_read_where_the_reviewer_read_it`, `seen_reviews::close_asks_without_a_seen_review`, `answer_permit::question_names_the_ticket`, `answer_permit::declining_answer_asks`, `answer_permit::closed_ticket_asks`, `build_permit::broken_findings_stop_the_build`, `build_permit::broken_frame_stops_the_build`, `init_process::texts_name_trust_and_seen_reviews` |
 
 ### Inputs
 
@@ -371,7 +373,7 @@ after goes in a commit of its own before the RED, with a `history:` line.
 | repairs `state.json` or `findings.jsonl` with `sed -i` | denied | `guard_programs::programs_are_writes` |
 | changes a limit in `stapel.toml` with `sed -i` | denied; the Edit tool asks the person | `guard_forms::asked_paths_need_the_edit_tool` |
 | deletes the stop files with `rm -r` | denied | `guard_programs::folders_with_protected_files` |
-| restores a ticket folder from a copy with `cp -r` | denied | `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files` |
+| restores a ticket folder from a copy with `cp -r` | denied | `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders` |
 | writes the file with a script of another language | — | not promised |
 | runs a command through Monitor | judged as Bash | `hook_failures::other_shell_tools` |
 | works while the machine is slow | denied after 8 seconds; the agent tries again | `hook_failures::slow_check_denies` |
@@ -391,7 +393,7 @@ command that is now denied by mistake (`guard_forms::allowed_shell_writes`); a r
 number (its old Seen review counts; not promised); a clone whose `.git` is a file (`trust::new_waits_for_trust` in a
 worktree); the hook of an earlier `stapel` that is still installed (`hooks_install::earlier_pre_entry_is_upgraded`).
 
-**Author self-check.** Done on 2026-12-23, again after spec review rounds 1 and 2 and on 2026-12-24 after code review rounds 1 and 2: each promise item maps to criteria in Guarantees, each criterion to a test in
+**Author self-check.** Done on 2026-12-23, again after spec review rounds 1 and 2 and on 2026-12-24 after code review rounds 1 to 3: each promise item maps to criteria in Guarantees, each criterion to a test in
 the Test plan, the Proof and the Plan.
 
 ## Design
@@ -463,9 +465,11 @@ As built, where the text above leaves room:
 - Seen reviews: a review is matched by its folder and the `round:` value of its pack; `head` is stored and not compared.
   The pack is read at the path of the Read, when that path is in a checkout with the same common git folder.
   A line that the file has already is not added again.
-- Recursive copies: the guard reads the source folders in sorted order, does not follow links, and has one budget of 2000
+- Recursive copies: the guard sorts the entries that it read of a folder, does not follow links, and has one budget of 2000
   entries and 2 seconds for a command, because the hook has 8 seconds. Above it a harmless large copy over a folder with
-  Protected files, such as the top folder, is denied, and a large copy into another folder is judged by the files read.
+  Protected files, such as the top folder, is denied, and a large copy into another folder is judged by the files read; which files these are depends on the file
+  system. A copy of a folder that is not there yet over the top folder is denied too. A folder that another program fills
+  (`tar -C`) is judged as it is at the time of the hook: the Contract does not promise writes by other programs.
 - `crates/stapel-cli/src/tokens.rs` did not change in step 9: its records go through `append_all` of the journal, and its
   other files are in the git folder.
 
@@ -483,7 +487,7 @@ the import of review records (a person may import too).
 | AC-5 | `guard_forms::asked_paths_need_the_edit_tool` |
 | AC-6 | `guard_forms::cd_moves_the_paths` |
 | AC-7 | `guard_forms::allowed_shell_writes` |
-| AC-8 | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files` |
+| AC-8 | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders` |
 | AC-9 | `guard_programs::folders_with_protected_files` |
 | AC-10 | `guard_programs::spec_hashes_are_protected` |
 | AC-11 | `hook_failures::other_shell_tools` |
@@ -575,6 +579,9 @@ merged into the branch.
 16. Copies with unknown files (AC-8, CX2-1, CR2-1; test
     `guard_programs::recursive_copies_with_unknown_files`): RED in `crates/stapel-cli/tests/guard_programs.rs`; GREEN in
     `crates/stapel-core/src/guard.rs` and `crates/stapel-core/src/shell_writes.rs`.
+17. Copies of changed folders (AC-8, CX3-1, CX3-2; test `guard_programs::copies_of_changed_folders`): RED in
+    `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
+    `crates/stapel-core/src/shell_writes.rs`.
 
 ## Review
 
@@ -591,6 +598,7 @@ Findings:
 | spec-review | 2 | external | 0 | 1 | 5 | 0 | patch 6 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 20 | 0 | defer 18, patch 5 |
 | code-review | 2 | drift, external, reviewer | 0 | 4 | 11 | 0 | defer 5, patch 10 |
+| code-review | 3 | drift, external, reviewer | 0 | 3 | 9 | 0 | defer 2, no-change 1, patch 9 |
 | criteria-review | c-5e9e0a4ab2f3 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 | criteria-review | c-a3ab58ac3545 | external | 0 | 0 | 1 | 0 | no-change 1 |
