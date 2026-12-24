@@ -429,6 +429,40 @@ fn shell_write_denial(
                 .map(|name| named.join(name))
                 .collect();
         }
+        // A recursive copy writes each file of its source folders, where the copy lands.
+        if let Some(tree) = &write.tree {
+            let dest_is_folder = !tree.no_target_folder
+                && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir());
+            let started = std::time::Instant::now();
+            let mut left = TREE_ENTRIES;
+            for source in tree.sources.iter().filter(|s| !s.is_empty() && !is_open_path(s)) {
+                let from = folder.join(source);
+                if !from.is_dir() {
+                    continue;
+                }
+                let mut files = Vec::new();
+                let complete = tree_files(&from, started, &mut left, &mut files);
+                let lands_here = tree.no_target_folder || file_name_of(source).is_none();
+                let mut bases = Vec::new();
+                if lands_here || !dest_is_folder {
+                    bases.push(named.clone());
+                } else if let Some(name) = file_name_of(source) {
+                    bases.push(named.join(name));
+                }
+                // `cp -R src/ dest` copies the contents on macOS and the folder on GNU: both.
+                if !lands_here && dest_is_folder && source.ends_with('/') {
+                    bases.push(named.clone());
+                }
+                for base in bases {
+                    // Not read to its end: a copy over a folder that is or holds a folder with
+                    // Protected files is denied, since its files are not known.
+                    if !complete && let Some(reason) = folder_denial(hook_root, &base) {
+                        return Some(Decision::Deny(reason));
+                    }
+                    judged.extend(files.iter().map(|rel| base.join(rel)));
+                }
+            }
+        }
         for written in judged {
             if seen.contains(&written) {
                 continue;
@@ -451,6 +485,45 @@ fn shell_write_denial(
         }
     }
     None
+}
+
+/// The most entries that the guard reads in the source folders of one recursive copy, and the time
+/// it takes for it; the hook has 8 seconds in all.
+const TREE_ENTRIES: usize = 2000;
+const TREE_SECONDS: u64 = 2;
+
+/// The last part of `path` as a name; `None` for `.`, `..` and the root.
+fn file_name_of(path: &str) -> Option<&str> {
+    let name = path.trim_end_matches('/').rsplit('/').next()?;
+    (!name.is_empty() && name != "." && name != "..").then_some(name)
+}
+
+/// Adds to `out` the paths (relative to `root`) of the files and links below the folder `root`;
+/// links to folders are not followed. `false` when a folder cannot be read or the limits `left`
+/// entries and `TREE_SECONDS` end the walk.
+fn tree_files(root: &Path, started: std::time::Instant, left: &mut usize, out: &mut Vec<PathBuf>) -> bool {
+    let mut todo = vec![PathBuf::new()];
+    while let Some(rel) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(root.join(&rel)) else {
+            return false;
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            if *left == 0 || started.elapsed().as_secs() >= TREE_SECONDS {
+                return false;
+            }
+            *left -= 1;
+            let path = rel.join(entry.file_name());
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => todo.push(path),
+                Ok(_) => out.push(path),
+                Err(_) => return false,
+            }
+        }
+    }
+    true
 }
 
 /// The reason to deny the removal or the move of `named` (an absolute path, links not resolved):

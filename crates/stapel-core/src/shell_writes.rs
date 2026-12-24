@@ -80,6 +80,17 @@ pub struct ShellWrite {
     pub into: Vec<String>,
     /// `path` is a folder whatever the file system says (`cp -t dir`, several sources).
     pub is_folder: bool,
+    /// A recursive `cp`: the folders that it copies into `path`.
+    pub tree: Option<Tree>,
+}
+
+/// The sources of a recursive `cp`: the guard reads each source folder and judges each file at the
+/// place where it lands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tree {
+    pub sources: Vec<String>,
+    /// `-T`: the target is the copy itself, never a folder that receives it.
+    pub no_target_folder: bool,
 }
 
 impl ShellWrite {
@@ -90,6 +101,7 @@ impl ShellWrite {
             folder: false,
             into: Vec::new(),
             is_folder: false,
+            tree: None,
         }
     }
 }
@@ -354,6 +366,12 @@ fn copy_writes(name: &str, args: &[String]) -> Vec<ShellWrite> {
             folder: false,
             into: sources.iter().filter_map(|s| file_name(s)).collect(),
             is_folder: opts.value(&["-t", "--target-directory"]).is_some() || sources.len() > 1,
+            tree: (name == "cp"
+                && opts.has(&["-r", "-R", "-a", "--recursive", "--archive"]))
+            .then(|| Tree {
+                sources: sources.to_vec(),
+                no_target_folder: opts.has(&["-T", "--no-target-directory"]),
+            }),
             ..ShellWrite::plain(target, Dir::Here)
         });
     }
