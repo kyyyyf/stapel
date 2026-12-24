@@ -1209,6 +1209,86 @@ fn changes_are_of_one_stage() {
     }
 }
 
+// AC-13
+#[test]
+fn pack_names_the_first_id() {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let repo = spec_ticket(FRAME, OLD_SPEC);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    // The second line of the pack for the ids in `findings.jsonl` (none: no file).
+    let first_id_line = |ids: Option<&[(&str, &str)]>| -> String {
+        let path = dir.join(findings);
+        match ids {
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Some(ids) => {
+                let lines: Vec<String> = ids
+                    .iter()
+                    .map(|(stage, id)| {
+                        serde_json::json!({
+                            "v": 1, "id": id, "ticket": "ABC-1", "stage": stage, "round": 1,
+                            "role": "reviewer", "severity": "LOW", "promise": "inside",
+                            "claim": format!("claim of {id}"), "catchable_at": "code",
+                            "fate": "open"
+                        })
+                        .to_string()
+                    })
+                    .collect();
+                std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+            }
+        }
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        common::read(dir, PACK).lines().nth(1).unwrap().to_string()
+    };
+    let cr = "criteria-review";
+    let cases: Vec<(&str, Option<Vec<(&str, &str)>>, &str)> = vec![
+        ("no file", None, "CR1"),
+        ("CR1 and CR3", Some(vec![(cr, "CR1"), (cr, "CR3")]), "CR4"),
+        (
+            "other forms only",
+            Some(vec![("code-review", "CR1R-1"), ("spec-review", "SR1-2")]),
+            "CR1",
+        ),
+        ("CR9 and CR10", Some(vec![(cr, "CR9"), (cr, "CR10")]), "CR11"),
+        (
+            "CR999999 and CR1000000",
+            Some(vec![(cr, "CR999999"), (cr, "CR1000000")]),
+            "CR1000000",
+        ),
+        (
+            "a number above 64 bits",
+            Some(vec![(cr, "CR2"), (cr, "CR99999999999999999999999")]),
+            "CR3",
+        ),
+        (
+            "only a number of 1000000 or more",
+            Some(vec![(cr, "CR1000000"), (cr, "CR99999999999999999999999")]),
+            "CR1",
+        ),
+        (
+            "ids of every stage, other forms passed over",
+            Some(vec![
+                ("code-review", "CR5"),
+                (cr, "CR2-1"),
+                (cr, "CR7x"),
+                (cr, "cr8"),
+                (cr, "CR"),
+                (cr, "CR+9"),
+            ]),
+            "CR6",
+        ),
+    ];
+    for (name, ids, want) in cases {
+        let line = first_id_line(ids.as_deref());
+        assert_eq!(line, format!("first id: {want}"), "{name}");
+    }
+}
+
 /// `OLD_SPEC` with AC-1 changed to the `word`.
 fn ac1(word: &str) -> String {
     OLD_SPEC.replace("THE command does it.", &format!("THE command does it, {word}."))
