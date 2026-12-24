@@ -398,6 +398,9 @@ fn shell_write_denial(
     // One budget of entries and time for the source folders of the whole command.
     let started = std::time::Instant::now();
     let mut left = TREE_ENTRIES;
+    // The resolved places that the Shell writes before the current one write or land in, also the
+    // allowed ones.
+    let mut earlier: Vec<PathBuf> = Vec::new();
     for write in crate::shell_writes::shell_writes(command) {
         if write.path.is_empty() || is_open_path(&write.path) {
             continue;
@@ -421,8 +424,12 @@ fn shell_write_denial(
             return Some(Decision::Deny(reason));
         }
         // A copy into a folder writes a file of the folder for each source.
-        let mut judged = vec![named.clone()];
+        let parents = write.tree.as_ref().is_some_and(|tree| tree.parents);
+        // With `--parents` the destination is a folder that is not written itself, and the names
+        // are not the written files: the whole source paths below it are.
+        let mut judged = if parents { Vec::new() } else { vec![named.clone()] };
         if !write.into.is_empty()
+            && !parents
             && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir())
         {
             judged = write
@@ -432,6 +439,8 @@ fn shell_write_denial(
                 .map(|name| named.join(name))
                 .collect();
         }
+        let mut landed: Vec<PathBuf> = vec![named.clone()];
+        landed.extend(judged.iter().cloned());
         // A recursive copy writes each file of its source folders, where the copy lands.
         if let Some(tree) = &write.tree {
             let dest_is_folder = !tree.no_target_folder
@@ -439,14 +448,32 @@ fn shell_write_denial(
             for source in tree.sources.iter().filter(|s| !s.is_empty() && !is_open_path(s)) {
                 let from = folder.join(source);
                 let mut files = Vec::new();
+                let open_source = matches!(write.dir, Dir::Open) && Path::new(source).is_relative();
+                if !tree.recursive {
+                    // Only `--parents`: a folder is not copied, a plain file lands at its whole path.
+                    if !open_source && !from.is_dir() && from.symlink_metadata().is_ok() {
+                        judged.push(named.join(source.trim_start_matches('/')));
+                    }
+                    continue;
+                }
                 // Whether the files of the source are all known.
-                let complete = if matches!(write.dir, Dir::Open) && Path::new(source).is_relative() {
+                let complete = if open_source {
                     false
                 } else if from.is_dir() {
                     let read = tree_files(&from, started, &mut left, &mut files);
-                    read && !tree.follow_links && !tree.parents
+                    // A source that an earlier write of the command is, lies in or holds is
+                    // changed by the command: its files are not known.
+                    let resolved = resolve(&from);
+                    let changed = earlier
+                        .iter()
+                        .any(|place| resolved.starts_with(place) || place.starts_with(&resolved));
+                    read && !tree.follow_links && !tree.parents && !changed
                 } else if from.symlink_metadata().is_ok() {
-                    // A plain file or a link: it lands as one file, judged as a copy with no -r.
+                    // A plain file or a link: it lands as one file (at its whole path with
+                    // `--parents`), judged as a copy with no -r.
+                    if tree.parents {
+                        judged.push(named.join(source.trim_start_matches('/')));
+                    }
                     continue;
                 } else {
                     false
@@ -472,6 +499,7 @@ fn shell_write_denial(
                     }
                     places.clone_from(&bases);
                 }
+                landed.extend(places.iter().cloned());
                 // Not known to its end: a copy over a folder that is or holds a folder with
                 // Protected files is denied, after the files that were read.
                 for base in &bases {
@@ -496,6 +524,7 @@ fn shell_write_denial(
                 return Some(deny);
             }
         }
+        earlier.extend(landed.iter().map(|place| resolve(place)));
     }
     None
 }
@@ -527,8 +556,8 @@ fn judge_written(
     }
 }
 
-/// The most entries that the guard reads in the source folders of one recursive copy, and the time
-/// it takes for it; the hook has 8 seconds in all.
+/// The most entries that the guard reads in the source folders of the whole command (one budget
+/// for all its recursive copies), and the time it takes for it; the hook has 8 seconds in all.
 const TREE_ENTRIES: usize = 2000;
 const TREE_SECONDS: u64 = 2;
 

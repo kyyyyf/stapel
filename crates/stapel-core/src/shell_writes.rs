@@ -88,6 +88,9 @@ pub struct ShellWrite {
 /// place where it lands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tree {
+    /// `-r`, `-R` or `-a`: a source folder is copied. Without it only `--parents` is a reason for
+    /// a `Tree`, and a plain file lands at its whole source path.
+    pub recursive: bool,
     pub sources: Vec<String>,
     /// `-T`: the target is the copy itself, never a folder that receives it.
     pub no_target_folder: bool,
@@ -346,6 +349,7 @@ fn copy_writes(name: &str, args: &[String]) -> Vec<ShellWrite> {
             .map(|p| ShellWrite::plain(p.clone(), Dir::Here))
             .collect();
     }
+    let recursive = opts.has(&["-r", "-R", "-a", "--recursive", "--archive"]);
     let mut out = Vec::new();
     let (target, sources): (Option<String>, &[String]) =
         match opts.value(&["-t", "--target-directory"]) {
@@ -371,8 +375,9 @@ fn copy_writes(name: &str, args: &[String]) -> Vec<ShellWrite> {
             into: sources.iter().filter_map(|s| file_name(s)).collect(),
             is_folder: opts.value(&["-t", "--target-directory"]).is_some() || sources.len() > 1,
             tree: (name == "cp"
-                && opts.has(&["-r", "-R", "-a", "--recursive", "--archive"]))
+                && (recursive || opts.has(&["--parents"])))
             .then(|| Tree {
+                recursive,
                 sources: sources.to_vec(),
                 no_target_folder: opts.has(&["-T", "--no-target-directory"]),
                 follow_links: opts.has(&["-L", "-H", "--dereference"]),
