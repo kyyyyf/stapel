@@ -340,10 +340,16 @@ fn spec_blocks(
 }
 
 /// The Changes of a round: `AC-<n>` of each criterion of the pack block `## Changed criteria`, in the
-/// order of the pack, then `rest` when the block `## Rest of the Spec` is not `none`.
+/// order of the pack, then `AC-<n>` of each removed criterion, then `rest` when the block
+/// `## Rest of the Spec` is not `none`.
 pub fn round_changes(confirmed_spec: &str, current_spec: &str) -> Vec<String> {
     let (numbers, _, rest) = spec_blocks(confirmed_spec, current_spec);
     let mut out: Vec<String> = numbers.iter().map(|n| format!("AC-{n}")).collect();
+    out.extend(
+        removed_criteria(confirmed_spec, current_spec)
+            .iter()
+            .map(|n| format!("AC-{n}")),
+    );
     if rest.is_some() {
         out.push("rest".to_string());
     }

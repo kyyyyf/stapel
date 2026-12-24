@@ -192,6 +192,7 @@ fn is_unanswered(state: &State) -> bool {
 /// (it alone decides when `confirmed_spec` is there too). A record without that count, or with one that
 /// is no whole number, counts when its `confirmed_spec` is the hash of the latest confirmation of the
 /// Spec now, or when it has none: a later `stapel ok` of the Spec has answered the others.
+/// A record whose `changes` name no Change of `round` stops nothing: its criteria were put back.
 pub fn unanswered_old(records: &[Map<String, Value>], round: Option<&Round>) -> Vec<String> {
     let Some(round) = round else {
         return Vec::new();
@@ -214,11 +215,27 @@ pub fn unanswered_old(records: &[Map<String, Value>], round: Option<&Round>) -> 
             continue;
         }
         seen.push(id);
+        if names_no_change_of(m, round) {
+            continue;
+        }
         if is_unanswered(&state_of(records, id)) {
             out.push(id.to_string());
         }
     }
     out
+}
+
+/// Whether the record `m` names `changes` and none of them is a Change of the round `round`: its
+/// criteria were put back, so it stops nothing. A record with no list, or one that is no list of
+/// texts, names nothing and waits.
+fn names_no_change_of(m: &Map<String, Value>, round: &Round) -> bool {
+    let Some(Value::Array(names)) = m.get("changes") else {
+        return false;
+    };
+    !names.is_empty()
+        && names
+            .iter()
+            .all(|n| n.as_str().is_some_and(|n| !round.changes.iter().any(|c| c == n)))
 }
 
 /// The Rejected changes of the Criteria round `round` as `(id, fate)`, in file order of their ids: a
