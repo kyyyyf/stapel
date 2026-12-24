@@ -705,7 +705,8 @@ fn recursive_copies_with_unknown_files() {
     ] {
         shell(dir, &command).code(DENY).stderr(contains(HOLDS));
     }
-    // The same copies into `docs` or the project root: allowed.
+    // The same copies into `docs`: allowed. (Over the project root a copy of this kind is denied,
+    // because the root holds a ticket folder: see `copies_of_changed_folders`.)
     for command in [
         format!("cp -r {b}/none docs"),
         format!("cp -rT {b}/none docs/copy"),
@@ -717,6 +718,95 @@ fn recursive_copies_with_unknown_files() {
         format!("cp -r --parents {b}/ABC-1 docs"),
         // A source that is there and is a plain file is known.
         format!("cp -r {b}/ABC-1/notes.md .stapel/tickets/ABC-1"),
+    ] {
+        shell(dir, &command).success();
+    }
+}
+
+// AC-8, CX3-1, CX3-2: a source that exists but that an earlier write of the same command changes
+// is not known; `--parents` judges the whole source path below the destination.
+#[test]
+fn copies_of_changed_folders() {
+    let repo = repo_with_guards();
+    let dir = repo.path();
+    let d = dir.display().to_string();
+    std::fs::create_dir_all(dir.join(".stapel/tickets/ABC-1")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    let bak = tempfile::tempdir().unwrap();
+    let b = bak.path().display().to_string();
+    let put = |rel: &str| {
+        let path = bak.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    };
+    // Sources that are there: empty folders, and a folder with a harmless file.
+    std::fs::create_dir_all(bak.path().join("empty")).unwrap();
+    std::fs::create_dir_all(bak.path().join("outer/inner")).unwrap();
+    put("harmless/h.txt");
+    put("h.txt");
+    // A project outside the repository, with a ticket folder.
+    put("proj/.stapel/tickets/ABC-1/state.json");
+    put("proj/.stapel/tickets/ABC-1/notes.md");
+    put("proj/docs/a.md");
+    // The source is the place, lies in it, or holds it: the earlier write is a `cp`, a `mv`, a
+    // redirection or a `touch`.
+    let mut denied = Vec::new();
+    for earlier in [
+        format!("cp -r .stapel/tickets/ABC-1/. {b}/empty"),
+        format!("cp -r .stapel/tickets/ABC-1 {b}/empty"),
+        format!("mv {b}/h.txt {b}/empty/"),
+        format!("echo hi > {b}/empty/n.txt"),
+        format!("touch {b}/empty/n.txt"),
+    ] {
+        denied.push(format!(
+            "{earlier} && cp -r {b}/empty/. .stapel/tickets/ABC-1"
+        ));
+        denied.push(format!("{earlier}; cp -rT {b}/empty .stapel/tickets/ABC-1"));
+    }
+    denied.extend([
+        // The source lies in the place of the earlier write.
+        format!("mv {b}/h.txt {b}/outer/ && cp -r {b}/outer/inner/. .stapel/tickets/ABC-1"),
+        format!("cp -r .stapel/tickets/ABC-1/. {b}/outer && cp -rT {b}/outer/inner .stapel/tickets/ABC-1"),
+        // The source holds the place of the earlier write.
+        format!("touch {b}/outer/inner/x && cp -r {b}/outer/. .stapel/tickets/ABC-1"),
+        format!("echo hi > {b}/outer/inner/x; cp -rT {b}/outer .stapel/tickets/ABC-1"),
+        // A folder with a harmless file, changed by the command.
+        format!("touch {b}/harmless/y && cp -r {b}/harmless/. .stapel/tickets/ABC-1"),
+        // The restore of a backup that the command fills.
+        // A missing source over the project root, and links followed.
+        format!("cp -rLT {b}/harmless .stapel/tickets/ABC-1"),
+    ]);
+    for command in &denied {
+        shell(dir, command).code(DENY).stderr(contains(HOLDS));
+    }
+    // A missing source over the project root: denied (the root holds a ticket folder).
+    shell(dir, &format!("cp -rT {b}/none {d}")).code(DENY);
+    // `--parents`: the whole source path lands below the destination, the project root.
+    let state = ".stapel/tickets/ABC-1/state.json";
+    for command in [
+        format!("cd {b}/proj && cp --parents {state} {d}"),
+        format!("cd {b}/proj && cp -r --parents {state} {d}"),
+        format!("cd {b}/proj && cp --parents ./{state} {d}"),
+        format!("cd {b}/proj && cp --parents -t {d} {state}"),
+    ] {
+        denies_as_write(dir, &command, state);
+    }
+    denies_as_write(
+        dir,
+        &format!("cd {b}/proj && cp -r --parents .stapel/tickets/ABC-1 {d}"),
+        state,
+    );
+    // Allowed: the same copies into `docs`, a write elsewhere, a write that comes later.
+    for command in [
+        format!("cp -r .stapel/tickets/ABC-1/. {b}/empty && cp -r {b}/empty/. docs"),
+        format!("touch {b}/h.txt && cp -r {b}/empty/. .stapel/tickets/ABC-1"),
+        format!("touch {b}/outer/inner/x && cp -r {b}/empty/. .stapel/tickets/ABC-1"),
+        format!("cp -r .stapel/tickets/ABC-1/. {b}/outer && cp -r {b}/harmless/. .stapel/tickets/ABC-1"),
+        format!("cp -r {b}/empty/. .stapel/tickets/ABC-1 && touch {b}/empty/x"),
+        format!("cp -r {b}/harmless/. .stapel/tickets/ABC-1; mv {b}/h.txt {b}/harmless/"),
+        format!("cd {b}/proj && cp --parents docs/a.md docs"),
+        format!("cd {b}/proj && cp -r --parents docs/a.md {d}"),
+        format!("cd {b}/proj && cp --parents .stapel/tickets/ABC-1/notes.md {d}"),
     ] {
         shell(dir, &command).success();
     }
