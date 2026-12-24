@@ -572,7 +572,7 @@ merged into the branch.
 15. Recursive copies (AC-8, CX1-3; test `guard_programs::recursive_copies_judge_each_file`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/shell_writes.rs` and
     `crates/stapel-core/src/guard.rs`.
-16. Copies with unknown files (AC-8, CX2-1, CR2-1, CX2-3, CX2-4, CR2-5; test
+16. Copies with unknown files (AC-8, CX2-1, CR2-1; test
     `guard_programs::recursive_copies_with_unknown_files`): RED in `crates/stapel-cli/tests/guard_programs.rs`; GREEN in
     `crates/stapel-core/src/guard.rs` and `crates/stapel-core/src/shell_writes.rs`.
 
