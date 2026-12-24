@@ -190,8 +190,7 @@ pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     let Some(new_text) = place(&text, &block) else {
         return Err(Fail::refused(format!("ticket {} has no Frame", ticket.key)));
     };
-    std::fs::write(&file, new_text)
-        .map_err(|e| Fail::failed(format!("cannot write {}: {e}", file.display())))?;
+    stapel_core::safe_write::write(&root, &file, new_text).map_err(Fail::failed)?;
     let shown = file.strip_prefix(&root).unwrap_or(&file);
     say!(
         "places: {} places written to {}",

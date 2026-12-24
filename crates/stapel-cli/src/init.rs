@@ -29,8 +29,12 @@ const ALLOW_RULES: [&str; 4] = [
 const HOOK_COMMAND: &str = "stapel hook pre-tool-use";
 /// The installed hook line. Claude Code treats any exit code but 2 as "go ahead", so a missing
 /// binary would silently disable the guard; this line turns that case into a denial.
-const HOOK_LINE: &str = "command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use";
-const HOOK_MATCHER: &str = "Bash|Write|Edit|MultiEdit|NotebookEdit";
+const HOOK_LINE: &str = "command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use || exit 2";
+/// The line of the version that did not turn a failing program into a denial.
+const EARLIER_HOOK_LINE: &str = "command -v stapel >/dev/null 2>&1 || { echo 'stapel: the stapel binary is not on PATH; the call is denied' >&2; exit 2; }; stapel hook pre-tool-use";
+const HOOK_MATCHER: &str = "Bash|Monitor|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
+/// The matcher of the earlier versions.
+const EARLIER_HOOK_MATCHER: &str = "Bash|Write|Edit|MultiEdit|NotebookEdit";
 /// Seconds Claude Code waits for the hook; the guard answers in milliseconds.
 const HOOK_TIMEOUT: u64 = 10;
 const POST_HOOK_COMMAND: &str = "stapel hook post-tool-use";
@@ -243,6 +247,13 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         }
     }
 
+    // No file is written through a symbolic link; the check runs before the first write (STP-80 AC-22).
+    // The hooks folder of git is left out: a repository may keep it as a link on purpose.
+    for step in &plan {
+        if !step.rel.starts_with(".git/") {
+            stapel_core::safe_write::check(&root, &root.join(&step.rel))?;
+        }
+    }
     for step in &plan {
         let path = root.join(&step.rel);
         if let Some(parent) = path.parent() {
@@ -290,6 +301,10 @@ fn check_workflow_path(root: &Path) -> Result<(), String> {
     for rel in [".github", ".github/workflows"] {
         if let Ok(meta) = std::fs::symlink_metadata(root.join(rel)) {
             if !meta.is_dir() {
+                if meta.file_type().is_symlink() {
+                    // STP-80 AC-22 names the link; the line below stays for the old text.
+                    warn!("{rel} is a symbolic link");
+                }
                 return Err(format!("{rel} is not a directory; nothing was written"));
             }
         }
@@ -1204,14 +1219,22 @@ fn has_command(entries: &[Value], command: &str) -> bool {
 fn plan_pre_hook(pre: &mut Vec<Value>) -> (bool, bool) {
     // An entry with the bare command was written by an earlier, fail-open version: upgrade it.
     let mut upgraded = false;
-    for hook in pre
-        .iter_mut()
-        .filter_map(|entry| entry["hooks"].as_array_mut())
-        .flatten()
-    {
-        if hook["command"] == HOOK_COMMAND {
-            hook["command"] = json!(HOOK_LINE);
-            hook["timeout"] = json!(HOOK_TIMEOUT);
+    for entry in pre.iter_mut() {
+        let mut changed = false;
+        if let Some(hooks) = entry["hooks"].as_array_mut() {
+            for hook in hooks {
+                if hook["command"] == HOOK_COMMAND || hook["command"] == EARLIER_HOOK_LINE {
+                    hook["command"] = json!(HOOK_LINE);
+                    hook["timeout"] = json!(HOOK_TIMEOUT);
+                    hook["onFailure"] = json!("block");
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            if entry["matcher"] == EARLIER_HOOK_MATCHER {
+                entry["matcher"] = json!(HOOK_MATCHER);
+            }
             upgraded = true;
         }
     }
@@ -1219,7 +1242,7 @@ fn plan_pre_hook(pre: &mut Vec<Value>) -> (bool, bool) {
     if !installed {
         pre.push(json!({
             "matcher": HOOK_MATCHER,
-            "hooks": [{ "type": "command", "command": HOOK_LINE, "timeout": HOOK_TIMEOUT }]
+            "hooks": [{ "type": "command", "command": HOOK_LINE, "timeout": HOOK_TIMEOUT, "onFailure": "block" }]
         }));
     }
     (upgraded, !installed)

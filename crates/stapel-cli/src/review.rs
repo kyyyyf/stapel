@@ -80,6 +80,15 @@ fn pyramid_section(top: &Path, text: &str) -> String {
     format!("## Pyramid\n\n{}\n", lines.join("\n"))
 }
 
+/// A refusal for a symbolic link on the path of a write (STP-80 AC-22), a failure for another cause.
+fn safe(message: String) -> Fail {
+    if message.ends_with(" is a symbolic link") {
+        Fail::refused(message)
+    } else {
+        Fail::failed(message)
+    }
+}
+
 /// `review start --stage spec` (STP-61): writes only `.stapel/scratch/review/<KEY>-spec/pack.md`; it
 /// needs no base commit and no clean tree.
 fn start_spec(key: Option<&str>) -> Result<(), Fail> {
@@ -116,18 +125,13 @@ fn start_spec(key: Option<&str>) -> Result<(), Fail> {
     }
     let rel = format!(".stapel/scratch/review/{}-spec", ticket.key);
     let folder = root.join(&rel);
-    if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(Fail::refused(format!("{rel} is a symbolic link")));
-    }
-    std::fs::create_dir_all(&folder)
-        .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
+    stapel_core::safe_write::create_dir_all(&root, &folder).map_err(safe)?;
     let pack = format!(
         "ticket: .stapel/tickets/{}/ticket.md\n\n{}",
         ticket.key,
         pyramid_section(&root, &ticket_text)
     );
-    std::fs::write(folder.join("pack.md"), pack)
-        .map_err(|e| Fail::failed(format!("cannot write {rel}/pack.md: {e}")))?;
+    stapel_core::safe_write::write(&root, &folder.join("pack.md"), pack).map_err(safe)?;
     say!("pack: {rel}/pack.md");
     Ok(())
 }
@@ -191,18 +195,13 @@ fn start_criteria(key: Option<&str>) -> Result<(), Fail> {
     };
     let rel = format!(".stapel/scratch/review/{}-criteria", ticket.key);
     let folder = root.join(&rel);
-    if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(Fail::refused(format!("{rel} is a symbolic link")));
-    }
-    std::fs::create_dir_all(&folder)
-        .map_err(|e| Fail::failed(format!("cannot create {rel}: {e}")))?;
+    stapel_core::safe_write::create_dir_all(&root, &folder).map_err(safe)?;
     let pack = format!(
         "ticket: .stapel/tickets/{}/ticket.md\n{}",
         ticket.key,
         contract::criteria_pack(description, old, new)
     );
-    std::fs::write(folder.join("pack.md"), pack)
-        .map_err(|e| Fail::failed(format!("cannot write {rel}/pack.md: {e}")))?;
+    stapel_core::safe_write::write(&root, &folder.join("pack.md"), pack).map_err(safe)?;
     say!("pack: {rel}/pack.md");
     let model = match config.models.get("reviewer") {
         Some(binding) => format!("model {}", binding.model),
@@ -568,8 +567,7 @@ fn write_pack(
     let relative = format!(".stapel/scratch/review/{key}-r{round}");
     let folder = root.join(&relative);
     let write = |name: &str, bytes: &[u8]| {
-        let path = folder.join(name);
-        std::fs::write(&path, bytes).map_err(|e| Fail::failed(format!("{}: {e}", path.display())))
+        stapel_core::safe_write::write(root, &folder.join(name), bytes).map_err(safe)
     };
     // The pack base is the merge base with the base branch, so a later base commit stays out.
     let base = pack_base(root, ticket_base, base_branch, head);
@@ -648,8 +646,7 @@ fn write_merge_pack(
     let relative = format!(".stapel/scratch/review/{key}-rmerge");
     let folder = root.join(&relative);
     let write = |name: &str, bytes: &[u8]| {
-        let path = folder.join(name);
-        std::fs::write(&path, bytes).map_err(|e| Fail::failed(format!("{}: {e}", path.display())))
+        stapel_core::safe_write::write(root, &folder.join(name), bytes).map_err(safe)
     };
     // The ticket's diff from its merge base with the base branch, so a later base commit stays out.
     let base_ref = format!("refs/heads/{base_branch}");
@@ -691,6 +688,8 @@ fn write_merge_pack(
 /// tickets. A symlink is removed itself, never followed.
 fn remove_old_copies(root: &Path, key: &str, round: u64) -> Result<(), Fail> {
     let review = root.join(".stapel/scratch/review");
+    // Nothing goes from the target of a link on the way; a link that is an entry of the folder is removed.
+    stapel_core::safe_write::check(root, &review).map_err(safe)?;
     let Ok(entries) = std::fs::read_dir(&review) else {
         return Ok(());
     };
@@ -747,16 +746,18 @@ fn copy_head(root: &Path, key: &str, label: &str) -> Result<(), Fail> {
     let folder = review.join(format!("{key}-{label}"));
     let tree = folder.join("tree");
     let io = |path: &Path, e: std::io::Error| Fail::failed(format!("{}: {e}", path.display()));
+    // No link on the way, the round folder included: the old copy goes only when it is a folder.
+    stapel_core::safe_write::check(root, &tree).map_err(safe)?;
     if folder.exists() {
         std::fs::remove_dir_all(&folder).map_err(|e| io(&folder, e))?;
     }
     std::fs::create_dir_all(&tree).map_err(|e| io(&tree, e))?;
     // One ignore file for every copy, so a review copy never makes the tree dirty.
     let ignore = review.join(".gitignore");
-    std::fs::write(&ignore, "*\n").map_err(|e| io(&ignore, e))?;
+    stapel_core::safe_write::write(root, &ignore, "*\n").map_err(safe)?;
     // Search tools that read `.ignore` (ripgrep) let `.ignore` override the `.gitignore` above.
     let search = review.join(".ignore");
-    std::fs::write(&search, "!*\n").map_err(|e| io(&search, e))?;
+    stapel_core::safe_write::write(root, &search, "!*\n").map_err(safe)?;
     let index = folder.join("index");
     let mut prefix = tree.clone().into_os_string();
     prefix.push("/");

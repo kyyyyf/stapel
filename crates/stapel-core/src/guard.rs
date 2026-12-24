@@ -5,6 +5,7 @@
 //! Claude Code has set `CLAUDECODE`, however the push was started.
 
 use crate::config::Config;
+use crate::shell_writes::{Dir, Nested, NestedKind, cd_target, is_open_path, runs_shell};
 use serde::Deserialize;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
@@ -92,7 +93,7 @@ fn edited_text(tool: &str, input: &serde_json::Value, current: &str) -> Option<S
 
 /// The dialog for an edit of `.stapel/stapel.toml` by the main agent in a dialog mode, when the
 /// file it would leave loads. Every other case is `None`: the denial stands.
-fn toml_edit_ask(input: &HookInput, target: &Path) -> Option<Decision> {
+fn toml_edit_ask(input: &HookInput, target: &Path, shell: bool) -> Option<Decision> {
     let root = stapel_root(target)?;
     let rel = target.strip_prefix(&root).ok()?;
     let parts: Vec<String> = rel
@@ -120,6 +121,10 @@ fn toml_edit_ask(input: &HookInput, target: &Path) -> Option<Decision> {
             "an edit of .stapel/stapel.toml needs the permission dialog, which Claude Code \
              does not show in permission mode \"{mode}\""
         )));
+    }
+    // A shell command writes whatever it writes: the person asks in the dialog of the Edit tool.
+    if shell {
+        return Some(Decision::AskEdit(TOML_ASK_REASON.into()));
     }
     let current = std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?;
     let Some(result) = edited_text(&input.tool_name, &input.tool_input, &current) else {
@@ -248,11 +253,25 @@ const HOOK_SELF_REASON: &str = "stapel hook is run only by Claude Code; an agent
 /// Longer commands are denied rather than parsed.
 const MAX_COMMAND_LEN: usize = 64 * 1024;
 /// Deeper nesting of `$( )`, backticks, `eval` and `sh -c` is denied rather than parsed.
-const MAX_DEPTH: usize = 16;
+pub(crate) const MAX_DEPTH: usize = 16;
 
 /// Decides on a tool call. `cwd` is where the agent runs; `project_dir` is the Claude Code
 /// project (`CLAUDE_PROJECT_DIR`), which still counts when the agent has `cd`-ed elsewhere.
 pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Decision {
+    let decision = decide_tool(input, cwd, project_dir);
+    // The tools Monitor and PowerShell are judged as Bash, but a grant comes only from the
+    // dialog of a Bash call, whose command the hook replaces.
+    if matches!(input.tool_name.as_str(), "Monitor" | "PowerShell")
+        && matches!(decision, Decision::Ask { .. } | Decision::AllowAs(_))
+    {
+        return Decision::Deny("run it with the Bash tool".into());
+    }
+    decision
+}
+
+fn decide_tool(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Decision {
+    HOOKS.with(|h| h.borrow_mut().clear());
+    GATES.with(|g| g.borrow_mut().clear());
     let working_dir = cwd;
     let cwd = input.cwd.as_deref().unwrap_or(cwd);
     // The Hook root, computed once: the stapel root of the input `cwd`, else of the project dir,
@@ -264,7 +283,7 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
         .or_else(|| project_dir.and_then(stapel_root))
         .or_else(|| stapel_root(working_dir));
     match input.tool_name.as_str() {
-        "Bash" => {
+        "Bash" | "Monitor" | "PowerShell" => {
             let in_stapel_repo = hook_root.is_some();
             let command = match &input.tool_input["command"] {
                 serde_json::Value::String(command) => command.as_str(),
@@ -286,6 +305,9 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
                     "subagents run only these git commands in their own worktree: {}",
                     SUBAGENT_GIT.join(", ")
                 ));
+            }
+            if let Some(denial) = shell_write_denial(input, cwd, hook_root.as_deref(), command) {
+                return denial;
             }
             match plain_invocation(command) {
                 Some(invocation) => {
@@ -309,47 +331,357 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
             let Some(path) = input.tool_input[field].as_str() else {
                 return Decision::Deny(format!("hook input has no tool_input.{field}"));
             };
-            let written = cwd.join(path);
-            let target = resolve(&written);
-            if hook_root.is_some() && is_global_config(&target) {
-                return Decision::Deny(format!(
-                    "only stapel or the human writes {}, not an agent's write tool \
-                     (global git or Claude Code configuration)",
-                    target.display()
-                ));
-            }
-            // D12-2: a hook rooted in a ticket worktree writes only inside that worktree.
-            if let Some(hook_root) = &hook_root {
-                let hook_root = resolve(hook_root);
-                let key = hook_root.file_name().and_then(|n| n.to_str());
-                let in_worktrees = hook_root
-                    .parent()
-                    .is_some_and(|p| p.ends_with(".claude/worktrees"));
-                if let (true, Some(key)) = (in_worktrees, key)
-                    && stapel_root(&target).is_some()
-                    && !in_own_worktree(&target, &hook_root)
-                {
-                    return Decision::Deny(format!(
-                        "{} is outside the worktree of {key}",
-                        target.display()
-                    ));
-                }
-            }
-            if let Some(ask) = toml_edit_ask(input, &target) {
-                return ask;
-            }
-            if let Some(root) = stapel_root(&target)
-                && let Some(deny) = hard_denial(&root, &target)
-            {
-                return deny;
-            }
-            if let Some(ask) = guards_write_ask(input, &written, &target, hook_root.as_deref()) {
-                return ask;
-            }
-            decide_write(&target)
+            write_decision(input, hook_root.as_deref(), &cwd.join(path), false)
         }
         _ => Decision::Allow,
     }
+}
+
+/// The answer for a write of `written` (an absolute path, links not yet resolved): the answer of
+/// the Write tool. With `shell` set, a shell command writes it, and an edit of `.stapel/stapel.toml`
+/// is not read: the dialog of the Edit tool is `AskEdit`.
+fn write_decision(
+    input: &HookInput,
+    hook_root: Option<&Path>,
+    written: &Path,
+    shell: bool,
+) -> Decision {
+    let target = resolve(written);
+    if hook_root.is_some() && is_global_config(&target) {
+        return Decision::Deny(format!(
+            "only stapel or the human writes {}, not an agent's write tool \
+             (global git or Claude Code configuration)",
+            target.display()
+        ));
+    }
+    // D12-2: a hook rooted in a ticket worktree writes only inside that worktree.
+    if let Some(hook_root) = hook_root {
+        let hook_root = resolve(hook_root);
+        let key = hook_root.file_name().and_then(|n| n.to_str());
+        let in_worktrees = hook_root
+            .parent()
+            .is_some_and(|p| p.ends_with(".claude/worktrees"));
+        if let (true, Some(key)) = (in_worktrees, key)
+            && stapel_root(&target).is_some()
+            && !in_own_worktree(&target, &hook_root)
+        {
+            return Decision::Deny(format!(
+                "{} is outside the worktree of {key}",
+                target.display()
+            ));
+        }
+    }
+    if let Some(ask) = toml_edit_ask(input, &target, shell) {
+        return ask;
+    }
+    if let Some(root) = stapel_root(&target)
+        && let Some(deny) = hard_denial(&root, &target)
+    {
+        return deny;
+    }
+    if let Some(ask) = guards_write_ask(input, written, &target, hook_root) {
+        return ask;
+    }
+    decide_write(&target)
+}
+
+/// The denial for the Shell writes of `command` (STP-80), or `None` when each of them is allowed:
+/// a path is asked once, as the Write tool is, and where that tool asks the person, the shell write
+/// is denied.
+fn shell_write_denial(
+    input: &HookInput,
+    cwd: &Path,
+    hook_root: Option<&Path>,
+    command: &str,
+) -> Option<Decision> {
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    // One budget of entries and time for the source folders of the whole command.
+    let started = std::time::Instant::now();
+    let mut left = TREE_ENTRIES;
+    // The resolved places that the Shell writes before the current one write or land in, also the
+    // allowed ones.
+    let mut earlier: Vec<PathBuf> = Vec::new();
+    for write in crate::shell_writes::shell_writes(command) {
+        if write.path.is_empty() || is_open_path(&write.path) {
+            continue;
+        }
+        // A device (`/dev/null`, `/dev/fd/3`), also after `..` is resolved.
+        if Path::new(&write.path).is_absolute() && resolve(Path::new(&write.path)).starts_with("/dev")
+        {
+            continue;
+        }
+        let folder = match &write.dir {
+            Dir::Here => cwd.to_path_buf(),
+            Dir::Moved(folder) => cwd.join(folder),
+            // A relative path after a `cd` to a folder that is not known is not judged.
+            Dir::Open if Path::new(&write.path).is_relative() => continue,
+            Dir::Open => cwd.to_path_buf(),
+        };
+        let named = folder.join(&write.path);
+        if write.folder
+            && let Some(reason) = folder_denial(hook_root, &named)
+        {
+            return Some(Decision::Deny(reason));
+        }
+        // A copy into a folder writes a file of the folder for each source.
+        let parents = write.tree.as_ref().is_some_and(|tree| tree.parents);
+        // With `--parents` the destination is a folder that is not written itself, and the names
+        // are not the written files: the whole source paths below it are.
+        let mut judged = if parents { Vec::new() } else { vec![named.clone()] };
+        let mut receives_names = false;
+        if !write.into.is_empty()
+            && !parents
+            && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir())
+        {
+            receives_names = true;
+            judged = write
+                .into
+                .iter()
+                .filter(|name| !is_open_path(name))
+                .map(|name| named.join(name))
+                .collect();
+        }
+        // The destination itself is changed only when it is written itself or receives the
+        // contents of a folder (added below); a folder that receives a file or a named folder
+        // changes that file or folder in it.
+        let mut landed: Vec<PathBuf> = Vec::new();
+        if !receives_names && !parents {
+            landed.push(named.clone());
+        }
+        // A source that is open or has no known name: the names that land are not known, so the
+        // destination itself is changed (also with `--parents`).
+        let unknown_names = write.into.iter().any(|name| is_open_path(name))
+            || write.tree.as_ref().is_some_and(|tree| {
+                tree.sources.iter().any(|s| !s.is_empty() && is_open_path(s))
+            });
+        if unknown_names {
+            landed.push(named.clone());
+        }
+        // Every place that is judged as written, also those taken early.
+        let mut every_judged: Vec<PathBuf> = Vec::new();
+        // A recursive copy writes each file of its source folders, where the copy lands.
+        if let Some(tree) = &write.tree {
+            let dest_is_folder = !tree.no_target_folder
+                && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir());
+            for source in tree.sources.iter().filter(|s| !s.is_empty() && !is_open_path(s)) {
+                let from = folder.join(source);
+                let mut files = Vec::new();
+                let open_source = matches!(write.dir, Dir::Open) && Path::new(source).is_relative();
+                if !tree.recursive {
+                    // Only `--parents`: a folder is not copied, a plain file lands at its whole path.
+                    if !open_source && !from.is_dir() {
+                        judged.push(named.join(source.trim_start_matches('/')));
+                    }
+                    continue;
+                }
+                // Whether the files of the source are all known.
+                let complete = if open_source {
+                    false
+                } else if from.is_dir() {
+                    let read = tree_files(&from, started, &mut left, &mut files);
+                    // A source that an earlier write of the command is, lies in or holds is
+                    // changed by the command: its files are not known.
+                    let resolved = resolve(&from);
+                    let changed = earlier
+                        .iter()
+                        .any(|place| resolved.starts_with(place) || place.starts_with(&resolved));
+                    read && !tree.follow_links && !tree.parents && !changed
+                } else if from.symlink_metadata().is_ok() {
+                    // A plain file or a link: it lands as one file (at its whole path with
+                    // `--parents`), judged as a copy with no -r.
+                    if tree.parents {
+                        judged.push(named.join(source.trim_start_matches('/')));
+                    }
+                    continue;
+                } else {
+                    // Not there at hook time: a folder whose files are not known; with
+                    // `--parents` its whole path still lands below the destination.
+                    if tree.parents {
+                        judged.push(named.join(source.trim_start_matches('/')));
+                    }
+                    false
+                };
+                let lands_here = tree.no_target_folder || file_name_of(source).is_none();
+                let mut bases = Vec::new();
+                let mut places = Vec::new();
+                if tree.parents {
+                    // The whole source path lands below the destination, which is a place too.
+                    let below = named.join(source.trim_start_matches('/'));
+                    places.push(named.clone());
+                    places.push(below.clone());
+                    bases.push(below);
+                } else {
+                    if lands_here || !dest_is_folder {
+                        bases.push(named.clone());
+                    } else if let Some(name) = file_name_of(source) {
+                        bases.push(named.join(name));
+                    }
+                    // `cp -R src/ dest` copies the contents on macOS and the folder on GNU: both.
+                    if !lands_here && dest_is_folder && source.ends_with('/') {
+                        bases.push(named.clone());
+                    }
+                    places.clone_from(&bases);
+                }
+                // With `--parents` only the whole source path is changed, not the destination.
+                landed.extend(bases.iter().cloned());
+                // Not known to its end: a copy over a folder that is or holds a folder with
+                // Protected files is denied, after the files that were read.
+                for base in &bases {
+                    judged.extend(files.iter().map(|rel| base.join(rel)));
+                }
+                if !complete {
+                    for written in std::mem::take(&mut judged) {
+                        every_judged.push(written.clone());
+                        if let Some(deny) = judge_written(input, hook_root, &written, &mut seen) {
+                            return Some(deny);
+                        }
+                    }
+                    for place in &places {
+                        if let Some(reason) = folder_denial(hook_root, place) {
+                            return Some(Decision::Deny(reason));
+                        }
+                    }
+                }
+            }
+        }
+        every_judged.extend(judged.iter().cloned());
+        for written in judged {
+            if let Some(deny) = judge_written(input, hook_root, &written, &mut seen) {
+                return Some(deny);
+            }
+        }
+        landed.extend(every_judged);
+        earlier.extend(landed.iter().map(|place| resolve(place)));
+    }
+    None
+}
+
+/// The denial for one written path, asked once: where the Write tool asks the person, a shell
+/// write is denied.
+fn judge_written(
+    input: &HookInput,
+    hook_root: Option<&Path>,
+    written: &Path,
+    seen: &mut std::collections::HashSet<PathBuf>,
+) -> Option<Decision> {
+    if !seen.insert(written.to_path_buf()) {
+        return None;
+    }
+    match write_decision(input, hook_root, written, true) {
+        Decision::Allow => None,
+        Decision::AskEdit(_) => {
+            let target = resolve(written);
+            let shown = stapel_root(&target)
+                .and_then(|root| target.strip_prefix(root).ok().map(Path::to_path_buf))
+                .unwrap_or(target);
+            Some(Decision::Deny(format!(
+                "a shell command writes {}; use the Edit tool, which asks the person",
+                shown.display()
+            )))
+        }
+        other => Some(other),
+    }
+}
+
+/// The most entries that the guard reads in the source folders of the whole command (one budget
+/// for all its recursive copies), and the time it takes for it; the hook has 8 seconds in all.
+const TREE_ENTRIES: usize = 2000;
+const TREE_SECONDS: u64 = 2;
+
+/// The last part of `path` as a name; `None` for `.`, `..` and the root.
+fn file_name_of(path: &str) -> Option<&str> {
+    let name = path.trim_end_matches('/').rsplit('/').next()?;
+    (!name.is_empty() && name != "." && name != "..").then_some(name)
+}
+
+/// Adds to `out` the paths (relative to `root`) of the files and links below the folder `root`;
+/// links to folders are not followed. `false` when a folder cannot be read or the limits `left`
+/// entries and `TREE_SECONDS` end the walk.
+fn tree_files(root: &Path, started: std::time::Instant, left: &mut usize, out: &mut Vec<PathBuf>) -> bool {
+    let mut todo = vec![PathBuf::new()];
+    while let Some(rel) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(root.join(&rel)) else {
+            return false;
+        };
+        // The entries of a folder in sorted order, so that the files come out in one order.
+        let mut names = Vec::new();
+        let mut complete = true;
+        for entry in entries {
+            let spent = *left == 0 || started.elapsed().as_secs() >= TREE_SECONDS;
+            let known = entry.and_then(|e| e.file_type().map(|kind| (e, kind)));
+            let (false, Ok((entry, kind))) = (spent, known) else {
+                complete = false;
+                break;
+            };
+            *left -= 1;
+            names.push((entry.file_name(), kind.is_dir()));
+        }
+        names.sort();
+        // The last folder pushed is read first: push in reverse to read the folders in order.
+        let mut folders = Vec::new();
+        for (name, is_dir) in names {
+            let path = rel.join(name);
+            if is_dir {
+                folders.push(path);
+            } else {
+                out.push(path);
+            }
+        }
+        // The files of this folder that were read are still judged.
+        if !complete {
+            return false;
+        }
+        todo.extend(folders.into_iter().rev());
+    }
+    true
+}
+
+/// The reason to deny the removal or the move of `named` (an absolute path, links not resolved):
+/// it is, or holds, `.git`, `.claude`, `.stapel/tickets`, a ticket folder or the guards folder
+/// (STP-80 AC-9). Compared without case, as the names of Protected files are.
+fn folder_denial(hook_root: Option<&Path>, named: &Path) -> Option<String> {
+    let target = resolve(named);
+    let mut roots: Vec<PathBuf> = hook_root.map(Path::to_path_buf).into_iter().collect();
+    for root in [stapel_root(named), stapel_root(&target)].into_iter().flatten() {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    let lower = |path: &Path| -> Vec<String> {
+        path.components()
+            .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
+    };
+    let wanted = lower(&target);
+    for root in roots {
+        let root = resolve(&root);
+        let mut protected = vec![
+            root.join(".git"),
+            root.join(".claude"),
+            root.join(".stapel/tickets"),
+        ];
+        if let Some(guards) = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+            .ok()
+            .and_then(|text| Config::parse(&text).ok())
+            .and_then(|config| config.guards)
+        {
+            protected.push(resolve(&root.join(guards.dir.trim_end_matches('/'))));
+        }
+        let tickets = lower(&root.join(".stapel/tickets"));
+        let holds = protected.iter().any(|p| lower(p).starts_with(&wanted))
+            || (wanted.len() == tickets.len() + 1 && wanted.starts_with(&tickets));
+        if holds {
+            let shown = match target.strip_prefix(&root) {
+                Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
+                Ok(rel) => rel.display().to_string(),
+                Err(_) => target.display().to_string(),
+            };
+            return Some(format!(
+                "{shown} holds files that only stapel or the person writes"
+            ));
+        }
+    }
+    None
 }
 
 /// The user's global git and Claude Code configuration: changing it can switch off both layers
@@ -416,7 +748,8 @@ fn decide_write(target: &Path) -> Decision {
     {
         return Decision::Allow;
     }
-    if let Some(open) = crate::depends::pending(&root).first() {
+    let gate = gate_of(&root, config.as_ref());
+    if let Some(open) = gate.pending.first() {
         return Decision::Deny(format!(
             "writing {} is denied: {}; run stapel depends {} first",
             rel.display(),
@@ -424,13 +757,12 @@ fn decide_write(target: &Path) -> Decision {
             open.later
         ));
     }
-    let waits = crate::parallel::waits(&root);
-    if !waits.is_empty()
-        && let Some(deny) = wait_denial(&root, rel, &waits)
+    if !gate.waits.is_empty()
+        && let Some(deny) = wait_denial(rel, &gate.waits, gate.plan.as_deref())
     {
         return Decision::Deny(deny);
     }
-    if crate::stage::build_permit(&root, config.as_ref()).is_some() {
+    if gate.permit {
         return Decision::Allow;
     }
     let report = match &config {
@@ -447,7 +779,11 @@ fn decide_write(target: &Path) -> Decision {
 /// The reason to deny the write of `rel` while the Stops `waits` hold (STP-79 AC-14); none when the
 /// file is judged as without them. A Stop of the whole ticket, or a Plan that cannot be read, denies
 /// every file; otherwise only a file that a Stopped step names and no free step names.
-fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Option<String> {
+fn wait_denial(
+    rel: &Path,
+    waits: &[crate::parallel::Wait],
+    plan: Option<&str>,
+) -> Option<String> {
     let shown = rel.display();
     let whole = |w: &crate::parallel::Wait| {
         let ending = match &w.close_on_base {
@@ -459,7 +795,6 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     if let Some(w) = waits.iter().find(|w| w.steps.is_empty()) {
         return whole(w);
     }
-    let plan = crate::tickets::branch_ticket(root).and_then(|own| own.plan_body());
     let Some(plan) = plan else {
         return whole(&waits[0]);
     };
@@ -467,7 +802,7 @@ fn wait_denial(root: &Path, rel: &Path, waits: &[crate::parallel::Wait]) -> Opti
     // below it, by path parts; the words are the same for a Folder, one on disk or not there yet.
     let names = |name: &str| crate::depends::word_names(name, rel);
     let stopped: Vec<&String> = waits.iter().flat_map(|w| w.steps.iter()).collect();
-    let free_names = crate::next::plan_steps(&plan)
+    let free_names = crate::next::plan_steps(plan)
         .iter()
         .filter_map(|l| l.strip_prefix("step ").map(str::to_string))
         .filter(|l| !stopped.contains(&l))
@@ -496,7 +831,8 @@ fn is_machine_file(rel: &Path) -> bool {
         .collect();
     match parts.as_slice() {
         [a, b] => {
-            (a == ".stapel" && (b == "stapel.toml" || b == "process-ledger.jsonl"))
+            (a == ".stapel"
+                && (b == "stapel.toml" || b == "process-ledger.jsonl" || b == "spec-hashes.jsonl"))
                 || (a == ".claude" && b == "settings.json")
         }
         [a, b, _, f] => a == ".stapel" && b == "tickets" && MACHINE_FILES.contains(&f.as_str()),
@@ -512,21 +848,81 @@ fn is_git_or_claude_config(rel: &Path) -> bool {
     })
 }
 
+/// What the write gate reads for one repository: the open dependency rounds, the Stops, the Plan of
+/// the branch ticket and the build permit.
+#[derive(Clone)]
+struct Gate {
+    pending: Vec<crate::depends::Pending>,
+    waits: Vec<crate::parallel::Wait>,
+    plan: Option<String>,
+    permit: bool,
+}
+
+thread_local! {
+    /// The gate of each root, read once for a decision and bound to the root it was read for;
+    /// `decide` empties it.
+    static GATES: std::cell::RefCell<Vec<(PathBuf, Gate)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn gate_of(root: &Path, config: Option<&Config>) -> Gate {
+    if let Some(gate) = GATES.with(|g| {
+        g.borrow()
+            .iter()
+            .find(|(r, _)| r == root)
+            .map(|(_, gate)| gate.clone())
+    }) {
+        return gate;
+    }
+    let waits = crate::parallel::waits(root);
+    let plan = if waits.is_empty() {
+        None
+    } else {
+        crate::tickets::branch_ticket(root).and_then(|own| own.plan_body())
+    };
+    let gate = Gate {
+        pending: crate::depends::pending(root),
+        waits,
+        plan,
+        permit: crate::stage::build_permit(root, config).is_some(),
+    };
+    GATES.with(|g| g.borrow_mut().push((root.to_path_buf(), gate.clone())));
+    gate
+}
+
+thread_local! {
+    /// The hooks folder of each root, read once for a decision: a command with many paths starts
+    /// `git` as often as one with a single path (STP-80). `decide` empties it.
+    static HOOKS: std::cell::RefCell<Vec<(PathBuf, Option<PathBuf>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// True when `target` is inside the hooks directory git uses, `core.hooksPath` included.
 fn in_hooks_dir(root: &Path, target: &Path) -> bool {
-    let Ok(out) = std::process::Command::new("git")
-        .args(["rev-parse", "--git-path", "hooks"])
-        .current_dir(root)
-        .output()
-    else {
-        return false;
+    let cached = HOOKS.with(|h| {
+        h.borrow()
+            .iter()
+            .find(|(r, _)| r == root)
+            .map(|(_, hooks)| hooks.clone())
+    });
+    let hooks = match cached {
+        Some(hooks) => hooks,
+        None => {
+            let hooks = std::process::Command::new("git")
+                .args(["rev-parse", "--git-path", "hooks"])
+                .current_dir(root)
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .map(|out| {
+                    let hooks = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end());
+                    resolve(&root.join(hooks))
+                });
+            HOOKS.with(|h| h.borrow_mut().push((root.to_path_buf(), hooks.clone())));
+            hooks
+        }
     };
-    if !out.status.success() {
-        return false;
-    }
-    let hooks = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim_end());
-    let hooks = resolve(&root.join(hooks));
-    target.starts_with(&hooks)
+    hooks.is_some_and(|hooks| target.starts_with(&hooks))
 }
 
 /// Follows every symlink on the way, dangling ones included, and resolves `.` and `..` in
@@ -888,17 +1284,17 @@ impl Found {
 }
 
 /// Roughly a millisecond of work per million units; far above any real command.
-const WORK_BUDGET: usize = 1_000_000;
+pub(crate) const WORK_BUDGET: usize = 1_000_000;
 
 /// Reserved words that may stand before the program of a simple command.
-const RESERVED: [&str; 13] = [
+pub(crate) const RESERVED: [&str; 13] = [
     "{", "}", "!", "if", "then", "elif", "else", "fi", "do", "done", "while", "until", "coproc",
 ];
 /// Programs that run another program given later on their command line, here or elsewhere
 /// (a container, a remote host, a terminal multiplexer). Any later word may start that
 /// program, and any argument with a space may be a whole command line, so wrapper options and
 /// their values need no special knowledge.
-const WRAPPERS: [&str; 35] = [
+pub(crate) const WRAPPERS: [&str; 35] = [
     "env",
     "rustup",
     "command",
@@ -935,7 +1331,7 @@ const WRAPPERS: [&str; 35] = [
     "docker",
     "podman",
 ];
-const SHELLS: [&str; 10] = [
+pub(crate) const SHELLS: [&str; 10] = [
     "sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh",
 ];
 /// Git global options that take the next word as their value.
@@ -1073,6 +1469,14 @@ fn check_stapel(name: &str, args: &[String], found: &mut Found) {
                 && rest[at + 2..]
                     .iter()
                     .any(|w| w.starts_with("--grant") || w.contains('$'))
+            {
+                found.grant = true;
+            }
+        }
+        "trust" => {
+            if rest[at + 1..]
+                .iter()
+                .any(|w| w.starts_with("--grant") || w.contains('$'))
             {
                 found.grant = true;
             }
@@ -1314,7 +1718,7 @@ fn moves_config(word: &str) -> bool {
 }
 
 /// The script after `-c` (or a flag cluster with `c`, like `-lc`), skipping a `--`.
-fn shell_script(args: &[String]) -> Option<&str> {
+pub(crate) fn shell_script(args: &[String]) -> Option<&str> {
     let i = args
         .iter()
         .position(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('c'))?;
@@ -1416,11 +1820,11 @@ fn is_alias_config(assignment: &str) -> bool {
     name.starts_with("GIT_CONFIG") && value.to_ascii_lowercase().contains("alias.")
 }
 
-fn base_name(program: &str) -> &str {
+pub(crate) fn base_name(program: &str) -> &str {
     program.rsplit('/').next().unwrap_or(program)
 }
 
-fn is_assignment(word: &str) -> bool {
+pub(crate) fn is_assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         !name.is_empty()
             && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
@@ -1428,24 +1832,319 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-/// Collects a `( ... )` body after its opening parenthesis, counting nested parentheses.
-fn take_balanced(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
-    let mut depth = 1;
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// Reads a `( ... )` group after its opening parenthesis and adds its text to `nested`. When the
+/// end is not found, the text is also added in forms that hide nothing (line by line, and with
+/// the quotes taken out), so that the call fails towards a denial.
+fn take_group(chars: &mut Chars, nested: &mut Vec<String>) {
+    let (body, closed) = take_balanced(chars, 0);
+    if !closed {
+        nested.extend(body.lines().map(str::to_string));
+        nested.push(body.replace(['\'', '"', '`'], " "));
+    }
+    nested.push(body);
+}
+
+/// The nesting of groups that is read exactly; deeper text is taken to the end unread.
+const MAX_GROUP_DEPTH: usize = 32;
+
+/// Collects the body of a `( ... )` group after its opening parenthesis, up to the parenthesis
+/// that closes it as Bash finds it: parentheses in quotes, in `$'...'`, in a comment, after a
+/// backslash and in heredoc bodies do not count. The flag tells whether the end was found.
+fn take_balanced(chars: &mut Chars, level: usize) -> (String, bool) {
     let mut body = String::new();
-    for c in chars.by_ref() {
+    if level > MAX_GROUP_DEPTH {
+        body.extend(chars.by_ref());
+        return (body, false);
+    }
+    let mut depth = 1;
+    let mut word_start = true;
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
+    while let Some(c) = chars.next() {
+        let was_start = word_start;
+        word_start = false;
         match c {
             '(' => depth += 1,
             ')' => {
                 depth -= 1;
                 if depth == 0 {
-                    break;
+                    return (body, true);
                 }
             }
+            '\\' => {
+                body.push(c);
+                if let Some(e) = chars.next() {
+                    body.push(e);
+                }
+                continue;
+            }
+            '\'' => {
+                body.push(c);
+                for q in chars.by_ref() {
+                    body.push(q);
+                    if q == '\'' {
+                        break;
+                    }
+                }
+                continue;
+            }
+            '"' => {
+                body.push(c);
+                while let Some(q) = chars.next() {
+                    body.push(q);
+                    match q {
+                        '"' => break,
+                        '\\' => {
+                            if let Some(e) = chars.next() {
+                                body.push(e);
+                            }
+                        }
+                        '$' if chars.peek() == Some(&'(') => {
+                            chars.next();
+                            body.push('(');
+                            let (inner, closed) = take_balanced(chars, level + 1);
+                            body.push_str(&inner);
+                            if !closed {
+                                return (body, false);
+                            }
+                            body.push(')');
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            '$' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                body.push_str("$'");
+                while let Some(q) = chars.next() {
+                    body.push(q);
+                    match q {
+                        '\'' => break,
+                        '\\' => {
+                            if let Some(e) = chars.next() {
+                                body.push(e);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            '$' if chars.peek() == Some(&'(') => {
+                chars.next();
+                body.push_str("$(");
+                let (inner, closed) = take_balanced(chars, level + 1);
+                body.push_str(&inner);
+                if !closed {
+                    return (body, false);
+                }
+                body.push(')');
+                continue;
+            }
+            '#' if was_start => {
+                body.push(c);
+                while let Some(&n) = chars.peek() {
+                    if n == '\n' {
+                        break;
+                    }
+                    body.push(n);
+                    chars.next();
+                }
+                continue;
+            }
+            '<' if chars.peek() == Some(&'<') => {
+                chars.next();
+                if chars.peek() == Some(&'<') {
+                    // `<<<` is a here-string, no heredoc.
+                    chars.next();
+                    body.push_str("<<<");
+                    continue;
+                }
+                let strip = chars.peek() == Some(&'-');
+                if strip {
+                    chars.next();
+                }
+                let delimiter = read_heredoc_delimiter(chars);
+                body.push_str(if strip { "<<-" } else { "<<" });
+                if delimiter.is_empty() {
+                    continue;
+                }
+                body.push_str(" '");
+                body.push_str(&delimiter);
+                body.push('\'');
+                heredocs.push((delimiter, strip));
+                continue;
+            }
+            '\n' => {
+                body.push(c);
+                for (delimiter, strip) in std::mem::take(&mut heredocs) {
+                    body.push_str(&read_heredoc_body(chars, &delimiter, strip));
+                    body.push('\n');
+                    body.push_str(&delimiter);
+                    body.push('\n');
+                }
+                word_start = true;
+                continue;
+            }
+            c if c.is_whitespace() || matches!(c, ';' | '&' | '|') => word_start = true,
             _ => {}
         }
         body.push(c);
     }
-    body
+    (body, false)
+}
+
+/// Reads the body of a `$'...'` word after its opening quote into `word`, with the escapes
+/// Bash knows: one letter, `\'`, `\"`, `\\`, `\?`, octal, `\xHH`, `\uHHHH` and `\UHHHHHHHH`. An
+/// open quote reads to the end of the text.
+fn read_ansi_quoted(chars: &mut Chars, word: &mut String) {
+    fn number(chars: &mut Chars, radix: u32, most: usize) -> Option<u32> {
+        let mut value: Option<u32> = None;
+        for _ in 0..most {
+            let Some(d) = chars.peek().and_then(|c| c.to_digit(radix)) else {
+                break;
+            };
+            chars.next();
+            value = Some(value.unwrap_or(0).wrapping_mul(radix).wrapping_add(d));
+        }
+        value
+    }
+    while let Some(q) = chars.next() {
+        match q {
+            '\'' => break,
+            '\\' => {
+                let Some(e) = chars.next() else { break };
+                let pushed = match e {
+                    'a' => Some('\u{7}'),
+                    'b' => Some('\u{8}'),
+                    'e' | 'E' => Some('\u{1b}'),
+                    'f' => Some('\u{c}'),
+                    'n' => Some('\n'),
+                    'r' => Some('\r'),
+                    't' => Some('\t'),
+                    'v' => Some('\u{b}'),
+                    '\\' | '\'' | '"' | '?' => Some(e),
+                    '0'..='7' => {
+                        let mut value = e.to_digit(8).unwrap_or(0);
+                        for _ in 0..2 {
+                            let Some(d) = chars.peek().and_then(|c| c.to_digit(8)) else {
+                                break;
+                            };
+                            chars.next();
+                            value = value * 8 + d;
+                        }
+                        char::from_u32(value & 0xff)
+                    }
+                    'x' => match number(chars, 16, 2) {
+                        Some(v) => char::from_u32(v),
+                        None => {
+                            word.push_str("\\x");
+                            continue;
+                        }
+                    },
+                    'u' | 'U' => match number(chars, 16, if e == 'u' { 4 } else { 8 }) {
+                        Some(v) => char::from_u32(v),
+                        None => {
+                            word.push('\\');
+                            word.push(e);
+                            continue;
+                        }
+                    },
+                    _ => {
+                        word.push('\\');
+                        word.push(e);
+                        continue;
+                    }
+                };
+                // A value that is no character (a surrogate) keeps its place as `?`.
+                word.push(pushed.unwrap_or('?'));
+            }
+            _ => word.push(q),
+        }
+    }
+}
+
+/// Reads the delimiter word after `<<` or `<<-`, without its quotes and backslashes.
+fn read_heredoc_delimiter(chars: &mut Chars) -> String {
+    while chars.peek().is_some_and(|&c| c == ' ' || c == '\t') {
+        chars.next();
+    }
+    let mut delimiter = String::new();
+    while let Some(&c) = chars.peek() {
+        match c {
+            '\'' => {
+                chars.next();
+                for q in chars.by_ref() {
+                    if q == '\'' {
+                        break;
+                    }
+                    delimiter.push(q);
+                }
+            }
+            '"' => {
+                chars.next();
+                while let Some(q) = chars.next() {
+                    match q {
+                        '"' => break,
+                        '\\' => {
+                            if let Some(e) = chars.next() {
+                                delimiter.push(e);
+                            }
+                        }
+                        _ => delimiter.push(q),
+                    }
+                }
+            }
+            '\\' => {
+                chars.next();
+                if let Some(e) = chars.next() {
+                    delimiter.push(e);
+                }
+            }
+            c if c.is_whitespace() || ";&|()<>".contains(c) => break,
+            _ => {
+                chars.next();
+                delimiter.push(c);
+            }
+        }
+    }
+    delimiter
+}
+
+/// Reads the lines of a heredoc body up to its end line (not returned); without an end line the
+/// rest of the text is the body.
+fn read_heredoc_body(chars: &mut Chars, delimiter: &str, strip_tabs: bool) -> String {
+    let mut body = String::new();
+    loop {
+        let mut line = String::new();
+        let mut ended = true;
+        for c in chars.by_ref() {
+            if c == '\n' {
+                ended = false;
+                break;
+            }
+            line.push(c);
+        }
+        let compared = if strip_tabs {
+            line.trim_start_matches('\t')
+        } else {
+            line.as_str()
+        };
+        if compared == delimiter {
+            return body;
+        }
+        if !body.is_empty() || !line.is_empty() || !ended {
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            body.push_str(&line);
+        }
+        if ended {
+            return body;
+        }
+    }
 }
 
 /// Splits shell text into simple commands of unquoted words, plus the nested scripts found in
@@ -1455,39 +2154,104 @@ fn take_balanced(chars: &mut std::iter::Peekable<std::str::Chars>) -> String {
 /// and drops redirections, which is enough to find each program and its arguments. Heredoc
 /// bodies are read as commands, which can only deny more, never less.
 /// What `lex` found: simple commands, nested scripts, and redirection targets.
-struct Lexed {
-    commands: Vec<Vec<String>>,
-    nested: Vec<String>,
-    targets: Vec<String>,
+pub(crate) struct Lexed {
+    pub(crate) commands: Vec<Vec<String>>,
+    pub(crate) nested: Vec<String>,
+    pub(crate) targets: Vec<String>,
+    /// The folder each command runs in, as `cd` left it (STP-80); one for each of `commands`.
+    pub(crate) command_dirs: Vec<Dir>,
+    /// What each of `nested` is and the folder it starts in (STP-80).
+    pub(crate) nested_info: Vec<Nested>,
+    /// The targets of the redirections that write, with the folder they are relative to (STP-80).
+    pub(crate) writes: Vec<(String, Dir)>,
 }
 
-fn lex(text: &str) -> Lexed {
+// The two macros end a word and a command at the end of the text too, where they set state that
+// no later step reads.
+#[allow(unused_assignments)]
+pub(crate) fn lex(text: &str) -> Lexed {
     let mut commands = Vec::new();
-    let mut nested = Vec::new();
+    let mut nested: Vec<String> = Vec::new();
     let mut targets = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
     let mut skip_next_word = false;
+    // The word after the operator is the path of a write, not of a read.
+    let mut write_next_word = false;
+    // Heredocs opened on the current line: the delimiter and whether `<<-` strips tabs.
+    let mut heredocs: Vec<(String, bool)> = Vec::new();
     let mut chars = text.chars().peekable();
+    let mut command_dirs: Vec<Dir> = Vec::new();
+    let mut nested_info: Vec<Nested> = Vec::new();
+    let mut writes: Vec<(String, Dir)> = Vec::new();
+    // The folder of the next command, the folders outside the open `( )` groups, the first command
+    // of the current line, and the depth of an open `[[ ]]` and `(( ))`.
+    let mut dir = Dir::Here;
+    let mut dir_stack: Vec<Dir> = Vec::new();
+    let mut line_start = 0;
+    let mut in_test = false;
+    let mut arith = 0usize;
 
-    fn end_word(
-        word: &mut String,
-        in_word: &mut bool,
-        words: &mut Vec<String>,
-        skip: &mut bool,
-        targets: &mut Vec<String>,
-    ) {
-        if *in_word {
-            let w = std::mem::take(word);
-            if *skip {
-                *skip = false;
-                targets.push(w);
-            } else {
-                words.push(w);
+    macro_rules! end_word {
+        () => {
+            if in_word {
+                let w = std::mem::take(&mut word);
+                if skip_next_word {
+                    skip_next_word = false;
+                    if write_next_word {
+                        write_next_word = false;
+                        writes.push((w.clone(), dir.clone()));
+                    }
+                    targets.push(w);
+                } else {
+                    if w == "]]" {
+                        in_test = false;
+                    }
+                    if w == "[[" && words.iter().all(|r| RESERVED.contains(&r.as_str())) {
+                        in_test = true;
+                    }
+                    words.push(w);
+                }
+                in_word = false;
             }
-            *in_word = false;
-        }
+        };
+    }
+    macro_rules! end_command {
+        () => {
+            if !words.is_empty() {
+                let done = std::mem::take(&mut words);
+                command_dirs.push(dir.clone());
+                if let Some(target) = cd_target(&done) {
+                    dir = dir.after_cd(target);
+                }
+                commands.push(done);
+            }
+        };
+    }
+
+    // After `$(`: the nested script of the substitution. Written `$((`, it is arithmetic, and its
+    // signs `<` and `>` write nothing.
+    macro_rules! substitution {
+        () => {
+            let arithmetic = chars.peek() == Some(&'(');
+            let before = nested.len();
+            take_group(&mut chars, &mut nested);
+            if arithmetic {
+                while nested_info.len() < before {
+                    nested_info.push(Nested {
+                        dir: dir.clone(),
+                        kind: NestedKind::Script,
+                    });
+                }
+                while nested_info.len() < nested.len() {
+                    nested_info.push(Nested {
+                        dir: dir.clone(),
+                        kind: NestedKind::Arithmetic,
+                    });
+                }
+            }
+        };
     }
 
     while let Some(c) = chars.next() {
@@ -1512,7 +2276,7 @@ fn lex(text: &str) -> Lexed {
                         },
                         '$' if chars.peek() == Some(&'(') => {
                             chars.next();
-                            nested.push(take_balanced(&mut chars));
+                            substitution!();
                             word.push('$');
                         }
                         '`' => {
@@ -1533,26 +2297,39 @@ fn lex(text: &str) -> Lexed {
             },
             '$' if chars.peek() == Some(&'(') => {
                 chars.next();
-                nested.push(take_balanced(&mut chars));
+                substitution!();
                 in_word = true;
                 word.push('$');
+            }
+            // `$'...'`: Bash reads the escapes; the `$` is no part of the word.
+            '$' if chars.peek() == Some(&'\'') => {
+                chars.next();
+                in_word = true;
+                read_ansi_quoted(&mut chars, &mut word);
+            }
+            // `$"..."` is read as `"..."`.
+            '$' if chars.peek() == Some(&'"') => {}
+            // A word that starts with `#` is a comment up to the end of the line.
+            '#' if !in_word => {
+                while chars.peek().is_some_and(|&n| n != '\n') {
+                    chars.next();
+                }
             }
             '`' => {
                 nested.push(chars.by_ref().take_while(|&s| s != '`').collect());
                 in_word = true;
                 word.push('$');
             }
+            // In `[[ ... ]]` and `(( ... ))` the signs are comparisons, no redirections.
+            '>' | '<' if in_test || arith > 0 => {
+                in_word = true;
+                word.push(c);
+            }
             '>' | '<' if chars.peek() == Some(&'(') => {
                 // Process substitution: a nested script, no redirection target.
                 chars.next();
-                end_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut words,
-                    &mut skip_next_word,
-                    &mut targets,
-                );
-                nested.push(take_balanced(&mut chars));
+                end_word!();
+                take_group(&mut chars, &mut nested);
             }
             '>' | '<' => {
                 // `2>&1`, `>log`, `<<EOF`, `<<<word`: drop a leading fd number and the target.
@@ -1560,68 +2337,134 @@ fn lex(text: &str) -> Lexed {
                     word.clear();
                     in_word = false;
                 }
-                end_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut words,
-                    &mut skip_next_word,
-                    &mut targets,
-                );
-                while chars.peek().is_some_and(|&n| n == '>' || n == '<') {
+                end_word!();
+                let mut op = String::from(c);
+                while let Some(&n) = chars.peek().filter(|&&n| n == '>' || n == '<') {
+                    op.push(n);
                     chars.next();
                 }
-                if chars.peek() == Some(&'&') {
+                // `>`, `>>`, `>|`, `&>` and `<>` write; `>&word` writes when the word is no number.
+                let writes_file = op.starts_with('>') || op == "<>";
+                if op == "<<" && chars.peek() != Some(&'&') {
+                    let strip = chars.peek() == Some(&'-');
+                    if strip {
+                        chars.next();
+                    }
+                    let delimiter = read_heredoc_delimiter(&mut chars);
+                    if !delimiter.is_empty() {
+                        heredocs.push((delimiter, strip));
+                    }
+                } else if chars.peek() == Some(&'&') {
                     chars.next();
+                    let mut moved = false;
                     while chars
                         .peek()
                         .is_some_and(|n| n.is_ascii_digit() || *n == '-')
                     {
+                        moved = true;
                         chars.next();
+                    }
+                    if !moved && op.starts_with('>') {
+                        skip_next_word = true;
+                        write_next_word = true;
                     }
                 } else {
                     skip_next_word = true;
+                    write_next_word = writes_file;
+                    if op.ends_with('>') && chars.peek() == Some(&'|') {
+                        chars.next();
+                    }
+                }
+            }
+            // `((` at the start of a command opens an arithmetic command.
+            '(' if arith == 0
+                && !in_word
+                && chars.peek() == Some(&'(')
+                && words.iter().all(|r| RESERVED.contains(&r.as_str())) =>
+            {
+                chars.next();
+                end_command!();
+                arith = 2;
+            }
+            '(' if arith > 0 => {
+                end_word!();
+                arith += 1;
+            }
+            ')' if arith > 0 => {
+                end_word!();
+                arith -= 1;
+                if arith == 0 {
+                    end_command!();
                 }
             }
             ';' | '&' | '|' | '(' | ')' | '\n' => {
-                end_word(
-                    &mut word,
-                    &mut in_word,
-                    &mut words,
-                    &mut skip_next_word,
-                    &mut targets,
-                );
+                end_word!();
                 skip_next_word = false;
-                if !words.is_empty() {
-                    commands.push(std::mem::take(&mut words));
+                write_next_word = false;
+                end_command!();
+                if c == ';' || c == '\n' {
+                    in_test = false;
+                }
+                if c == '(' {
+                    dir_stack.push(dir.clone());
+                } else if c == ')'
+                    && let Some(outer) = dir_stack.pop()
+                {
+                    dir = outer;
+                }
+                if c == '\n' {
+                    for (delimiter, strip) in std::mem::take(&mut heredocs) {
+                        let body = read_heredoc_body(&mut chars, &delimiter, strip);
+                        let shell = commands[line_start..].iter().any(|w| runs_shell(w));
+                        while nested_info.len() < nested.len() {
+                            nested_info.push(Nested {
+                                dir: dir.clone(),
+                                kind: NestedKind::Script,
+                            });
+                        }
+                        // The body whole, and line by line, so that a quote in one line hides
+                        // no later line; the commands in it are checked as in any script.
+                        if body.contains('\n') {
+                            for line in body.lines() {
+                                nested.push(line.to_string());
+                                nested_info.push(Nested {
+                                    dir: dir.clone(),
+                                    kind: NestedKind::BodyLine(shell),
+                                });
+                            }
+                        }
+                        nested.push(body);
+                        nested_info.push(Nested {
+                            dir: dir.clone(),
+                            kind: NestedKind::Body(shell),
+                        });
+                    }
+                    line_start = commands.len();
                 }
             }
-            c if c.is_whitespace() => end_word(
-                &mut word,
-                &mut in_word,
-                &mut words,
-                &mut skip_next_word,
-                &mut targets,
-            ),
+            c if c.is_whitespace() => end_word!(),
             c => {
                 in_word = true;
                 word.push(c);
             }
         }
+        // What a nested script found in this step starts in: the folder as `cd` left it.
+        while nested_info.len() < nested.len() {
+            nested_info.push(Nested {
+                dir: dir.clone(),
+                kind: NestedKind::Script,
+            });
+        }
     }
-    end_word(
-        &mut word,
-        &mut in_word,
-        &mut words,
-        &mut skip_next_word,
-        &mut targets,
-    );
-    if !words.is_empty() {
-        commands.push(words);
-    }
+    end_word!();
+    end_command!();
     Lexed {
         commands,
         nested,
         targets,
+        command_dirs,
+        nested_info,
+        writes,
     }
 }
 
@@ -1660,7 +2503,7 @@ pub fn plain_invocation(command: &str) -> Option<Invocation> {
     let at = rest.iter().position(|w| !w.starts_with('-'))?;
     let action = rest[at].to_ascii_lowercase();
     let (action, from) = match action.as_str() {
-        "ok" | "close" => (action, at + 1),
+        "ok" | "close" | "trust" => (action, at + 1),
         "findings" | "ledger" => {
             let sub = rest.get(at + 1)?.to_ascii_lowercase();
             if (action == "findings") != (sub == "import") || (action == "ledger") != (sub == "add")

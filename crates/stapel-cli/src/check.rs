@@ -556,6 +556,13 @@ fn run_turn(
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
+    // A run that starts a Command that is not Trusted is refused before any run and any wait (STP-80 AC-16).
+    if !list && !history {
+        let keys = ["check.cargo", "check.command", "check.project", "guards.check."];
+        if crate::pyramid::waits_for_trust(&root, &keys) {
+            return refuse(crate::pyramid::NOT_TRUSTED);
+        }
+    }
     if let Err(e) = stapel_core::tickets::match_branch(&root, key) {
         return refuse(e);
     }
@@ -1610,10 +1617,9 @@ impl CheckLog {
         if !matches!(*state, LogState::Fresh) {
             return;
         }
-        let made = self
-            .path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
+        let made = stapel_core::safe_write::check_here(&self.path)
+            .map_err(std::io::Error::other)
+            .and_then(|()| self.path.parent().map_or(Ok(()), std::fs::create_dir_all))
             .and_then(|()| {
                 std::fs::OpenOptions::new()
                     .write(true)
@@ -2704,7 +2710,7 @@ impl Runner<'_> {
                             done.push(("pass", 0, 0));
                             continue;
                         }
-                        match std::fs::write(&target, text) {
+                        match stapel_core::safe_write::write(self.root, &target, text) {
                             Ok(()) => {
                                 say!(
                                     "guard: {shown}: pass, {fixed} fixed removed from {}; commit it",

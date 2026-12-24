@@ -42,6 +42,7 @@ fn cannot_write(rel: &str, e: &std::io::Error) -> String {
 
 fn put(root: &std::path::Path, rel: &str, text: &str, new: bool) -> Result<(), String> {
     let path = root.join(rel);
+    stapel_core::safe_write::check(root, &path)?;
     if new || !path.exists() {
         // A new file: a link of the temporary file fails when a file came to the path meanwhile.
         return stapel_core::spec_delta::create_new(root, rel, text.as_bytes());
@@ -135,7 +136,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     let agent_grant = grant.is_some_and(|token| {
         stapel_core::grant::present(&root, token, &close_agent_facts(&ticket.key, reason))
     });
-    if agent_grant && !judge_close(&config, &sections, &state, &ticket.dir).quiet {
+    if agent_grant && !judge_close(&root, &config, &sections, &state, &ticket.dir).quiet {
         return Err(format!(
             "the close of {} needs the person now; run the command again",
             ticket.key

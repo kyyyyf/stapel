@@ -2713,3 +2713,32 @@ fn texts_name_the_kinds_and_steps() {
         "the description of the agent names no three kinds"
     );
 }
+
+// STP-80 AC-30: the skill says that a shell write is judged as the Write tool, names `stapel trust`, says
+// that a review counts only when a reviewer agent read the pack, and asks for the ticket key in the question
+// of a ledger decision; the installed files of this repository say the same.
+#[test]
+fn texts_name_trust_and_seen_reviews() {
+    const SENTENCES: [&str; 4] = [
+        "A shell write (a redirection, or a file argument of tee, cp, mv, ln, install, rm, unlink, rmdir, truncate, touch, dd, sed -i and perl -i) is judged as the Write tool for the same path; where that tool asks the person, the shell write is denied.",
+        "In a clone whose `.stapel/stapel.toml` holds commands, the person runs `stapel trust` in a permission dialog; until then `stapel` starts none of them in an agent's shell, and changed commands ask again.",
+        "A review counts for a close with no dialog only when a reviewer agent read the pack of that review.",
+        "Name the ticket key in the question of a ledger decision, and do not start its label with a declining word.",
+    ];
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let asset = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/skill.md"),
+    )
+    .unwrap();
+    for (name, flat) in [
+        ("init", collapsed(&body_of(dir, SKILL))),
+        ("repository", collapsed(&body_of(repo_root(), SKILL))),
+        ("asset", collapsed(&asset)),
+    ] {
+        for sentence in SENTENCES {
+            assert!(flat.contains(sentence), "{name}: missing {sentence:?}");
+        }
+    }
+}

@@ -347,10 +347,6 @@ fn judge(root: &Path, own: &Ticket, pair: &Pair) -> Result<Verdict, Fail> {
     agent(line)
 }
 
-fn io(path: &Path, e: std::io::Error) -> Fail {
-    Fail::failed(format!("{}: {e}", path.display()))
-}
-
 /// The checkout of a ticket: the folder above its `.stapel/tickets/<KEY>`.
 fn root_of(ticket: &Ticket) -> Option<PathBuf> {
     ticket
@@ -521,13 +517,19 @@ fn write_pack(root: &Path, own: &Ticket, pair: &Pair, relative: &str) -> Result<
 
     let scratch = root.join(".stapel/scratch/depends");
     let folder = root.join(relative);
-    std::fs::create_dir_all(&folder).map_err(|e| io(&folder, e))?;
+    // A link on the way is a refusal (STP-80 AC-22).
+    let fail = |message: String| {
+        if message.ends_with(" is a symbolic link") {
+            Fail::refused(message)
+        } else {
+            Fail::failed(message)
+        }
+    };
+    stapel_core::safe_write::create_dir_all(root, &folder).map_err(fail)?;
     // One ignore file for every pack, so a pack never makes the tree dirty; `.ignore` lets search
     // tools read the packs.
     for (name, text) in [(".gitignore", "*\n"), (".ignore", "!*\n")] {
-        let path = scratch.join(name);
-        std::fs::write(&path, text).map_err(|e| io(&path, e))?;
+        stapel_core::safe_write::write(root, &scratch.join(name), text).map_err(fail)?;
     }
-    let path = folder.join("pack.md");
-    std::fs::write(&path, pack).map_err(|e| io(&path, e))
+    stapel_core::safe_write::write(root, &folder.join("pack.md"), pack).map_err(fail)
 }

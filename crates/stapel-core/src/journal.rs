@@ -23,6 +23,7 @@ pub enum Entry {
 
 /// Appends `record` as one line.
 pub fn append(path: &Path, record: &Value) -> Result<(), String> {
+    crate::safe_write::check_here(path)?;
     let mut line = serde_json::to_string(record).map_err(|e| e.to_string())?;
     line.push('\n');
     if line.len() > MAX_LINE {
@@ -57,6 +58,7 @@ pub fn append(path: &Path, record: &Value) -> Result<(), String> {
 /// Appends every line (given without its newline) in one `write` call, with the same repair of a
 /// missing final newline as `append` (STP-18).
 pub fn append_all(path: &Path, lines: &[String]) -> Result<(), String> {
+    crate::safe_write::check_here(path)?;
     let mut text = String::new();
     for l in lines {
         if l.len() + 1 > MAX_LINE {

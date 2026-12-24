@@ -9,7 +9,29 @@ use std::process::ExitCode;
 /// Claude Code blocks the tool call on this exit code and shows stderr to the agent.
 const DENY: u8 = 2;
 
+/// The time the decision of `stapel hook pre-tool-use` may take, input and `git` included.
+const PRE_LIMIT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// The decision runs in a thread; the call is denied when it is not there within `PRE_LIMIT`.
+/// The thread may live on until the process ends.
 pub fn pre_tool_use() -> ExitCode {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().spawn(move || {
+        let _ = sender.send(pre_tool_use_run());
+    });
+    if spawned.is_err() {
+        return deny("the check could not start; the call is denied");
+    }
+    match receiver.recv_timeout(PRE_LIMIT) {
+        Ok(code) => code,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            deny("the check took longer than 8 seconds; the call is denied")
+        }
+        Err(_) => deny("internal error in the check; the call is denied"),
+    }
+}
+
+fn pre_tool_use_run() -> ExitCode {
     let mut text = String::new();
     let input = std::io::stdin()
         .read_to_string(&mut text)
@@ -239,14 +261,18 @@ pub fn subagent_stop() -> ExitCode {
         }
         .unwrap_or(("research", true));
         let note = note.then(|| format!("agent type {}", shown_type(agent_type)));
-        crate::tokens::hook_records(
+        let tokens = crate::tokens::hook_records(
             &root,
             &path,
             role,
             note.as_deref(),
             "subagent-stop",
             crate::tokens::Reach::All,
-        )
+        );
+        // The Seen reviews come after the token record, and a fault of the one does not stop the other
+        // (STP-80 AC-23).
+        let seen = stapel_core::seen::record(&root, agent_type, &path);
+        tokens.or(seen)
     });
     ExitCode::SUCCESS
 }
