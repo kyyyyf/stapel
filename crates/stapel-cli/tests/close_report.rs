@@ -428,3 +428,50 @@ fn only_stapel_writes_it() {
     assert!(!err.contains("index.lock") && !err.contains("fatal"), "{err}");
     assert!(common::state_json(dir, "ABC-1").get("closed").is_some());
 }
+
+// AC-6
+#[test]
+fn git_refuses_the_report() {
+    let warning = format!("warning: report: {REPORT} is not in the close commit: ");
+    let tail = format!("; run git add -f {REPORT}");
+    let stdout_of = |name: &str, out: &std::process::Output| {
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+
+    // A lock file of the index: the warning names the first line of the error of git.
+    let repo = ticket_at(Some("spec"), FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join(".git/index.lock"), "").unwrap();
+    let stdout = stdout_of("lock", &close(dir));
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("warning: report: "))
+        .unwrap_or_else(|| panic!("lock: no warning: {stdout}"));
+    assert!(line.starts_with(&warning) && line.ends_with(&tail), "lock: {line}");
+    assert!(line.contains("index.lock"), "lock: {line}");
+    assert!(!line.contains('\n') && !stdout.lines().any(|l| l == format!("report: {REPORT}")), "{stdout}");
+    assert!(dir.join(REPORT).is_file());
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_some());
+
+    // The ticket folder is ignored.
+    let repo = ticket_at(Some("spec"), FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join(".gitignore"), ".stapel/tickets/ABC-1/\n").unwrap();
+    let stdout = stdout_of("ignored", &close(dir));
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("warning: report: "))
+        .unwrap_or_else(|| panic!("ignored: no warning: {stdout}"));
+    assert!(line.starts_with(&warning) && line.ends_with(&tail), "ignored: {line}");
+    assert!(line.contains("ignored"), "ignored: {line}");
+    assert!(!stdout.lines().any(|l| l == format!("report: {REPORT}")), "{stdout}");
+    assert!(common::state_json(dir, "ABC-1").get("closed").is_some());
+
+    // No fault: the line of today, and no warning.
+    let repo = ticket_at(Some("spec"), FRAME);
+    let dir = repo.path();
+    let stdout = stdout_of("no fault", &close(dir));
+    assert!(stdout.lines().any(|l| l == format!("report: {REPORT}")), "{stdout}");
+    assert!(!stdout.contains("warning: report:"), "{stdout}");
+}

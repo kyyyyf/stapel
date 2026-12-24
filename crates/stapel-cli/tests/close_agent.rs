@@ -1276,3 +1276,100 @@ fn late_record_answers_no_merge_finding() {
     );
     due("a late record after an imported patch", repo.path(), 2);
 }
+
+// AC-5
+#[test]
+fn broken_findings_ask_nobody() {
+    let good = || finding("R1", "LOW", "inside", "open").to_string();
+    // The text of a refusal without its `stapel: ` prefix.
+    let bare = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes).trim().to_string();
+        text.strip_prefix("stapel: ").unwrap_or(&text).to_string()
+    };
+    let no_grant = |name: &str, dir: &Path| {
+        assert!(
+            !grants_dir(dir).exists() || std::fs::read_dir(grants_dir(dir)).unwrap().count() == 0,
+            "{name}: no grant"
+        );
+    };
+    let broken: [(&str, Box<dyn Fn(&Path)>); 3] = [
+        (
+            "a cut line",
+            Box::new(|dir| {
+                std::fs::write(dir.join(FINDINGS), format!("{}\n{{\"v\":1,\"id\":\n", good())).unwrap();
+            }),
+        ),
+        (
+            "a line that is no object",
+            Box::new(|dir| {
+                std::fs::write(dir.join(FINDINGS), format!("{}\n[1]\n", good())).unwrap();
+            }),
+        ),
+        (
+            "a folder in place of the file",
+            Box::new(|dir| {
+                std::fs::remove_file(dir.join(FINDINGS)).unwrap();
+                std::fs::create_dir_all(dir.join(FINDINGS)).unwrap();
+                std::fs::write(dir.join(FINDINGS).join("x"), "x\n").unwrap();
+            }),
+        ),
+    ];
+    for level in ["spec", "all"] {
+        for (what, prepare) in &broken {
+            let name = format!("{what} at the level {level}");
+            let repo = quiet_ticket();
+            let dir = repo.path();
+            let toml = dir.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&toml).unwrap();
+            std::fs::write(&toml, text.replace("dialogs = \"spec\"", &format!("dialogs = \"{level}\""))).unwrap();
+            prepare(dir);
+            commit(dir, "the broken findings");
+            check_record(dir, "pass");
+            // The text that `stapel close` prints for the same file.
+            let out = stapel(dir).args(["close", "ABC-1", "--reason", "merged"]).output().unwrap();
+            assert_eq!(out.status.code(), Some(1), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+            let wanted = bare(&out.stderr);
+            assert!(wanted.contains("findings.jsonl"), "{name}: {wanted}");
+            let denied = hook_bash(dir, "stapel close --reason merged", "default")
+                .code(2)
+                .get_output()
+                .clone();
+            let err = bare(&denied.stderr);
+            assert!(err.contains(&wanted), "{name}: wanted {wanted}, got {err}");
+            no_grant(&name, dir);
+            // A stale check does not hide the denial.
+            std::fs::write(dir.join("notes.txt"), "work\n").unwrap();
+            commit(dir, "more work");
+            let denied = hook_bash(dir, "stapel close --reason merged", "default")
+                .code(2)
+                .get_output()
+                .clone();
+            let err = bare(&denied.stderr);
+            assert!(err.contains(&wanted), "{name}: stale: wanted {wanted}, got {err}");
+            no_grant(&name, dir);
+        }
+    }
+
+    // A section that waits: the refusal of today comes first.
+    let repo = spec_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    std::fs::write(dir.join(FINDINGS), format!("{}\n{{\"v\":1,\"id\":\n", good())).unwrap();
+    commit(dir, "the Spec change and broken findings");
+    let denied = hook_bash(dir, "stapel close --reason merged", "default")
+        .code(2)
+        .get_output()
+        .clone();
+    let err = bare(&denied.stderr);
+    assert!(err.contains("close needs the criteria review"), "waiting: {err}");
+    no_grant("waiting", dir);
+
+    // A line of an unknown version is passed over: the dialog of today.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    std::fs::write(dir.join(FINDINGS), "{\"v\":2,\"id\":\"R1\"}\n").unwrap();
+    commit(dir, "a line of version 2");
+    check_record(dir, "pass");
+    let (reason, _) = asked_grant(dir, None);
+    assert!(reason.contains("ABC-1"), "{reason}");
+}
