@@ -262,7 +262,8 @@ denial for `sed -i` with no permit (step 3); `hooks_install::hook_command_runs_s
 `hooks_install::adds_the_post_hook_to_an_existing_install` expect the new entry (step 4); the tests of `close_agent.rs` on
 the fixture `quiet_ticket`, `close_agent::refusals` and `answer_permit::close_keeps_its_reason` get a Seen review in the
 fixture (step 10); `answer_permit::records_without_a_dialog` and the tests on its helper `one_answer` name the key in the
-question (step 11). A change of a fixture whose tests pass before and after is in the RED too, with a `history:` line.
+question (step 11). A change of a fixture whose tests pass before and
+after goes in a commit of its own before the RED, with a `history:` line.
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -555,7 +556,11 @@ Findings:
 | spec-review | 1 | external | 1 | 9 | 12 | 0 | defer 1, patch 21 |
 | spec-review | 2 | external | 0 | 1 | 5 | 0 | patch 6 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | fail | 4279d1e | 2026-12-24T07:41:22Z | no-red 2, pass 10 |
 <!-- stapel:review:end -->
 
 ## Summary
