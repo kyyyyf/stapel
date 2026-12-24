@@ -892,3 +892,159 @@ fn long_answer_is_recorded() {
     let size = serde_json::to_string(&v["answer"]).unwrap().len();
     assert!((16_000..=16_384).contains(&size), "the answer object holds {size} bytes");
 }
+
+/// The dialog of `command` with `transcript` ends with `why` after the reason of today, or it is permitted
+/// when `why` is `None`.
+fn judge(dir: &Path, transcript: &Path, n: u32, why: Option<&str>) {
+    let command = format!("stapel ledger add --kind decision --answer {n} --note 'chose it' ABC-1");
+    let out = hook_out(dir, &command, "auto", Some(transcript), None);
+    let h = hook_answer(&out);
+    match why {
+        Some(why) => {
+            assert_eq!(h["permissionDecision"], "ask", "{why}: {h}");
+            let reason = h["permissionDecisionReason"].as_str().unwrap();
+            assert!(
+                reason.ends_with(&format!("{NOT_PERMITTED}{why}")),
+                "{why}: {reason}"
+            );
+        }
+        None => assert_eq!(h["permissionDecision"], "allow", "{command}: {h}"),
+    }
+}
+
+// AC-25: a Permitting answer needs the key of the ticket as a whole word in its question, in any case.
+#[test]
+fn question_names_the_ticket() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let mut at = 0;
+    let mut dialog = |text: &str| {
+        at += 1;
+        let sub = files.path().join(format!("d{at}"));
+        std::fs::create_dir_all(&sub).unwrap();
+        transcript_of(&sub, &format!("toolu_{at}"), text, &["Mauve", "Teal"], "Mauve")
+    };
+    let fails = "question 1 does not name ABC-1";
+    for text in [
+        "Which colour for ABC-1?",
+        "Which colour for abc-1?",
+        "Which colour for Abc-1.",
+        "(ABC-1) which colour?",
+        "ABC-1",
+    ] {
+        judge(dir, &dialog(text), 1, None);
+    }
+    for text in [
+        "Which colour?",
+        "Which colour for ABC-10?",
+        "Which colour for ABC-2?",
+        "Which colour for XABC-1?",
+        "Which colour for ABC-1x?",
+        "Which colour for ABC-1-b?",
+        "Which colour for ABC 1?",
+        "",
+    ] {
+        judge(dir, &dialog(text), 1, Some(fails));
+        assert!(ledger(dir).is_none(), "{text}");
+    }
+
+    // The second question of a dialog is judged by its own text.
+    let sub = files.path().join("two");
+    std::fs::create_dir_all(&sub).unwrap();
+    let two = transcript(
+        &sub,
+        &[record_line(
+            "toolu_two",
+            vec![
+                question("Which colour for ABC-1?", &["Mauve", "Teal"], false),
+                question("Which size?", &["Small", "Large"], false),
+            ],
+            json!({"Which colour for ABC-1?": "Mauve", "Which size?": "Large"}),
+        )],
+    );
+    judge(dir, &two, 1, None);
+    judge(dir, &two, 2, Some("question 2 does not name ABC-1"));
+}
+
+// AC-26: a label that starts with a declining word does not permit; the words are whole, in any case.
+#[test]
+fn declining_answer_asks() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let mut at = 0;
+    let mut dialog = |label: &str| {
+        at += 1;
+        let sub = files.path().join(format!("d{at}"));
+        std::fs::create_dir_all(&sub).unwrap();
+        transcript_of(
+            &sub,
+            &format!("toolu_{at}"),
+            "Merge ABC-1?",
+            &[label, "Other"],
+            label,
+        )
+    };
+    for label in [
+        "No",
+        "no",
+        "NO, thanks",
+        "Not now",
+        "NOT",
+        "Do not merge",
+        "do   not",
+        "Don't merge",
+        "Don\u{2019}t merge",
+        "DON'T",
+        "Cancel",
+        "cancel it",
+        "Skip",
+        "Skip this one",
+        "\u{43d}\u{435}\u{442}",
+        "\u{41d}\u{435}\u{442}, \u{441}\u{43f}\u{430}\u{441}\u{438}\u{431}\u{43e}",
+        "\u{43d}\u{435}",
+        "\u{41d}\u{435} \u{43d}\u{430}\u{434}\u{43e}",
+        "\u{43e}\u{442}\u{43c}\u{435}\u{43d}\u{430}",
+        "\u{41e}\u{442}\u{43c}\u{435}\u{43d}\u{430}.",
+    ] {
+        judge(dir, &dialog(label), 1, Some(&format!("the answer declines: {label}")));
+        assert!(ledger(dir).is_none(), "{label}");
+    }
+    for label in [
+        "Nothing changes",
+        "Notes",
+        "Nobody",
+        "Yes, not now",
+        "Do it",
+        "Do nothing",
+        "Donut",
+        "Cancelled",
+        "Skipped",
+        "Merge, do not wait",
+        "\u{43d}\u{435}\u{434}\u{435}\u{43b}\u{44f}",
+    ] {
+        judge(dir, &dialog(label), 1, None);
+    }
+}
+
+// AC-27: a decision of a closed ticket does not permit.
+#[test]
+fn closed_ticket_asks() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let files = tempfile::tempdir().unwrap();
+    let good = transcript_of(files.path(), "toolu_c", "Merge ABC-1?", &["Mauve", "Teal"], "Mauve");
+    judge(dir, &good, 1, None);
+
+    let mut state = common::state_json(dir, "ABC-1");
+    state["closed"] =
+        json!({"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"});
+    std::fs::write(
+        dir.join(".stapel/tickets/ABC-1/state.json"),
+        format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    )
+    .unwrap();
+    judge(dir, &good, 1, Some("ABC-1 is closed"));
+    assert!(ledger(dir).is_none());
+}
