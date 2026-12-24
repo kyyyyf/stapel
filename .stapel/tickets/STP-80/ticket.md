@@ -560,7 +560,8 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | fail | 4279d1e | 2026-12-24T07:41:22Z | no-red 2, pass 10 |
+| steps | pass | ee1319a | 2026-12-24T07:48:05Z | pass 12 |
+| head | pass | ee1319a | 2026-12-24T08:09:33Z | cached 12 |
 <!-- stapel:review:end -->
 
 ## Summary
