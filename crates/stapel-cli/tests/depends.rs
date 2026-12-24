@@ -1089,6 +1089,8 @@ fn waits_and_steps_are_checked() {
         "Plan",
         "Route: light, auto.\n\n1. One.\n\n5. Five.\n\n5a. Five a.",
     );
+    git_in(b, &["add", "-A"]);
+    git_in(b, &["commit", "-q", "-m", "plan"]);
     let round = round_of(b);
 
     let imported = |records: &[Value]| {
@@ -1168,6 +1170,10 @@ fn name_files(pair: &Pair, first: &[&str], second: &[&str]) {
     };
     set_section(&pair.a, "ABC-1", "Plan", &plan(&[&step(first)]));
     set_section(&pair.b, "ABC-2", "Plan", &plan(&[&step(second)]));
+    for dir in [&pair.a, &pair.b] {
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "plan"]);
+    }
 }
 
 /// The lines that `stapel depends` prints in `dir`.
