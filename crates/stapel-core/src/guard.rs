@@ -394,7 +394,10 @@ fn shell_write_denial(
     hook_root: Option<&Path>,
     command: &str,
 ) -> Option<Decision> {
-    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    // One budget of entries and time for the source folders of the whole command.
+    let started = std::time::Instant::now();
+    let mut left = TREE_ENTRIES;
     for write in crate::shell_writes::shell_writes(command) {
         if write.path.is_empty() || is_open_path(&write.path) {
             continue;
@@ -433,58 +436,95 @@ fn shell_write_denial(
         if let Some(tree) = &write.tree {
             let dest_is_folder = !tree.no_target_folder
                 && (write.is_folder || write.path.ends_with('/') || resolve(&named).is_dir());
-            let started = std::time::Instant::now();
-            let mut left = TREE_ENTRIES;
             for source in tree.sources.iter().filter(|s| !s.is_empty() && !is_open_path(s)) {
                 let from = folder.join(source);
-                if !from.is_dir() {
-                    continue;
-                }
                 let mut files = Vec::new();
-                let complete = tree_files(&from, started, &mut left, &mut files);
+                // Whether the files of the source are all known.
+                let complete = if matches!(write.dir, Dir::Open) && Path::new(source).is_relative() {
+                    false
+                } else if from.is_dir() {
+                    let read = tree_files(&from, started, &mut left, &mut files);
+                    read && !tree.follow_links && !tree.parents
+                } else if from.symlink_metadata().is_ok() {
+                    // A plain file or a link: it lands as one file, judged as a copy with no -r.
+                    continue;
+                } else {
+                    false
+                };
                 let lands_here = tree.no_target_folder || file_name_of(source).is_none();
                 let mut bases = Vec::new();
-                if lands_here || !dest_is_folder {
-                    bases.push(named.clone());
-                } else if let Some(name) = file_name_of(source) {
-                    bases.push(named.join(name));
-                }
-                // `cp -R src/ dest` copies the contents on macOS and the folder on GNU: both.
-                if !lands_here && dest_is_folder && source.ends_with('/') {
-                    bases.push(named.clone());
-                }
-                for base in bases {
-                    // Not read to its end: a copy over a folder that is or holds a folder with
-                    // Protected files is denied, since its files are not known.
-                    if !complete && let Some(reason) = folder_denial(hook_root, &base) {
-                        return Some(Decision::Deny(reason));
+                let mut places = Vec::new();
+                if tree.parents {
+                    // The whole source path lands below the destination, which is a place too.
+                    let below = named.join(source.trim_start_matches('/'));
+                    places.push(named.clone());
+                    places.push(below.clone());
+                    bases.push(below);
+                } else {
+                    if lands_here || !dest_is_folder {
+                        bases.push(named.clone());
+                    } else if let Some(name) = file_name_of(source) {
+                        bases.push(named.join(name));
                     }
+                    // `cp -R src/ dest` copies the contents on macOS and the folder on GNU: both.
+                    if !lands_here && dest_is_folder && source.ends_with('/') {
+                        bases.push(named.clone());
+                    }
+                    places.clone_from(&bases);
+                }
+                // Not known to its end: a copy over a folder that is or holds a folder with
+                // Protected files is denied, after the files that were read.
+                for base in &bases {
                     judged.extend(files.iter().map(|rel| base.join(rel)));
+                }
+                if !complete {
+                    for written in std::mem::take(&mut judged) {
+                        if let Some(deny) = judge_written(input, hook_root, &written, &mut seen) {
+                            return Some(deny);
+                        }
+                    }
+                    for place in &places {
+                        if let Some(reason) = folder_denial(hook_root, place) {
+                            return Some(Decision::Deny(reason));
+                        }
+                    }
                 }
             }
         }
         for written in judged {
-            if seen.contains(&written) {
-                continue;
-            }
-            seen.push(written.clone());
-            match write_decision(input, hook_root, &written, true) {
-                Decision::Allow => {}
-                Decision::AskEdit(_) => {
-                    let target = resolve(&written);
-                    let shown = stapel_root(&target)
-                        .and_then(|root| target.strip_prefix(root).ok().map(Path::to_path_buf))
-                        .unwrap_or(target);
-                    return Some(Decision::Deny(format!(
-                        "a shell command writes {}; use the Edit tool, which asks the person",
-                        shown.display()
-                    )));
-                }
-                other => return Some(other),
+            if let Some(deny) = judge_written(input, hook_root, &written, &mut seen) {
+                return Some(deny);
             }
         }
     }
     None
+}
+
+/// The denial for one written path, asked once: where the Write tool asks the person, a shell
+/// write is denied.
+fn judge_written(
+    input: &HookInput,
+    hook_root: Option<&Path>,
+    written: &Path,
+    seen: &mut std::collections::HashSet<PathBuf>,
+) -> Option<Decision> {
+    if !seen.insert(written.to_path_buf()) {
+        return None;
+    }
+    match write_decision(input, hook_root, written, true) {
+        Decision::Allow => None,
+        Decision::AskEdit(_) => {
+            let target = resolve(written);
+            let shown = stapel_root(&target)
+                .and_then(|root| target.strip_prefix(root).ok().map(Path::to_path_buf))
+                .unwrap_or(target);
+            Some(Decision::Deny(format!(
+                "a shell command writes {}; use the Edit tool, which asks the person",
+                shown.display()
+            )))
+        }
+        other => Some(other),
+    }
 }
 
 /// The most entries that the guard reads in the source folders of one recursive copy, and the time
@@ -507,21 +547,35 @@ fn tree_files(root: &Path, started: std::time::Instant, left: &mut usize, out: &
         let Ok(entries) = std::fs::read_dir(root.join(&rel)) else {
             return false;
         };
+        // The entries of a folder in sorted order, so that the files come out in one order.
+        let mut names = Vec::new();
+        let mut complete = true;
         for entry in entries {
-            let Ok(entry) = entry else {
-                return false;
+            let spent = *left == 0 || started.elapsed().as_secs() >= TREE_SECONDS;
+            let known = entry.and_then(|e| e.file_type().map(|kind| (e, kind)));
+            let (false, Ok((entry, kind))) = (spent, known) else {
+                complete = false;
+                break;
             };
-            if *left == 0 || started.elapsed().as_secs() >= TREE_SECONDS {
-                return false;
-            }
             *left -= 1;
-            let path = rel.join(entry.file_name());
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => todo.push(path),
-                Ok(_) => out.push(path),
-                Err(_) => return false,
+            names.push((entry.file_name(), kind.is_dir()));
+        }
+        names.sort();
+        // The last folder pushed is read first: push in reverse to read the folders in order.
+        let mut folders = Vec::new();
+        for (name, is_dir) in names {
+            let path = rel.join(name);
+            if is_dir {
+                folders.push(path);
+            } else {
+                out.push(path);
             }
         }
+        // The files of this folder that were read are still judged.
+        if !complete {
+            return false;
+        }
+        todo.extend(folders.into_iter().rev());
     }
     true
 }

@@ -91,6 +91,10 @@ pub struct Tree {
     pub sources: Vec<String>,
     /// `-T`: the target is the copy itself, never a folder that receives it.
     pub no_target_folder: bool,
+    /// `-L` or `-H`: links in the source are followed, so its files are not known.
+    pub follow_links: bool,
+    /// `--parents`: the whole source path lands below the destination.
+    pub parents: bool,
 }
 
 impl ShellWrite {
@@ -371,6 +375,8 @@ fn copy_writes(name: &str, args: &[String]) -> Vec<ShellWrite> {
             .then(|| Tree {
                 sources: sources.to_vec(),
                 no_target_folder: opts.has(&["-T", "--no-target-directory"]),
+                follow_links: opts.has(&["-L", "-H", "--dereference"]),
+                parents: opts.has(&["--parents"]),
             }),
             ..ShellWrite::plain(target, Dir::Here)
         });
