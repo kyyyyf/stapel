@@ -1334,3 +1334,20 @@ fn put_back_change_asks_nothing() {
     let text = next_text(dir);
     assert!(text.contains("CR1-1"), "removed criterion: {text}");
 }
+
+// AC-9
+#[test]
+fn record_without_changes_waits() {
+    // AC-1 reported with no `changes` and put back while AC-3 stays changed: the record waits.
+    let repo = reported(&ac1_and_ac3("always"), None);
+    let dir = repo.path();
+    spec_now(dir, &ac3());
+    assert_waits(dir, "no changes, AC-1 put back");
+
+    // The whole Spec put back, AC-3 changed later: the record waits.
+    let repo = reported(&ac1("always"), None);
+    let dir = repo.path();
+    spec_now(dir, OLD_SPEC);
+    spec_now(dir, &ac3());
+    assert_waits(dir, "no changes, the whole Spec put back");
+}
