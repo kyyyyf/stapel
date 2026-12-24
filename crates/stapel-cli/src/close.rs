@@ -42,6 +42,7 @@ fn cannot_write(rel: &str, e: &std::io::Error) -> String {
 
 fn put(root: &std::path::Path, rel: &str, text: &str, new: bool) -> Result<(), String> {
     let path = root.join(rel);
+    stapel_core::safe_write::check(root, &path)?;
     if new || !path.exists() {
         // A new file: a link of the temporary file fails when a file came to the path meanwhile.
         return stapel_core::spec_delta::create_new(root, rel, text.as_bytes());

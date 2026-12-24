@@ -641,6 +641,9 @@ fn build_with(top: &Path, incremental: bool, store: bool) -> Result<Built, Fail>
 
     if store {
         let folder = top.join(".stapel/index");
+        for name in ["index.json", ".gitignore"] {
+            stapel_core::safe_write::check(top, &folder.join(name)).map_err(Fail::failed)?;
+        }
         std::fs::create_dir_all(&folder)
             .map_err(|e| Fail::failed(format!("cannot make {}: {e}", folder.display())))?;
         let ignore = folder.join(".gitignore");

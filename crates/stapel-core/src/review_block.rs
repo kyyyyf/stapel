@@ -368,6 +368,7 @@ pub fn write(dir: &Path) -> Result<bool, String> {
     if new == old {
         return Ok(true);
     }
+    crate::safe_write::check_here(&path)?;
     let temp = dir.join(format!(".ticket.md.{}.tmp", std::process::id()));
     std::fs::write(&temp, &new)
         .and_then(|()| std::fs::rename(&temp, &path))

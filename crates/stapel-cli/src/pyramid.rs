@@ -25,8 +25,13 @@ pub fn accept(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<()
         .map_err(Fail::failed)?;
     }
     // The baseline first: when the append fails, a repeat writes the same baseline and the decision.
-    store(&root.join(&plan.baseline), &plan.file)
-        .map_err(|e| Fail::refused(format!("{}: {e}", plan.baseline)))?;
+    store(&root.join(&plan.baseline), &plan.file).map_err(|e| {
+        if e.ends_with(" is a symbolic link") {
+            Fail::refused(e)
+        } else {
+            Fail::refused(format!("{}: {e}", plan.baseline))
+        }
+    })?;
     stapel_core::journal::append_all(
         &root.join(stapel_core::records::LEDGER),
         std::slice::from_ref(&plan.record.line),
@@ -795,6 +800,7 @@ fn run_junit(
         pending: Vec::new(),
     };
     let path = top.join(report);
+    stapel_core::safe_write::check(top, &path).map_err(Fail::failed)?;
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1115,14 +1121,9 @@ pub(crate) fn read_baseline(text: &str, kinds: &test_kinds::Kinds) -> Result<Vec
         .collect()
 }
 
-/// Writes the baseline file; a symlink is refused.
+/// Writes the baseline file; a symbolic link on its path is refused.
 fn store(target: &std::path::Path, file: &str) -> Result<(), String> {
-    let linked = std::fs::symlink_metadata(target)
-        .map(|m| m.file_type().is_symlink())
-        .unwrap_or(false);
-    if linked {
-        return Err("a symlink".to_string());
-    }
+    stapel_core::safe_write::check_here(target)?;
     target
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)

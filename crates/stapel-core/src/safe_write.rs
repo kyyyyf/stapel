@@ -37,6 +37,28 @@ pub fn check(top: &Path, path: &Path) -> Result<(), String> {
     }
 }
 
+/// The top folder of the working tree that holds `path`: the nearest folder above it with a `.git` entry.
+/// `None` when the path lies in no working tree. The path is read as it is written, with no link followed.
+pub fn top_of(path: &Path) -> Option<PathBuf> {
+    let path = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::path::absolute(path).ok()?
+    };
+    path.ancestors()
+        .skip(1)
+        .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
+        .map(Path::to_path_buf)
+}
+
+/// `check` for a path whose top folder is found by `top_of`; a path in no working tree passes.
+pub fn check_here(path: &Path) -> Result<(), String> {
+    match top_of(path) {
+        Some(top) => check(&top, path),
+        None => Ok(()),
+    }
+}
+
 /// `std::fs::write` after `check`.
 pub fn write(top: &Path, path: &Path, bytes: impl AsRef<[u8]>) -> Result<(), String> {
     check(top, path)?;

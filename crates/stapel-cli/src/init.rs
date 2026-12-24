@@ -247,6 +247,13 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
         }
     }
 
+    // No file is written through a symbolic link; the check runs before the first write (STP-80 AC-22).
+    // The hooks folder of git is left out: a repository may keep it as a link on purpose.
+    for step in &plan {
+        if !step.rel.starts_with(".git/") {
+            stapel_core::safe_write::check(&root, &root.join(&step.rel))?;
+        }
+    }
     for step in &plan {
         let path = root.join(&step.rel);
         if let Some(parent) = path.parent() {
@@ -294,6 +301,10 @@ fn check_workflow_path(root: &Path) -> Result<(), String> {
     for rel in [".github", ".github/workflows"] {
         if let Ok(meta) = std::fs::symlink_metadata(root.join(rel)) {
             if !meta.is_dir() {
+                if meta.file_type().is_symlink() {
+                    // STP-80 AC-22 names the link; the line below stays for the old text.
+                    warn!("{rel} is a symbolic link");
+                }
                 return Err(format!("{rel} is not a directory; nothing was written"));
             }
         }

@@ -19,6 +19,12 @@ pub const MAX_FILE: u64 = 4 * 1024 * 1024;
 /// refused with a reason, so a reader can never block or run long on them.
 pub fn read_bounded(path: &Path) -> Result<String, String> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        // The path below the top folder when the file is in a working tree (STP-80 AC-22).
+        return Err(crate::safe_write::check_here(path)
+            .err()
+            .unwrap_or_else(|| format!("{} is a symbolic link", path.display())));
+    }
     if !meta.file_type().is_file() {
         return Err(format!("{} is not a regular file", path.display()));
     }
@@ -149,6 +155,7 @@ pub fn save_with(
     let dir = path
         .parent()
         .ok_or_else(|| format!("{} has no folder", path.display()))?;
+    crate::safe_write::check_here(path)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

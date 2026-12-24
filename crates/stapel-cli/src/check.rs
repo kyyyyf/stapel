@@ -1617,10 +1617,9 @@ impl CheckLog {
         if !matches!(*state, LogState::Fresh) {
             return;
         }
-        let made = self
-            .path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
+        let made = stapel_core::safe_write::check_here(&self.path)
+            .map_err(std::io::Error::other)
+            .and_then(|()| self.path.parent().map_or(Ok(()), std::fs::create_dir_all))
             .and_then(|()| {
                 std::fs::OpenOptions::new()
                     .write(true)
@@ -2711,7 +2710,7 @@ impl Runner<'_> {
                             done.push(("pass", 0, 0));
                             continue;
                         }
-                        match std::fs::write(&target, text) {
+                        match stapel_core::safe_write::write(self.root, &target, text) {
                             Ok(()) => {
                                 say!(
                                     "guard: {shown}: pass, {fixed} fixed removed from {}; commit it",

@@ -146,6 +146,7 @@ fn write_merge_request(top: &Path, key: &str) -> Result<Option<String>, String> 
         body = body.trim_end()
     );
     let path = folder.join("merge-request.md");
+    stapel_core::safe_write::check(top, &path)?;
     let temp = folder.join(format!(".merge-request.md.{}.tmp", std::process::id()));
     std::fs::write(&temp, text)
         .and_then(|()| std::fs::rename(&temp, &path))
