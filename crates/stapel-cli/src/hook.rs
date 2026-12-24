@@ -261,14 +261,18 @@ pub fn subagent_stop() -> ExitCode {
         }
         .unwrap_or(("research", true));
         let note = note.then(|| format!("agent type {}", shown_type(agent_type)));
-        crate::tokens::hook_records(
+        let tokens = crate::tokens::hook_records(
             &root,
             &path,
             role,
             note.as_deref(),
             "subagent-stop",
             crate::tokens::Reach::All,
-        )
+        );
+        // The Seen reviews come after the token record, and a fault of the one does not stop the other
+        // (STP-80 AC-23).
+        let seen = stapel_core::seen::record(&root, agent_type, &path);
+        tokens.or(seen)
     });
     ExitCode::SUCCESS
 }

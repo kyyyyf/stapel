@@ -97,6 +97,9 @@ pub struct CloseJudgment {
     pub gone: Vec<String>,
     /// The ticket is Held at the level `spec`: the work left is judged for it (STP-75 AC-15).
     pub held: bool,
+    /// The review folders of the Counted reviews that no reviewer agent read, at the level `spec`
+    /// (STP-80 AC-24).
+    pub unseen: Vec<String>,
 }
 
 /// The function that gives the action line of `stapel next KEY` without `next: `; the binary registers
@@ -164,6 +167,7 @@ fn open_findings(records: &[serde_json::Map<String, serde_json::Value>]) -> Vec<
 
 /// The one judgment of a close: the dialog and `stapel close` both ask it.
 pub fn judge_close(
+    root: &Path,
     config: &Config,
     sections: &[crate::ticket::Section],
     state: &crate::state::State,
@@ -182,11 +186,18 @@ pub fn judge_close(
     } else {
         Vec::new()
     };
+    let key = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let criteria = round
+        .as_ref()
+        .filter(|r| crate::triage::has_criteria_record(&records, &r.id))
+        .map(|r| r.id.as_str());
+    let unseen = crate::seen::missing(root, config, key, criteria, &records);
     CloseJudgment {
-        quiet: settled && open.is_empty() && gone.is_empty() && config.check.is_some(),
+        quiet: settled && open.is_empty() && gone.is_empty() && unseen.is_empty() && config.check.is_some(),
         open,
         gone,
         held: matches!(standing, crate::contract::Standing::Held { .. }),
+        unseen,
     }
 }
 
@@ -384,7 +395,7 @@ fn prepare_ask(
         {
             return Err(r);
         }
-        let judged = judge_close(&config, &sections, state, &ticket.dir);
+        let judged = judge_close(&root, &config, &sections, state, &ticket.dir);
         let check = crate::checkstate::current(&root, &config, &ticket.dir);
         let open = if crate::contract::is_spec_level(&config) && !judged.open.is_empty() {
             format!("{}; ", open_findings_text(&judged.open))
@@ -393,6 +404,11 @@ fn prepare_ask(
         };
         let open = if !judged.gone.is_empty() {
             format!("{open}{}; ", gone_steps_text(&judged.gone))
+        } else {
+            open
+        };
+        let open = if !judged.unseen.is_empty() {
+            format!("{open}no reviewer agent read the pack of {}; ", judged.unseen.join(", "))
         } else {
             open
         };

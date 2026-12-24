@@ -136,7 +136,7 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     let agent_grant = grant.is_some_and(|token| {
         stapel_core::grant::present(&root, token, &close_agent_facts(&ticket.key, reason))
     });
-    if agent_grant && !judge_close(&config, &sections, &state, &ticket.dir).quiet {
+    if agent_grant && !judge_close(&root, &config, &sections, &state, &ticket.dir).quiet {
         return Err(format!(
             "the close of {} needs the person now; run the command again",
             ticket.key
