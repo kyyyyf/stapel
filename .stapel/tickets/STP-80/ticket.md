@@ -577,6 +577,7 @@ Findings:
 | spec-review | 2 | external | 0 | 1 | 5 | 0 | patch 6 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 20 | 0 | defer 18, patch 5 |
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
+| criteria-review | c-a3ab58ac3545 | external | 0 | 0 | 1 | 0 | no-change 1 |
 
 Check runs:
 
