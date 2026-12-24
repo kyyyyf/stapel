@@ -47,6 +47,13 @@ fn create(title: &str, tracker: Option<&str>) -> Result<(), Refusal> {
 
     let base = read_base(&root)?;
     let branch = current_branch(&root);
+    // The setup command starts only in the worktree path; it waits for the trust (STP-80 AC-15).
+    if base.is_some()
+        && branch.is_some()
+        && crate::pyramid::waits_for_trust(&root, &["worktree.setup"])
+    {
+        return Err(Refusal::Refused(crate::pyramid::NOT_TRUSTED.to_string()));
+    }
     let mut worktree_note = None;
     let (key, dest, base_branch) = match (&base, &branch) {
         (Some(_), Some(branch)) => {

@@ -556,6 +556,13 @@ fn run_turn(
         Ok(v) => v,
         Err(e) => return refuse(e),
     };
+    // A run that starts a Command that is not Trusted is refused before any run and any wait (STP-80 AC-16).
+    if !list && !history {
+        let keys = ["check.cargo", "check.command", "check.project", "guards.check."];
+        if crate::pyramid::waits_for_trust(&root, &keys) {
+            return refuse(crate::pyramid::NOT_TRUSTED);
+        }
+    }
     if let Err(e) = stapel_core::tickets::match_branch(&root, key) {
         return refuse(e);
     }

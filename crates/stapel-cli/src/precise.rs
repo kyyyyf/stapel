@@ -315,6 +315,7 @@ pub fn refs(top: &Path, name: &str) -> Option<Refs> {
 
 /// `stapel index --precise`.
 pub fn run(top: &Path) -> Result<(), Fail> {
+    crate::pyramid::require_trust(top, &["precise."])?;
     let config = crate::repo::load(top)?;
     let Some(table) = config.precise.as_ref().filter(|t| !t.is_empty()) else {
         return Err(Fail::failed("precise: no [precise] table in .stapel/stapel.toml"));

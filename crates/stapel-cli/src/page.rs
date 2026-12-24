@@ -53,6 +53,10 @@ pub fn run(key: Option<&str>) -> Result<(), String> {
         let full = full.canonicalize().unwrap_or(full);
         // The page is written either way; a failure of the editor is a warning.
         let name = program_name(open);
+        if crate::pyramid::waits_for_trust(&root, &["editor.open"]) {
+            warn!("warning: editor: not started: {}", crate::pyramid::NOT_TRUSTED);
+            return Ok(());
+        }
         match spawn_editor(open, &full) {
             Err(e) => warn!("warning: editor: {name}: cannot start: {e}"),
             Ok(mut child) => match wait_window(&mut child) {
