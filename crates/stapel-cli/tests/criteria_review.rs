@@ -1208,3 +1208,129 @@ fn changes_are_of_one_stage() {
         }
     }
 }
+
+/// `OLD_SPEC` with AC-1 changed to the `word`.
+fn ac1(word: &str) -> String {
+    OLD_SPEC.replace("THE command does it.", &format!("THE command does it, {word}."))
+}
+
+/// `OLD_SPEC` with AC-3 changed.
+fn ac3() -> String {
+    OLD_SPEC.replace("does more.", "does much more.")
+}
+
+/// `OLD_SPEC` with AC-1 and AC-3 changed.
+fn ac1_and_ac3(word: &str) -> String {
+    ac1(word).replace("does more.", "does much more.")
+}
+
+/// A built ticket whose Spec is `first` (not confirmed) with the HIGH `open` record `CR1-1` of its round
+/// that names `changes` (none: the field is left out); the repository.
+fn reported(first: &str, changes: Option<&[&str]>) -> tempfile::TempDir {
+    let repo = built_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", first);
+    commit(dir, &[], "the Spec change");
+    let round = round_of(dir);
+    let mut record = criteria_record("CR1-1", &round, "HIGH", "weaker");
+    if let Some(changes) = changes {
+        record["changes"] = serde_json::json!(changes);
+    }
+    put_records(dir, "import", &[record]);
+    repo
+}
+
+/// Sets the Spec to `spec` and commits.
+fn spec_now(dir: &Path, spec: &str) {
+    set_section(dir, "ABC-1", "Spec", spec);
+    commit(dir, &[], "the Spec edit");
+}
+
+/// Asserts that the record `CR1-1` waits: the person is asked, it is named as blocked, the guard denies.
+fn assert_waits(dir: &Path, what: &str) {
+    let findings = ".stapel/tickets/ABC-1/findings.jsonl";
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), format!("next: ask-human — {findings}"), "{what}: {text}");
+    assert!(text.contains("blocked: finding CR1-1 (HIGH"), "{what}: {text}");
+    assert!(!write_allowed(dir), "{what}: write denied");
+}
+
+/// Asserts that the record `CR1-1` stops nothing: the new review is asked, the guard allows.
+fn assert_asks_nothing(dir: &Path, what: &str) {
+    let review = "next: criteria-review — stapel review start ABC-1 --stage criteria";
+    let text = next_text(dir);
+    assert_eq!(action_line(&text), review, "{what}: {text}");
+    assert!(!text.contains("CR1-1"), "{what}: {text}");
+    assert!(write_allowed(dir), "{what}: write allowed");
+}
+
+// AC-7
+#[test]
+fn put_back_change_asks_nothing() {
+    // AC-1 reported, then put back while AC-3 stays changed: the record asks nothing.
+    let repo = reported(&ac1_and_ac3("always"), Some(&["AC-1"]));
+    let dir = repo.path();
+    assert_waits(dir, "before the put back");
+    spec_now(dir, &ac3());
+    assert_asks_nothing(dir, "AC-1 put back");
+
+    // AC-1 changed again later: the record waits again.
+    spec_now(dir, &ac1_and_ac3("again"));
+    assert_waits(dir, "AC-1 changed again");
+
+    // AC-1 worded in a third way at once: it waits.
+    let repo = reported(&ac1("always"), Some(&["AC-1"]));
+    let dir = repo.path();
+    spec_now(dir, &ac1("twice"));
+    assert_waits(dir, "AC-1 worded in a third way");
+
+    // The whole Spec put back, AC-3 changed later.
+    let repo = reported(&ac1("always"), Some(&["AC-1"]));
+    let dir = repo.path();
+    spec_now(dir, OLD_SPEC);
+    spec_now(dir, &ac3());
+    assert_asks_nothing(dir, "the whole Spec put back");
+
+    // Two names, one put back: the record waits while the other one is a change of the round.
+    let repo = reported(&ac1_and_ac3("always"), Some(&["AC-1", "AC-3"]));
+    let dir = repo.path();
+    spec_now(dir, &ac3());
+    assert_waits(dir, "two names, one put back");
+
+    // `rest`: reported with a Term change, then put back while AC-3 changed.
+    let term = OLD_SPEC.replace("  happens.\n", "  happens twice.\n");
+    assert_ne!(term, OLD_SPEC);
+    let repo = reported(&term, Some(&["rest"]));
+    let dir = repo.path();
+    spec_now(dir, &ac3());
+    assert_asks_nothing(dir, "rest put back");
+    spec_now(dir, &term.replace("does more.", "does much more."));
+    assert_waits(dir, "rest changed again");
+
+    // An added criterion reported and taken out again.
+    let added = format!(
+        "{OLD_SPEC}\n| AC-4 | WHEN a fourth thing happens THE command does it too. | `next::t_four` |"
+    );
+    let repo = reported(&added, Some(&["AC-4"]));
+    let dir = repo.path();
+    spec_now(dir, &ac3());
+    assert_asks_nothing(dir, "added criterion taken out");
+
+    // A reported criterion that is then removed: it is still a Change of the round.
+    let repo = reported(&ac1("always"), Some(&["AC-1"]));
+    let dir = repo.path();
+    let removed: String = ac3()
+        .lines()
+        .filter(|l| !l.starts_with("| AC-1 "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!removed.contains("AC-1"));
+    // The unit of the rule: the removed criterion is a Change of the round, so the name stays in it.
+    let changes = stapel_core::contract::round_changes(OLD_SPEC, &removed);
+    assert!(changes.contains(&"AC-1".to_string()), "round changes: {changes:?}");
+    // The record itself: while a confirmed criterion is removed the ticket may wait for `stapel ok`
+    // first, but the unanswered record stays named in what `stapel next` prints.
+    spec_now(dir, &removed);
+    let text = next_text(dir);
+    assert!(text.contains("CR1-1"), "removed criterion: {text}");
+}
