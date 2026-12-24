@@ -182,6 +182,8 @@ system crates/stapel-cli/tests/hook_session.rs
 - 2026-12-24: Decision (agent): when the guard cannot know the files of a recursive copy, only a copy over a folder that is or
   holds a folder with Protected files is denied. Rejected: to allow it, which loses the journals in a careless restore; to
   deny each such copy.
+- 2026-12-24: Decision (the person, CC5-1): the rule for a recursive `cp` is a criterion of its own, AC-31. Rejected: to leave
+  it only in the term Shell write.
 
 ## Spec
 
@@ -224,7 +226,7 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
 | AC-5 | IF the path of a Shell write is `.stapel/stapel.toml` or in the guards folder THEN the guard denies the command, whatever the content, with `a shell command writes <path>; use the Edit tool, which asks the person`; a subagent and a mode without dialogs get the reason of the Write tool. | `guard_forms::asked_paths_need_the_edit_tool` |
 | AC-6 | WHEN `cd <folder>` with a folder that is no Open path comes before a Shell write in the same command THE guard judges a relative path from that folder. | `guard_forms::cd_moves_the_paths` |
 | AC-7 | WHEN a Shell write has an Open path, or a path for which the Write tool is allowed, THE guard judges the command as without it. | `guard_forms::allowed_shell_writes` |
-| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason; a command with 500 paths starts `git` as often as one with one path. | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders`, `guard_programs::copies_of_files_made_by_the_command` |
+| AC-8 | IF one of the programs of the term Shell write writes a path for which the Write tool is denied THEN the guard denies the command with the same reason; a command with 500 paths starts `git` as often as one with one path. | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast` |
 | AC-9 | IF `rm`, `rmdir` or `mv` takes a folder that is or holds `.git`, `.claude`, `.stapel/tickets`, a ticket folder or the guards folder THEN the guard denies the command with `<path> holds files that only stapel or the person writes`. | `guard_programs::folders_with_protected_files` |
 | AC-10 | IF the Write tool or a Shell write names `.stapel/spec-hashes.jsonl` THEN the guard denies it as another Protected file. | `guard_programs::spec_hashes_are_protected` |
 | AC-11 | WHEN the tool is Monitor or PowerShell THE guard judges its `command` as one of Bash; IF that command is a `stapel` call that needs a grant THEN it is denied with `run it with the Bash tool`; a Monitor call without `command` is allowed. | `hook_failures::other_shell_tools` |
@@ -247,10 +249,11 @@ Terms (Contract, Held, Settled and Criteria round are those of STP-75; Permittin
 | AC-28 | IF at the level `spec` `findings.jsonl` of the ticket exists and cannot be read, or has a line that is no record, THEN there is no build permit, and the guard denies code with `findings.jsonl of <KEY> cannot be read: <line or error>; the person repairs it`. | `build_permit::broken_findings_stop_the_build` |
 | AC-29 | IF at the level `spec` the Description lacks a required Contract part or has one twice, and a section outside `[build] requires` has no confirmation, such as the Plan, THEN there is no build permit. | `build_permit::broken_frame_stops_the_build` |
 | AC-30 | THE skill that `stapel init` writes says that a shell write is judged as the Write tool, names `stapel trust`, says that a review counts only when a reviewer agent read the pack, and asks for the ticket key in the question of a ledger decision. | `init_process::texts_name_trust_and_seen_reviews` |
+| AC-31 | IF a recursive `cp`, or one with `--parents`, writes a file for which the Write tool is denied, or the files of a recursive `cp` are not known and the place of the copy is or holds a folder of AC-9, THEN the guard denies the command: with the reason for the first such file that it knows, else with the reason of AC-9. | `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders`, `guard_programs::copies_of_files_made_by_the_command` |
 
 ### Guarantees
 
-- **Promised:** item 1 by AC-1 to AC-3; item 2 by AC-4 to AC-10; item 3 by AC-11 to AC-14; item 4 by AC-15 to AC-21; item 5
+- **Promised:** item 1 by AC-1 to AC-3; item 2 by AC-4 to AC-10 and AC-31; item 3 by AC-11 to AC-14; item 4 by AC-15 to AC-21; item 5
   by AC-22; item 6 by AC-23 and AC-24; item 7 by AC-25 to AC-27; item 8 by AC-28 and AC-29; item 9 by AC-30. Unchanged:
   what the Write tool gets for a path; the reasons and the order of the other denials; the dialogs of `stapel ok` and
   `stapel close`; every command in the person's terminal and in the CI.
@@ -490,7 +493,7 @@ the import of review records (a person may import too).
 | AC-5 | `guard_forms::asked_paths_need_the_edit_tool` |
 | AC-6 | `guard_forms::cd_moves_the_paths` |
 | AC-7 | `guard_forms::allowed_shell_writes` |
-| AC-8 | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast`, `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders`, `guard_programs::copies_of_files_made_by_the_command` |
+| AC-8 | `guard_programs::programs_are_writes`, `guard_programs::many_paths_are_fast`, `guard_programs::many_code_paths_are_fast` |
 | AC-9 | `guard_programs::folders_with_protected_files` |
 | AC-10 | `guard_programs::spec_hashes_are_protected` |
 | AC-11 | `hook_failures::other_shell_tools` |
@@ -513,6 +516,7 @@ the import of review records (a person may import too).
 | AC-28 | `build_permit::broken_findings_stop_the_build` |
 | AC-29 | `build_permit::broken_frame_stops_the_build` |
 | AC-30 | `init_process::texts_name_trust_and_seen_reviews` |
+| AC-31 | `guard_programs::recursive_copies_judge_each_file`, `guard_programs::recursive_copies_with_unknown_files`, `guard_programs::copies_of_changed_folders`, `guard_programs::copies_of_files_made_by_the_command` |
 
 ## Plan
 
@@ -576,16 +580,16 @@ merged into the branch.
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs`.
 14. The place of a pack (AC-23, CX1-2, CR1-6; test `seen_reviews::pack_is_read_where_the_reviewer_read_it`): RED in
     `crates/stapel-cli/tests/seen_reviews.rs`; GREEN in `crates/stapel-core/src/seen.rs`.
-15. Recursive copies (AC-8, CX1-3; test `guard_programs::recursive_copies_judge_each_file`): RED in
+15. Recursive copies (AC-31, CX1-3; test `guard_programs::recursive_copies_judge_each_file`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/shell_writes.rs` and
     `crates/stapel-core/src/guard.rs`.
-16. Copies with unknown files (AC-8, CX2-1, CR2-1; test
+16. Copies with unknown files (AC-31, CX2-1, CR2-1; test
     `guard_programs::recursive_copies_with_unknown_files`): RED in `crates/stapel-cli/tests/guard_programs.rs`; GREEN in
     `crates/stapel-core/src/guard.rs` and `crates/stapel-core/src/shell_writes.rs`.
-17. Copies of changed folders (AC-8, CX3-1, CX3-2; test `guard_programs::copies_of_changed_folders`): RED in
+17. Copies of changed folders (AC-31, CX3-1, CX3-2; test `guard_programs::copies_of_changed_folders`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
     `crates/stapel-core/src/shell_writes.rs`.
-18. Files made by the command (AC-8, CX4-3; test `guard_programs::copies_of_files_made_by_the_command`): RED in
+18. Files made by the command (AC-31, CX4-3; test `guard_programs::copies_of_files_made_by_the_command`): RED in
     `crates/stapel-cli/tests/guard_programs.rs`; GREEN in `crates/stapel-core/src/guard.rs` and
     `crates/stapel-core/src/shell_writes.rs`.
 
@@ -610,6 +614,7 @@ Findings:
 | criteria-review | c-5e9e0a4ab2f3 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-7115f3357279 | external | 0 | 1 | 2 | 0 | no-change 1, patch 2 |
 | criteria-review | c-a3ab58ac3545 | external | 0 | 0 | 1 | 0 | no-change 1 |
+| criteria-review | c-a6ac76ee4a53 | external | 0 | 1 | 2 | 0 | no-change 2, patch 1 |
 
 Check runs:
 
