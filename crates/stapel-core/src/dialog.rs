@@ -553,6 +553,16 @@ fn answer_decision(
             question.answer.as_deref().unwrap_or("")
         ));
     };
+    let ticket = crate::records::journal_ticket(root, key)?;
+    if !crate::answer::names_ticket(&question.question, &ticket.key) {
+        return unmet(format!("question {n} does not name {}", ticket.key));
+    }
+    if crate::answer::declines(&answer) {
+        return unmet(format!("the answer declines: {answer}"));
+    }
+    if matches!(ticket.status, Status::Closed(_)) {
+        return unmet(format!("{} is closed", ticket.key));
+    }
     if answer_used(root, &record.id, n) {
         return unmet(format!("question {n} is already recorded"));
     }
