@@ -214,6 +214,154 @@ fn commits_start_few() {
     );
 }
 
+// AC-2
+#[test]
+fn base_branch_starts_few() {
+    /// What the base branch does to the data files before the merge.
+    #[derive(Clone, Copy)]
+    enum Merge {
+        None,
+        Change(usize),
+        Delete(usize),
+    }
+    /// The git processes of `stapel check ABC-1 --history` in a ticket with `base_branch` whose
+    /// steps are `steps`, for the runner of cargo or of a JUnit report, with the merge of the base
+    /// branch `merge`. The run must end 0 and name each step `needs-run`.
+    fn scenario(junit: bool, steps: usize, merge: Merge) -> usize {
+        let (dir, _keep): (std::path::PathBuf, Box<dyn std::any::Any>) = if junit {
+            let repo = common::junit_repo();
+            (repo.dir().to_path_buf(), Box::new(repo))
+        } else {
+            let repo = speed_repo();
+            (repo.path().to_path_buf(), Box::new(repo))
+        };
+        let dir = dir.as_path();
+        let data = if junit { "__tests__" } else { "crates/tiny/tests/data" };
+        let main = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_string();
+        for n in 1..=8 {
+            write(dir, &format!("{data}/d{n}.json"), "one\n");
+        }
+        commit(dir, "a data file");
+        let mut state = common::state_json(dir, "ABC-1");
+        state["base_branch"] = serde_json::json!(main);
+        state["base"] = serde_json::json!(git(dir, &["rev-parse", "HEAD"]).trim());
+        write(
+            dir,
+            ".stapel/tickets/ABC-1/state.json",
+            &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+        );
+        commit(dir, "ABC-1: base branch");
+        git(dir, &["checkout", "-q", "-b", "ticket"]);
+        for step in 1..=steps {
+            if junit {
+                write(
+                    dir,
+                    &format!("__tests__/s{step}.test.ts"),
+                    &format!("it(\"s{step}\", () => {{ /* needs src/s{step}.ts */ }});\n"),
+                );
+            } else {
+                write(
+                    dir,
+                    &format!("crates/tiny/tests/s{step}.rs"),
+                    &format!("#[test]\nfn s{step}() {{\n    assert_eq!(tiny::s{step}(), 1);\n}}\n"),
+                );
+            }
+            commit(dir, &format!("ABC-1 step {step} RED: tests"));
+            if junit {
+                write(dir, &format!("src/s{step}.ts"), "export const s = 1;\n");
+            } else {
+                let mut lib = std::fs::read_to_string(dir.join("crates/tiny/src/lib.rs")).unwrap();
+                lib.push_str(&format!("pub fn s{step}() -> u32 {{\n    1\n}}\n"));
+                write(dir, "crates/tiny/src/lib.rs", &lib);
+            }
+            commit(dir, &format!("ABC-1 step {step} GREEN: code"));
+        }
+        if !matches!(merge, Merge::None) {
+            git(dir, &["checkout", "-q", &main]);
+            match merge {
+                Merge::Change(files) => {
+                    for n in 1..=files {
+                        write(dir, &format!("{data}/d{n}.json"), "two\n");
+                    }
+                }
+                Merge::Delete(files) => {
+                    for n in 1..=files {
+                        git(dir, &["rm", "-q", &format!("{data}/d{n}.json")]);
+                    }
+                }
+                Merge::None => {}
+            }
+            commit(dir, "main: the data files");
+            git(dir, &["checkout", "-q", "ticket"]);
+            write(dir, "docs/own.md", "own\n");
+            commit(dir, "ABC-1: own notes");
+            git(
+                dir,
+                &[
+                    "-c",
+                    "user.name=test-user",
+                    "-c",
+                    "user.email=test-user.invalid",
+                    "merge",
+                    "-q",
+                    "--no-ff",
+                    "-m",
+                    "ABC-1: merge the base branch",
+                    &main,
+                ],
+            );
+        }
+        let (code, out, count) = traced_run(dir, &["check", "ABC-1", "--history"]);
+        assert_eq!(code, Some(0), "junit {junit}, {steps} steps: {out}");
+        assert!(
+            out.contains("result: no history faults"),
+            "junit {junit}, {steps} steps: {out}"
+        );
+        for step in 1..=steps {
+            assert!(
+                out.lines().any(|l| l == format!("step {step}: needs-run")),
+                "junit {junit}, {steps} steps, no line for step {step}: {out}"
+            );
+        }
+        count
+    }
+
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for (name, junit) in [("cargo", false), ("junit", true)] {
+        for (label, steps, merge) in [
+            ("2 steps", 2, Merge::None),
+            ("6 steps", 6, Merge::None),
+            ("merge changes 1", 2, Merge::Change(1)),
+            ("merge changes 8", 2, Merge::Change(8)),
+            ("merge deletes 1", 2, Merge::Delete(1)),
+            ("merge deletes 8", 2, Merge::Delete(8)),
+        ] {
+            counts.push((format!("{name}, {label}"), scenario(junit, steps, merge)));
+        }
+    }
+    let count = |name: &str| counts.iter().find(|c| c.0 == name).unwrap().1;
+    let mut over: Vec<String> = Vec::new();
+    for name in ["cargo", "junit"] {
+        let two = count(&format!("{name}, 2 steps"));
+        if two == 0 {
+            over.push(format!("{name}: no git calls traced"));
+        }
+        // Four more steps are eight more commits: at most 2 processes for each.
+        let six = count(&format!("{name}, 6 steps"));
+        if six > two + 8 * 2 {
+            over.push(format!("{name}: 2 steps {two}, 6 steps {six}"));
+        }
+        // A merge costs at most 8 processes more, whatever the number of its files.
+        for label in ["merge changes 1", "merge changes 8", "merge deletes 1", "merge deletes 8"] {
+            let merged = count(&format!("{name}, {label}"));
+            if merged > two + 8 {
+                over.push(format!("{name}, {label}: {merged} against {two} without a merge"));
+            }
+        }
+    }
+    assert!(over.is_empty(), "over the bound: {over:?}; all counts: {counts:?}");
+}
+
 // AC-1
 #[test]
 fn files_start_no_git() {
