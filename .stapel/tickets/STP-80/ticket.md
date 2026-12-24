@@ -470,6 +470,7 @@ As built, where the text above leaves room:
   Protected files, such as the top folder, is denied, and a large copy into another folder is judged by the files read; which files these are depends on the file
   system. A copy of a folder that is not there yet over the top folder is denied too. A folder that another program fills
   (`tar -C`) is judged as it is at the time of the hook: the Contract does not promise writes by other programs.
+  A redirection anywhere in a command counts as earlier than its copies, which can only deny more.
 - `crates/stapel-cli/src/tokens.rs` did not change in step 9: its records go through `append_all` of the journal, and its
   other files are in the git folder.
 
