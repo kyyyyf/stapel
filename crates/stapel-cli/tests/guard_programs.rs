@@ -495,3 +495,65 @@ fn many_paths_are_fast() {
         .join("\n");
     assert_eq!(starts(&many), starts("echo x > docs/c0.md"));
 }
+
+// AC-8, CX1-1: paths of code on the branch of a ticket start `git` as often as one path, with a build
+// permit and with none.
+#[test]
+fn many_code_paths_are_fast() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let real = String::from_utf8(
+        std::process::Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let count = bin.path().join("count");
+    let fake = bin.path().join("git");
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\necho start >> '{}'\nexec '{}' \"$@\"\n",
+            count.display(),
+            real.trim()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    for permit in [true, false] {
+        let repo = common::repo_with_ticket();
+        let dir = repo.path();
+        if permit {
+            common::confirm_sections(dir, "ABC-1");
+        }
+        common::git_in(dir, &["symbolic-ref", "HEAD", "refs/heads/ABC-1"]);
+        let starts = |command: &str| -> usize {
+            let _ = std::fs::remove_file(&count);
+            stapel(dir)
+                .env("PATH", &path)
+                .args(["hook", "pre-tool-use"])
+                .write_stdin(payload(dir, "Bash", json!({ "command": command })))
+                .output()
+                .unwrap();
+            std::fs::read_to_string(&count).map_or(0, |text| text.lines().count())
+        };
+        let one = starts("touch crates/x/a0.rs");
+        assert!(one >= 1, "the fake git is not started (permit {permit})");
+        let many = format!(
+            "touch {}",
+            (0..500)
+                .map(|i| format!("crates/x/a{i}.rs"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        assert_eq!(starts(&many), one, "permit {permit}");
+    }
+}
