@@ -189,3 +189,323 @@ fn ansi_quotes() {
     bash(dir, "echo $'it\\'s'", None).success();
     bash(dir, "echo $\"fine\"", None).success();
 }
+
+/// The Bash tool with a permission mode and an agent.
+fn shell(
+    dir: &Path,
+    command: &str,
+    mode: Option<&str>,
+    agent: Option<&str>,
+) -> assert_cmd::assert::Assert {
+    let mut payload = json!({
+        "session_id": "test",
+        "hook_event_name": "PreToolUse",
+        "cwd": dir,
+        "tool_name": "Bash",
+        "tool_input": { "command": command },
+    });
+    if let Some(mode) = mode {
+        payload["permission_mode"] = json!(mode);
+    }
+    if let Some(agent) = agent {
+        payload["agent_id"] = json!(agent);
+    }
+    stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .assert()
+}
+
+/// What the Write tool answers for `path`, with the same mode and agent: a denial, as its text on
+/// standard error.
+fn write_reason(dir: &Path, path: &str, mode: Option<&str>, agent: Option<&str>) -> String {
+    let mut payload = json!({
+        "session_id": "test",
+        "hook_event_name": "PreToolUse",
+        "cwd": dir,
+        "tool_name": "Write",
+        "tool_input": { "file_path": path, "content": "x" },
+    });
+    if let Some(mode) = mode {
+        payload["permission_mode"] = json!(mode);
+    }
+    if let Some(agent) = agent {
+        payload["agent_id"] = json!(agent);
+    }
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(DENY), "the Write tool for {path}");
+    String::from_utf8(out.stderr).unwrap().trim().to_string()
+}
+
+/// A shell command that the Write tool's answer for `path` denies: the same reason.
+fn denies_as_write(dir: &Path, command: &str, path: &str) {
+    let reason = write_reason(dir, path, None, None);
+    assert!(!reason.is_empty());
+    shell(dir, command, None, None)
+        .code(DENY)
+        .stderr(contains(reason));
+}
+
+// AC-4
+#[test]
+fn redirections_are_writes() {
+    let repo = initialized_repo();
+    let dir = repo.path();
+    let state = ".stapel/tickets/ABC-1/state.json";
+    // Each operator, with and without a space, with a number before it.
+    for op in [
+        ">", ">>", ">|", "&>", "&>>", "<>", ">&", "2>", "1>>", "2>|",
+    ] {
+        denies_as_write(dir, &format!("echo x {op} {state}"), state);
+        denies_as_write(dir, &format!("echo x {op}{state}"), state);
+    }
+    denies_as_write(dir, &format!("echo x > {state} 2>&1"), state);
+    denies_as_write(dir, &format!("2>&1 echo x > {state}"), state);
+    denies_as_write(dir, &format!("echo x; echo y > {state}"), state);
+    // Files that no agent writes, and code with no permit.
+    denies_as_write(dir, "echo x > .claude/settings.json", ".claude/settings.json");
+    denies_as_write(dir, "echo x >> .claude/settings.json", ".claude/settings.json");
+    denies_as_write(dir, "cat > src/main.rs", "src/main.rs");
+    // A path that starts with `/dev/` and leaves it with `..` is judged as the path it names.
+    let config = dir.join(".git/config").display().to_string();
+    denies_as_write(dir, &format!("echo x > /dev/..{config}"), ".git/config");
+    denies_as_write(dir, &format!("echo x > /dev/fd/../..{config}"), ".git/config");
+    denies_as_write(dir, "echo x >| src/main.rs", "src/main.rs");
+    assert!(write_reason(dir, "src/main.rs", None, None).contains("build is not allowed"));
+    // A quoted path is one path, with spaces and with a line end.
+    denies_as_write(dir, "echo x > 'src/a b.rs'", "src/a b.rs");
+    shell(dir, "echo x > 'src/a b.rs'", None, None)
+        .code(DENY)
+        .stderr(contains("src/a b.rs"));
+    denies_as_write(dir, "echo x > $'src/a\\nb.rs'", "src/a\nb.rs");
+    denies_as_write(dir, "echo x > \"src/a b.rs\"", "src/a b.rs");
+    // The same in the nested scripts that the guard reads.
+    for command in [
+        "sh -c 'echo x > src/main.rs'",
+        "bash -lc \"echo x > src/main.rs\"",
+        "eval 'echo x > src/main.rs'",
+        "echo $(echo x > src/main.rs)",
+        "echo \"$(echo x > src/main.rs)\"",
+        "echo `echo x > src/main.rs`",
+        "diff <(echo x > src/main.rs) /dev/null",
+        "env sh -c 'echo x > src/main.rs'",
+        "timeout 5 bash -c 'echo x > src/main.rs'",
+        "bash <<EOF\necho x > src/main.rs\nEOF",
+        "bash <<'EOF'\necho x > src/main.rs\nEOF",
+        "sh <<-EOF\n\techo x > src/main.rs\n\tEOF",
+        "env sh <<EOF\necho x > src/main.rs\nEOF",
+        "sudo -u me bash <<EOF\necho x > src/main.rs\nEOF",
+        "cat <<EOF | bash\necho x > src/main.rs\nEOF",
+        "cat <<'EOF' | sh -s\necho x > src/main.rs\nEOF",
+        "bash <<EOF\necho it's\necho x > src/main.rs\nEOF",
+    ] {
+        denies_as_write(dir, command, "src/main.rs");
+    }
+    denies_as_write(
+        dir,
+        &format!("bash <<EOF\necho x > {state}\nEOF"),
+        state,
+    );
+    // The body of another program is text, and it writes nothing.
+    shell(dir, "cat <<EOF\necho x > src/main.rs\nEOF", None, None).success();
+    shell(dir, "cat <<EOF > docs/n.md\necho x > src/main.rs\nEOF", None, None).success();
+    shell(dir, "tee docs/n.md <<EOF\necho x > src/main.rs\nEOF", None, None).success();
+    // A command that writes under `docs/` and then code is denied for the code.
+    denies_as_write(dir, "echo x > docs/a.md && echo y > src/main.rs", "src/main.rs");
+
+    // A ticket whose steps a Stop holds: the write is denied as the Write tool denies it.
+    let main_repo = common::stapel_repo();
+    let main = main_repo.path();
+    common::git_in(main, &["config", "user.email", "test-user.invalid"]);
+    common::git_in(main, &["add", "-A"]);
+    common::git_in(main, &["commit", "-q", "-m", "base"]);
+    stapel(main).args(["new", "First"]).assert().success();
+    let b = main.join(".claude/worktrees/ABC-1");
+    let b = b.as_path();
+    let stop = main.join(".git/stapel/stops/ABC-1/ABC-0-code.json");
+    std::fs::create_dir_all(stop.parent().unwrap()).unwrap();
+    std::fs::write(
+        &stop,
+        json!({"kind": "code", "files": [], "at": "2026-01-01T10:00:00Z"}).to_string(),
+    )
+    .unwrap();
+    let held = write_reason(b, "crates/x.rs", None, None);
+    assert!(held.contains("ABC-1 waits for ABC-0"), "{held}");
+    shell(b, "echo x > crates/x.rs", None, None)
+        .code(DENY)
+        .stderr(contains(held.clone()));
+    shell(b, "sh -c 'echo x > crates/x.rs'", None, None)
+        .code(DENY)
+        .stderr(contains(held));
+    shell(b, "echo x > docs/note.md", None, None).success();
+    // A file of another checkout of the repository is outside the worktree.
+    let elsewhere = main.join("crates/x.rs").display().to_string();
+    let outside = write_reason(b, &elsewhere, None, None);
+    assert!(outside.contains("is outside the worktree of ABC-1"), "{outside}");
+    shell(b, &format!("echo x > {elsewhere}"), None, None)
+        .code(DENY)
+        .stderr(contains(outside));
+}
+
+/// A repository whose `[guards] dir` is `checks`.
+fn repo_with_guards() -> tempfile::TempDir {
+    let repo = initialized_repo();
+    let root = repo.path();
+    let config = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .unwrap()
+        .replace(
+            "always_writable = [\".stapel/\", \"docs/\"]",
+            "always_writable = [\".stapel/\", \"docs/\", \"checks/\"]",
+        );
+    let config = if config.lines().any(|l| l.trim() == "[check]") {
+        config
+    } else {
+        format!("{config}\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n")
+    };
+    std::fs::write(
+        root.join(".stapel/stapel.toml"),
+        format!("{config}\n[guards]\ndir = \"checks\"\n"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("checks")).unwrap();
+    std::fs::write(root.join("checks/base.txt"), "a\n").unwrap();
+    repo
+}
+
+// AC-5
+#[test]
+fn asked_paths_need_the_edit_tool() {
+    let repo = repo_with_guards();
+    let dir = repo.path();
+    let before = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    // The main agent, in each mode with a dialog: the text of the Edit tool, whatever the content.
+    for mode in ["default", "acceptEdits", "auto", "plan"] {
+        for (command, path) in [
+            ("echo x > .stapel/stapel.toml", ".stapel/stapel.toml"),
+            (": > .stapel/stapel.toml", ".stapel/stapel.toml"),
+            ("echo '[' >> .stapel/stapel.toml", ".stapel/stapel.toml"),
+            ("echo x >| .stapel/stapel.toml", ".stapel/stapel.toml"),
+            ("echo x > ./docs/../.stapel/stapel.toml", ".stapel/stapel.toml"),
+            ("sh -c 'echo x > .stapel/stapel.toml'", ".stapel/stapel.toml"),
+            ("echo x > checks/new.sh", "checks/new.sh"),
+            ("echo x >> checks/base.txt", "checks/base.txt"),
+            ("cat > ./checks/sub/new.sh", "checks/sub/new.sh"),
+        ] {
+            shell(dir, command, Some(mode), None)
+                .code(DENY)
+                .stderr(contains(format!(
+                    "a shell command writes {path}; use the Edit tool, which asks the person"
+                )));
+        }
+    }
+    // A subagent and a mode without dialogs get the reason of the Write tool.
+    for (mode, agent) in [
+        (Some("default"), Some("agent-1")),
+        (Some("auto"), Some("agent-1")),
+        (Some("bypassPermissions"), None),
+        (Some("dontAsk"), None),
+        (None, None),
+    ] {
+        for (command, path) in [
+            ("echo x > .stapel/stapel.toml", ".stapel/stapel.toml"),
+            (": > .stapel/stapel.toml", ".stapel/stapel.toml"),
+            ("echo x > checks/new.sh", "checks/new.sh"),
+        ] {
+            let reason = write_reason(dir, path, mode, agent);
+            assert!(!reason.contains("use the Edit tool"), "{reason}");
+            shell(dir, command, mode, agent)
+                .code(DENY)
+                .stderr(contains(reason));
+        }
+    }
+    // Files that are no asked paths keep their own reasons.
+    shell(dir, "echo x > .stapel/tickets/ABC-1/ticket.md", Some("default"), None).success();
+    shell(dir, "echo x > docs/a.md", Some("default"), None).success();
+    shell(dir, "echo x > .stapel/tickets/ABC-1/state.json", Some("default"), None)
+        .code(DENY)
+        .stderr(contains("only stapel or the human writes"));
+    // The command writes nothing here.
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap(),
+        before
+    );
+    assert_eq!(std::fs::read_to_string(dir.join("checks/base.txt")).unwrap(), "a\n");
+}
+
+// AC-6
+#[test]
+fn cd_moves_the_paths() {
+    let repo = initialized_repo();
+    let dir = repo.path();
+    let state = ".stapel/tickets/ABC-1/state.json";
+    // A relative path is judged from the folder of `cd`.
+    for command in [
+        "cd .stapel/tickets/ABC-1 && echo x > state.json",
+        "cd .stapel/tickets/ABC-1; echo x > state.json",
+        "cd .stapel/tickets/ABC-1\necho x > state.json",
+        "cd .stapel && cd tickets/ABC-1 && echo x > state.json",
+        "cd .stapel; cd tickets; cd ABC-1; echo x > state.json",
+        "cd docs && cd ../.stapel/tickets/ABC-1 && echo x > state.json",
+        "cd -- .stapel/tickets/ABC-1 && echo x > state.json",
+        "cd -P .stapel/tickets/ABC-1 && echo x > state.json",
+        "cd '.stapel/tickets/ABC-1' && echo x > state.json",
+        "cd .stapel/tickets/ABC-1 && sh -c 'echo x > state.json'",
+        "cd .stapel/tickets/ABC-1 && echo $(echo x > state.json)",
+    ] {
+        denies_as_write(dir, command, state);
+    }
+    denies_as_write(dir, "cd docs && echo x > ../src/a.rs", "src/a.rs");
+    denies_as_write(dir, "cd docs && cd .. && echo x > a.rs", "a.rs");
+    denies_as_write(
+        dir,
+        &format!("cd docs && echo x > {}", dir.join("src/a.rs").display()),
+        "src/a.rs",
+    );
+    // Without the folder, the same file name is another file.
+    shell(dir, "cd docs && echo x > a.md", None, None).success();
+    shell(dir, "cd docs && cd sub && echo x > a.md", None, None).success();
+    shell(dir, "cd .stapel && echo x > notes.md", None, None).success();
+    // A folder outside the repository: its files are no files of the repository.
+    shell(dir, "cd /tmp && echo x > src/main.rs", None, None).success();
+    // A folder that is an Open path: a relative path is not judged; an absolute one is.
+    for command in [
+        "cd \"$D\" && echo x > src/main.rs",
+        "cd $D && echo x > src/main.rs",
+        "cd ~/w && echo x > src/main.rs",
+        "cd ~ && echo x > src/main.rs",
+        "cd - && echo x > src/main.rs",
+        "cd && echo x > src/main.rs",
+        "cd $(mktemp -d) && echo x > src/main.rs",
+        "cd /tmp/*/x && echo x > src/main.rs",
+        "cd d? && echo x > src/main.rs",
+        "cd \"$D\" && echo x > .stapel/tickets/ABC-1/state.json",
+    ] {
+        shell(dir, command, None, None).success();
+    }
+    denies_as_write(
+        dir,
+        &format!("cd \"$D\" && echo x > {}", dir.join(state).display()),
+        state,
+    );
+    // A group ends the folder with its closing parenthesis.
+    shell(dir, "(cd docs && echo x > b.md)", None, None).success();
+    shell(dir, "cd docs; (echo x > a.md)", None, None).success();
+    shell(dir, "(cd docs; (cd sub; echo x > a.md); echo y > b.md)", None, None).success();
+    for command in [
+        "(cd docs && echo x > b.md); echo x > a.md",
+        "(cd docs); echo x > a.md",
+        "(cd docs; (cd sub); echo x > b.md); echo x > a.md",
+        "(cd docs)\necho x > a.md",
+    ] {
+        denies_as_write(dir, command, "a.md");
+    }
+    denies_as_write(
+        dir,
+        "(cd docs; (cd sub); echo x > ../a.rs)",
+        "a.rs",
+    );
+}

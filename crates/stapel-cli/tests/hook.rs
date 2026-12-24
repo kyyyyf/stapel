@@ -80,13 +80,18 @@ fn allows_non_push_commands() {
         "git status",
         "git log --grep push",
         "echo \"git push\"",
-        "echo 'git push' > notes.txt",
+        "echo 'git push' > docs/notes.txt",
         "git commit -m 'push later'",
         "git stash push -m wip",
         "ls pushd",
     ] {
         bash(repo.path(), command).success();
     }
+    // STP-80 AC-4: a redirection is a write, and no permit is there yet for code.
+    bash(repo.path(), "echo 'git push' > notes.txt")
+        .code(DENY)
+        .stderr(contains("writing notes.txt is denied"))
+        .stderr(contains("build is not allowed"));
     // STP-27 AC-13: bare cargo is denied, with the cargo reason and not the push reason.
     bash(repo.path(), "cargo test push")
         .code(DENY)
