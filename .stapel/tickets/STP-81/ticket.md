@@ -436,6 +436,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 6 | 3 | 0 | defer 1, patch 8 |
 | spec-review | 2 | external | 0 | 2 | 3 | 0 | patch 5 |
+| criteria-review | c-7e5bcf95b828 | external | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
