@@ -207,3 +207,7 @@ list must not only grow.
 - Collect the findings of several reviews into one import. stapel findings import and stapel ledger add --kind finding or catches run without a dialog; stapel ledger add --kind decision keeps its dialog.
   Write stapel ledger add --kind <kind> first, so that the allow rules of stapel init match it.
 - Ask the person for a decision of the ledger or the plan in a question dialog, and right after the answer record it with `stapel ledger add --kind decision --answer <n> --note TEXT`, `<n>` the number of the question from 1; the record then comes with no dialog, the one exception to the bullet above. An answer in the person's own words, or a message of the person after the answer, gives the dialog of today.
+  Name the ticket key in the question of a ledger decision, and do not start its label with a declining word.
+- A shell write (a redirection, or a file argument of tee, cp, mv, ln, install, rm, unlink, rmdir, truncate, touch, dd, sed -i and perl -i) is judged as the Write tool for the same path; where that tool asks the person, the shell write is denied.
+- In a clone whose `.stapel/stapel.toml` holds commands, the person runs `stapel trust` in a permission dialog; until then `stapel` starts none of them in an agent's shell, and changed commands ask again.
+- A review counts for a close with no dialog only when a reviewer agent read the pack of that review.
