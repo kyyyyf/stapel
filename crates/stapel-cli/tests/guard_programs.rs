@@ -757,6 +757,13 @@ fn copies_of_changed_folders() {
         format!("mv {b}/h.txt {b}/empty/"),
         format!("echo hi > {b}/empty/n.txt"),
         format!("touch {b}/empty/n.txt"),
+        // A plain file with `--parents` lands at its whole path in the folder.
+        format!("cp --parents {b}/proj/docs/a.md {b}/empty"),
+        format!("cp -r --parents {b}/proj/docs/a.md {b}/empty"),
+        // A source whose names are not known: the folder itself is changed.
+        format!("cp .stapel/tickets/ABC-1/* {b}/empty"),
+        format!("cp \"$X\" {b}/empty"),
+        format!("cp -r --parents $X {b}/empty"),
     ] {
         denied.push(format!(
             "{earlier} && cp -r {b}/empty/. .stapel/tickets/ABC-1"
@@ -803,6 +810,21 @@ fn copies_of_changed_folders() {
         &format!("cd {b}/proj && cp -r --parents .stapel/tickets/ABC-1 {d}"),
         state,
     );
+    // Allowed: the same earlier writes, then a copy into `docs` or a copy of another folder.
+    for earlier in [
+        format!("cp --parents {b}/proj/docs/a.md {b}/empty"),
+        format!("cp -r --parents {b}/proj/docs/a.md {b}/empty"),
+        format!("cp .stapel/tickets/ABC-1/* {b}/empty"),
+        format!("cp \"$X\" {b}/empty"),
+        format!("cp -r --parents $X {b}/empty"),
+    ] {
+        shell(dir, &format!("{earlier} && cp -r {b}/empty/. docs")).success();
+        shell(
+            dir,
+            &format!("{earlier} && cp -r {b}/harmless/. .stapel/tickets/ABC-1"),
+        )
+        .success();
+    }
     // Allowed: the same copies into `docs`, a write elsewhere, a write that comes later.
     for command in [
         format!("cp -r .stapel/tickets/ABC-1/. {b}/empty && cp -r {b}/empty/. docs"),
