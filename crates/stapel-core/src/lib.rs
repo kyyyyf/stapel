@@ -42,5 +42,6 @@ pub mod tickets;
 pub mod time;
 pub mod tokens;
 pub mod triage;
+pub mod trust;
 pub mod ts_tests;
 pub mod worktree;

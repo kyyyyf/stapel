@@ -1244,6 +1244,14 @@ fn check_stapel(name: &str, args: &[String], found: &mut Found) {
                 found.grant = true;
             }
         }
+        "trust" => {
+            if rest[at + 1..]
+                .iter()
+                .any(|w| w.starts_with("--grant") || w.contains('$'))
+            {
+                found.grant = true;
+            }
+        }
         "tokens" | "pyramid" => {
             let subs: &[&str] = if rest[at].eq_ignore_ascii_case("tokens") {
                 &["import-records"]
@@ -2266,7 +2274,7 @@ pub fn plain_invocation(command: &str) -> Option<Invocation> {
     let at = rest.iter().position(|w| !w.starts_with('-'))?;
     let action = rest[at].to_ascii_lowercase();
     let (action, from) = match action.as_str() {
-        "ok" | "close" => (action, at + 1),
+        "ok" | "close" | "trust" => (action, at + 1),
         "findings" | "ledger" => {
             let sub = rest.get(at + 1)?.to_ascii_lowercase();
             if (action == "findings") != (sub == "import") || (action == "ledger") != (sub == "add")

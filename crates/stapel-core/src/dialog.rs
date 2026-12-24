@@ -278,6 +278,9 @@ fn prepare_ask(
         ));
     }
     let root = stapel_root(cwd).ok_or("not inside a stapel repository")?;
+    if inv.action == "trust" {
+        return prepare_trust(inv, &root);
+    }
     if inv.action == "pyramid accept" || inv.action == "pyramid set" {
         let path = root.join(".stapel/stapel.toml");
         let text =
@@ -632,6 +635,33 @@ fn prepare_set(inv: &Invocation, root: &Path) -> Result<Decision, String> {
     finish(inv, root, set_facts(&plan), text, tail)
 }
 
+/// The dialog of `stapel trust` (STP-80 AC-19, AC-20): the reason has every line of the Commands as
+/// Shown; a list of more than 4000 characters is denied; the grant is bound to the hash of the list.
+fn prepare_trust(inv: &Invocation, root: &Path) -> Result<Decision, String> {
+    use crate::trust;
+    if let Some(arg) = inv.args.first() {
+        return Err(format!("unexpected argument {arg} for stapel trust"));
+    }
+    let path = root.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let config = Config::parse_at(&text, root).map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
+    let commands = trust::commands(&config);
+    if commands.is_empty() {
+        return Err("nothing to trust: .stapel/stapel.toml names no commands".into());
+    }
+    let lines = trust::shown(&commands);
+    if lines.iter().map(|l| l.chars().count()).sum::<usize>() > trust::DIALOG_MAX_CHARS {
+        return Err(trust::TOO_LONG.into());
+    }
+    let reason = format!(
+        "stapel: trust these {} commands of .stapel/stapel.toml in this clone; stapel then runs them \
+         with no question until one changes:\n{}\nAnswer Yes or No; do not choose \"don't ask again\".",
+        commands.len(),
+        lines.join("\n")
+    );
+    finish(inv, root, trust::facts(&commands), reason, "trust".into())
+}
+
 /// The dialog of `pyramid accept`: the same checks as the command, then the grant.
 fn prepare_accept(inv: &Invocation, root: &Path) -> Result<Decision, String> {
     const USAGE: &str = "usage: stapel pyramid accept [KEY] --reason TEXT";
@@ -825,6 +855,7 @@ fn prepare_records(
 /// The command without its grant; refuses when an allow rule would skip the dialog.
 fn command_without_grant(inv: &Invocation, root: &Path, tail: &str) -> Result<String, String> {
     let command_without_grant = format!("{} {tail}", program(inv).join(" "));
+    let command_without_grant = command_without_grant.trim_end().to_string();
     let with_placeholder = format!("{command_without_grant} --grant {}", "0".repeat(32));
     let rule =
         allow_rule(root, &command_without_grant).or_else(|| allow_rule(root, &with_placeholder));
