@@ -583,7 +583,8 @@ fn recursive_copies_judge_each_file() {
     put("ABC-2/ticket.md");
     put("code/lib.rs");
     std::os::unix::fs::symlink(bak.path().join("ABC-1"), bak.path().join("ABC-2/link")).unwrap();
-    let state = ".stapel/tickets/ABC-1/state.json";
+    // The files of a source are judged in sorted order: `findings.jsonl` comes before `state.json`.
+    let state = ".stapel/tickets/ABC-1/findings.jsonl";
     for command in [
         format!("cp -r {b}/ABC-1 .stapel/tickets"),
         format!("cp -R {b}/ABC-1 .stapel/tickets"),
@@ -621,8 +622,6 @@ fn recursive_copies_judge_each_file() {
         format!("cp -r {b}/ABC-1/. docs"),
         // The links of a folder are copied as links, not followed.
         format!("cp -r {b}/ABC-2 .stapel/tickets"),
-        // A source that is not there gives no file.
-        format!("cp -r {b}/none .stapel/tickets"),
         // A copy without -r does not copy a folder.
         format!("cp {b}/ABC-1 .stapel/tickets"),
         // A copy out of a ticket folder.
@@ -655,4 +654,70 @@ fn recursive_copies_judge_each_file() {
         shell(dir, &format!("cp -r {b}/locked docs")).success();
     }
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+// AC-8, CX2-1, CR2-1: a recursive copy whose files are not known is judged by the place where it
+// lands; the files that are known are judged in sorted order, with one budget for the command.
+#[test]
+fn recursive_copies_with_unknown_files() {
+    let repo = repo_with_guards();
+    let dir = repo.path();
+    let d = dir.display().to_string();
+    std::fs::create_dir_all(dir.join(".stapel/tickets/ABC-1")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    let bak = tempfile::tempdir().unwrap();
+    let b = bak.path().display().to_string();
+    let put = |rel: &str| {
+        let path = bak.path().join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x\n").unwrap();
+    };
+    put("ABC-1/state.json");
+    put("ABC-1/findings.jsonl");
+    put("ABC-1/notes.md");
+    put("notes/n.md");
+    // Two copies below the limit of 2000 entries each and above it together.
+    for i in 0..1001 {
+        put(&format!("one/f{i}"));
+        put(&format!("two/g{i}"));
+    }
+    // The files are known and judged in sorted order: the reason names the first Protected file.
+    denies_as_write(
+        dir,
+        &format!("cp -r {b}/ABC-1 .stapel/tickets"),
+        ".stapel/tickets/ABC-1/findings.jsonl",
+    );
+    // Not known, over a ticket folder: denied.
+    for command in [
+        // A source that is not there, also one that the same command makes.
+        format!("cp -r {b}/none .stapel/tickets"),
+        format!("cp -rT {b}/none .stapel/tickets/ABC-1"),
+        format!("cp -r .stapel/tickets/ABC-1 {b}/mk; cp -r {b}/mk/. .stapel/tickets/ABC-1"),
+        // A relative source after a `cd` to a path that is not known.
+        format!("cd $WORK && cp -r ABC-1 {d}/.stapel/tickets"),
+        format!("cd $WORK && cp -r ABC-1/. {d}/.stapel/tickets/ABC-1"),
+        // One budget for the two copies of a command.
+        format!("cp -rT {b}/one docs && cp -rT {b}/two .stapel/tickets/ABC-1"),
+        // Links followed, and the whole source path below the destination.
+        format!("cp -r -L -T {b}/notes .stapel/tickets/ABC-1"),
+        format!("cp -r -H -T {b}/notes .stapel/tickets/ABC-1"),
+        format!("cp -r --parents {b}/notes .stapel/tickets/ABC-1"),
+    ] {
+        shell(dir, &command).code(DENY).stderr(contains(HOLDS));
+    }
+    // The same copies into `docs` or the project root: allowed.
+    for command in [
+        format!("cp -r {b}/none docs"),
+        format!("cp -rT {b}/none docs/copy"),
+        format!("cp -r .stapel/tickets/ABC-1 {b}/mk; cp -r {b}/mk/. docs"),
+        format!("cd $WORK && cp -r ABC-1 {d}/docs"),
+        format!("cp -rT {b}/one docs && cp -rT {b}/two docs"),
+        format!("cp -r -L {b}/notes docs"),
+        format!("cp -r -H {b}/notes docs"),
+        format!("cp -r --parents {b}/ABC-1 docs"),
+        // A source that is there and is a plain file is known.
+        format!("cp -r {b}/ABC-1/notes.md .stapel/tickets/ABC-1"),
+    ] {
+        shell(dir, &command).success();
+    }
 }
