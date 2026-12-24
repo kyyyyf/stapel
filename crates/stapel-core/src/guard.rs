@@ -258,6 +258,18 @@ pub(crate) const MAX_DEPTH: usize = 16;
 /// Decides on a tool call. `cwd` is where the agent runs; `project_dir` is the Claude Code
 /// project (`CLAUDE_PROJECT_DIR`), which still counts when the agent has `cd`-ed elsewhere.
 pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Decision {
+    let decision = decide_tool(input, cwd, project_dir);
+    // The tools Monitor and PowerShell are judged as Bash, but a grant comes only from the
+    // dialog of a Bash call, whose command the hook replaces.
+    if matches!(input.tool_name.as_str(), "Monitor" | "PowerShell")
+        && matches!(decision, Decision::Ask { .. } | Decision::AllowAs(_))
+    {
+        return Decision::Deny("run it with the Bash tool".into());
+    }
+    decision
+}
+
+fn decide_tool(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Decision {
     HOOKS.with(|h| h.borrow_mut().clear());
     let working_dir = cwd;
     let cwd = input.cwd.as_deref().unwrap_or(cwd);
@@ -270,7 +282,7 @@ pub fn decide(input: &HookInput, cwd: &Path, project_dir: Option<&Path>) -> Deci
         .or_else(|| project_dir.and_then(stapel_root))
         .or_else(|| stapel_root(working_dir));
     match input.tool_name.as_str() {
-        "Bash" => {
+        "Bash" | "Monitor" | "PowerShell" => {
             let in_stapel_repo = hook_root.is_some();
             let command = match &input.tool_input["command"] {
                 serde_json::Value::String(command) => command.as_str(),
