@@ -689,34 +689,18 @@ pub fn analyse_junit(
 }
 
 /// The paths a commit changes against its first parent, a rename as its old and its new path, in
-/// the order of `git diff --name-only --no-renames -z`. With `diff.orderFile` set, that order is
-/// the one of the file, so `git diff` runs for each commit.
+/// the order of `git diff --name-only --no-renames -z`, which the reader gives as it is; without an
+/// answer of the reader, `git diff` runs.
 fn changed_paths(root: &Path, sha: &str) -> Result<Vec<String>, String> {
-    let ordered = crate::git_read::has_order_file(root);
-    let held = if ordered { None } else { crate::git_read::parent_and_changes(root, sha) };
-    if let Some((_, raw, _)) = held {
-        let mut paths: Vec<Vec<u8>> = Vec::new();
-        for c in crate::steps::parse_changes(&raw)? {
-            paths.extend([c.old, c.new].into_iter().flatten().map(String::into_bytes));
-        }
-        paths.sort();
-        paths.dedup();
-        return Ok(paths
-            .into_iter()
-            .map(|p| String::from_utf8_lossy(&p).into_owned())
-            .collect());
-    }
-    let raw = git(
-        root,
-        &[
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            &parent(root, sha),
-            sha,
-        ],
-    )?;
+    let held = crate::git_read::changed_names(root, sha);
+    let raw = if let Some(raw) = held {
+        raw
+    } else {
+        git(
+            root,
+            &["diff", "--name-only", "--no-renames", "-z", &parent(root, sha), sha],
+        )?
+    };
     Ok(raw
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())

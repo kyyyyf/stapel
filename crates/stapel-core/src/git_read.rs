@@ -13,7 +13,11 @@
 //! - the touch walk (`--ignore-submodules=none` on the command line): the paths that `touching`
 //!   gives, which sees a submodule that `.gitmodules` says to ignore.
 //!
-//! `diff.orderFile` is asked once, for `has_order_file`.
+//! A fourth read, the names walk, answers `changed_names`: the same range with
+//! `git log --name-only --no-renames -z` and the settings of the person, so that the names come in
+//! the order of `git diff --name-only --no-renames -z` (`diff.orderFile` included). Like the plain
+//! and the touch walk it is read only when asked, dropped with the walk of its key, and
+//! remembered when it failed. A commit that no walk holds is one read of the same form.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -53,9 +57,11 @@ struct Reader {
     /// The same ranges read with `--ignore-submodules=none`, by the keys of `walks`.
     touches: HashMap<String, Walk>,
     /// The keys of `walks` whose `plains` or `touches` read failed.
-    failed_derived: std::collections::HashSet<(String, bool)>,
-    /// Whether `diff.orderFile` is set, once asked.
-    order_file: Option<bool>,
+    failed_derived: std::collections::HashSet<(String, Kind)>,
+    /// The same ranges read as the names walk, by the keys of `walks`.
+    names: HashMap<String, Walk>,
+    /// The names walk of single commits that no walk holds.
+    name_infos: HashMap<String, Option<(bool, Vec<u8>)>>,
     /// The same reads for the commits that no walk holds.
     plain_infos: HashMap<String, Info>,
     /// The commit ids that names resolved to.
@@ -98,7 +104,8 @@ impl GitRead {
                 plains: HashMap::new(),
                 touches: HashMap::new(),
                 failed_derived: std::collections::HashSet::new(),
-                order_file: None,
+                names: HashMap::new(),
+                name_infos: HashMap::new(),
                 plain_infos: HashMap::new(),
                 refs: HashMap::new(),
                 failed: std::collections::HashSet::new(),
@@ -234,8 +241,10 @@ impl Reader {
             // does not fit it.
             self.plains.remove(&key);
             self.touches.remove(&key);
-            self.failed_derived.remove(&(key.clone(), false));
-            self.failed_derived.remove(&(key.clone(), true));
+            self.names.remove(&key);
+            for kind in [Kind::Plain, Kind::Touch, Kind::Names] {
+                self.failed_derived.remove(&(key.clone(), kind));
+            }
             self.walks.insert(key.clone(), walk);
             found = Some((key, start));
         }
@@ -254,23 +263,39 @@ impl Reader {
 
     /// The walk of the key `key` read as `kind` says, once; a read that failed is not started again.
     fn derived(&mut self, key: &str, kind: Kind) -> Option<&Walk> {
-        let touch = kind == Kind::Touch;
-        let held = if touch { &self.touches } else { &self.plains };
-        if !held.contains_key(key) {
-            let failed = (key.to_string(), touch);
+        let held = |r: &Self| match kind {
+            Kind::Touch => r.touches.contains_key(key),
+            Kind::Names => r.names.contains_key(key),
+            _ => r.plains.contains_key(key),
+        };
+        if !held(self) {
+            let failed = (key.to_string(), kind);
             if self.failed_derived.contains(&failed) {
                 return None;
             }
             let from = self.walks.get(key)?.from.clone();
             let head = key.split('\n').next().unwrap_or("");
-            let Some(walk) = read_walk(&self.root, &from, head, kind) else {
+            let read = if kind == Kind::Names {
+                read_names_walk(&self.root, &format!("{from}..{head}"), false)
+            } else {
+                read_walk(&self.root, &from, head, kind)
+            };
+            let Some(walk) = read else {
                 self.failed_derived.insert(failed);
                 return None;
             };
-            let held = if touch { &mut self.touches } else { &mut self.plains };
-            held.insert(key.to_string(), walk);
+            let slot = match kind {
+                Kind::Touch => &mut self.touches,
+                Kind::Names => &mut self.names,
+                _ => &mut self.plains,
+            };
+            slot.insert(key.to_string(), walk);
         }
-        if touch { self.touches.get(key) } else { self.plains.get(key) }
+        match kind {
+            Kind::Touch => self.touches.get(key),
+            Kind::Names => self.names.get(key),
+            _ => self.plains.get(key),
+        }
     }
 }
 
@@ -326,20 +351,68 @@ const PLAIN: [&str; 6] = [
 /// How a range is read: with the settings of the person (`Raw`), as `git diff-tree` reads it
 /// (`Plain`), or as `Plain` with `--ignore-submodules=none` on the command line (`Touch`), which
 /// is the only way to see a submodule that `.gitmodules` says to ignore.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Raw,
     Plain,
     Touch,
+    /// The names of the changes with the settings of the person (`read_names_walk`).
+    Names,
 }
 
 /// The `-c` settings before `log`: a root commit shows its changes whatever `log.showRoot` says.
 fn settings(kind: Kind) -> Vec<&'static str> {
     let mut args = vec!["-c", "log.showRoot=true"];
-    if kind != Kind::Raw {
+    if kind == Kind::Plain || kind == Kind::Touch {
         args.extend(PLAIN);
     }
     args
+}
+
+/// A range (`from..head`) or one commit (`-1 <sha>` with `single`) read as the names walk: the
+/// commits with their parents and the names `git diff --name-only --no-renames -z` gives for each,
+/// joined, each name followed by a NUL.
+fn read_names_walk(root: &Path, spec: &str, single: bool) -> Option<Walk> {
+    let out = Command::new("git")
+        .args(settings(Kind::Names))
+        .args(["log", "--no-show-signature", "--name-only", "--no-renames", "-z"])
+        .args(["--first-parent", "--diff-merges=first-parent", "--format=%H %P"])
+        .args(if single { &["-1"][..] } else { &[][..] })
+        .arg(spec)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mut walk = Walk {
+        from: String::new(),
+        commits: Vec::new(),
+        touched: HashMap::new(),
+        parents: Vec::new(),
+        raws: Vec::new(),
+        index: HashMap::new(),
+    };
+    for field in out.stdout.split(|b| *b == 0) {
+        let line = field.strip_prefix(b"\n").unwrap_or(field);
+        // A header is a full id, a space and the parent ids; a name never is one.
+        let header = std::str::from_utf8(field).ok().and_then(|text| {
+            let (id, rest) = text.split_once(' ')?;
+            (full_id(id) && rest.split(' ').all(|p| p.is_empty() || full_id(p)) && !rest.contains("  "))
+                .then(|| (id.to_string(), rest.split_whitespace().map(String::from).collect::<Vec<_>>()))
+        });
+        if let Some((id, parents)) = header {
+            walk.index.insert(id.clone(), walk.commits.len());
+            walk.commits.push((id, String::new()));
+            walk.parents.push(parents);
+            walk.raws.push(Vec::new());
+        } else if !line.is_empty() {
+            let raw = walk.raws.last_mut()?;
+            raw.extend_from_slice(line);
+            raw.push(0);
+        }
+    }
+    Some(walk)
 }
 
 /// The first-parent range `from..head` in one `git log`: ids, messages and raw changes with `-M`,
@@ -535,22 +608,41 @@ pub fn plain_changes(root: &Path, sha: &str) -> Option<Vec<u8>> {
     })
 }
 
-/// Whether the `git` setting `diff.orderFile` is set; asked once while a reader is open.
-pub fn has_order_file(root: &Path) -> bool {
-    let known = READER.with(|r| {
-        let r = r.borrow();
-        r.as_ref().filter(|r| r.root == root)?.order_file
-    });
-    if let Some(answer) = known {
-        return answer;
+/// The names `git diff --name-only --no-renames -z <parent> <sha>` gives for the full commit id
+/// `sha`, each followed by a NUL, in the order of `git` with the settings of the person. A commit
+/// of a range read before comes from the names walk of that range, any other commit from one read
+/// of the same form. `None` when the reader does not answer for `sha`, and for a root commit.
+pub fn changed_names(root: &Path, sha: &str) -> Option<Vec<u8>> {
+    if !full_id(sha) {
+        return None;
     }
-    let answer = crate::steps::git(root, &["config", "--get", "diff.orderFile"]).is_ok();
     READER.with(|r| {
-        if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
-            reader.order_file = Some(answer);
+        let mut r = r.borrow_mut();
+        let reader = r.as_mut().filter(|r| r.root == root)?;
+        let held = reader
+            .walks
+            .iter()
+            .find(|(_, w)| w.index.contains_key(sha))
+            .map(|(key, _)| key.clone());
+        if let Some(key) = held {
+            let walk = reader.derived(&key, Kind::Names)?;
+            let at = *walk.index.get(sha)?;
+            walk.parents[at].first()?;
+            return Some(walk.raws[at].clone());
         }
-    });
-    answer
+        if !reader.name_infos.contains_key(sha) {
+            let info = read_names_walk(&reader.root, sha, true).and_then(|walk| {
+                let at = *walk.index.get(sha)?;
+                let has_parent = !walk.parents[at].is_empty();
+                Some((has_parent, walk.raws[at].clone()))
+            });
+            reader.name_infos.insert(sha.to_string(), info);
+        }
+        reader.name_infos[sha]
+            .as_ref()
+            .filter(|(has_parent, _)| *has_parent)
+            .map(|(_, names)| names.clone())
+    })
 }
 
 /// The commit id of `name` (a reference); asked once while a reader is open.
