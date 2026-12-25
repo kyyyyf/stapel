@@ -790,3 +790,200 @@ fn same_judgment() {
         assert_eq!(got.1, want.1, "{}", got.0);
     }
 }
+
+// AC-3
+#[test]
+fn git_settings_and_carriage_return() {
+    use std::ffi::OsStr;
+    use std::io::Write;
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::Stdio;
+
+    /// `git` with arguments of any bytes; the standard output, trimmed.
+    fn raw_git(dir: &Path, args: &[&[u8]]) -> String {
+        let mut child = std::process::Command::new("git")
+            .args(args.iter().map(|a| OsStr::from_bytes(a)))
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"").unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?}: {}",
+            args.iter().map(|a| String::from_utf8_lossy(a)).collect::<Vec<_>>(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+    /// An entry of the index only, with the text `text`.
+    fn put(dir: &Path, path: &[u8], text: &str) {
+        let mut child = std::process::Command::new("git")
+            .args(["hash-object", "-w", "--stdin"])
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_string();
+        put_id(dir, path, "100644", &id);
+    }
+    fn put_id(dir: &Path, path: &[u8], mode: &str, id: &str) {
+        let mut arg = format!("{mode},{id},").into_bytes();
+        arg.extend_from_slice(path);
+        raw_git(dir, &[b"update-index", b"--add", b"--cacheinfo", &arg]);
+    }
+    fn save(dir: &Path, message: &str) {
+        raw_git(
+            dir,
+            &[b"commit", b"-q", b"--allow-empty", b"-m", message.as_bytes()],
+        );
+    }
+    /// The commit ids of a text replaced by `<sha>`.
+    fn masked(text: &str) -> String {
+        text.split_inclusive(|c: char| !c.is_ascii_hexdigit())
+            .map(|word| {
+                let digits = word.trim_end_matches(|c: char| !c.is_ascii_hexdigit());
+                if matches!(digits.len(), 7 | 40) && !digits.chars().any(|c| c.is_ascii_uppercase()) {
+                    format!("<sha>{}", &word[digits.len()..])
+                } else {
+                    word.to_string()
+                }
+            })
+            .collect()
+    }
+    /// The exit code and the output of `stapel check ABC-1 --history`.
+    fn judge(dir: &Path) -> String {
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--history"])
+            .output()
+            .unwrap();
+        let mut text = format!(
+            "exit {:?}\n{}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        if !out.stderr.is_empty() {
+            text.push_str(&format!("stderr:\n{}", String::from_utf8_lossy(&out.stderr)));
+        }
+        masked(&text)
+    }
+    /// The step 1 with the entries `data` puts into the index in its RED, then `later` commits more
+    /// after `config` set the settings of git.
+    fn after_step(
+        config: &[(&str, &str)],
+        data: &dyn Fn(&Path),
+        later: &dyn Fn(&Path),
+    ) -> TempDir {
+        let repo = speed_repo();
+        let dir = repo.path();
+        for (key, value) in config {
+            git(dir, &["config", key, value]);
+        }
+        write(
+            dir,
+            "crates/tiny/tests/s1.rs",
+            "#[test]\nfn s1() {\n    assert_eq!(tiny::s1(), 1);\n}\n",
+        );
+        git(dir, &["add", "-A"]);
+        data(dir);
+        save(dir, "ABC-1 step 1 RED: tests");
+        write(dir, "crates/tiny/src/lib.rs", "pub fn s1() -> u32 {\n    1\n}\n");
+        git(dir, &["add", "--", "crates/tiny/src/lib.rs"]);
+        save(dir, "ABC-1 step 1 GREEN: code");
+        later(dir);
+        repo
+    }
+    let data = "crates/tiny/tests/data";
+    let sub = b"crates/tiny/tests/data/sub";
+    let head = |dir: &Path| raw_git(dir, &[b"rev-parse", b"HEAD"]);
+
+    let order_dir = tempfile::tempdir().unwrap();
+    let order = order_dir.path().join("order.txt");
+    std::fs::write(&order, "*b.txt\n*a.txt\n").unwrap();
+    let order = order.to_string_lossy().into_owned();
+    let two_files = |dir: &Path| {
+        write(dir, &format!("{data}/a.txt"), "one\n");
+        write(dir, &format!("{data}/b.txt"), "one\n");
+        git(dir, &["add", "--", &format!("{data}/a.txt"), &format!("{data}/b.txt")]);
+    };
+    let delete_both = |dir: &Path| {
+        git(dir, &["rm", "-q", &format!("{data}/a.txt"), &format!("{data}/b.txt")]);
+        commit(dir, "ABC-1: both data files go");
+    };
+    let moves = |dir: &Path| {
+        let id = head(dir);
+        put_id(dir, sub, "160000", &id);
+    };
+    let moves_later = |dir: &Path| {
+        let id = head(dir);
+        put_id(dir, sub, "160000", &id);
+        save(dir, "ABC-1: the submodule moves");
+    };
+    let cr: &[u8] = b"crates/tiny/tests/data/line\r";
+    let plain: &[u8] = b"crates/tiny/tests/data/line";
+    let cr_one = |dir: &Path| put(dir, cr, "one\n");
+    let cr_both = |dir: &Path| {
+        put(dir, cr, "one\n");
+        put(dir, plain, "plain\n");
+    };
+    let cr_changes = |dir: &Path| {
+        put(dir, cr, "two\n");
+        save(dir, "ABC-1: the data changes");
+    };
+
+    let mut cases: Vec<(String, String)> = Vec::new();
+    let r = after_step(&[("diff.ignoreSubmodules", "all")], &moves, &moves_later);
+    cases.push(("submodule moved, ignoreSubmodules=all".into(), judge(r.path())));
+    let r = after_step(&[], &two_files, &delete_both);
+    cases.push(("two inputs go, no order file".into(), judge(r.path())));
+    let r = after_step(&[("diff.orderFile", order.as_str())], &two_files, &delete_both);
+    cases.push(("two inputs go, orderFile".into(), judge(r.path())));
+    let r = after_step(&[], &cr_one, &cr_changes);
+    cases.push(("carriage return, alone".into(), judge(r.path())));
+    let r = after_step(&[], &cr_both, &cr_changes);
+    cases.push(("carriage return, with the name without it".into(), judge(r.path())));
+
+    // The lines of the code before STP-81 (the binary built from 2a6c8b6f).
+    let fail = |line: String| {
+        format!("exit Some(1)\nticket: ABC-1 at <sha>\n{line}\nresult: fail\n")
+    };
+    let changed = |path: &str| fail(format!("step 1: tests-changed: {path}"));
+    let moved = |path: &str| fail(format!("step 1: unverified: build-input-changed: {path} at <sha>"));
+    let expected: Vec<(String, String)> = vec![
+        (
+            "submodule moved, ignoreSubmodules=all".into(),
+            changed(&format!("{data}/sub")),
+        ),
+        (
+            "two inputs go, no order file".into(),
+            moved(&format!("{data}/a.txt")),
+        ),
+        (
+            "two inputs go, orderFile".into(),
+            moved(&format!("{data}/a.txt")),
+        ),
+        (
+            "carriage return, alone".into(),
+            changed(&format!("{data}/line\r")),
+        ),
+        (
+            "carriage return, with the name without it".into(),
+            changed(&format!("{data}/line\r")),
+        ),
+    ];
+    let wrong: Vec<String> = cases
+        .iter()
+        .zip(&expected)
+        .filter(|(got, want)| got != want)
+        .map(|(got, want)| format!("{}:\n got  {:?}\n want {:?}", got.0, got.1, want.1))
+        .collect();
+    assert!(wrong.is_empty(), "cases that differ:\n{}", wrong.join("\n"));
+}
