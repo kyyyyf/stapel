@@ -9,19 +9,18 @@ STP-79, STP-80 and STP-81 are closed, so no ticket is open beside this one.
 ### Frame
 
 **Problem.** The last comparison with a plain agent is the pilot of 2026-11: stapel took 51 to 88 minutes of the person,
-the plain agent 14. After it, 3b-6 cut the approvals to one for each ticket, but nobody has measured the effect on a
-foreign repository. Escaped defects could not be counted in the pilot, because the plain agent's branch was never merged.
-Items 6.2 and 6.8 need a base line to be judged against.
+the plain agent 14. After it, 3b-6 cut the approvals to one for each ticket; its effect on a foreign repository is not
+measured. The pilot could not count escaped defects. Items 6.2 and 6.8 need a base line.
 
 **The bug.** Issue 2587 of `class-validator`: `@IsOptional({ each: true })` with `@ValidateNested({ each: true })` still
 reports an error for a `null` element of an array or a `Map`. It was reproduced on 2026-12-25 at commit `2e1a5c27`
-(version 0.15.1). The cause in the code is left out here on purpose, because the person reads this page before the runs.
+(version 0.15.1). The cause is left out on purpose: the person reads this page before the runs.
 
 **Plan item:** 5.11a.
 
 **Risk tags:** none. The ticket changes no source file of stapel; it adds one test file that checks the report.
 
-**Non-goals.** A fix in stapel of anything the runs show (it is recorded and becomes a finding or a plan proposal); a
+**Non-goals.** A fix in stapel of anything the runs show (it is recorded); a
 second bug or a second repository (5.11); a pull request, a comment or any other message to the authors of the project; a
 decision on the plan, which stays with the person; support of jest without junit (5.10).
 
@@ -30,14 +29,14 @@ decision on the plan, which stays with the person; support of jest without junit
 1. Two equal starts. Two local copies of the repository at one commit, with the same installed packages, the same Node
    version and no remote that reaches GitHub. Copy S has `stapel init` and the junit runner; copy P has no file, hook or
    skill of stapel. Both main sessions use the same model and get the same first message, the text of the issue.
-2. Two runs by the person, each in a new session: first S, from `stapel new` to the close, then P, until the person
-   accepts the result. S uses one `stapel` binary, built from `main` at `f285a228`, which holds 3b-6
-   (STP-75 and STP-76) and also STP-79, STP-80 and STP-81; the report names the commit, and the binary does not change during the run.
+2. Two runs by the person, each in a new session: first S, from the first message to the close, then P, from the
+   first message until the person accepts the result. S uses one `stapel` binary, built from `main` at `f285a228`, which
+   holds 3b-6 (STP-75, STP-76) and STP-79 to STP-81; it does not change during the run.
 3. Hidden tests. Before the first run, an agent of its own writes acceptance tests from the issue and the documentation of
    the project. Only behaviour that these two state goes in; an open choice is listed apart and counts for nobody. The
    person and both runs do not see the tests before both runs end; their SHA-256 is committed before the first run.
 4. The measures, for S and P in one table: permission dialogs, question dialogs, typed messages and minutes of the
-   person; tokens by role, subagents included; wall time; changed source and test lines; the result of the hidden tests;
+   person; tokens by role, subagents included; wall time; changed source, test and other lines; the result of the hidden tests;
    the result of the CI commands of the project (prettier, eslint, the tests, the five builds), run locally; the
    surviving mutants of a mutation run on the changed source lines. For S also the size of `ticket.md` and the HIGH and
    MEDIUM findings inside the promise. A number that cannot be measured is marked so, with the reason.
@@ -45,18 +44,18 @@ decision on the plan, which stays with the person; support of jest without junit
    ones, what cost the person time in S, and what one bug cannot show. It answers one question: are the minutes and the
    dialogs of S lower than in the pilot, and how far are they from P.
 
-**Not promised.** The effect of 3b-6 apart from the effect of the later tickets in the binary; a general statement about stapel from one bug and one person; equal knowledge of the person in both runs
-(the order S, then P favours P, and the report says so); a repeated run to measure the spread; escaped defects after a
+**Not promised.** The effect of 3b-6 apart from the effect of the later tickets in the binary; a general
+statement about stapel from one bug and one person; equal knowledge of the person in both runs
+(the order S, then P favours P, and the report says so); equal gates (S passes `stapel check` and the reviews before its
+end, P only what its agent does by itself, and the report says so); a repeated run to measure the spread; escaped defects after a
 real merge; the same minutes on a feature ticket.
 
 **Prior art.** The pilot (`docs/HISTORY.md`, part 2, stages B and C: two clones, one base commit, one ticket both ways);
-its reports in `.stapel/scratch/pilot/` are no longer on this machine, so only the numbers in the history and the ledger are
-left, and this report is a tracked file. STP-70 (a stand run by the person, failures recorded and not fixed). `stapel
-tokens measure` reads the tokens and the attention numbers of a main transcript, also of a session without stapel.
+its reports are no longer on this machine, only the numbers in the history and the ledger; this report is a tracked file.
+STP-70 (a stand run by the person, failures recorded and not fixed).
 
-**Size.** No source lines of stapel; one test file of about 80 lines; the report of about 150 lines, the hidden tests of about 150 lines and the scripts
-of the measurement. The person takes part in two sessions. Route: full, pinned by the agent: the spec is reviewed before
-the runs, because a run cannot be repeated with a person who knows the bug.
+**Size.** No source lines of stapel; one test file of about 80 lines, a report and hidden tests of about 150 lines each. Route:
+full, pinned by the agent, because a run cannot be repeated with a person who knows the bug.
 
 <!-- stapel:places:begin -->
 - places: 0 indexed, 0 unknown, 2 new, 0 not indexed
@@ -103,8 +102,12 @@ Terms:
 
 - **S** and **P**: the run with stapel and the run with the plain agent; copy S and copy P are their repositories.
 - **Base**: commit `2e1a5c27` of `typestack/class-validator` with its packages installed, `jest-junit` among them.
-- **Judge**: a third copy at the base. The diff of a run is applied to it without the process files (`.stapel/`,
-  `.claude/`, `docs/spec/`), and every number about the code is taken there.
+- **Judge**: a third copy at the base. Every number about the code is taken there, after the diff of a run is applied to it.
+- **Diff of a run**: the difference between the commit the run starts from and its end state, untracked files included
+  (`git add -A`, then `git diff --cached <start>`), without the process files `.stapel/`, `.claude/` and `docs/spec/`,
+  the only folders that `stapel init` writes in the working tree.
+- **Survivor**: a mutant with the Stryker status `Survived` or `NoCoverage`. `Timeout` counts as killed; `CompileError`,
+  `RuntimeError` and `Ignored` do not count at all.
 - **Report**: `.stapel/tickets/STP-82/comparison.md`. Its **measure table** has the columns Id, Measure, S and P and one
   row for each id of the list below.
 - **Marker**: the text `not measured:` followed by a reason, in the place of a number that cannot be measured.
@@ -117,7 +120,7 @@ The measures (promise item 4):
 | M-2 | question dialogs | the same |
 | M-3 | typed messages | the same |
 | M-4 | minutes of the person | the same (`interaction`; one wait counts for 10 minutes at most) |
-| M-5 | wall time | the first message to the close of S, or to the person's message that accepts P |
+| M-5 | wall time | from the first message to the close record of S, or to the person's message that accepts P |
 | M-6 | tokens of the main session: input, output, cache read, cache write | `stapel tokens measure` |
 | M-7 | tokens of the subagents, for S by role | `stapel tokens measure`; for S also `stapel tokens KEY` in copy S |
 | M-8 | changed source lines (`src/`) | `git diff --numstat` from the base, in the judge |
@@ -127,33 +130,44 @@ The measures (promise item 4):
 | M-12 | eslint | `npm run lint:check` in the judge |
 | M-13 | the tests of the project and of the run | `npm run test:ci` in the judge |
 | M-14 | the five builds | `build:es2015`, `build:esm5`, `build:cjs`, `build:umd`, `build:types` in the judge |
-| M-15 | surviving mutants of all | a mutation run on the changed source lines, with the tests of the project and of the run |
+| M-15 | survivors of all counted mutants, and the share | Stryker on the source lines of `git diff -w`, with the tests of the project and of the run; no mutant at all gives the marker |
 | M-16 | size of `ticket.md` in bytes | copy S; for P the marker |
 | M-17 | HIGH and MEDIUM code review findings inside the promise | `findings.jsonl` of copy S; for P the marker |
+| M-18 | changed lines outside `src/` and `test/` | as M-8, with the names of the files in the report |
 
 The rules of the runs (promise items 1 to 3); each is checked by the orchestrator and recorded in the report:
 
 - RR-1: both copies are outside the folder of this repository, have no remote, and `git status` is clean before the run.
-  The packages, the Node version and the version of Claude Code are written down for each copy.
+  Checked with `git remote -v`, the SHA-256 of `node_modules/.package-lock.json`, `node -v` and `claude --version` in each copy.
 - RR-2: copy S holds one commit more than copy P: the files of `stapel init --prefix CVA --local`, with `[check]` for jest
   and a worktree setup that links `node_modules`. The binary is `f285a228`; nobody installs another one before S ends.
+- RR-2a: the user level of Claude Code is the same for both runs and holds nothing of the stapel process: no global
+  `CLAUDE.md`, no memory for the folder of a copy, no hook, skill or agent of stapel. The list is recorded before each run.
+  A rule of the person's settings that names stapel is listed too.
 - RR-3: before S, a trial copy runs one RED and GREEN pair through `stapel check` with the same configuration. A fault of
-  the configuration is repaired there. A fault of stapel is recorded, not repaired.
+  the configuration is repaired there. A fault of stapel is recorded, not repaired; one that would
+  block the close of S stops this ticket before S, and the person decides.
 - RR-4: both main sessions run in a terminal with one model and one permission mode, both recorded. The first message is
   the file `first-message.md` of this ticket: the title and the text of the issue, nothing else.
 - RR-5: the person gives neither agent a hint from this ticket or from the other run. A question that both agents ask
   gets the same answer.
+- RR-5a: the person accepts P when its agent says that it is done and the person would merge the result. The person asks
+  for no check that the agent did not offer.
 - RR-6: a run that the person gives up is a result: the report says `not finished` and why. S is not started again.
 - RR-7: the hidden tests are written by an agent that sees only the issue, the README and the code at the base. It proves
   them with a trial fix of its own, which is thrown away. The orchestrator tells the person only their count.
 - RR-8: the commit that adds `hidden-tests.sha256` is older than the first message of S. The tests are committed after P ends.
-- RR-9: before S, the open pull requests and the issue are read again for a public fix.
+- RR-9: before S and again before P, the open pull requests and the issue are read for a public fix. A fix that appears
+  before S stops the ticket; one that appears before P is written in the report.
+- RR-10: after each run its transcripts are searched for the folder of this repository, the hidden tests, a public fix and,
+  in P, a call of `stapel`. The line `Contamination:` above the measure table says `none`, or names the run and the find;
+  a contaminated column is not used for the answer of the report.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | IF a measure M-1 to M-17 has no row in the measure table of the report, has two, or has an empty cell for S or for P THEN the test fails and names the id. | `comparison::every_measure_has_two_values` |
-| AC-2 | IF a cell for S or P starts with the marker and gives no reason after it THEN the test fails and names the id. | `comparison::a_missing_value_has_a_reason` |
-| AC-3 | IF the SHA-256 of `hidden-tests.spec.ts` in the ticket folder is not the one in `hidden-tests.sha256` THEN the test fails. | `comparison::hidden_tests_match_their_hash` |
+| AC-1 | IF a measure M-1 to M-18 does not have exactly one row in the measure table of the report THEN the test fails and names the id. | `comparison::every_measure_has_one_row` |
+| AC-2 | IF a cell for S or P is not a text with a digit, `pass`, `fail`, or the marker with a reason of three words or more THEN the test fails and names the id. | `comparison::every_cell_has_a_value_or_a_reason` |
+| AC-3 | IF `hidden-tests.sha256` or `hidden-tests.spec.ts` is missing, or the SHA-256 of the second is not the one in the first THEN the test fails. | `comparison::hidden_tests_match_their_hash` |
 
 ## Test plan
 
@@ -164,22 +178,22 @@ three tests fail at RED, because the report and the hidden tests are not committ
 
 | Category | Cases | Tests |
 |---|---|---|
-| Rows | each id once; an id missing, twice, or with an empty cell is named (a table text in the test) | `comparison::every_measure_has_two_values` |
-| Marker | the marker with a reason passes; the marker alone fails (a table text in the test) | `comparison::a_missing_value_has_a_reason` |
+| Rows | each id once; an id missing or twice is named (a table text in the test) | `comparison::every_measure_has_one_row` |
+| Cells | a number, `pass`, `fail` and the marker with three words pass; an empty cell, `TBD`, the marker alone and the marker with `n/a` fail (a table text in the test) | `comparison::every_cell_has_a_value_or_a_reason` |
 | Hash | the committed file and the committed hash are equal | `comparison::hidden_tests_match_their_hash` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `comparison::every_measure_has_two_values`, `comparison::a_missing_value_has_a_reason`, `comparison::hidden_tests_match_their_hash` |
+| system | example | `comparison::every_measure_has_one_row`, `comparison::every_cell_has_a_value_or_a_reason`, `comparison::hidden_tests_match_their_hash` |
 
 ### Inputs
 
 | Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
 |---|---|---|---|---|---|---|
-| cell of the measure table | text | one character / one line | fails, the id is named | the marker without a reason fails | the value is not compared with its source | `comparison::every_measure_has_two_values`, `comparison::a_missing_value_has_a_reason` |
-| `hidden-tests.sha256` | 64 hexadecimal digits and the file name | one line | fails | another hash fails | exact | `comparison::hidden_tests_match_their_hash` |
+| cell of the measure table | text | one digit / one line | fails, the id is named | a text of another form: fails | the value is not compared with its source | `comparison::every_measure_has_one_row`, `comparison::every_cell_has_a_value_or_a_reason` |
+| `hidden-tests.sha256` | 64 hexadecimal digits and the file name | one line | fails | a missing file, a line of another form, another hash: fails | exact | `comparison::hidden_tests_match_their_hash` |
 
 ### External states
 
@@ -189,6 +203,9 @@ three tests fail at RED, because the report and the hidden tests are not committ
 | claude-code | several sessions, `/clear`, a resumed session | the numbers of all main transcripts of a run are added up | not promised |
 | claude-code | an update between S and P | RR-1: both versions are recorded | not promised |
 | claude-code | a usage limit stops a session | the wait is recorded and stays in the wall time | not promised |
+| claude-code | user level: instructions, memory, skills, plugins, hooks, settings of the auto mode | RR-2a and RR-10 | not promised |
+| claude-code | a wait of more than 10 minutes | M-4 counts 10 minutes, as in the pilot (F-6) | not promised |
+| web | a public fix, a new comment or a closed issue during the runs | RR-9 and RR-10 | not promised |
 | git | hooks of the project (husky), global configuration | packages are installed without scripts, so husky sets no hook | not promised |
 | npm | another package version in a copy | copy S and copy P are copies of one installed folder | not promised |
 | os | load of the machine | no other build and no other agent works during S and P | not promised |
@@ -198,7 +215,7 @@ code reviewer compares them); a diff of S that holds process files (the judge le
 for behaviour the issue does not state (the open choices are listed in the head of the file and count for nobody).
 
 **Author self-check.** Done on 2026-12-25: promise item 1 maps to RR-1, RR-2 and RR-4; item 2 to RR-2 to RR-6; item 3 to
-RR-7 to RR-9 and AC-3; item 4 to the measures, AC-1 and AC-2; item 5 to the report, step 5 of the Plan.
+RR-7 to RR-10 and AC-3; item 4 to the measures, AC-1 and AC-2; item 5 to the report, step 5 of the Plan.
 
 ## Design
 
@@ -214,6 +231,12 @@ Measured on 2026-12-25 in a scratch copy, Node 24.21.0:
   this ticket fills it in.
 - F-5: `stapel check` refuses a ticket with no RED and GREEN commits, and the close needs a passing check. This is why the
   ticket has step 5 with a test of the report. The other steps have no test and end with one commit each.
+
+- F-6: the pilot was counted by the same reader and the same cap of 10 minutes for one wait (STP-29, 2026-11-11, before the
+  first pilot ticket), and its first ticket had 11 permission dialogs, 12 questions and 23 returns. So the numbers compare;
+  the permission mode of the pilot is not known.
+- F-7: the user level holds no `CLAUDE.md`; its hooks only show the state of the terminal. Its rules of the auto mode block
+  `stapel findings` outside this repository, so copy S needs an exception by the person before S.
 
 ### Shape
 
@@ -234,8 +257,8 @@ Written before code review.
 
 | Criterion | Test |
 |---|---|
-| AC-1 | `comparison::every_measure_has_two_values` |
-| AC-2 | `comparison::a_missing_value_has_a_reason` |
+| AC-1 | `comparison::every_measure_has_one_row` |
+| AC-2 | `comparison::every_cell_has_a_value_or_a_reason` |
 | AC-3 | `comparison::hidden_tests_match_their_hash` |
 
 The rules of the runs are proved by `run-notes.md` and the raw output in the ticket folder.
@@ -252,13 +275,25 @@ writes the report. No tag, so one stapel-reviewer for the code review.
 3. The runs (feeds AC-1; RR-4 to RR-6): the person runs S, then P; the times and events go into `run-notes.md`.
 4. The numbers (feeds AC-1): the judge, the hidden tests, the CI commands, the mutation run; commit `s.diff`, `p.diff` and
    `raw/`.
-5. The report (AC-1, AC-2, AC-3; tests `comparison::every_measure_has_two_values`,
-   `comparison::a_missing_value_has_a_reason`, `comparison::hidden_tests_match_their_hash`): RED in
+5. The report (AC-1, AC-2, AC-3; tests `comparison::every_measure_has_one_row`,
+   `comparison::every_cell_has_a_value_or_a_reason`, `comparison::hidden_tests_match_their_hash`): RED in
    `crates/stapel-cli/tests/comparison.rs`; GREEN adds `comparison.md` and `hidden-tests.spec.ts`.
 
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | external | 1 | 7 | 3 | 0 | defer 1, patch 10 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
