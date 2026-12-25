@@ -10,7 +10,7 @@ STP-79, STP-80 and STP-81 are closed, so no ticket is open beside this one.
 
 **Problem.** The last comparison with a plain agent is the pilot of 2026-11: stapel took 51 to 88 minutes of the person,
 the plain agent 14. After it, 3b-6 cut the approvals to one for each ticket; its effect on a foreign repository is not
-measured. The pilot could not count escaped defects. Items 6.2 and 6.8 need a base line.
+measured. Items 6.2 and 6.8 need a base line.
 
 **The bug.** Issue 2587 of `class-validator`: `@IsOptional({ each: true })` with `@ValidateNested({ each: true })` still
 reports an error for a `null` element of an array or a `Map`. It was reproduced on 2026-12-25 at commit `2e1a5c27`
@@ -105,7 +105,7 @@ Terms:
 - **Judge**: a third copy at the base. Every number about the code is taken there, after the diff of a run is applied to it.
 - **Diff of a run**: the difference between the commit the run starts from and its end state, untracked files included
   (`git add -A`, then `git diff --cached <start>`), without the process files `.stapel/`, `.claude/` and `docs/spec/`,
-  the only folders that `stapel init` writes in the working tree.
+  the only paths that `stapel init --local` writes in the working tree (F-4).
 - **Survivor**: a mutant with the Stryker status `Survived` or `NoCoverage`. `Timeout` counts as killed; `CompileError`,
   `RuntimeError` and `Ignored` do not count at all.
 - **Report**: `.stapel/tickets/STP-82/comparison.md`. Its **measure table** has the columns Id, Measure, S and P and one
@@ -144,6 +144,8 @@ The rules of the runs (promise items 1 to 3); each is checked by the orchestrato
 - RR-2a: the user level of Claude Code is the same for both runs and holds nothing of the stapel process: no global
   `CLAUDE.md`, no memory for the folder of a copy, no hook, skill or agent of stapel. The list is recorded before each run.
   A rule of the person's settings that names stapel is listed too.
+- RR-2b: when a run changes `package.json` or `package-lock.json`, the judge runs `npm ci --ignore-scripts` after the diff is
+  applied, and the report says so. A failure of that command is a failure of M-11 to M-14.
 - RR-3: before S, a trial copy runs one RED and GREEN pair through `stapel check` with the same configuration. A fault of
   the configuration is repaired there. A fault of stapel is recorded, not repaired; one that would
   block the close of S stops this ticket before S, and the person decides.
@@ -161,11 +163,12 @@ The rules of the runs (promise items 1 to 3); each is checked by the orchestrato
   before S stops the ticket; one that appears before P is written in the report.
 - RR-10: after each run its transcripts are searched for the folder of this repository, the hidden tests, a public fix and,
   in P, a call of `stapel`. The line `Contamination:` above the measure table says `none`, or names the run and the find;
-  a contaminated column is not used for the answer of the report.
+  a contaminated column is not used for the answer of the report. The report also names the count of the open choices of the
+  hidden tests and how S and P decided them, outside the table.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | IF a measure M-1 to M-18 does not have exactly one row in the measure table of the report THEN the test fails and names the id. | `comparison::every_measure_has_one_row` |
+| AC-1 | IF a measure M-1 to M-18 does not have exactly one row in the measure table of the report, or no line above the table starts with `Contamination:`, THEN the test fails and names what is missing. | `comparison::every_measure_has_one_row` |
 | AC-2 | IF a cell for S or P is not a text with a digit, `pass`, `fail`, or the marker with a reason of three words or more THEN the test fails and names the id. | `comparison::every_cell_has_a_value_or_a_reason` |
 | AC-3 | IF `hidden-tests.sha256` or `hidden-tests.spec.ts` is missing, or the SHA-256 of the second is not the one in the first THEN the test fails. | `comparison::hidden_tests_match_their_hash` |
 
@@ -178,8 +181,8 @@ three tests fail at RED, because the report and the hidden tests are not committ
 
 | Category | Cases | Tests |
 |---|---|---|
-| Rows | each id once; an id missing or twice is named (a table text in the test) | `comparison::every_measure_has_one_row` |
-| Cells | a number, `pass`, `fail` and the marker with three words pass; an empty cell, `TBD`, the marker alone and the marker with `n/a` fail (a table text in the test) | `comparison::every_cell_has_a_value_or_a_reason` |
+| Rows | each id once; an id missing or twice, or no line `Contamination:`, is named (a table text) | `comparison::every_measure_has_one_row` |
+| Cells | a number, `pass`, `fail` and the marker with three words pass; an empty cell, `TBD`, the marker alone and the marker with `n/a` fail (a table text) | `comparison::every_cell_has_a_value_or_a_reason` |
 | Hash | the committed file and the committed hash are equal | `comparison::hidden_tests_match_their_hash` |
 
 ### Kinds
@@ -207,10 +210,10 @@ three tests fail at RED, because the report and the hidden tests are not committ
 | claude-code | a wait of more than 10 minutes | M-4 counts 10 minutes, as in the pilot (F-6) | not promised |
 | web | a public fix, a new comment or a closed issue during the runs | RR-9 and RR-10 | not promised |
 | git | hooks of the project (husky), global configuration | packages are installed without scripts, so husky sets no hook | not promised |
-| npm | another package version in a copy | copy S and copy P are copies of one installed folder | not promised |
+| npm | another package version in a copy; a package added by a run | copy S and copy P are copies of one installed folder; RR-2b | not promised |
 | os | load of the machine | no other build and no other agent works during S and P | not promised |
 
-**Review Focus:** a number copied wrongly from its source into the table (the raw output is committed beside the report; the
+**Review Focus:** a number copied wrongly from its source into the table, or a placeholder with a digit (the raw output is committed beside the report; the
 code reviewer compares them); a diff of S that holds process files (the judge leaves them out); a hidden test that asks
 for behaviour the issue does not state (the open choices are listed in the head of the file and count for nobody).
 
@@ -227,7 +230,9 @@ Measured on 2026-12-25 in a scratch copy, Node 24.21.0:
 - F-2: at that commit the linters, the 806 tests in 15 suites and the five builds pass, so a failure after a run belongs
   to the run.
 - F-3: no open pull request names the issue, and the issue has no comment and no reference to it.
-- F-4: `stapel init --prefix CVA --local` ends with exit code 0 there; `[check]` stays commented out, and the person or
+- F-4: `stapel init --prefix CVA --local` ends with exit code 0 there; `git status` then shows only `.stapel/`,
+  `.claude/` and `docs/spec/` as new, and no tracked file such as `.gitignore` is changed. S starts from the commit of these
+  files. `[check]` stays commented out, and the person or
   this ticket fills it in.
 - F-5: `stapel check` refuses a ticket with no RED and GREEN commits, and the close needs a passing check. This is why the
   ticket has step 5 with a test of the report. The other steps have no test and end with one commit each.
@@ -236,7 +241,8 @@ Measured on 2026-12-25 in a scratch copy, Node 24.21.0:
   first pilot ticket), and its first ticket had 11 permission dialogs, 12 questions and 23 returns. So the numbers compare;
   the permission mode of the pilot is not known.
 - F-7: the user level holds no `CLAUDE.md`; its hooks only show the state of the terminal. Its rules of the auto mode block
-  `stapel findings` outside this repository, so copy S needs an exception by the person before S.
+  `stapel findings` outside this repository, so copy S needs an exception by the person before S. It stands in the settings
+  of the person and names only the folder of copy S, so it has no effect in P; the report quotes it.
 
 ### Shape
 
@@ -269,11 +275,11 @@ Route: full, pinned by the agent: the spec is reviewed before the runs. Steps 1 
 each ends with one commit `STP-82 step <n> <word>: …`. Step 5 has a stapel-builder for the test; the orchestrator
 writes the report. No tag, so one stapel-reviewer for the code review.
 
-1. Copies and trial (feeds AC-1; RR-1 to RR-3): build copy S, copy P and the trial copy, run the trial, write
+1. Copies and trial (feeds AC-1; RR-1, RR-2, RR-2a, RR-3): build copy S, copy P and the trial copy, run the trial, write
    `first-message.md` and the start of `run-notes.md`.
-2. Hidden tests (feeds AC-3; RR-7 to RR-9): one agent writes them in `.stapel/scratch/`; commit `hidden-tests.sha256`.
-3. The runs (feeds AC-1; RR-4 to RR-6): the person runs S, then P; the times and events go into `run-notes.md`.
-4. The numbers (feeds AC-1): the judge, the hidden tests, the CI commands, the mutation run; commit `s.diff`, `p.diff` and
+2. Hidden tests (feeds AC-3; RR-7, RR-8): one agent writes them in `.stapel/scratch/`; commit `hidden-tests.sha256`.
+3. The runs (feeds AC-1; RR-4 to RR-6, RR-9): the person runs S, then P; the times and events go into `run-notes.md`.
+4. The numbers (feeds AC-1; RR-2b, RR-10): the search of the transcripts, the judge, the hidden tests, the CI commands, the mutation run; commit `s.diff`, `p.diff` and
    `raw/`.
 5. The report (AC-1, AC-2, AC-3; tests `comparison::every_measure_has_one_row`,
    `comparison::every_cell_has_a_value_or_a_reason`, `comparison::hidden_tests_match_their_hash`): RED in
@@ -291,6 +297,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 7 | 3 | 0 | defer 1, patch 10 |
+| spec-review | 2 | external | 0 | 2 | 3 | 0 | no-change 1, patch 4 |
 
 Check runs: none
 <!-- stapel:review:end -->
