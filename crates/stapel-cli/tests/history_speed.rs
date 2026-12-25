@@ -1136,3 +1136,61 @@ fn submodule_ignore_and_junit_order() {
         .collect();
     assert!(wrong.is_empty(), "cases that differ:\n{}", wrong.join("\n"));
 }
+
+// AC-2
+#[test]
+fn order_file_starts_few() {
+    /// The `git` processes of `stapel check ABC-1 --history` after each commit of three steps (a
+    /// RED, a GREEN and a commit with no step each), under the runner junit; `ordered` sets
+    /// `diff.orderFile`. Each line names a commit that adds more than 2 processes.
+    fn growth(ordered: bool) -> Vec<String> {
+        let order_dir = tempfile::tempdir().unwrap();
+        let order = order_dir.path().join("order.txt");
+        std::fs::write(&order, "*tsconfig.json\n*package.json\n").unwrap();
+        let repo = common::junit_repo();
+        let dir = repo.dir();
+        if ordered {
+            git(dir, &["config", "diff.orderFile", &order.to_string_lossy()]);
+        }
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        let mut count = |dir: &Path, message: String| {
+            let (_, _, n) = traced_run(dir, &["check", "ABC-1", "--history"]);
+            counts.push((message, n));
+        };
+        for step in 1..=3 {
+            write(
+                dir,
+                &format!("__tests__/s{step}.test.ts"),
+                &format!("it(\"s{step}\", () => {{ /* needs src/s{step}.ts */ }});\n"),
+            );
+            let message = format!("ABC-1 step {step} RED: tests");
+            commit(dir, &message);
+            count(dir, message);
+            write(dir, &format!("src/s{step}.ts"), &format!("export const s{step} = {step};\n"));
+            write(dir, "package.json", &format!("{{\"name\": \"x{step}\"}}\n"));
+            write(dir, "tsconfig.json", &format!("{{\"step\": {step}}}\n"));
+            let message = format!("ABC-1 step {step} GREEN: code");
+            commit(dir, &message);
+            count(dir, message);
+            write(dir, &format!("docs/note{step}.md"), "note\n");
+            let message = format!("ABC-1: note {step}");
+            commit(dir, &message);
+            count(dir, message);
+        }
+        // The reads that happen once are in the count after the first step; the growth is judged
+        // from the commits of step 2 on.
+        counts
+            .windows(2)
+            .skip(2)
+            .filter(|w| w[1].1 > w[0].1 + 2)
+            .map(|w| format!("{}: +{} processes ({} to {})", w[1].0, w[1].1 - w[0].1, w[0].1, w[1].1))
+            .collect()
+    }
+
+    let plain = growth(false);
+    let ordered = growth(true);
+    assert!(
+        plain.is_empty() && ordered.is_empty(),
+        "more than 2 processes for a commit; no order file: {plain:?}; with diff.orderFile: {ordered:?}"
+    );
+}
