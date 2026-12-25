@@ -5,6 +5,15 @@
 //! come from one `git cat-file --batch` process, and the commits that touch a path come from one
 //! read of the first-parent range. Outside a judgment, or for anything the reader does not
 //! answer for, the callers start `git` as before.
+//!
+//! A range is read by up to three `git log` processes, which answer different questions:
+//! - the raw walk (the person's settings): the commits, their messages and parents, and the
+//!   changes that `parent_and_changes` gives;
+//! - the plain walk (the settings of `git diff-tree`): the changes that `plain_changes` gives;
+//! - the touch walk (`--ignore-submodules=none` on the command line): the paths that `touching`
+//!   gives, which sees a submodule that `.gitmodules` says to ignore.
+//!
+//! `diff.orderFile` is asked once, for `has_order_file`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -41,6 +50,12 @@ struct Reader {
     walks: HashMap<String, Walk>,
     /// The same ranges read with the settings of `git diff-tree`, by the keys of `walks`.
     plains: HashMap<String, Walk>,
+    /// The same ranges read with `--ignore-submodules=none`, by the keys of `walks`.
+    touches: HashMap<String, Walk>,
+    /// The keys of `walks` whose `plains` or `touches` read failed.
+    failed_derived: std::collections::HashSet<(String, bool)>,
+    /// Whether `diff.orderFile` is set, once asked.
+    order_file: Option<bool>,
     /// The same reads for the commits that no walk holds.
     plain_infos: HashMap<String, Info>,
     /// The commit ids that names resolved to.
@@ -81,6 +96,9 @@ impl GitRead {
                 batch: None,
                 walks: HashMap::new(),
                 plains: HashMap::new(),
+                touches: HashMap::new(),
+                failed_derived: std::collections::HashSet::new(),
+                order_file: None,
                 plain_infos: HashMap::new(),
                 refs: HashMap::new(),
                 failed: std::collections::HashSet::new(),
@@ -201,7 +219,7 @@ impl Reader {
             if self.failed.contains(&failed) {
                 return None;
             }
-            let Some(walk) = read_walk(&self.root, from, head, false) else {
+            let Some(walk) = read_walk(&self.root, from, head, Kind::Raw) else {
                 self.failed.insert(failed);
                 return None;
             };
@@ -212,6 +230,12 @@ impl Reader {
                 .is_some_and(|old| old.commits.len() > walk.commits.len());
             let key = if keep { narrow } else { wide };
             let start = inside(&walk)?;
+            // A walk that replaces another one takes its range: what was read from the old one
+            // does not fit it.
+            self.plains.remove(&key);
+            self.touches.remove(&key);
+            self.failed_derived.remove(&(key.clone(), false));
+            self.failed_derived.remove(&(key.clone(), true));
             self.walks.insert(key.clone(), walk);
             found = Some((key, start));
         }
@@ -220,13 +244,33 @@ impl Reader {
 
     /// The walk of the key `key` read with the settings of `git diff-tree`.
     fn plain_walk(&mut self, key: &str) -> Option<&Walk> {
-        if !self.plains.contains_key(key) {
+        self.derived(key, Kind::Plain)
+    }
+
+    /// The walk of the key `key` read with `--ignore-submodules=none`.
+    fn touch_walk(&mut self, key: &str) -> Option<&Walk> {
+        self.derived(key, Kind::Touch)
+    }
+
+    /// The walk of the key `key` read as `kind` says, once; a read that failed is not started again.
+    fn derived(&mut self, key: &str, kind: Kind) -> Option<&Walk> {
+        let touch = kind == Kind::Touch;
+        let held = if touch { &self.touches } else { &self.plains };
+        if !held.contains_key(key) {
+            let failed = (key.to_string(), touch);
+            if self.failed_derived.contains(&failed) {
+                return None;
+            }
             let from = self.walks.get(key)?.from.clone();
             let head = key.split('\n').next().unwrap_or("");
-            let walk = read_walk(&self.root, &from, head, true)?;
-            self.plains.insert(key.to_string(), walk);
+            let Some(walk) = read_walk(&self.root, &from, head, kind) else {
+                self.failed_derived.insert(failed);
+                return None;
+            };
+            let held = if touch { &mut self.touches } else { &mut self.plains };
+            held.insert(key.to_string(), walk);
         }
-        self.plains.get(key)
+        if touch { self.touches.get(key) } else { self.plains.get(key) }
     }
 }
 
@@ -268,7 +312,6 @@ fn read_answer(out: &mut BufReader<ChildStdout>) -> Option<Answer> {
     Some(Answer::Blob(body))
 }
 
-/// The first-parent range `from..head` in one `git log`: ids, messages and raw changes with `-M`.
 /// The settings that make a `git log` read the changes as `git diff-tree` does; `diff-tree` reads
 /// none of them.
 const PLAIN: [&str; 6] = [
@@ -280,20 +323,33 @@ const PLAIN: [&str; 6] = [
     "diff.relative=false",
 ];
 
-fn settings(plain: bool) -> &'static [&'static str] {
-    if plain {
-        &PLAIN
-    } else {
-        &[]
-    }
+/// How a range is read: with the settings of the person (`Raw`), as `git diff-tree` reads it
+/// (`Plain`), or as `Plain` with `--ignore-submodules=none` on the command line (`Touch`), which
+/// is the only way to see a submodule that `.gitmodules` says to ignore.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Raw,
+    Plain,
+    Touch,
 }
 
-/// With `plain` set, the changes are those of `git diff-tree`.
-fn read_walk(root: &Path, from: &str, head: &str, plain: bool) -> Option<Walk> {
+/// The `-c` settings before `log`: a root commit shows its changes whatever `log.showRoot` says.
+fn settings(kind: Kind) -> Vec<&'static str> {
+    let mut args = vec!["-c", "log.showRoot=true"];
+    if kind != Kind::Raw {
+        args.extend(PLAIN);
+    }
+    args
+}
+
+/// The first-parent range `from..head` in one `git log`: ids, messages and raw changes with `-M`,
+/// read as `kind` says.
+fn read_walk(root: &Path, from: &str, head: &str, kind: Kind) -> Option<Walk> {
     let out = Command::new("git")
-        .args(settings(plain))
+        .args(settings(kind))
+        .args(["log", "--no-show-signature"])
+        .args(if kind == Kind::Touch { &["--ignore-submodules=none"][..] } else { &[][..] })
         .args([
-            "log",
             "-z",
             "--first-parent",
             "--reverse",
@@ -377,11 +433,12 @@ fn read_walk(root: &Path, from: &str, head: &str, plain: bool) -> Option<Walk> {
 }
 
 /// The first parent of `sha` and its raw changes against it, from one `git log`.
-fn read_info(root: &Path, sha: &str, plain: bool) -> Info {
+fn read_info(root: &Path, sha: &str, kind: Kind) -> Info {
     let out = Command::new("git")
-        .args(settings(plain))
+        .args(settings(kind))
         .args([
             "log",
+            "--no-show-signature",
             "-1",
             "-z",
             "--first-parent",
@@ -441,7 +498,7 @@ pub fn parent_and_changes(root: &Path, sha: &str) -> Info {
             return Some((parent, walk.raws[at].clone(), walk.commits[at].1.clone()));
         }
         if !reader.infos.contains_key(sha) {
-            let info = read_info(&reader.root, sha, false);
+            let info = read_info(&reader.root, sha, Kind::Raw);
             reader.infos.insert(sha.to_string(), info);
         }
         reader.infos[sha].clone()
@@ -471,11 +528,29 @@ pub fn plain_changes(root: &Path, sha: &str) -> Option<Vec<u8>> {
             return Some(walk.raws[at].clone());
         }
         if !reader.plain_infos.contains_key(sha) {
-            let info = read_info(&reader.root, sha, true);
+            let info = read_info(&reader.root, sha, Kind::Plain);
             reader.plain_infos.insert(sha.to_string(), info);
         }
         reader.plain_infos[sha].as_ref().map(|(_, raw, _)| raw.clone())
     })
+}
+
+/// Whether the `git` setting `diff.orderFile` is set; asked once while a reader is open.
+pub fn has_order_file(root: &Path) -> bool {
+    let known = READER.with(|r| {
+        let r = r.borrow();
+        r.as_ref().filter(|r| r.root == root)?.order_file
+    });
+    if let Some(answer) = known {
+        return answer;
+    }
+    let answer = crate::steps::git(root, &["config", "--get", "diff.orderFile"]).is_ok();
+    READER.with(|r| {
+        if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
+            reader.order_file = Some(answer);
+        }
+    });
+    answer
 }
 
 /// The commit id of `name` (a reference); asked once while a reader is open.
@@ -657,6 +732,17 @@ pub fn tree_children(root: &Path, commit: &str, folder: &str) -> Result<Vec<u8>,
 /// The output of `git log -z --format= --name-only --no-renames <from>..<head>`, read once for
 /// each range while a reader is open.
 pub fn touched_names(root: &Path, from: &str, head: &str) -> Result<Vec<u8>, String> {
+    let range = format!("{from}..{head}");
+    let run = || {
+        crate::steps::git(
+            root,
+            &["log", "-z", "--format=", "--name-only", "--no-renames", &range],
+        )
+    };
+    // A name can move: only two full commit ids keep an answer.
+    if !full_id(from) || !full_id(head) {
+        return run();
+    }
     let key = (from.to_string(), head.to_string());
     let known = READER.with(|r| {
         let r = r.borrow();
@@ -666,11 +752,7 @@ pub fn touched_names(root: &Path, from: &str, head: &str) -> Result<Vec<u8>, Str
     if let Some(answer) = known {
         return answer;
     }
-    let range = format!("{from}..{head}");
-    let answer = crate::steps::git(
-        root,
-        &["log", "-z", "--format=", "--name-only", "--no-renames", &range],
-    );
+    let answer = run();
     READER.with(|r| {
         if let Some(reader) = r.borrow_mut().as_mut().filter(|r| r.root == root) {
             reader.touched_logs.insert(key, answer.clone());
@@ -763,12 +845,14 @@ pub fn touching(root: &Path, from: &str, head: &str, path: &str) -> Option<Vec<(
         let mut r = r.borrow_mut();
         let reader = r.as_mut().filter(|r| r.root == root)?;
         let (key, start) = reader.walk_key(from, head)?;
-        // A path limit of `git log` reads the trees, whatever `diff.ignoreSubmodules` says.
-        let touched = reader.plain_walk(&key)?.touched.clone();
+        // A path limit of `git log` reads the trees, whatever `diff.ignoreSubmodules` and the
+        // `ignore` of `.gitmodules` say.
+        reader.touch_walk(&key)?;
+        let touched = &reader.touches.get(&key)?.touched;
         let walk = reader.walks.get(&key)?;
         let prefix = format!("{path}/");
         let mut found: Vec<usize> = Vec::new();
-        for (name, list) in &touched {
+        for (name, list) in touched {
             if name.as_slice() == path.as_bytes() || name.starts_with(prefix.as_bytes()) {
                 found.extend(list);
             }

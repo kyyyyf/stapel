@@ -689,9 +689,12 @@ pub fn analyse_junit(
 }
 
 /// The paths a commit changes against its first parent, a rename as its old and its new path, in
-/// the order of `git diff --name-only --no-renames -z`.
+/// the order of `git diff --name-only --no-renames -z`. With `diff.orderFile` set, that order is
+/// the one of the file, so `git diff` runs for each commit.
 fn changed_paths(root: &Path, sha: &str) -> Result<Vec<String>, String> {
-    if let Some((_, raw, _)) = crate::git_read::parent_and_changes(root, sha) {
+    let ordered = crate::git_read::has_order_file(root);
+    let held = if ordered { None } else { crate::git_read::parent_and_changes(root, sha) };
+    if let Some((_, raw, _)) = held {
         let mut paths: Vec<Vec<u8>> = Vec::new();
         for c in crate::steps::parse_changes(&raw)? {
             paths.extend([c.old, c.new].into_iter().flatten().map(String::into_bytes));
