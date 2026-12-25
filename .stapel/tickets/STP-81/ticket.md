@@ -440,10 +440,9 @@ branch (2c709747).
     checkout when one is missing in `HEAD`, and an empty Plan when `git` fails. RED in `crates/stapel-cli/tests/depends.rs`,
     where the case of a missing `stapel.toml` of `depends::pack_has_the_committed_plan` gets the outcome of AC-18; GREEN in
     `crates/stapel-core/src/tickets.rs`.
-11. The findings CX1-1 and CX1-2 of round 1 (AC-3; test `history_speed::git_settings_and_carriage_return`): RED in
+11. Settings of git and the carriage return, CX1-1 and the other `patch` findings of round 1 (AC-3; test `history_speed::git_settings_and_carriage_return`): RED in
     `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/git_read.rs`,
-    `crates/stapel-core/src/build_inputs.rs`, `crates/stapel-core/src/steps.rs` and `crates/stapel-core/src/review.rs`, with
-    the short findings CR1-1, CX1-3 and CX1-4.
+    `crates/stapel-core/src/build_inputs.rs`, `crates/stapel-core/src/steps.rs` and `crates/stapel-core/src/review.rs`.
 
 ## Review
 
