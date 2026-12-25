@@ -500,6 +500,7 @@ Findings:
 | code-review | 3 | drift, external, reviewer | 0 | 1 | 6 | 1 | defer 2, no-change 2, patch 4 |
 | criteria-review | c-752dee94722c | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-79547ab68af3 | external | 0 | 1 | 1 | 0 | open 1, patch 1 |
+| criteria-review | c-7c8b75a2efba | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-7e5bcf95b828 | external | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs:
