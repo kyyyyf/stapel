@@ -26,7 +26,8 @@ run tests, in the trial merge or in the lint; a new dialog; the other deferred f
 **Promise (closed list).**
 
 1. The history (3b-8a). `stapel next`, `stapel check --history` and the hooks judge the history of the steps with a number
-   of `git` processes that does not grow with the files and the tests of the commits. The result stays the same.
+   of `git` processes that does not grow with the files and the tests of the commits. The result stays the same, except that the `git` setting
+   `log.follow` no longer counts.
 2. The close (3b-8b). A `findings.jsonl` that the close refuses is refused before the dialog. The close does not name a
    report as part of the close commit when `git` did not take it.
 3. The answers (3b-8c). A question about a criterion stops nothing while that criterion has its Confirmed text; a
@@ -150,8 +151,9 @@ system crates/stapel-cli/tests/guard_programs.rs
 - 2026-12-24: Decision (agent, SR2-2): when `git` itself fails, the file is read: one review more is the safe side.
 - 2026-12-25: Decision (agent, CX1-2): the changes that `git diff-tree` gave come from a second walk whose diff settings are
   fixed, one process for the whole judgment. Rejected: the calls of today when a setting is there, because their number grows.
-- 2026-12-25: Decision (agent, CX1-5): the setting `log.follow` no longer counts for the history of a protected path; with it
-  the old call mixed the history of another file in.
+- 2026-12-25: Decision (the person, CX1-5 and CR2): the setting `log.follow` no longer counts for the history of a protected
+  path. With it the old call missed a change after a rename to that path. Rejected: the old calls under that setting, whose
+  number grows with the files.
 
 ## Spec
 
@@ -169,7 +171,7 @@ Terms (Criteria round, Criteria record, Confirmed Spec, Open patch and Held are 
 |---|---|---|
 | AC-1 | WHEN a step has more test files, or a commit has more changed files, THE number of `git` processes of `stapel check --history`, of `stapel next` and of the hooks `post-tool-use` and `session-start` stays the same. | `history_speed::files_start_no_git` |
 | AC-2 | WHEN the range has one more commit THE number of `git` processes of `stapel check --history` grows by at most 2, and for a merge of the base branch by at most 8, whatever number of files the merge brings. | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few` |
-| AC-3 | THE History judgment is the one of today, also for a path with a space, a line end or a byte that is not UTF-8, for a symbolic link, for a submodule, for a file that a later commit or a merge renames, and for a file that a merge of the base branch changed or deleted. | `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return` |
+| AC-3 | THE History judgment is the one of today without the `git` setting `log.follow`, whatever that setting says, also for a path with a space, a line end or a byte that is not UTF-8, for a symbolic link, for a submodule, for a file that a later commit or a merge renames, and for a file that a merge of the base branch changed or deleted. | `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count` |
 | AC-4 | WHEN a step commit that changes only `docs/` comes after the passing check and the agent runs `stapel close` THE hook asks with `work left: ` and the action of `stapel next`, and its number of `git` processes does not grow with the test files of the steps. | `close_agent::step_after_the_check` |
 | AC-5 | IF `findings.jsonl` has a line for which `stapel close` refuses, or cannot be read, THEN the guard denies `stapel close` with the text of that refusal, `.stapel/tickets/<KEY>/findings.jsonl:<n>: <reason>` for a line, and writes no grant; a refusal that the guard gives today comes first, and a line of an unknown version is passed over as today. | `close_agent::broken_findings_ask_nobody` |
 | AC-6 | IF `git` does not take `report.md` into the index THEN `stapel close` closes the ticket, exits 0 and prints on stdout, in place of the line `report: <path>`, `warning: report: <path> is not in the close commit: <error>; run git add -f <path>`, where `<error>` is the first line of the error of `git`, or `git add failed` when it gives none. | `close_report::git_refuses_the_report` |
@@ -231,6 +233,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 | Commits of a ticket with a base branch | `base_branch` in `state.json`: 2 and 6 steps; a merge of that branch that changes 1 and 8 protected data files, and one that deletes them; the same with the runner of a JUnit report | `history_speed::base_branch_starts_few` |
 | Same judgment | a data file with a space, a line end and a byte that is not UTF-8 in its name; a link and a submodule under `tests/`; a merge that changes and one that deletes a protected file; a changed protected test (`tests-changed`); a protected test file and a data file renamed by a commit and by a merge; `session-start` with a second open ticket in another worktree (each its own action) | `history_speed::same_judgment` |
 | Settings and carriage return | `diff.ignoreSubmodules=all` with a submodule under `tests/` that a later commit moves; `diff.orderFile` that puts another changed input first; a protected data file whose name ends with a carriage return and that a later commit changes, with and without a file of the name without it | `history_speed::git_settings_and_carriage_return` |
+| `log.follow` | a protected data file that is deleted, whose name another file with the same text takes by a rename, and that a later commit changes: the output with `log.follow=true` is the one without it, and names the change (`tests-changed`) | `history_speed::log_follow_does_not_count` |
 | Step after the check | a RED that changes only `docs/`, with 1 and 8 test files in the steps before it | `close_agent::step_after_the_check` |
 | Broken findings | a cut line; a line that is no object; a folder in place of the file; the levels `spec` and `all`; a line with `"v":2` (the dialog as today); a section that waits too (the text of today first); a stale check too (this denial) | `close_agent::broken_findings_ask_nobody` |
 | Report | `.git/index.lock` exists; the ticket folder is ignored; no fault (`report: <path>`) | `close_report::git_refuses_the_report` |
@@ -252,7 +255,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan`, `depends::one_missing_file_is_replaced` |
+| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan`, `depends::one_missing_file_is_replaced` |
 
 ### Inputs
 
@@ -279,7 +282,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 | git | commit messages with control bytes | a message ends at NUL, as today | not promised |
 | git | dirty tree | the history is read from commits only; a Plan that is not committed starts no Round | `depends::draft_starts_no_round` |
 | git | the read of the Plan at `HEAD` fails | the file is read; `stapel depends` then fails in its judgment, as today | `depends::one_missing_file_is_replaced` |
-| git | configuration, hooks, GIT_* environment | as today, except `log.follow`, which no longer counts; a lock file of the index stops `git add` | `history_speed::git_settings_and_carriage_return`, `close_report::git_refuses_the_report` |
+| git | configuration, hooks, GIT_* environment | as today, except `log.follow`, which no longer counts; a lock file of the index stops `git add` | `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count`, `close_report::git_refuses_the_report` |
 | cargo | every dimension | no cargo run changes | not promised |
 | claude-code | permission mode | the denial of AC-5 comes in the dialog modes; without dialogs the denial of today | `close_agent::broken_findings_ask_nobody` |
 | claude-code | hook environment, transcripts, settings, tool result | not read by this ticket | not promised |
@@ -348,7 +351,8 @@ ticket built on the machine.
 - `history_report` opens the reader and calls `prefetch` with the base of the ticket at once, so that one `git log` over the
   range gives the parents, messages and raw changes of each commit. A commit outside the range, or a ticket with no `base`,
   costs a process of its own. The tree of a commit is one `git ls-tree -r`, kept for the judgment; the entry of a path and
-  the files of a folder come from it. A second `git log` with fixed diff settings gives the changes that `git diff-tree` gave.
+  the files of a folder come from it. A second `git log` with fixed diff settings gives the changes that `git diff-tree` gave,
+  and the paths that each commit touches.
   `merge-base` and the question for an ancestor are asked once for each pair.
 - `spec_blocks` in `crates/stapel-core/src/contract.rs` finds the changed criteria for the criteria pack and for the Changes
   of a round, so the two cannot disagree; `round_changes` adds the removed criteria.
@@ -365,7 +369,7 @@ Rejected: a library that reads git objects (a new dependency for one reader); th
 |---|---|
 | AC-1 | `history_speed::files_start_no_git` |
 | AC-2 | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few` |
-| AC-3 | `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return` |
+| AC-3 | `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count` |
 | AC-4 | `close_agent::step_after_the_check` |
 | AC-5 | `close_agent::broken_findings_ask_nobody` |
 | AC-6 | `close_report::git_refuses_the_report` |
@@ -443,6 +447,7 @@ branch (2c709747).
 11. Settings of git and the carriage return, CX1-1 and the other `patch` findings of round 1 (AC-3; test `history_speed::git_settings_and_carriage_return`): RED in
     `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/git_read.rs`,
     `crates/stapel-core/src/build_inputs.rs`, `crates/stapel-core/src/steps.rs` and `crates/stapel-core/src/review.rs`.
+    The commit `step 11 coverage:` adds only `history_speed::log_follow_does_not_count` (AC-3), which passes before it too.
 
 ## Review
 
@@ -474,6 +479,7 @@ Findings:
 | spec-review | 1 | external | 0 | 6 | 3 | 0 | defer 1, patch 8 |
 | spec-review | 2 | external | 0 | 2 | 3 | 0 | patch 5 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 9 | 1 | no-change 6, patch 6 |
+| criteria-review | c-79547ab68af3 | external | 0 | 1 | 1 | 0 | open 1, patch 1 |
 | criteria-review | c-7e5bcf95b828 | external | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs:
