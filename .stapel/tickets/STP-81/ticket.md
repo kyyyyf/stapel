@@ -154,8 +154,9 @@ system crates/stapel-cli/tests/guard_programs.rs
 - 2026-12-25: Decision (the person, CX1-5 and CR2): the setting `log.follow` no longer counts for the history of a protected
   path. With it the old call missed a change after a rename to that path. Rejected: the old calls under that setting, whose
   number grows with the files.
-- 2026-12-25: Decision (agent, CX2-1): with `diff.orderFile` set, the changed inputs under the runner `junit` come from the
-  `git diff` of today, one process for each commit and none for a file, so that the order stays the one of `git`.
+- 2026-12-25: Decision (agent, CX2-1 and CX3-1): the changed inputs under the runner `junit` come from a walk of their own,
+  `git log --name-only --no-renames` with the settings of the user, so that the order stays the one of `git`. Rejected: a
+  `git diff` for each commit when `diff.orderFile` is set, because a step then costs 3 processes and AC-2 allows 2.
 
 ## Spec
 
@@ -172,7 +173,7 @@ Terms (Criteria round, Criteria record, Confirmed Spec, Open patch and Held are 
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN a step has more test files, or a commit has more changed files, THE number of `git` processes of `stapel check --history`, of `stapel next` and of the hooks `post-tool-use` and `session-start` stays the same. | `history_speed::files_start_no_git` |
-| AC-2 | WHEN the range has one more commit THE number of `git` processes of `stapel check --history` grows by at most 2, and for a merge of the base branch by at most 8, whatever number of files the merge brings. | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few` |
+| AC-2 | WHEN the range has one more commit THE number of `git` processes of `stapel check --history` grows by at most 2, and for a merge of the base branch by at most 8, whatever number of files the merge brings. | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::order_file_starts_few` |
 | AC-3 | THE History judgment is the one of today without the `git` setting `log.follow`, whatever that setting says, also for a path with a space, a line end or a byte that is not UTF-8, for a symbolic link, for a submodule, for a file that a later commit or a merge renames, and for a file that a merge of the base branch changed or deleted. | `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count`, `history_speed::submodule_ignore_and_junit_order`, `git_read::wider_walk_after_a_narrow_one` |
 | AC-4 | WHEN a step commit that changes only `docs/` comes after the passing check and the agent runs `stapel close` THE hook asks with `work left: ` and the action of `stapel next`, and its number of `git` processes does not grow with the test files of the steps. | `close_agent::step_after_the_check` |
 | AC-5 | IF `findings.jsonl` has a line for which `stapel close` refuses, or cannot be read, THEN the guard denies `stapel close` with the text of that refusal, `.stapel/tickets/<KEY>/findings.jsonl:<n>: <reason>` for a line, and writes no grant; a refusal that the guard gives today comes first, and a line of an unknown version is passed over as today. | `close_agent::broken_findings_ask_nobody` |
@@ -235,6 +236,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 | Commits of a ticket with a base branch | `base_branch` in `state.json`: 2 and 6 steps; a merge of that branch that changes 1 and 8 protected data files, and one that deletes them; the same with the runner of a JUnit report | `history_speed::base_branch_starts_few` |
 | Same judgment | a data file with a space, a line end and a byte that is not UTF-8 in its name; a link and a submodule under `tests/`; a merge that changes and one that deletes a protected file; a changed protected test (`tests-changed`); a protected test file and a data file renamed by a commit and by a merge; `session-start` with a second open ticket in another worktree (each its own action) | `history_speed::same_judgment` |
 | Settings and carriage return | `diff.ignoreSubmodules=all` with a submodule under `tests/` that a later commit moves; `diff.orderFile` that puts another changed input first; a protected data file whose name ends with a carriage return and that a later commit changes, with and without a file of the name without it | `history_speed::git_settings_and_carriage_return` |
+| Commits under junit | the runner `junit`, with and without `diff.orderFile`: each commit of a RED, of a GREEN and of no step | `history_speed::order_file_starts_few` |
 | Submodule settings and junit | a submodule under `tests/` with `ignore = all` in `.gitmodules` that a later commit moves (`tests-changed`); under the runner `junit`, `diff.orderFile` that puts another changed input first | `history_speed::submodule_ignore_and_junit_order` |
 | Two ranges of one head | a narrow range read first, then a wider one: the commits that touch a path are those of `git log` for that path in both | `git_read::wider_walk_after_a_narrow_one` |
 | `log.follow` | a protected data file that is deleted, whose name another file with the same text takes by a rename, and that a later commit changes: the output with `log.follow=true` is the one without it, and names the change (`tests-changed`) | `history_speed::log_follow_does_not_count` |
@@ -260,7 +262,7 @@ it, so it is a commit of its own before the RED (`step 10 fixtures:`, with a `hi
 | Level | Technique | Tests |
 |---|---|---|
 | component | example | `git_read::wider_walk_after_a_narrow_one` |
-| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count`, `history_speed::submodule_ignore_and_junit_order`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan`, `depends::one_missing_file_is_replaced` |
+| system | example | `history_speed::files_start_no_git`, `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count`, `history_speed::submodule_ignore_and_junit_order`, `history_speed::order_file_starts_few`, `close_agent::step_after_the_check`, `close_agent::broken_findings_ask_nobody`, `close_report::git_refuses_the_report`, `criteria_review::put_back_change_asks_nothing`, `criteria_review::changes_are_checked`, `criteria_review::record_without_changes_waits`, `criteria_review::earlier_text_confirmed_again`, `criteria_review::mark_is_a_count`, `close_agent::late_record_answers_no_merge_finding`, `criteria_review::pack_names_the_first_id`, `init_process::spec_reviewer_uses_the_first_id`, `init_process::spec_reviewer_names_the_changes`, `criteria_review::changes_are_of_one_stage`, `depends::draft_starts_no_round`, `depends::pack_has_the_committed_plan`, `depends::steps_are_of_the_committed_plan`, `depends::one_missing_file_is_replaced` |
 
 ### Inputs
 
@@ -356,9 +358,11 @@ ticket built on the machine.
 - `history_report` opens the reader and calls `prefetch` with the base of the ticket at once, so that one `git log` over the
   range gives the parents, messages and raw changes of each commit. A commit outside the range, or a ticket with no `base`,
   costs a process of its own. The tree of a commit is one `git ls-tree -r`, kept for the judgment; the entry of a path and
-  the files of a folder come from it. Three walks read the same range: the one with the settings of the user gives parents,
+  the files of a folder come from it. Up to four walks read the same range: the one with the settings of the user gives parents,
   messages and the changes that `git diff` gave; the one with fixed diff settings the changes that `git diff-tree` gave; the
-  one that ignores no submodule the paths that each commit touches. They are kept and dropped together.
+  one that ignores no submodule the paths that each commit touches; the one of names, only under the runner `junit`, the
+  changed inputs in the order of `git`. A walk that is replaced by a wider one takes the walks derived from it with it; a
+  narrower one that starts elsewhere is kept beside the wide one.
   `merge-base` and the question for an ancestor are asked once for each pair.
 - `spec_blocks` in `crates/stapel-core/src/contract.rs` finds the changed criteria for the criteria pack and for the Changes
   of a round, so the two cannot disagree; `round_changes` adds the removed criteria.
@@ -374,7 +378,7 @@ Rejected: a library that reads git objects (a new dependency for one reader); th
 | Criterion | Tests |
 |---|---|
 | AC-1 | `history_speed::files_start_no_git` |
-| AC-2 | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few` |
+| AC-2 | `history_speed::commits_start_few`, `history_speed::base_branch_starts_few`, `history_speed::order_file_starts_few` |
 | AC-3 | `history_speed::same_judgment`, `history_speed::git_settings_and_carriage_return`, `history_speed::log_follow_does_not_count`, `history_speed::submodule_ignore_and_junit_order`, `git_read::wider_walk_after_a_narrow_one` |
 | AC-4 | `close_agent::step_after_the_check` |
 | AC-5 | `close_agent::broken_findings_ask_nobody` |
@@ -458,6 +462,9 @@ branch (2c709747).
     `history_speed::submodule_ignore_and_junit_order`, `git_read::wider_walk_after_a_narrow_one`): RED in
     `crates/stapel-cli/tests/history_speed.rs` and `crates/stapel-core/tests/git_read.rs`; GREEN in
     `crates/stapel-core/src/git_read.rs` and `crates/stapel-core/src/build_inputs.rs`.
+13. The changed inputs of junit in one walk, CX3-1 and CX3-3 of round 3 (AC-2; test `history_speed::order_file_starts_few`):
+    RED in `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/git_read.rs` and
+    `crates/stapel-core/src/build_inputs.rs`.
 
 ## Review
 
@@ -490,6 +497,7 @@ Findings:
 | spec-review | 2 | external | 0 | 2 | 3 | 0 | patch 5 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 9 | 1 | no-change 6, patch 6 |
 | code-review | 2 | drift, external, reviewer | 0 | 4 | 10 | 0 | no-change 1, patch 13 |
+| code-review | 3 | drift, external, reviewer | 0 | 1 | 6 | 1 | defer 2, no-change 2, patch 4 |
 | criteria-review | c-752dee94722c | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-79547ab68af3 | external | 0 | 1 | 1 | 0 | open 1, patch 1 |
 | criteria-review | c-7e5bcf95b828 | external | 0 | 0 | 1 | 0 | open 1 |
