@@ -1029,3 +1029,110 @@ fn log_follow_does_not_count() {
     git(dir, &["config", "log.follow", "true"]);
     assert_eq!(judge(), without, "with log.follow=true");
 }
+
+// AC-3
+#[test]
+fn submodule_ignore_and_junit_order() {
+    /// The exit code and the output of `stapel check ABC-1 --history`, commit ids as `<sha>`.
+    fn judge(dir: &Path) -> String {
+        let out = stapel(dir).args(["check", "ABC-1", "--history"]).output().unwrap();
+        let text = format!(
+            "exit {:?}\n{}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout)
+        );
+        text.split_inclusive(|c: char| !c.is_ascii_hexdigit())
+            .map(|word| {
+                let digits = word.trim_end_matches(|c: char| !c.is_ascii_hexdigit());
+                if matches!(digits.len(), 7 | 40) && !digits.chars().any(|c| c.is_ascii_uppercase()) {
+                    format!("<sha>{}", &word[digits.len()..])
+                } else {
+                    word.to_string()
+                }
+            })
+            .collect()
+    }
+    /// A commit of the index as it stands, with `message`.
+    fn save(dir: &Path, message: &str) {
+        git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    /// Puts a submodule entry for `path` at the commit `id` into the index.
+    fn gitlink(dir: &Path, path: &str, id: &str) {
+        git(
+            dir,
+            &["update-index", "--add", "--cacheinfo", &format!("160000,{id},{path}")],
+        );
+    }
+
+    let mut cases: Vec<(String, String)> = Vec::new();
+
+    // A submodule that `.gitmodules` says to ignore, and a later commit that moves it.
+    let repo = speed_repo();
+    let dir = repo.path();
+    let sub = "crates/tiny/tests/data/sub";
+    write(
+        dir,
+        ".gitmodules",
+        &format!("[submodule \"sub\"]\n\tpath = {sub}\n\turl = ./nowhere\n\tignore = all\n"),
+    );
+    commit(dir, "ABC-1: the submodule settings");
+    write(
+        dir,
+        "crates/tiny/tests/s1.rs",
+        "#[test]\nfn s1() {\n    assert_eq!(tiny::s1(), 1);\n}\n",
+    );
+    git(dir, &["add", "--", "crates/tiny/tests/s1.rs"]);
+    let id = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    gitlink(dir, sub, &id);
+    save(dir, "ABC-1 step 1 RED: tests");
+    write(dir, "crates/tiny/src/lib.rs", "pub fn s1() -> u32 {\n    1\n}\n");
+    git(dir, &["add", "--", "crates/tiny/src/lib.rs"]);
+    save(dir, "ABC-1 step 1 GREEN: code");
+    let id = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    gitlink(dir, sub, &id);
+    save(dir, "ABC-1: the submodule moves");
+    cases.push(("submodule moved, ignore = all".into(), judge(dir)));
+
+    // Two changed inputs in one commit under the runner junit, and an order file that puts the
+    // second one first.
+    let order_dir = tempfile::tempdir().unwrap();
+    let order = order_dir.path().join("order.txt");
+    std::fs::write(&order, "*tsconfig.json\n*package.json\n").unwrap();
+    let repo = common::junit_repo();
+    let dir = repo.dir();
+    git(dir, &["config", "diff.orderFile", &order.to_string_lossy()]);
+    write(
+        dir,
+        "__tests__/x.test.ts",
+        "it(\"one\", () => { /* needs src/ok.ts */ });\n",
+    );
+    commit(dir, "ABC-1 step 1 RED: one");
+    write(dir, "src/ok.ts", "export const ok = 1;\n");
+    write(dir, "package.json", "{\"name\": \"x\"}\n");
+    write(dir, "tsconfig.json", "{}\n");
+    commit(dir, "ABC-1 step 1 GREEN: one");
+    cases.push(("junit, orderFile".into(), judge(dir)));
+
+    // The lines of the code before STP-81 (the binary built from 2a6c8b6f).
+    let expected: Vec<(String, String)> = vec![
+        (
+            "submodule moved, ignore = all".into(),
+            format!(
+                "exit Some(1)\nticket: ABC-1 at <sha>\nstep 1: tests-changed: {sub}\nresult: fail\n"
+            ),
+        ),
+        (
+            "junit, orderFile".into(),
+            "exit Some(1)\nticket: ABC-1 at <sha>\n\
+             step 1: unverified: build-input-changed: tsconfig.json at <sha>\nresult: fail\n"
+                .into(),
+        ),
+    ];
+    let wrong: Vec<String> = cases
+        .iter()
+        .zip(&expected)
+        .filter(|(got, want)| got != want)
+        .map(|(got, want)| format!("{}:\n got  {:?}\n want {:?}", got.0, got.1, want.1))
+        .collect();
+    assert!(wrong.is_empty(), "cases that differ:\n{}", wrong.join("\n"));
+}
