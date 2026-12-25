@@ -43,7 +43,7 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-80, built:
+On top of it the closed tickets up to STP-81, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -59,6 +59,8 @@ On top of it the closed tickets up to STP-80, built:
 - a guard that judges the writes of a shell command as the Write tool and denies when its hook fails, commands of
   `stapel.toml` that an agent starts only after the person trusted them, and a close with no dialog only after a reviewer
   agent read the pack (5.8);
+- a judgment of the history with a number of `git` processes that does not grow with the files, answers and finding ids of a
+  criteria review that stay, and a close that refuses broken findings before its dialog (3b-8);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -81,16 +83,15 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 3b-8, the review records and the close.
-2. 5.11a, the early comparison on one bug.
-3. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
+1. 5.11a, the early comparison on one bug.
+2. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
-4. 6.4a, one heading and fence rule; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
-5. 5.11, the rest of the comparison on a foreign repository.
-6. 5.12, Python.
-7. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
-8. Phase 4, the feature level.
-9. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
+3. 6.4a, one heading and fence rule; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
+4. 5.11, the rest of the comparison on a foreign repository.
+5. 5.12, Python.
+6. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
+7. Phase 4, the feature level.
+8. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
 
 **Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
 item that shares no code file with the open tickets and depends on none of them; it may take such an item before
@@ -136,19 +137,7 @@ Closed as STP-79, see `docs/HISTORY.md`.
 To be measured on the next pairs: the hours a confirmed ticket waits for another one, the rounds per pair, and the steps built again
 after a merge. At most two tickets build at once on this machine (16 GB); a third may be in its spec.
 
-**Ticket 3b-8, the review records and the close** (ledger 2026-12-23; taken after 5.8, whose spec was already in work,
-and before 5.11a). The deferred findings of STP-75 and STP-79 that disturb the daily work; the ids are in the ledger:
-
-- 3b-8a a fast hook: after a passing check a new step commit does not make `stapel next` judge the whole history again
-  (CR2X-7: about 40 s against a limit of 10 s; 23 s on STP-78 after a merge of main).
-- 3b-8b an honest close: a broken `findings.jsonl` is refused before the person answers a dialog (CR1X-9), and the
-  close does not name a report that the close commit leaves out (CR2R-2).
-- 3b-8c an answer stays an answer: a Spec put back to an earlier confirmed text brings no answered question back
-  (CR3R-1, CR3X-4, CR3X-5), and a late record of an old round answers no finding of a merge round (CR5X-2).
-- 3b-8d the second criteria review of a ticket gets free finding ids from its pack (CR1X-7).
-- 3b-8e a draft asks for no review (ledger 2026-12-24; STP-79 CX1-2): the dependency round reads the Plan of each ticket
-  at the `HEAD` of its branch, not the file in the worktree, so an edit that is not committed starts no new round for
-  the other ticket.
+**Ticket 3b-8, the review records and the close** is closed as STP-81, see `docs/HISTORY.md`.
 
 ### Phase 3c — the editor (ledger 2026-11-20)
 
@@ -183,6 +172,8 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   a package in the root folder, workspace members in any folder, `#[tokio::test]` and the other test
   attributes of 6.3a, and unit tests in `src/`. Proved on local copies of `tokio-rs/mini-redis` and
   `sharkdp/fd`. The Frame splits it when it outgrows one ticket.
+  From STP-81 (ledger 2026-12-25): with `log.showSignature=true` and signed commits `stapel check --history` ends with an
+  error; the tests of CX3-4, DR3-2 and CX4-2, and the rare names and links of CX4-1 and CXM-2.
 - 5.10 TypeScript to the end (ledger 2026-12-22; taken after 5.14): the runner data of the test marks for
   jest and vitest. A mark needs an attribute line today, and `it("…")` and `test("…")` have none; the name of
   such a test is a string. Proved on local copies of `typestack/class-validator` (jest) and `honojs/hono`

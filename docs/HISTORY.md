@@ -1070,6 +1070,13 @@ documents, not the orchestrator).
   of each failing test and on GitHub up to 10 error annotations, and fails when cargo fails and no test failed; the
   first `stapel init` writes the suite workflows. A ticket that changes the format of `stapel.toml` has a red check on
   GitHub until it is on `main`. The build took 12 steps, 3 of them from code review.
+- 3b-8 the review records and the close (STP-81): the history of the steps is read in a few walks of the whole range, so
+  `stapel check --history` of STP-75 starts 104 `git` processes, not 7093, and `stapel next` after a new commit needs about
+  2 seconds; the `git` setting `log.follow` no longer counts. A `findings.jsonl` that the close refuses is refused before the
+  dialog, and the close warns when `git` did not take its report. A criteria record names the criteria that it is about
+  (`changes`) and asks nothing while they have their confirmed text; a late record of an old round answers no finding of a
+  merge round; the criteria pack names the first free id. The dependency round reads each Plan at `HEAD`, so a draft starts
+  no round. The build took 15 steps, 3 of them from code review and 2 from checks of the orchestrator.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and
   `$'…'` words hide no command from the guard; a redirection and the file arguments of the named programs get the answer of
   the Write tool, a recursive `cp` for each file; a PreToolUse hook that fails or needs more than 8 seconds denies;
