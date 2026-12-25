@@ -490,6 +490,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 4 | 3 | 0 | patch 8 |
 | spec-review | 2 | external | 0 | 2 | 2 | 0 | patch 4 |
+| dependency | STP-82:f1dcee9d:dcd3c94e | depends | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
