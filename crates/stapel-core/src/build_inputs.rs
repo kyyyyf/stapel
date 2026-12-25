@@ -182,8 +182,9 @@ pub(crate) fn base_merge_parent(root: &Path, sha: &str, base_branch: Option<&str
             String::from_utf8_lossy(&second).trim().to_string()
         }
     };
-    let reference = format!("refs/heads/{branch}");
-    crate::git_read::is_ancestor(root, &second, &reference).then_some(second)
+    // The branch is resolved once for the judgment; only answers for full commit ids are kept.
+    let tip = crate::git_read::resolve(root, &format!("refs/heads/{branch}"))?;
+    crate::git_read::is_ancestor(root, &second, &tip).then_some(second)
 }
 
 /// The entry that `git ls-tree -z <commit> -- <path>` lists, trimmed; the reader answers from the
@@ -402,8 +403,8 @@ impl Reader<'_> {
 /// The flag is set when a record is malformed or the output is short: the caller must not skip it.
 fn entries(root: &Path, sha: &str) -> Result<(String, Vec<Entry>, bool), String> {
     let base = parent(root, sha);
-    let raw = match crate::git_read::parent_and_changes(root, sha) {
-        Some((_, raw, _)) => raw,
+    let raw = match crate::git_read::plain_changes(root, sha) {
+        Some(raw) => raw,
         None => git(
             root,
             &[
@@ -690,7 +691,7 @@ pub fn analyse_junit(
 /// The paths a commit changes against its first parent, a rename as its old and its new path, in
 /// the order of `git diff --name-only --no-renames -z`.
 fn changed_paths(root: &Path, sha: &str) -> Result<Vec<String>, String> {
-    if let Some((_, raw, _)) =crate::git_read::parent_and_changes(root, sha) {
+    if let Some((_, raw, _)) = crate::git_read::parent_and_changes(root, sha) {
         let mut paths: Vec<Vec<u8>> = Vec::new();
         for c in crate::steps::parse_changes(&raw)? {
             paths.extend([c.old, c.new].into_iter().flatten().map(String::into_bytes));

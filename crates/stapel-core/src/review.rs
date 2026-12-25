@@ -155,8 +155,8 @@ pub struct OpenPatch {
 /// for which no finding record of a whole round stands in file order after the line that gave the
 /// current fate `patch` (the triage line, or the finding record itself when it was imported with that
 /// fate). Of a finding of a whole round only a higher whole round answers; of a finding of a merge
-/// round only a whole round higher than every whole round up to that line. Of several triage lines in a row that give `patch`, the first of the
-/// last unbroken run counts.
+/// round only a whole round higher than every whole round up to that line. Of several triage lines
+/// in a row that give `patch`, the first of the last unbroken run counts.
 pub fn open_patches(records: &[Map<String, Value>]) -> Vec<OpenPatch> {
     let mut seen: Vec<&str> = Vec::new();
     let mut out = Vec::new();
