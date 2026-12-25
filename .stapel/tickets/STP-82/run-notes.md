@@ -31,3 +31,11 @@
 - Copy S and copy P were moved into two folders of their own, so that no run sees the other copies beside it. After S ends,
   copy S leaves that place before P starts. RR-10 also searches the transcripts for the other copies.
 - Public state read on 2026-12-25: no pull request names the issue, the issue has no comment.
+
+## Before S, 2026-12-25
+
+- The person added, through the orchestrator, one exception for `stapel findings import` and `triage` in the folder of copy S to
+  the settings of the auto mode.
+- A session in copy S (`4a4808b2`, 13:55 UTC) got the copy command of the first message instead of the message. It read the
+  first lines of the issue and the path of this ticket, read no code and made no ticket. It is not part of S and is not
+  counted; S starts in a new session (RR-4).
