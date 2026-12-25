@@ -490,6 +490,7 @@ Findings:
 | spec-review | 2 | external | 0 | 2 | 3 | 0 | patch 5 |
 | code-review | 1 | drift, external, reviewer | 0 | 2 | 9 | 1 | no-change 6, patch 6 |
 | code-review | 2 | drift, external, reviewer | 0 | 4 | 10 | 0 | no-change 1, patch 13 |
+| criteria-review | c-752dee94722c | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-79547ab68af3 | external | 0 | 1 | 1 | 0 | open 1, patch 1 |
 | criteria-review | c-7e5bcf95b828 | external | 0 | 0 | 1 | 0 | open 1 |
 
