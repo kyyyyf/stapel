@@ -987,3 +987,45 @@ fn git_settings_and_carriage_return() {
         .collect();
     assert!(wrong.is_empty(), "cases that differ:\n{}", wrong.join("\n"));
 }
+
+// AC-3
+#[test]
+fn log_follow_does_not_count() {
+    let repo = speed_repo();
+    let dir = repo.path();
+    let data = "crates/tiny/tests/data/table.txt";
+    let text: String = (1..=40).map(|n| format!("{n}\n")).collect();
+    write(dir, "crates/tiny/other.txt", &text);
+    commit(dir, "ABC-1: another file");
+    write(dir, data, &text);
+    write(
+        dir,
+        "crates/tiny/tests/s1.rs",
+        "#[test]\nfn s1() {\n    assert_eq!(tiny::s1(), 1);\n}\n",
+    );
+    commit(dir, "ABC-1 step 1 RED: tests");
+    write(dir, "crates/tiny/src/lib.rs", "pub fn s1() -> u32 {\n    1\n}\n");
+    commit(dir, "ABC-1 step 1 GREEN: code");
+    std::fs::remove_file(dir.join(data)).unwrap();
+    commit(dir, "ABC-1: the data goes");
+    std::fs::remove_file(dir.join("crates/tiny/other.txt")).unwrap();
+    write(dir, data, &text);
+    commit(dir, "ABC-1: another file takes the name");
+    write(dir, data, "two\n");
+    commit(dir, "ABC-1: the data changes later");
+
+    let judge = || {
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--history"])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let without = judge();
+    assert!(
+        without.contains(&format!("step 1: tests-changed: {data}\n")),
+        "without the setting: {without}"
+    );
+    git(dir, &["config", "log.follow", "true"]);
+    assert_eq!(judge(), without, "with log.follow=true");
+}
