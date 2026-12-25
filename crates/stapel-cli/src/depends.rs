@@ -121,7 +121,7 @@ struct Side {
 
 fn side(ticket: &Ticket) -> Result<Side, Fail> {
     read(&ticket.dir.join("ticket.md")).map_err(Fail::failed)?;
-    let plan = ticket.plan_body().unwrap_or_default();
+    let plan = ticket.plan_body_at_head().unwrap_or_default();
     let plan = plan.as_str();
     let mut blocks: Vec<(String, String)> = Vec::new();
     for line in plan.lines() {
@@ -412,7 +412,7 @@ fn ticket_part(ticket: &Ticket, heading: &str) -> Result<String, Fail> {
     let text = read(&ticket.dir.join("ticket.md")).map_err(Fail::failed)?;
     let sections = parse(&text);
     let checkout = root_of(ticket);
-    let plan = ticket.plan_body().unwrap_or_default();
+    let plan = ticket.plan_body_at_head().unwrap_or_default();
     let mut out = format!("## {} ({heading})\n\n", ticket.key);
     if let Some(checkout) = &checkout {
         out.push_str(&format!("- checkout: {}\n\n", checkout.display()));

@@ -1123,3 +1123,253 @@ fn removed_steps_ask() {
     let (reason, _) = asked_grant(dir, None);
     assert!(!reason.contains("steps gone"), "{reason}");
 }
+
+// AC-4
+#[test]
+fn step_after_the_check() {
+    /// The ticket of `ticket_with_tests` with `tests` test files in its step 1, and a step 2 RED
+    /// that changes only `docs/` after the passing check.
+    fn ticket_with_new_step(tests: usize) -> tempfile::TempDir {
+        let repo = ticket_with_tests(None, tests);
+        let dir = repo.path();
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/note.md"), "a note\n").unwrap();
+        commit(dir, "ABC-1 step 2 RED: docs");
+        repo
+    }
+
+    // The hook asks with the work left, and the git processes of the hook do not grow with the test
+    // files of the steps before the new step.
+    let git_processes = |tests: usize| {
+        let repo = ticket_with_new_step(tests);
+        let dir = repo.path();
+        let left = next_action(dir);
+        let outside = tempfile::tempdir().unwrap();
+        let trace = outside.path().join("git-trace.txt");
+        let payload = serde_json::json!({
+            "tool_name": "Bash", "cwd": dir, "permission_mode": "default",
+            "tool_input": { "command": CLOSE, "description": "test" },
+        });
+        let out = stapel(dir)
+            .args(["hook", "pre-tool-use"])
+            .env("GIT_TRACE", &trace)
+            .write_stdin(payload.to_string())
+            .output()
+            .unwrap();
+        let h = answer(&out);
+        assert_eq!(h["permissionDecision"], "ask", "{h}");
+        let reason = h["permissionDecisionReason"].as_str().unwrap();
+        assert!(reason.contains(&format!("work left: {left}")), "{left}: {reason}");
+        std::fs::read_to_string(&trace)
+            .unwrap()
+            .lines()
+            .filter(|l| l.contains("trace: built-in:") || l.contains("trace: exec:"))
+            .count()
+    };
+    let (small, large) = (git_processes(1), git_processes(8));
+    assert!(small > 0, "the hook ran no git");
+    assert_eq!(small, large, "git processes of the hook: {small} and {large}");
+}
+
+// AC-12
+#[test]
+fn late_record_answers_no_merge_finding() {
+    let record = |id: &str, severity: &str, fate: &str, round: serde_json::Value| {
+        let mut r = finding(id, severity, "inside", fate);
+        r["round"] = round;
+        r
+    };
+    let triage = |id: &str, fate: &str| {
+        serde_json::json!({"v": 1, "kind": "triage", "id": id, "ticket": "ABC-1", "fate": fate})
+    };
+    let merge = || serde_json::json!("merge:abc1234");
+    let write = |dir: &Path, lines: &[serde_json::Value]| {
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(dir.join(FINDINGS), text).unwrap();
+        commit(dir, "the findings");
+        check_record(dir, "pass");
+    };
+    // `stapel next` names the code review of `round`, and the dialog of the close names the work left.
+    let due = |name: &str, dir: &Path, round: u64| {
+        let left = next_action(dir);
+        assert!(left.starts_with("code-review"), "{name}: next names {left}");
+        assert!(
+            left.contains(&format!("stapel review start ABC-1 --round {round}")),
+            "{name}: {left}"
+        );
+        let (reason, _) = asked_grant(dir, None);
+        assert!(reason.contains("work left: code-review"), "{name}: {reason}");
+    };
+    // `stapel next` names the close, and the close needs no dialog.
+    let finished = |name: &str, dir: &Path| {
+        let left = next_action(dir);
+        assert!(left.starts_with("close"), "{name}: next names {left}");
+        let token = quiet_grant(dir);
+        let out = close_with(dir, &token, "merged");
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(common::state_json(dir, "ABC-1")["closed"]["via"], "agent", "{name}");
+    };
+    let one = || serde_json::json!(1);
+    let two = || serde_json::json!(2);
+
+    // R1, M, `patch` of M, R1 (late): no answer, round 2.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "open", merge()),
+            triage("M1", "patch"),
+            record("R1b", "LOW", "open", one()),
+        ],
+    );
+    due("a late record of round 1", repo.path(), 2);
+
+    // R1, M, `patch` of M, R2: R2 answers, no round.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "open", merge()),
+            triage("M1", "patch"),
+            record("R2", "LOW", "open", two()),
+        ],
+    );
+    finished("a higher round after the patch", repo.path());
+
+    // R1, M, R2, `patch` of M, R2 (late): no answer, round 3.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "open", merge()),
+            record("R2", "LOW", "open", two()),
+            triage("M1", "patch"),
+            record("R2b", "LOW", "open", two()),
+        ],
+    );
+    due("a late record of round 2", repo.path(), 3);
+
+    // M, `patch` of M, R1: R1 answers, no round.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("M1", "HIGH", "open", merge()),
+            triage("M1", "patch"),
+            record("R1", "LOW", "open", one()),
+        ],
+    );
+    finished("round 1 after the patch", repo.path());
+
+    // R1, M imported with the fate `patch`, R1 (late): no answer, round 2.
+    let repo = quiet_ticket();
+    write(
+        repo.path(),
+        &[
+            record("R1", "LOW", "open", one()),
+            record("M1", "HIGH", "patch", merge()),
+            record("R1b", "LOW", "open", one()),
+        ],
+    );
+    due("a late record after an imported patch", repo.path(), 2);
+}
+
+// AC-5
+#[test]
+fn broken_findings_ask_nobody() {
+    let good = || finding("R1", "LOW", "inside", "open").to_string();
+    // The text of a refusal without its `stapel: ` prefix.
+    let bare = |bytes: &[u8]| {
+        let text = String::from_utf8_lossy(bytes).trim().to_string();
+        text.strip_prefix("stapel: ").unwrap_or(&text).to_string()
+    };
+    let no_grant = |name: &str, dir: &Path| {
+        assert!(
+            !grants_dir(dir).exists() || std::fs::read_dir(grants_dir(dir)).unwrap().count() == 0,
+            "{name}: no grant"
+        );
+    };
+    let broken: [(&str, Box<dyn Fn(&Path)>); 3] = [
+        (
+            "a cut line",
+            Box::new(|dir| {
+                std::fs::write(dir.join(FINDINGS), format!("{}\n{{\"v\":1,\"id\":\n", good())).unwrap();
+            }),
+        ),
+        (
+            "a line that is no object",
+            Box::new(|dir| {
+                std::fs::write(dir.join(FINDINGS), format!("{}\n[1]\n", good())).unwrap();
+            }),
+        ),
+        (
+            "a folder in place of the file",
+            Box::new(|dir| {
+                std::fs::remove_file(dir.join(FINDINGS)).unwrap();
+                std::fs::create_dir_all(dir.join(FINDINGS)).unwrap();
+                std::fs::write(dir.join(FINDINGS).join("x"), "x\n").unwrap();
+            }),
+        ),
+    ];
+    for level in ["spec", "all"] {
+        for (what, prepare) in &broken {
+            let name = format!("{what} at the level {level}");
+            let repo = quiet_ticket();
+            let dir = repo.path();
+            let toml = dir.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&toml).unwrap();
+            std::fs::write(&toml, text.replace("dialogs = \"spec\"", &format!("dialogs = \"{level}\""))).unwrap();
+            prepare(dir);
+            commit(dir, "the broken findings");
+            check_record(dir, "pass");
+            // The text that `stapel close` prints for the same file.
+            let out = stapel(dir).args(["close", "ABC-1", "--reason", "merged"]).output().unwrap();
+            assert_eq!(out.status.code(), Some(1), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+            let wanted = bare(&out.stderr);
+            assert!(wanted.contains("findings.jsonl"), "{name}: {wanted}");
+            let denied = hook_bash(dir, "stapel close --reason merged", "default")
+                .code(2)
+                .get_output()
+                .clone();
+            let err = bare(&denied.stderr);
+            assert!(err.contains(&wanted), "{name}: wanted {wanted}, got {err}");
+            no_grant(&name, dir);
+            // A stale check does not hide the denial.
+            std::fs::write(dir.join("notes.txt"), "work\n").unwrap();
+            commit(dir, "more work");
+            let denied = hook_bash(dir, "stapel close --reason merged", "default")
+                .code(2)
+                .get_output()
+                .clone();
+            let err = bare(&denied.stderr);
+            assert!(err.contains(&wanted), "{name}: stale: wanted {wanted}, got {err}");
+            no_grant(&name, dir);
+        }
+    }
+
+    // A section that waits: the refusal of today comes first.
+    let repo = spec_ticket();
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", NEW_SPEC);
+    std::fs::write(dir.join(FINDINGS), format!("{}\n{{\"v\":1,\"id\":\n", good())).unwrap();
+    commit(dir, "the Spec change and broken findings");
+    let denied = hook_bash(dir, "stapel close --reason merged", "default")
+        .code(2)
+        .get_output()
+        .clone();
+    let err = bare(&denied.stderr);
+    assert!(err.contains("close needs the criteria review"), "waiting: {err}");
+    no_grant("waiting", dir);
+
+    // A line of an unknown version is passed over: the dialog of today.
+    let repo = quiet_ticket();
+    let dir = repo.path();
+    std::fs::write(dir.join(FINDINGS), "{\"v\":2,\"id\":\"R1\"}\n").unwrap();
+    commit(dir, "a line of version 2");
+    check_record(dir, "pass");
+    let (reason, _) = asked_grant(dir, None);
+    assert!(reason.contains("ABC-1"), "{reason}");
+}

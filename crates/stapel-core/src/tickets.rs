@@ -91,6 +91,90 @@ impl Ticket {
             _ => None,
         }
     }
+
+    /// The text of the Plan section of this ticket as the `HEAD` of its checkout has it, under the
+    /// title that the `stapel.toml` at `HEAD` gives the section `plan` (STP-81 AC-18). When `HEAD` does
+    /// not have `stapel.toml` or `ticket.md` (git answers `missing`), the file of the checkout takes
+    /// the place of that file alone. When git cannot be started, ends early or answers in another
+    /// form, both files of the checkout count, as `plan_body` reads them. None when a file cannot be
+    /// read or parsed, or the section is missing or twice there. One `git cat-file --batch` reads
+    /// both files.
+    pub fn plan_body_at_head(&self) -> Option<String> {
+        let root = self.dir.parent()?.parent()?.parent()?;
+        let name = self.dir.file_name()?.to_str()?;
+        let paths = [
+            ".stapel/stapel.toml".to_string(),
+            format!(".stapel/tickets/{name}/ticket.md"),
+        ];
+        let Some((toml, ticket)) = batch_at_head(root, &paths) else {
+            return self.plan_body();
+        };
+        let toml = match toml {
+            Some(text) => text,
+            None => std::fs::read_to_string(root.join(".stapel/stapel.toml")).ok()?,
+        };
+        let ticket = match ticket {
+            Some(text) => text,
+            None => crate::ticket::read(&self.dir.join("ticket.md")).ok()?,
+        };
+        let config = Config::parse_at(&toml, root).ok()?;
+        let title = config.section("plan")?.title.clone();
+        let sections = crate::ticket::parse(&ticket);
+        match crate::ticket::find(&sections, &title) {
+            crate::ticket::Lookup::Found(body) => Some(body.to_string()),
+            _ => None,
+        }
+    }
+}
+
+/// The two files `paths` (from `root`) as `HEAD` has them, from one `git cat-file --batch`: each is
+/// `None` when git answers `missing`. The outer `None` is any other answer: git did not run, or a
+/// path is no UTF-8 text blob.
+fn batch_at_head(root: &Path, paths: &[String; 2]) -> Option<(Option<String>, Option<String>)> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .args(["cat-file", "--batch"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let request: String = paths.iter().map(|p| format!("HEAD:./{p}\n")).collect();
+    let sent = stdin.write_all(request.as_bytes());
+    drop(stdin);
+    let answers = (|| {
+        sent.ok()?;
+        let mut out = BufReader::new(child.stdout.take()?);
+        let mut answers: Vec<Option<String>> = Vec::new();
+        for _ in paths {
+            let mut line = String::new();
+            out.read_line(&mut line).ok()?;
+            let line = line.trim_end_matches('\n');
+            if line.ends_with(" missing") {
+                answers.push(None);
+                continue;
+            }
+            let mut parts = line.split(' ');
+            let (_, kind, size) = (parts.next()?, parts.next()?, parts.next()?);
+            if kind != "blob" || parts.next().is_some() {
+                return None;
+            }
+            let size: usize = size.parse().ok()?;
+            let mut bytes = vec![0u8; size];
+            out.read_exact(&mut bytes).ok()?;
+            let mut end = [0u8; 1];
+            out.read_exact(&mut end).ok()?;
+            answers.push(Some(String::from_utf8(bytes).ok()?));
+        }
+        let mut it = answers.into_iter();
+        Some((it.next()?, it.next()?))
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    answers
 }
 
 /// Every ticket folder, sorted by name.

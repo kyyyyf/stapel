@@ -193,7 +193,7 @@ impl Files<'_> {
 
     fn read_named(&mut self, commit: &str) -> Option<HashSet<String>> {
         let mut set = HashSet::new();
-        let listed = git(self.root, &["ls-tree", "-r", "-z", "--name-only", commit]).ok()?;
+        let listed = crate::git_read::tree_listing(self.root, commit, true).ok()?;
         for path in listed.split(|b| *b == 0) {
             let path = String::from_utf8_lossy(path).into_owned();
             if path.rsplit('/').next() == Some("Cargo.toml") {
@@ -407,6 +407,9 @@ fn touching(
     head: &str,
     path: &str,
 ) -> Result<Vec<(String, String)>, String> {
+    if let Some(found) = crate::git_read::touching(root, from, head, path) {
+        return Ok(found);
+    }
     let raw = git(
         root,
         &[
@@ -604,18 +607,8 @@ pub fn analyse_in(
         dirs.sort();
         dirs.dedup();
         for dir in dirs.into_iter().filter(|d| !d.is_empty()) {
-            let listed = git(
-                root,
-                &[
-                    "ls-tree",
-                    "-r",
-                    "-z",
-                    "--name-only",
-                    &red,
-                    "--",
-                    &format!(":(literal)crates/{dir}/tests/"),
-                ],
-            )?;
+            let listed =
+                crate::git_read::tree_names_under(root, &red, &format!("crates/{dir}/tests"))?;
             for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
                 let path = String::from_utf8_lossy(path).into_owned();
                 let known = units
@@ -645,18 +638,9 @@ pub fn analyse_in(
                 } else {
                     format!("{folder}/")
                 };
-                let mut args = vec!["ls-tree", "-z", "--name-only", red.as_str(), "--"];
-                let literal = format!(":(literal){prefix}");
-                if !prefix.is_empty() {
-                    args.push(&literal);
-                }
-                let mut listed = git(root, &args)?;
+                let mut listed = crate::git_read::tree_children(root, &red, &folder)?;
                 // A file a later commit adds or deletes in the folder is protected as well.
-                let range = format!("{red}..{head}");
-                let touched = git(
-                    root,
-                    &["log", "-z", "--format=", "--name-only", "--no-renames", &range],
-                )?;
+                let touched = crate::git_read::touched_names(root, &red, head)?;
                 for path in touched.split(|b| *b == 0).filter(|p| !p.is_empty()) {
                     let direct = std::str::from_utf8(path)
                         .ok()

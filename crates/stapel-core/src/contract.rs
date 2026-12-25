@@ -299,17 +299,31 @@ pub fn criteria_pack(description: &str, confirmed_spec: &str, current_spec: &str
     blocks.push("### spec delta".to_string());
     blocks.push(delta_text(description).unwrap_or_else(|| "none".into()));
     blocks.push("## Changed criteria".to_string());
+    let (_, changed, rest) = spec_blocks(confirmed_spec, current_spec);
+    blocks.push(changed.unwrap_or_else(|| "none".to_string()));
+    blocks.push("## Rest of the Spec".to_string());
+    blocks.push(rest.unwrap_or_else(|| "none".to_string()));
+    format!("{}\n", blocks.join("\n\n"))
+}
+
+/// The numbers of the changed criteria, the text of the pack block `## Changed criteria` and the text
+/// of the block `## Rest of the Spec`; each text is `None` when the pack says `none`. The one place
+/// that writes them, so that the pack and the Changes of a round cannot disagree.
+fn spec_blocks(
+    confirmed_spec: &str,
+    current_spec: &str,
+) -> (Vec<u64>, Option<String>, Option<String>) {
     let old_rows = criterion_rows(confirmed_spec);
     let mut changed: Vec<String> = Vec::new();
+    let mut numbers: Vec<u64> = Vec::new();
     for (n, new) in criterion_rows(current_spec) {
         let old = old_rows.iter().find(|(m, _)| *m == n).map(|(_, text)| text.as_str());
         if old != Some(new.as_str()) {
+            numbers.push(n);
             changed.push(format!("AC-{n} old: {}", old.unwrap_or("none")));
             changed.push(format!("AC-{n} new: {new}"));
         }
     }
-    blocks.push(if changed.is_empty() { "none".to_string() } else { changed.join("\n") });
-    blocks.push("## Rest of the Spec".to_string());
     let (old, new) = (rest_blocks(confirmed_spec), rest_blocks(current_spec));
     let old: Vec<&str> = old.iter().map(String::as_str).collect();
     let new: Vec<&str> = new.iter().map(String::as_str).collect();
@@ -321,8 +335,25 @@ pub fn criteria_pack(description: &str, confirmed_spec: &str, current_spec: &str
             similar::ChangeTag::Equal => {}
         }
     }
-    blocks.push(if diff.is_empty() { "none".to_string() } else { diff.join("\n") });
-    format!("{}\n", blocks.join("\n\n"))
+    let join = |lines: Vec<String>| (!lines.is_empty()).then(|| lines.join("\n"));
+    (numbers, join(changed), join(diff))
+}
+
+/// The Changes of a round: `AC-<n>` of each criterion of the pack block `## Changed criteria`, in the
+/// order of the pack, then `AC-<n>` of each removed criterion, then `rest` when the block
+/// `## Rest of the Spec` is not `none`.
+pub fn round_changes(confirmed_spec: &str, current_spec: &str) -> Vec<String> {
+    let (numbers, _, rest) = spec_blocks(confirmed_spec, current_spec);
+    let mut out: Vec<String> = numbers.iter().map(|n| format!("AC-{n}")).collect();
+    out.extend(
+        removed_criteria(confirmed_spec, current_spec)
+            .iter()
+            .map(|n| format!("AC-{n}")),
+    );
+    if rest.is_some() {
+        out.push("rest".to_string());
+    }
+    out
 }
 
 /// The `n` of each `AC-<n>` row of the `confirmed` Spec whose number has no row in the `current` one.
@@ -345,6 +376,12 @@ pub fn current_round(config: &Config, sections: &[Section], state: &State) -> Op
     Some(Round {
         id: criteria_round(description, old, new),
         confirmed_spec: latest(state, &spec.id)?.hash.clone(),
+        changes: round_changes(old, new),
+        spec_confirmation: state
+            .confirmations
+            .iter()
+            .filter(|c| c.section.eq_ignore_ascii_case(&spec.id))
+            .count() as u64,
     })
 }
 
@@ -356,6 +393,11 @@ pub struct Round {
     pub id: String,
     /// The hash of the latest confirmation of the section `spec`.
     pub confirmed_spec: String,
+    /// The count of the confirmations of the section `spec` in `state.json`.
+    pub spec_confirmation: u64,
+    /// The Changes of the round: `AC-<n>` of each changed or added criterion, then `rest` when the
+    /// rest of the Spec changed.
+    pub changes: Vec<String>,
 }
 
 /// The standing of a ticket; `records` are the finding records of its `findings.jsonl`. A Rejected change

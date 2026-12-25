@@ -1089,6 +1089,8 @@ fn waits_and_steps_are_checked() {
         "Plan",
         "Route: light, auto.\n\n1. One.\n\n5. Five.\n\n5a. Five a.",
     );
+    git_in(b, &["add", "-A"]);
+    git_in(b, &["commit", "-q", "-m", "plan"]);
     let round = round_of(b);
 
     let imported = |records: &[Value]| {
@@ -1168,6 +1170,10 @@ fn name_files(pair: &Pair, first: &[&str], second: &[&str]) {
     };
     set_section(&pair.a, "ABC-1", "Plan", &plan(&[&step(first)]));
     set_section(&pair.b, "ABC-2", "Plan", &plan(&[&step(second)]));
+    for dir in [&pair.a, &pair.b] {
+        git_in(dir, &["add", "-A"]);
+        git_in(dir, &["commit", "-q", "-m", "plan"]);
+    }
 }
 
 /// The lines that `stapel depends` prints in `dir`.
@@ -1307,6 +1313,327 @@ fn assert_agent(pair: &Pair, agent: &str) {
     assert_eq!(after_round(&lines), vec![agent.to_string()], "{lines:?}");
     assert!(pack_of(&pair.b).is_file());
     assert!(journal_of(&pair.b, "ABC-2").is_empty());
+}
+
+/// The text of a Plan with one step that names `files` (each in backticks).
+fn plan_naming(files: &[&str]) -> String {
+    let named: Vec<String> = files.iter().map(|f| format!("`{f}`")).collect();
+    plan(&[&format!("Change {} (AC-1).", named.join(" and "))])
+}
+
+/// Adds and commits the whole tree of `dir`.
+fn commit_all(dir: &Path) {
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "--allow-empty", "-m", "plan"]);
+}
+
+/// ABC-1 and ABC-2 with a confirmed Description, a Plan of one step without a file and `[check]` in
+/// ABC-2; with `commit` the tree of each is committed and ABC-2 has a Plan step closed by a word
+/// commit, so that `stapel next` judges its Round. Without it nothing is committed.
+fn described_pair(commit: bool) -> Pair {
+    let pair = two_ticket_worktrees();
+    for (dir, key) in [(pair.a.as_path(), "ABC-1"), (pair.b.as_path(), "ABC-2")] {
+        with_description(dir);
+        set_section(dir, key, "Description", &frame("One item."));
+        set_section(dir, key, "Spec", "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | The spec. | t |");
+        set_section(dir, key, "Design", "The design.");
+        set_section(dir, key, "Proof", "The proof.");
+        set_section(dir, key, "Plan", &plan(&["One."]));
+    }
+    let toml = pair.b.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\n");
+    std::fs::write(&toml, text).unwrap();
+    for dir in [&pair.a, &pair.b] {
+        stapel(dir).args(["ok", "description"]).assert().success();
+        for section in ["spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", section]).assert().success();
+        }
+        if commit {
+            commit_all(dir);
+        }
+    }
+    if commit {
+        git_in(&pair.b, &["commit", "-q", "--allow-empty", "-m", "ABC-2 step 1 skip: nothing"]);
+    }
+    pair
+}
+
+/// AC-17: an edit of a Plan that is not committed starts no Round; a commit does.
+#[test]
+fn draft_starts_no_round() {
+    /// Sets the Plan and confirms it again, so that its confirmation is no stale one.
+    fn set_section(dir: &Path, key: &str, title: &str, body: &str) {
+        common::set_section(dir, key, title, body);
+        stapel(dir).args(["ok", "plan"]).assert().success();
+    }
+    let pair = described_pair(true);
+    let (a, b) = (pair.a.as_path(), pair.b.as_path());
+    let committed = plan(&["One."]);
+    let first = round_of(b);
+    review_returns(&pair, &[nothing_found("D-1", &first)]);
+
+    // The Round stays and `stapel next` asks for no review: for each state of a draft. The tree of
+    // ABC-2 with a draft of its own is dirty, so `stapel next` asks to commit it and names no review.
+    let stays = |why: &str, round: &str, dirty: bool| {
+        let said = next(b);
+        assert!(!said.contains("dependency-review"), "{why}: {said}");
+        assert!(!said.contains("dependency review of"), "{why}: {said}");
+        if !dirty {
+            assert!(said.lines().any(|l| l == RUN_CHECK_B), "{why}: {said}");
+        }
+        assert_eq!(round_of(b), round, "{why}");
+    };
+    stays("no draft", &first, false);
+
+    // A draft that adds a file: in the later ticket, staged, taken back; then in the earlier ticket.
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["src/a.rs"]));
+    stays("a draft in the later ticket", &first, true);
+    git_in(b, &["add", "-A"]);
+    stays("the draft staged", &first, true);
+    set_section(b, "ABC-2", "Plan", &committed);
+    git_in(b, &["add", "-A"]);
+    stays("the draft taken back", &first, false);
+    set_section(a, "ABC-1", "Plan", &plan_naming(&["src/a.rs"]));
+    stays("a draft in the earlier ticket", &first, false);
+    git_in(a, &["add", "-A"]);
+    stays("the draft of the earlier ticket staged", &first, false);
+    set_section(a, "ABC-1", "Plan", &committed);
+    git_in(a, &["add", "-A"]);
+    stays("the draft of the earlier ticket taken back", &first, false);
+
+    // A commit brings another set of Named files: a new Round.
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["src/a.rs"]));
+    commit_all(b);
+    let said = next(b);
+    assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
+    let second = round_of(b);
+    assert_ne!(second, first, "a committed file");
+    review_returns(&pair, &[nothing_found("D-2", &second)]);
+    stays("the Round of the commit", &second, false);
+
+    // The draft on top of a commit: it adds a file and takes it back.
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["src/a.rs", "src/c.rs"]));
+    stays("a second file as a draft", &second, true);
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["src/a.rs"]));
+    stays("the second file taken back", &second, false);
+
+    // A Folder: a draft starts no Round, the commit does, in the earlier ticket too.
+    set_section(a, "ABC-1", "Plan", &plan_naming(&["docs/"]));
+    stays("a Folder as a draft", &second, false);
+    commit_all(a);
+    let said = next(b);
+    assert!(said.lines().any(|l| l == DEPEND_B), "{said}");
+    assert_ne!(round_of(b), second, "a committed Folder");
+
+    // A `ticket.md` in no commit: each edit starts a Round, as today.
+    let pair = described_pair(false);
+    let b = pair.b.as_path();
+    let start = round_of(b);
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["src/a.rs"]));
+    let one = round_of(b);
+    assert_ne!(one, start, "a file of a ticket.md in no commit");
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["src/a.rs", "src/c.rs"]));
+    assert_ne!(round_of(b), one, "another file of a ticket.md in no commit");
+}
+
+/// The part of the pack of ABC-2 that holds the Plan and the Named files of the ticket `key`.
+fn pack_part(dir: &Path, key: &str) -> String {
+    let text = std::fs::read_to_string(pack_of(dir)).expect("the pack");
+    let start = text.find(&format!("## {key} (")).unwrap_or_else(|| panic!("no part of {key}: {text}"));
+    let rest = &text[start + 3..];
+    let end = rest.find("\n## ").map_or(text.len(), |i| start + 3 + i);
+    text[start..end].to_string()
+}
+
+/// The Plan and the Named files of the pack follow the commit.
+fn assert_part_names(dir: &Path, key: &str, present: &[&str], absent: &[&str]) {
+    let part = pack_part(dir, key);
+    for word in present {
+        assert!(part.contains(word), "{key}: {word} is not in {part}");
+    }
+    for word in absent {
+        assert!(!part.contains(word), "{key}: {word} is in {part}");
+    }
+}
+
+const RECORDED_DISJOINT: &str = "recorded: no dependency found (no common file, no common blast radius)";
+
+/// AC-18: the judgment and the pack use the Plan at `HEAD`; the checkout stands in when `HEAD` lacks a file.
+#[test]
+fn pack_has_the_committed_plan() {
+    // A draft that names a common file: the Plan at `HEAD` is disjoint, the record of `stapel`, no pack.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/a.txt"], &["docs/b.txt"]);
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/a.txt", "docs/b.txt"]));
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "a common file in a draft of the later ticket: {lines:?}");
+    assert_eq!(lines[1], RECORDED_DISJOINT, "{lines:?}");
+    assert_recorded(&pair.b, "ABC-2", &round_in(&lines));
+    assert!(!pack_of(&pair.b).exists());
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/a.txt"], &["docs/b.txt"]);
+    set_section(&pair.a, "ABC-1", "Plan", &plan_naming(&["docs/a.txt", "docs/b.txt"]));
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "a common file in a draft of the earlier ticket: {lines:?}");
+    assert_eq!(lines[1], RECORDED_DISJOINT, "{lines:?}");
+    assert!(!pack_of(&pair.b).exists());
+
+    // A committed common file that the draft takes out: the agent, and the pack shows the committed Plan.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/b.txt"]));
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+    assert_part_names(&pair.b, "ABC-2", &["`src/shared.txt`", "#### src/shared.txt"], &["docs/b.txt"]);
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    set_section(&pair.a, "ABC-1", "Plan", &plan_naming(&["docs/a.txt"]));
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+    assert_part_names(&pair.b, "ABC-1", &["`src/shared.txt`", "#### src/shared.txt"], &["docs/a.txt"]);
+
+    // A draft with another title of the Plan in `stapel.toml`: the title at `HEAD` is the one.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    let toml = pair.b.join(".stapel/stapel.toml");
+    let config = std::fs::read_to_string(&toml).unwrap();
+    assert!(config.contains("title = \"Plan\""), "{config}");
+    std::fs::write(&toml, config.replacen("title = \"Plan\"", "title = \"Delivery\"", 1)).unwrap();
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+    assert_part_names(&pair.b, "ABC-2", &["`src/shared.txt`"], &[]);
+
+    // A `ticket.md` in no commit: the file of the checkout stands in.
+    let pair = two_ticket_worktrees();
+    set_section(&pair.a, "ABC-1", "Plan", &plan_naming(&["src/shared.txt"]));
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["src/shared.txt"]));
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+
+    // A `stapel.toml` in no commit: the committed `ticket.md` counts with the config of the checkout,
+    // so the draft that names `docs/a.txt` stays unseen and the pair is recorded as disjoint.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/a.txt"], &["docs/b.txt"]);
+    git_in(&pair.b, &["rm", "-q", "--cached", ".stapel/stapel.toml"]);
+    git_in(&pair.b, &["commit", "-q", "-m", "no config"]);
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/a.txt"]));
+    let lines = depends_lines(&pair.b);
+    assert_eq!(lines.len(), 2, "a draft with a stapel.toml in no commit: {lines:?}");
+    assert_eq!(lines[1], RECORDED_DISJOINT, "{lines:?}");
+    assert!(!pack_of(&pair.b).exists());
+
+    // A committed `ticket.md` with no Plan section: no Plan step, whatever the draft says.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["docs/a.txt"], &["docs/b.txt"]);
+    let ticket = pair.b.join(".stapel/tickets/ABC-2/ticket.md");
+    let original = std::fs::read_to_string(&ticket).unwrap();
+    assert!(original.contains("## Plan\n"), "{original}");
+    std::fs::write(&ticket, original.replacen("## Plan\n", "## Delivery plan\n", 1)).unwrap();
+    commit_all(&pair.b);
+    std::fs::write(&ticket, &original).unwrap();
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/a.txt"]));
+    assert_agent(&pair, "agent: ABC-2 has no Plan step");
+}
+
+/// AC-18: a file that `HEAD` lacks is replaced by the file of the checkout, alone; a failing
+/// `git cat-file` leaves the files of the checkout, not an empty Plan.
+#[test]
+fn one_missing_file_is_replaced() {
+    /// A directory with a `git` that exits 128 for `cat-file` and runs the real git for the rest;
+    /// the value for `PATH` that puts it first.
+    fn failing_cat_file_path(dir: &Path) -> std::ffi::OsString {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::var_os("PATH").unwrap();
+        let real = std::env::split_paths(&path)
+            .map(|p| p.join("git"))
+            .find(|p| p.is_file())
+            .expect("a real git");
+        let script = dir.join("git");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = cat-file ]; then exit 128; fi\nexec \"{}\" \"$@\"\n",
+                real.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut dirs = vec![dir.to_path_buf()];
+        dirs.extend(std::env::split_paths(&path));
+        std::env::join_paths(dirs).unwrap()
+    }
+
+    // A `stapel.toml` in no commit and a draft of the committed `ticket.md`: the Plan of the commit counts.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    git_in(&pair.b, &["rm", "-q", "--cached", ".stapel/stapel.toml"]);
+    git_in(&pair.b, &["commit", "-q", "-m", "no config"]);
+    set_section(&pair.b, "ABC-2", "Plan", &plan_naming(&["docs/b.txt"]));
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+
+    // A `ticket.md` in no commit and a draft of the title in the committed `stapel.toml`: the title
+    // of the commit counts.
+    let pair = two_ticket_worktrees();
+    name_files(&pair, &["src/shared.txt"], &["src/shared.txt"]);
+    git_in(&pair.b, &["rm", "-q", "--cached", ".stapel/tickets/ABC-2/ticket.md"]);
+    git_in(&pair.b, &["commit", "-q", "-m", "no ticket"]);
+    let toml = pair.b.join(".stapel/stapel.toml");
+    let config = std::fs::read_to_string(&toml).unwrap();
+    assert!(config.contains("title = \"Plan\""), "{config}");
+    std::fs::write(&toml, config.replacen("title = \"Plan\"", "title = \"Delivery\"", 1)).unwrap();
+    assert_agent(&pair, "agent: in common: src/shared.txt");
+
+    // A `git cat-file` that fails: the files of the checkout count, the Round is not that of an empty Plan.
+    let pair = described_pair(true);
+    let (a, b) = (pair.a.as_path(), pair.b.as_path());
+    set_section(a, "ABC-1", "Plan", &plan_naming(&["docs/a.txt"]));
+    set_section(b, "ABC-2", "Plan", &plan_naming(&["docs/b.txt"]));
+    commit_all(a);
+    commit_all(b);
+    let normal = round_of(b);
+    let bin = tempfile::tempdir().unwrap();
+    let path = failing_cat_file_path(bin.path());
+    let out = stapel(b)
+        .arg("depends")
+        .env("PATH", path)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let lines: Vec<String> = String::from_utf8(out).unwrap().lines().map(String::from).collect();
+    assert_eq!(round_in(&lines), normal, "{lines:?}");
+}
+
+/// AC-19: the labels of the `steps` of a record are those of the Plan at `HEAD`.
+#[test]
+fn steps_are_of_the_committed_plan() {
+    let pair = two_ticket_worktrees();
+    let b = pair.b.as_path();
+    build_ready(b, "ABC-2");
+    set_section(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. One.\n\n5. Five.");
+    commit_all(b);
+    // The draft has step 9 and lacks step 5.
+    set_section(b, "ABC-2", "Plan", "Route: light, auto.\n\n1. One.\n\n9. Nine.");
+    let round = round_of(b);
+
+    let imported = |id: &str, step: &str| {
+        let mut v = record(id, &round, "HIGH", Some("code"), "A claim.");
+        v["steps"] = json!([step]);
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("in.jsonl");
+        std::fs::write(&file, format!("{v}\n")).unwrap();
+        let mut cmd = stapel(b);
+        cmd.args(["findings", "import"]).arg(&file);
+        cmd.assert()
+    };
+
+    // A step that only the draft has is refused, with the text of today; nothing is imported.
+    let said = imported("S-1", "9").code(2).get_output().stderr.clone();
+    let said = String::from_utf8_lossy(&said).into_owned();
+    assert!(said.contains("steps: the Plan has no step 9"), "{said}");
+    assert!(journal_of(b, "ABC-2").iter().all(|r| r["id"] != json!("S-1")));
+
+    // A step that only the draft lacks is taken.
+    imported("S-2", "5").success();
+    assert!(journal_of(b, "ABC-2").iter().any(|r| r["id"] == json!("S-2")));
 }
 
 /// AC-2: no common file and no common blast radius; the record of `stapel`, no pack.

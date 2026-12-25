@@ -87,28 +87,15 @@ pub fn criteria_round_now(root: &Path, own: &Ticket) -> Option<crate::contract::
     contract::current_round(&config, &sections, state)
 }
 
-/// The labels of the steps of the current Plan of `own`, as the Plan shows them (`5`, `5a`); none when
-/// the ticket has no readable Plan.
-fn plan_labels(root: &Path, own: &Ticket) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(root.join(".stapel/stapel.toml")) else {
-        return Vec::new();
-    };
-    let Ok(config) = crate::config::Config::parse_at(&text, root) else {
-        return Vec::new();
-    };
-    let Some(def) = config.section("plan") else {
-        return Vec::new();
-    };
-    let Ok(ticket_text) = crate::ticket::read(&own.dir.join("ticket.md")) else {
-        return Vec::new();
-    };
-    let sections = crate::ticket::parse(&ticket_text);
-    match crate::ticket::find(&sections, &def.title) {
-        crate::ticket::Lookup::Found(body) => crate::next::plan_steps(body)
+/// The labels of the steps of the Plan of `own` at the `HEAD` of its checkout (STP-81 AC-19), as the Plan
+/// shows them (`5`, `5a`); none when the ticket has no readable Plan.
+fn plan_labels(own: &Ticket) -> Vec<String> {
+    match own.plan_body_at_head() {
+        Some(body) => crate::next::plan_steps(&body)
             .into_iter()
             .map(|l| l.strip_prefix("step ").unwrap_or(&l).to_string())
             .collect(),
-        _ => Vec::new(),
+        None => Vec::new(),
     }
 }
 
@@ -178,7 +165,7 @@ pub fn plan_findings_text(
     let rounds = dependency_rounds(root, &ticket);
     let criteria = criteria_round_now(root, &ticket);
     let rules = crate::process_rules::load(root)?;
-    let plan = plan_labels(root, &ticket);
+    let plan = plan_labels(&ticket);
     let findings = check_findings(
         file,
         text,
@@ -1183,6 +1170,9 @@ fn check_record(
     if m.contains_key("confirmed_spec") {
         return Err("confirmed_spec: written by stapel, not by the file".into());
     }
+    if m.contains_key("spec_confirmation") {
+        return Err("spec_confirmation: written by stapel, not by the file".into());
+    }
     text_field(m, "id")?;
     if let Some(Value::String(id)) = m.get("id")
         && (id.chars().count() > 64 || id.chars().any(|c| c.is_whitespace() || c.is_control()))
@@ -1247,6 +1237,34 @@ fn check_record(
         }
     } else {
         listed(m, "role", &ROLES)?;
+    }
+    if let Some(changes) = m.get("changes") {
+        let Some(round) = criteria.filter(|_| criteria_stage) else {
+            return Err("changes: only the stage criteria-review has it".into());
+        };
+        let form = "changes: must be a list of AC-<n> or rest";
+        let Value::Array(items) = changes else {
+            return Err(form.into());
+        };
+        let mut seen: Vec<&str> = Vec::new();
+        for item in items {
+            let name = item.as_str().filter(|s| {
+                *s == "rest"
+                    || s.strip_prefix("AC-").is_some_and(|n| {
+                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                    })
+            });
+            match name {
+                Some(name) if !seen.contains(&name) => seen.push(name),
+                _ => return Err(form.into()),
+            }
+        }
+        if seen.is_empty() {
+            return Err(form.into());
+        }
+        if let Some(name) = seen.iter().find(|n| !round.changes.iter().any(|c| c == *n)) {
+            return Err(format!("changes: {name} did not change in this round"));
+        }
     }
     listed(m, "severity", &SEVERITIES)?;
     let low = m.get("severity").and_then(Value::as_str) == Some("LOW");
@@ -1388,7 +1406,13 @@ pub fn check_findings(
         // A Criteria record carries the hash of the Confirmed Spec it was imported under.
         let marked = match criteria {
             Some(round) if map.get("stage").and_then(Value::as_str) == Some("criteria-review") => {
-                with_field(raw, "confirmed_spec", &round.confirmed_spec)
+                with_field(raw, "confirmed_spec", &round.confirmed_spec).and_then(|l| {
+                    let body = l.trim_end().strip_suffix('}')?;
+                    Some(format!(
+                        "{body},\"spec_confirmation\":{}}}",
+                        round.spec_confirmation
+                    ))
+                })
             }
             _ => Some(raw.to_string()),
         };

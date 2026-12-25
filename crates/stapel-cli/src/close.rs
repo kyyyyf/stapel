@@ -229,22 +229,39 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         restore(&root, &undo);
         return Err(e);
     }
+    let mut added: Option<Result<(), String>> = None;
     if report.is_some() {
         // Intent to add: the close commit that `stapel next` names (`git commit <ticket folder>`) takes
-        // the new file in. Nothing is undone after this point, so a failure of git is no matter.
-        let _ = std::process::Command::new("git")
-            .args(["add", "--intent-to-add", "--"])
-            .arg(&report_rel)
-            .current_dir(&root)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+        // the new file in. Nothing is undone after this point; a failure of git is a warning.
+        added = Some(
+            match std::process::Command::new("git")
+                .args(["add", "--intent-to-add", "--"])
+                .arg(&report_rel)
+                .current_dir(&root)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .output()
+            {
+                Ok(out) if out.status.success() => Ok(()),
+                Ok(out) => Err(String::from_utf8_lossy(&out.stderr)
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("git add failed")
+                    .to_string()),
+                Err(_) => Err("git add failed".to_string()),
+            },
+        );
     }
     say!("closed: {}", ticket.key);
     say!("ledger: {} records", ledger.len());
-    if report.is_some() {
-        say!("report: {report_rel}");
+    match added {
+        Some(Ok(())) => say!("report: {report_rel}"),
+        Some(Err(error)) => say!(
+            "warning: report: {report_rel} is not in the close commit: {error}; run git add -f {report_rel}"
+        ),
+        None => {}
     }
     if dropped_flag {
         say!("removed: build.allowed (phase 0 hand permit)");

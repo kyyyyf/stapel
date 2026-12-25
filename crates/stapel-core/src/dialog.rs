@@ -395,6 +395,8 @@ fn prepare_ask(
         {
             return Err(r);
         }
+        // The refusal of `stapel close` over `findings.jsonl` comes before the dialog and any grant.
+        crate::close_ledger::findings_records(&ticket.dir, &ticket.key)?;
         let judged = judge_close(&root, &config, &sections, state, &ticket.dir);
         let check = crate::checkstate::current(&root, &config, &ticket.dir);
         let open = if crate::contract::is_spec_level(&config) && !judged.open.is_empty() {

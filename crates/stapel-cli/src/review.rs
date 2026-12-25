@@ -197,8 +197,9 @@ fn start_criteria(key: Option<&str>) -> Result<(), Fail> {
     let folder = root.join(&rel);
     stapel_core::safe_write::create_dir_all(&root, &folder).map_err(safe)?;
     let pack = format!(
-        "ticket: .stapel/tickets/{}/ticket.md\n{}",
+        "ticket: .stapel/tickets/{}/ticket.md\nfirst id: CR{}\n{}",
         ticket.key,
+        first_free_number(&stapel_core::triage::ticket_records(&ticket.dir)),
         contract::criteria_pack(description, old, new)
     );
     stapel_core::safe_write::write(&root, &folder.join("pack.md"), pack).map_err(safe)?;
@@ -209,6 +210,21 @@ fn start_criteria(key: Option<&str>) -> Result<(), Fail> {
     };
     say!("reviewer: stapel-spec-reviewer, {model} (role reviewer)");
     Ok(())
+}
+
+/// 1 more than the highest number below 1000000 of an id `CR<digits>` among the finding records; 1 when
+/// there is none. Ids of another form and numbers of 1000000 or more are passed over.
+fn first_free_number(records: &[serde_json::Map<String, serde_json::Value>]) -> u64 {
+    records
+        .iter()
+        .filter(|m| !m.contains_key("kind"))
+        .filter_map(|m| m.get("id").and_then(|v| v.as_str()))
+        .filter_map(|id| id.strip_prefix("CR"))
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .filter_map(|n| n.parse::<u64>().ok())
+        .filter(|n| *n < 1_000_000)
+        .max()
+        .map_or(1, |n| n + 1)
 }
 
 /// The round of `review start`: a number or the review of the merge of the base branch.

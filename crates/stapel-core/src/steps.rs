@@ -205,6 +205,9 @@ fn test_file(path: &str) -> Option<(String, String)> {
 
 /// The first parent of a commit, or the empty tree for a root commit.
 pub fn parent(root: &Path, sha: &str) -> String {
+    if let Some((parent, _, _)) = crate::git_read::parent_and_changes(root, sha) {
+        return parent;
+    }
     git_text(root, &["rev-parse", "--verify", "-q", &format!("{sha}^1")])
         .map(|s| s.trim().to_string())
         .unwrap_or_else(|_| empty_tree(root))
@@ -212,9 +215,12 @@ pub fn parent(root: &Path, sha: &str) -> String {
 
 /// The file at a commit, or `None` when it does not exist there.
 pub fn show(root: &Path, commit: &str, path: &str) -> Option<String> {
-    git(root, &["show", &format!("{commit}:{path}")])
-        .ok()
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
+    let spec = format!("{commit}:{path}");
+    let read = match crate::git_read::blob(root, Some(commit), &spec) {
+        Some(answer) => answer,
+        None => git(root, &["show", &spec]).ok(),
+    };
+    read.map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// One entry of `git diff --name-status -M -z`: the status letter, the old and the new path.
@@ -230,6 +236,9 @@ pub struct Change {
 
 /// The changes of a commit against its first parent, renames detected, with file modes.
 pub fn changes(root: &Path, sha: &str) -> Result<Vec<Change>, String> {
+    if let Some((_, raw, _)) = crate::git_read::parent_and_changes(root, sha) {
+        return parse_changes(&raw);
+    }
     let base = parent(root, sha);
     let raw = git(root, &["diff", "--raw", "-M", "-z", &base, sha])?;
     parse_changes(&raw)

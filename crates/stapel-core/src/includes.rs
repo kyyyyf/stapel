@@ -376,7 +376,7 @@ impl<'a> Includes<'a> {
     /// Every `.rs` file of a commit with the paths it includes.
     fn at(&mut self, commit: &str) -> Result<&Vec<(String, Vec<String>)>, String> {
         if !self.by_commit.contains_key(commit) {
-            let raw = git(self.root, &["ls-tree", "-r", "-z", commit])?;
+            let raw = crate::git_read::tree_listing(self.root, commit, false)?;
             let mut files = Vec::new();
             for rec in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
                 let text = String::from_utf8_lossy(rec).into_owned();
@@ -391,7 +391,10 @@ impl<'a> Includes<'a> {
                     continue;
                 }
                 if !self.by_blob.contains_key(id) {
-                    let blob = git(self.root, &["cat-file", "blob", id])?;
+                    let blob = match crate::git_read::blob(self.root, Some(id), id) {
+                        Some(Some(blob)) => blob,
+                        _ => git(self.root, &["cat-file", "blob", id])?,
+                    };
                     let found = literals(&String::from_utf8_lossy(&blob));
                     self.by_blob.insert(id.to_string(), found);
                 }

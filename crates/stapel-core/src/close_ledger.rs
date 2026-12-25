@@ -14,10 +14,10 @@ fn text<'a>(m: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
     m.get(name).and_then(Value::as_str)
 }
 
-/// The lines (without newlines) to append to the ledger when `key` closes: one `catches` record and
-/// one `finding` record per deferred finding. A malformed line of `findings.jsonl` or of the ledger
-/// is an error that names its place.
-pub fn close_records(root: &Path, ticket_dir: &Path, key: &str) -> Result<Vec<String>, String> {
+/// The records of `findings.jsonl` in `ticket_dir`, or the refusal of the close: the text of a file that
+/// cannot be read, or `.stapel/tickets/<key>/findings.jsonl:<n>: <reason>` for a line that is no record.
+/// A line of an unknown version is passed over. `stapel close` and the dialog of the close both ask it.
+pub fn findings_records(ticket_dir: &Path, key: &str) -> Result<Vec<Map<String, Value>>, String> {
     let label = format!(".stapel/tickets/{key}/findings.jsonl");
     let mut records: Vec<Map<String, Value>> = Vec::new();
     for (n, entry) in journal::read(&ticket_dir.join("findings.jsonl"))? {
@@ -27,6 +27,14 @@ pub fn close_records(root: &Path, ticket_dir: &Path, key: &str) -> Result<Vec<St
             Entry::Problem(reason) => return Err(format!("{label}:{n}: {reason}")),
         }
     }
+    Ok(records)
+}
+
+/// The lines (without newlines) to append to the ledger when `key` closes: one `catches` record and
+/// one `finding` record per deferred finding. A malformed line of `findings.jsonl` or of the ledger
+/// is an error that names its place.
+pub fn close_records(root: &Path, ticket_dir: &Path, key: &str) -> Result<Vec<String>, String> {
+    let records = findings_records(ticket_dir, key)?;
     let mut seen: Vec<&str> = Vec::new();
     let mut counts: BTreeMap<(String, String), u64> = BTreeMap::new();
     let mut deferred: Vec<String> = Vec::new();
