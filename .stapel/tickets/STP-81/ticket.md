@@ -470,7 +470,7 @@ branch (2c709747).
 
 Spec review by `stapel-spec-reviewer`, two rounds; criteria review by `stapel-spec-reviewer`, four rounds.
 Code review: rounds 1 to 3 by `stapel-reviewer`, `stapel-external-reviewer` and `stapel-drift`; round 4, on step 13 only, by
-`stapel-reviewer` and `stapel-external-reviewer`.
+`stapel-reviewer` and `stapel-external-reviewer`, and so the merge round of the merge 2c709747.
 
 Measured on 2026-12-24, before steps 11 to 13, on copies of closed tickets at the commit before their close, with the base branch at its last merge.
 `stapel` of 2a6c8b6f is the old one. The outputs of the old and the new one are the same byte for byte in each row.
@@ -504,6 +504,7 @@ Findings:
 | code-review | 2 | drift, external, reviewer | 0 | 4 | 10 | 0 | no-change 1, patch 13 |
 | code-review | 3 | drift, external, reviewer | 0 | 1 | 6 | 1 | defer 2, no-change 2, patch 4 |
 | code-review | 4 | external, reviewer | 0 | 0 | 3 | 0 | defer 2, no-change 1 |
+| code-review | merge:2c709747 | external, reviewer | 0 | 0 | 3 | 0 | defer 1, no-change 1, open 1 |
 | criteria-review | c-752dee94722c | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-79547ab68af3 | external | 0 | 1 | 1 | 0 | open 1, patch 1 |
 | criteria-review | c-7c8b75a2efba | external | 0 | 0 | 1 | 0 | open 1 |
@@ -547,6 +548,7 @@ Deferred, all LOW, one small ticket together with the defect above:
   commit outside the range and of a merge).
 - CX4-1: file names that the reader of names takes apart wrongly, a name in the form of a commit header and a name that begins
   with a line feed.
+- CXM-2: a `ticket.md` that is committed as a symbolic link is read at `HEAD` as the path of its target.
 
 Measures: 15 steps; 10 were planned, 2 came from the orchestrator's own checks and 3 from code review. Four code review rounds
 against 6 in STP-80, with 6 different MEDIUM defects inside the promise and no HIGH. `ticket.md` has about 50 KB against
