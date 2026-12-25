@@ -16,3 +16,18 @@
   repeated by the orchestrator. The agent reports that all 15 and the whole suite pass with two different trial fixes.
 - The agent wrote the tests and both trial fixes, so this is no independent proof of fairness. A failing test is compared
   with its source comment before it counts against a run.
+
+## Trial, 2026-12-25
+
+- The person ran `stapel trust` in the trial copy. `stapel new` made the worktree and linked `node_modules`.
+- A RED that fails to compile and a RED that fails an assertion both pass `stapel check` (10 s at the level `head`, with the
+  808 tests, prettier and eslint).
+- **Fault of stapel (TF-1).** A step whose test file already holds two test cases with one full name is `unverified`:
+  `2 test cases named … in the report of …`, and the check fails, although the names are not of the step. On the base 3 of 15
+  test files have such names: `sync-validation.spec.ts`, `validation-options.spec.ts` and
+  `validation-functions-and-decorators.spec.ts`. It does not block the close by itself, because a test in another file
+  passes, so S starts with it. Recorded, not repaired (RR-3).
+- The configuration of the trial copy is in copy S, commit `a6c77a8`; copy P stays at `2e1a5c2`, clean.
+- Copy S and copy P were moved into two folders of their own, so that no run sees the other copies beside it. After S ends,
+  copy S leaves that place before P starts. RR-10 also searches the transcripts for the other copies.
+- Public state read on 2026-12-25: no pull request names the issue, the issue has no comment.
