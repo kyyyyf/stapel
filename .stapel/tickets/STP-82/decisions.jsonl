@@ -1,0 +1,6 @@
+{"v":1,"id":"d-dc05bbff0f46","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:e2c36be397566446272f15793be605f12d30617dcde44fdccc9691a92ba1217b","via":"grant"}
+{"v":1,"id":"d-d2e28e20b489","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:1f0c02f7538e2d8eea1c25d99abe16a6d913e98b2d3ab9c96de6d6f34d762324","via":"grant"}
+{"v":1,"id":"d-9f9b96ccfa0a","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c18417e266aab2123197e68fd43a3b4a734f26054a396e24f05dc629945ae5b1","via":"grant"}
+{"v":1,"id":"d-4104de03ff26","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:b352c7209e62c5cb1dd7b8ded6e0e1ba1961f61e432c33b5148691cd5b3d036a","via":"grant"}
+{"v":1,"id":"d-bf0f6ffd50b0","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:e5ba6cfe6abd66d3813782e92c042042f80c7572d2421d2f72ead0429ccfae6e","via":"grant"}
+{"v":1,"id":"d-9676f29f9606","at":"2026-12-28T18:26:25Z","by":"kyyyyf","action":"close","reason":"Both runs are done and measured, the report answers its question, the check passes with 1910 tests and no finding is open.","via":"agent"}

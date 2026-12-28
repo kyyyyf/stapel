@@ -1,0 +1,8 @@
+1 other validator: [["x",{"isString":"each value in x must be a string"},[]]]
+2 inner array: []
+3 no each on ValidateNested: []
+4 ValidateIf with each: [["x",null,[["1",{"nestedValidation":"each value in nested property x must be either object or array"},[]]]]]
+5 IsDefined beside IsOptional: [["x",{"isDefined":"each value in x should not be null or undefined"},[]]]
+6 undefined without IsOptional: []
+7 promise of an array: []
+8 validateIf on IsOptional: []

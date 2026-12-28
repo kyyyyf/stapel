@@ -1,0 +1,11 @@
+a3f758d 2026-12-28T15:21:35+02:00 CVA-1 close: ValidateNested skips null elements with IsOptional each
+5618e58 2026-12-28T15:21:24+02:00 CVA-1 ticket: review and summary
+7ac2e77 2026-12-28T15:20:36+02:00 CVA-1 ticket: record the criteria review and the check
+74383dd 2026-12-28T15:20:07+02:00 CVA-1 ticket: guard tests live in conditional-validation.spec.ts
+6430ee0 2026-12-28T15:20:07+02:00 CVA-1 step 2 coverage: guard null elements that must still fail
+cbda287 2026-12-28T15:19:38+02:00 CVA-1 ticket: name tests by file and full name
+a230ba5 2026-12-28T15:19:20+02:00 CVA-1 step 1 GREEN: skip null elements with IsOptional each
+8748c1c 2026-12-28T15:19:15+02:00 CVA-1 ticket: full test names
+439cf3c 2026-12-28T15:19:08+02:00 CVA-1 step 1 RED: skip null elements with IsOptional each
+0dbdf0a 2026-12-28T15:18:34+02:00 CVA-1 ticket: frame, spec and plan
+14439c2 2026-12-28T15:09:12+02:00 Install the stapel process

@@ -1,0 +1,10 @@
+prettier:check exit 0
+lint:check exit 0
+test:ci exit 0
+build:es2015 exit 0
+build:esm5 exit 0
+build:cjs exit 0
+build:umd exit 0
+build:types exit 0
+Test Suites: 15 passed, 15 total
+Tests:       814 passed, 814 total

@@ -1,0 +1,8 @@
+transcript: 62f0cb10-8084-4d44-a56c-861931060c24
+source        model                           input   output  cache read  cache write
+main          claude-opus-5-6                   104    26575     4353342       103586
+subagents     claude-sonnet-5-5                  34    10572      255701        75793
+returns: 4 (1 dialogs, 1 question dialogs, 2 messages)
+interaction: 5 min
+waits: 5 min in all, 0 over 10 min
+wall time: 14 min
