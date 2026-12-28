@@ -5,6 +5,7 @@
 mod common;
 
 use common::{fake_cargo, stapel};
+use stapel_testkit::read_note;
 use std::path::{Path, PathBuf};
 
 /// This repository: the working tree that holds the test file.
@@ -23,6 +24,31 @@ fn stapel_toml() -> toml::Table {
         .unwrap()
 }
 
+// AC-1 of STP-84
+#[test]
+fn a_note_with_brackets_is_read() {
+    let want = vec![
+        ("unit", 0, 20),
+        ("component", 0, 10),
+        ("library-api", 5, 30),
+        ("system", 50, 95),
+        ("e2e", 0, 10),
+    ];
+    let plain = "pyramid target: unit 0-20, component 0-10, library-api 5-30, system 50-95, e2e 0-10, tolerance 5";
+    assert_eq!(read_note(plain), Ok((5, want.clone())));
+    // The note of 2026-12-25, in the words of the person.
+    let brackets = "pyramid reviewed: 2026-12-25, the person: the target stays (unit 0-20, component 0-10, \
+                    library-api 5-30, system 50-95, e2e 0-10, tolerance 5); all shares are inside it.";
+    assert_eq!(read_note(brackets), Ok((5, want.clone())));
+    let stop = format!("{}.", plain.replace("unit 0-20", "(unit: 0-20)"));
+    assert_eq!(read_note(&stop), Ok((5, want)));
+    // A note that says less is an error that names what is missing.
+    let error = read_note(&plain.replace("tolerance 5", "tolerance none")).unwrap_err();
+    assert!(error.starts_with("no tolerance"), "{error}");
+    let error = read_note(&brackets.replace("system 50-95", "system as before")).unwrap_err();
+    assert!(error.starts_with("no range of system"), "{error}");
+}
+
 #[test]
 fn target_is_the_program_proposal() {
     let dir = repo();
@@ -37,24 +63,7 @@ fn target_is_the_program_proposal() {
         .filter(|n| n.starts_with("pyramid target: ") || n.starts_with("pyramid reviewed: "))
         .last()
         .expect("no pyramid decision in the ledger");
-    let words: Vec<&str> = note.split_whitespace().collect();
-    let number = |w: &str| w.trim_end_matches([',', ';', ':']).parse::<i64>().ok();
-    let printed = words
-        .windows(2)
-        .find_map(|p| if p[0] == "tolerance" { number(p[1]) } else { None })
-        .unwrap_or_else(|| panic!("no tolerance in: {note}"));
-    let mut proposed: Vec<(&str, i64, i64)> = Vec::new();
-    for level in ["unit", "component", "library-api", "system", "e2e"] {
-        let range = words
-            .windows(2)
-            .filter(|p| p[0] == level)
-            .find_map(|p| {
-                let (lo, hi) = p[1].trim_end_matches([',', ';', ':']).split_once('-')?;
-                Some((level, lo.parse().ok()?, hi.parse().ok()?))
-            })
-            .unwrap_or_else(|| panic!("no range of {level} in: {note}"));
-        proposed.push(range);
-    }
+    let (printed, proposed) = read_note(&note).unwrap_or_else(|e| panic!("{e}"));
 
     let config = stapel_toml();
     let pyramid = config
