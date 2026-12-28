@@ -309,6 +309,7 @@ Findings:
 | spec-review | 2 | external | 0 | 2 | 3 | 0 | no-change 1, patch 4 |
 | code-review | 1 | reviewer | 0 | 1 | 4 | 0 | patch 5 |
 | code-review | 2 | reviewer | 0 | 0 | 2 | 0 | patch 2 |
+| code-review | merge:73294ef8 | reviewer | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-111f26534834 | external | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs:
