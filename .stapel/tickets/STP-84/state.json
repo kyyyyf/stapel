@@ -107,5 +107,11 @@
       "text": "Route: light, auto.\n\n1. The note reader and the guard path (AC-1, AC-2, AC-3; tests `pilot::a_note_with_brackets_is_read`,\n   `pilot::target_is_the_program_proposal`): RED adds the new test in `crates/stapel-cli/tests/pilot.rs`, and both\n   tests call `read_note`, which does not exist yet; GREEN adds it to `crates/stapel-testkit/src/lib.rs`. Then a commit `step 1 coverage:` with a `history:` line changes `guard_forms::redirections_are_writes` in\n   `crates/stapel-cli/tests/guard_forms.rs`, which passes on macOS before and after.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-28T18:01:24Z",
+    "reason": "Both red tests of CI are repaired, the check passes with 1907 tests and the review found nothing; the run on Linux follows after the push.",
+    "via": "agent"
+  }
 }

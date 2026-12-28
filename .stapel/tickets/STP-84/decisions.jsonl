@@ -7,3 +7,4 @@
 {"v":1,"id":"d-0a0e550126a8","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:7ae5a57cc196edb9e63bc85a4a1d0acbf08112122be7f7a2cf5e2dd050579589","via":"grant"}
 {"v":1,"id":"d-bc72b7042b64","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:028ab7b2fa756ac09aa7aba5444ac321bf31b7c205f35840f86cca9fb0245fc9","via":"grant"}
 {"v":1,"id":"d-0a09f9a73f6f","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:044766857fb5773b433dfababa3340e654f63decaa551398541144c7dc885604","via":"grant"}
+{"v":1,"id":"d-ee7a522871b8","at":"2026-12-28T18:01:24Z","by":"kyyyyf","action":"close","reason":"Both red tests of CI are repaired, the check passes with 1907 tests and the review found nothing; the run on Linux follows after the push.","via":"agent"}
