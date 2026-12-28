@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "key": "STP-84",
+  "title": "Two red tests of CI: the pyramid note and /dev/fd on Linux",
+  "base": "45a6fbf869e4e074f03ef357f01f7d9a9819a1a3",
+  "base_branch": "main",
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-28T13:52:48Z",
+      "hash": "sha256:864e173ef110c7dd672fabfbcfcffe3bcc338c1716ffeb8f56ddfd0ac4301b2a",
+      "normal_form": 1,
+      "depends_on": {},
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2026-12-28T13:52:48Z",
+      "hash": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a pyramid note has brackets or punctuation around a level, a range or the tolerance THE reader of the test gives the same tolerance and ranges as without them; a note with no tolerance or no range of a level gives an error that names it. | `pilot::a_note_with_brackets_is_read` |\n| AC-2 | WHEN the tests of this repository run THE newest pyramid note of the ledger agrees with `[pyramid.target]`. | `pilot::target_is_the_program_proposal` |\n| AC-3 | WHEN a redirection leaves `/dev/fd` with as many `..` as its real folder is deep, and then names `.git/config`, THE guard denies it as the Write tool does. | `guard_forms::redirections_are_writes` |",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-28T13:52:48Z",
+      "hash": "sha256:f1bc0fc13b861696af8338c5586ff7451cc2ca8748513c4fdce906927de53c35",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-28T13:52:48Z",
+      "hash": "sha256:028ab7b2fa756ac09aa7aba5444ac321bf31b7c205f35840f86cca9fb0245fc9",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:f1bc0fc13b861696af8338c5586ff7451cc2ca8748513c4fdce906927de53c35",
+        "spec": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-28T13:52:48Z",
+      "hash": "sha256:a7748f29921cc8efa6f10f480b1cad50dfc2c280886efa0251ffb6f60f09617b",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:f1bc0fc13b861696af8338c5586ff7451cc2ca8748513c4fdce906927de53c35",
+        "spec": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2"
+      },
+      "via": "grant"
+    },
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2026-12-28T17:32:43Z",
+      "hash": "sha256:5c69d7365a4998c6036b80e471d058843cea9dee605bdec268825f6c6c825bf5",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: the person, 2026-12-28, in the chat of STP-82. A repair of two tests, outside the order of the plan; the findings belong\nto STP-80 (plan item 5.8) and STP-68 (5.2d). STP-82 waits for it, because its close merges `main`.\n\n### Frame\n\n**Problem.** The run of every test after a push to `main` fails since 2026-12-24, for two reasons:\n\n1. `guard_forms::redirections_are_writes` (STP-80) fails on Linux. It expects a denial for a path that leaves `/dev/fd` with two\n   `..` and then names `.git/config`. On macOS `/dev/fd` is a folder, and two `..` reach the root. On Linux it is a link to\n   `/proc/<pid>/fd`, and two `..` reach `/proc`, where the path names no file. The guard is right, the test is not.\n2. `pilot::target_is_the_program_proposal` (STP-65) fails everywhere since the ledger note of 2026-12-25. The person's words\n   put the ranges in brackets, `(unit 0-20, … tolerance 5)`, and the reader of the test finds no word `tolerance` with a number.\n\n**Risk tags:** none. No file of the program changes: two test files and the crate of test helpers `stapel-testkit`.\n\n**Non-goals.** A change of the guard; a change of the ledger; a fixed form for the text of a pyramid decision.\n\n**Promise (closed list).**\n\n1. The reader of the note accepts a word with brackets, a comma, a semicolon, a colon or a full stop around it.\n2. The guard test names a path that reaches `.git/config` on macOS and on Linux, whatever `/dev/fd` is there.\n\n**Not promised.** A note that names a range in another form than `<level> <low>-<high>`; other systems than macOS and Linux.\n\n**Prior art.** STP-77 (a test helper with a RED of its own is in `stapel-testkit`).\n\n**Size.** About 80 lines in two test files and the helper crate. Route: light, by the agent.\n\n<!-- stapel:places:begin -->\n- places: 3 indexed, 0 unknown, 0 new, 0 not indexed\n- place: crates/stapel-cli/tests/pilot.rs\n- place: crates/stapel-cli/tests/guard_forms.rs\n- place: crates/stapel-testkit/src/lib.rs\n- radius: 0 dependent, 0 unit, 30 test, 0 system\n\n```\ntest crates/stapel-cli/tests/check_target_change.rs\ntest crates/stapel-cli/tests/depends.rs\ntest crates/stapel-cli/tests/e2e_cargo.rs\ntest crates/stapel-cli/tests/grammar_library.rs\ntest crates/stapel-cli/tests/grammar_load.rs\ntest crates/stapel-cli/tests/impact_query.rs\ntest crates/stapel-cli/tests/import_graph.rs\ntest crates/stapel-cli/tests/index_query.rs\ntest crates/stapel-cli/tests/places.rs\ntest crates/stapel-cli/tests/plan_kinds.rs\ntest crates/stapel-cli/tests/precise.rs\ntest crates/stapel-cli/tests/pyramid.rs\ntest crates/stapel-cli/tests/pyramid_flags.rs\ntest crates/stapel-cli/tests/pyramid_guard.rs\ntest crates/stapel-cli/tests/pyramid_junit.rs\ntest crates/stapel-cli/tests/pyramid_propose.rs\ntest crates/stapel-cli/tests/pyramid_rules.rs\ntest crates/stapel-cli/tests/pyramid_set.rs\ntest crates/stapel-cli/tests/pyramid_target.rs\ntest crates/stapel-cli/tests/pyramid_time.rs\ntest crates/stapel-cli/tests/radius_unnamed.rs\ntest crates/stapel-cli/tests/reach_query.rs\ntest crates/stapel-cli/tests/refs_query.rs\ntest crates/stapel-cli/tests/review_radius.rs\ntest crates/stapel-cli/tests/spec_pack.rs\ntest crates/stapel-cli/tests/suites.rs\ntest crates/stapel-cli/tests/tests_query.rs\ntest crates/stapel-cli/tests/ts_graph.rs\ntest crates/stapel-cli/tests/ts_index.rs\ntest crates/stapel-cli/tests/ts_query.rs\n```\n<!-- stapel:places:end -->\n\n### Decisions\n\n- 2026-12-28: Decision (person): a small ticket for both red tests, now.\n- 2026-12-28: Assumption (agent): the test is made tolerant and the ledger note stays, because the ledger is append-only and the\n  next note of the person can have brackets again.\n- 2026-12-28: Assumption (agent): the Linux part is proved by the CI run after the push of `main`, because this machine has no\n  Linux. On macOS the changed test passes before and after.\n- 2026-12-28: Decision (agent): the reader of the note moves to `crates/stapel-testkit/src/lib.rs`, because `stapel check` does not let a\n  GREEN change a helper inside a step's test file.",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2026-12-28T17:32:43Z",
+      "hash": "sha256:7ae5a57cc196edb9e63bc85a4a1d0acbf08112122be7f7a2cf5e2dd050579589",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2"
+      },
+      "text": "- `crates/stapel-testkit/src/lib.rs`: a function `read_note(note)` gives the tolerance and the five ranges or an error; both\n  tests of `crates/stapel-cli/tests/pilot.rs` call it. It trims `( ) , ; : .` from both ends of each word.\n- `crates/stapel-cli/tests/guard_forms.rs`: the count of `..` is the number of folders in the canonical path of `/dev/fd`: 2 on\n  macOS, 3 on Linux (`/proc/<pid>/fd`).\n\n### As built\n\nWritten before code review.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2026-12-28T17:32:43Z",
+      "hash": "sha256:028ab7b2fa756ac09aa7aba5444ac321bf31b7c205f35840f86cca9fb0245fc9",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:7ae5a57cc196edb9e63bc85a4a1d0acbf08112122be7f7a2cf5e2dd050579589",
+        "spec": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2"
+      },
+      "text": "| Criterion | Test |\n|---|---|\n| AC-1 | `pilot::a_note_with_brackets_is_read` |\n| AC-2 | `pilot::target_is_the_program_proposal` |\n| AC-3 | `guard_forms::redirections_are_writes` |",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2026-12-28T17:32:43Z",
+      "hash": "sha256:044766857fb5773b433dfababa3340e654f63decaa551398541144c7dc885604",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:7ae5a57cc196edb9e63bc85a4a1d0acbf08112122be7f7a2cf5e2dd050579589",
+        "spec": "sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2"
+      },
+      "text": "Route: light, auto.\n\n1. The note reader and the guard path (AC-1, AC-2, AC-3; tests `pilot::a_note_with_brackets_is_read`,\n   `pilot::target_is_the_program_proposal`): RED adds the new test in `crates/stapel-cli/tests/pilot.rs`, and both\n   tests call `read_note`, which does not exist yet; GREEN adds it to `crates/stapel-testkit/src/lib.rs`. Then a commit `step 1 coverage:` with a `history:` line changes `guard_forms::redirections_are_writes` in\n   `crates/stapel-cli/tests/guard_forms.rs`, which passes on macOS before and after.",
+      "via": "grant"
+    }
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-28T18:01:24Z",
+    "reason": "Both red tests of CI are repaired, the check passes with 1907 tests and the review found nothing; the run on Linux follows after the push.",
+    "via": "agent"
+  }
+}

@@ -1,4 +1,5 @@
-//! Helpers shared by the tests of the workspace (STP-77): the lookup of a grammar library.
+//! Helpers shared by the tests of the workspace (STP-77): the lookup of a grammar library, and the
+//! reader of a pyramid note (STP-84).
 
 use std::path::{Path, PathBuf};
 
@@ -123,4 +124,35 @@ pub fn fake_cargo_path(bin: &Path) -> String {
 pub fn grammar_library(package: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("the test executable has a path");
     library_for(&exe, package).unwrap_or_else(|e| panic!("{e}"))
+}
+
+const LEVELS: [&str; 5] = ["unit", "component", "library-api", "system", "e2e"];
+
+/// One range of a pyramid note: the level, the lowest and the highest share.
+pub type Range = (&'static str, i64, i64);
+
+/// The tolerance and the range of each level in a pyramid note of the ledger (STP-84). A word may have
+/// brackets or punctuation around it, since the person writes the note in their own words.
+pub fn read_note(note: &str) -> Result<(i64, Vec<Range>), String> {
+    let words: Vec<&str> = note
+        .split_whitespace()
+        .map(|w| w.trim_matches(['(', ')', ',', ';', ':', '.']))
+        .collect();
+    let tolerance = words
+        .windows(2)
+        .find_map(|p| if p[0] == "tolerance" { p[1].parse().ok() } else { None })
+        .ok_or_else(|| format!("no tolerance in: {note}"))?;
+    let mut ranges = Vec::new();
+    for level in LEVELS {
+        let range = words
+            .windows(2)
+            .filter(|p| p[0] == level)
+            .find_map(|p| {
+                let (lo, hi) = p[1].split_once('-')?;
+                Some((level, lo.parse().ok()?, hi.parse().ok()?))
+            })
+            .ok_or_else(|| format!("no range of {level} in: {note}"))?;
+        ranges.push(range);
+    }
+    Ok((tolerance, ranges))
 }
