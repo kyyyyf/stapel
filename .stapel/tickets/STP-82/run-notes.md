@@ -76,3 +76,18 @@
 
 - The issue is open, has no comment and is unchanged since 2025-02-28; no pull request names it; `develop` is at `2e1a5c27`.
 - Copy P is clean at `2e1a5c2`, has no remote and no file of stapel, and has the git name of copy S.
+
+## P, 2026-12-28
+
+- Session `3a8707c1`, Claude Code 2.1.358, `claude-opus-5-6`, permission mode auto. First message: the whole text of the issue,
+  13:36:27 UTC; the last answer of the agent 13:37:18 UTC, so 51 s. No question, no dialog, no message but the first.
+- The session holds no message that accepts the result. The person brought the answer of the agent to the chat of STP-82.
+- No use of the web, of this repository, of the hidden tests or of another copy. The word stapel is in the transcript only
+  in the rules of the auto mode, which come from the settings of the person; the agent called no `stapel`.
+- P left its change uncommitted; there is no untracked file.
+
+## The judge, 2026-12-28
+
+- Two copies of `judge`, one for each diff. No run changed `package.json` or the lock file. Raw output: `raw/`.
+- Stryker 8 with the jest runner, per-test coverage, on the ranges in `raw/*-mutate-ranges.txt`.
+- The hidden tests match `hidden-tests.sha256`.

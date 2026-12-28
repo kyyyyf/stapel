@@ -1,0 +1,7 @@
+transcript: 3a8707c1-9002-4b32-bfdc-a5acaf4b2750
+source        model                           input   output  cache read  cache write
+main          claude-opus-5-6                     8     3779      155316        39524
+returns: 1 (0 dialogs, 0 question dialogs, 1 messages)
+interaction: 0 min
+waits: 0 min in all, 0 over 10 min
+wall time: 0 min

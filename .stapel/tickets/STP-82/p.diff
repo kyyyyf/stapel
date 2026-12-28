@@ -1,0 +1,153 @@
+diff --git a/src/validation/ValidationExecutor.ts b/src/validation/ValidationExecutor.ts
+index c86a789..b0c46cb 100644
+--- a/src/validation/ValidationExecutor.ts
++++ b/src/validation/ValidationExecutor.ts
+@@ -8,6 +8,7 @@ import { ValidationArguments } from './ValidationArguments';
+ import { ValidationUtils } from './ValidationUtils';
+ import { isPromise, convertToArray } from '../utils';
+ import { getMetadataStorage } from '../metadata/MetadataStorage';
++import { IS_OPTIONAL } from '../decorator/common/IsOptional';
+ 
+ /**
+  * Executes validation over given object.
+@@ -173,7 +174,8 @@ export class ValidationExecutor {
+     propertyName: string,
+     definedMetadatas: ValidationMetadata[],
+     metadatas: ValidationMetadata[],
+-    validationErrors: ValidationError[]
++    validationErrors: ValidationError[],
++    parentHasOptionalElements: boolean = false
+   ): void {
+     const customValidationMetadatas = metadatas.filter(metadata => metadata.type === ValidationTypes.CUSTOM_VALIDATION);
+     const nestedValidationMetadatas = metadatas.filter(metadata => metadata.type === ValidationTypes.NESTED_VALIDATION);
+@@ -210,7 +212,12 @@ export class ValidationExecutor {
+     }
+ 
+     this.customValidations(object, value, customValidationMetadatas, validationError);
+-    this.nestedValidations(value, nestedValidationMetadatas, validationError);
++
++    // `@IsOptional({ each: true })` also applies to the elements of the collection, at any nesting level
++    const hasOptionalElements =
++      parentHasOptionalElements ||
++      conditionalValidationMetadatas.some(metadata => metadata.name === IS_OPTIONAL && metadata.each);
++    this.nestedValidations(value, nestedValidationMetadatas, validationError, hasOptionalElements);
+ 
+     this.mapContexts(object, value, metadatas, validationError);
+     this.mapContexts(object, value, customValidationMetadatas, validationError);
+@@ -346,7 +353,12 @@ export class ValidationExecutor {
+     });
+   }
+ 
+-  private nestedValidations(value: any, metadatas: ValidationMetadata[], error: ValidationError): void {
++  private nestedValidations(
++    value: any,
++    metadatas: ValidationMetadata[],
++    error: ValidationError,
++    hasOptionalElements: boolean
++  ): void {
+     if (value === void 0) {
+       return;
+     }
+@@ -366,7 +378,17 @@ export class ValidationExecutor {
+         // Treats Set as an array - as index of Set value is value itself and it is common case to have Object as value
+         const arrayLikeValue = value instanceof Set ? Array.from(value) : value;
+         arrayLikeValue.forEach((subValue: any, index: any) => {
+-          this.performValidations(value, subValue, index.toString(), [], metadatas, error.children);
++          if (hasOptionalElements && (subValue === null || subValue === undefined)) return;
++
++          this.performValidations(
++            value,
++            subValue,
++            index.toString(),
++            [],
++            metadatas,
++            error.children,
++            hasOptionalElements
++          );
+         });
+       } else if (value instanceof Object) {
+         const targetSchema = typeof metadata.target === 'string' ? metadata.target : metadata.target.name;
+diff --git a/test/functional/nested-validation.spec.ts b/test/functional/nested-validation.spec.ts
+index b7c3eb1..59c257b 100644
+--- a/test/functional/nested-validation.spec.ts
++++ b/test/functional/nested-validation.spec.ts
+@@ -1,4 +1,4 @@
+-import { Contains, IsDefined, MinLength, ValidateNested } from '../../src/decorator/decorators';
++import { Contains, IsDefined, IsOptional, MinLength, ValidateNested } from '../../src/decorator/decorators';
+ import { Validator } from '../../src/validation/Validator';
+ import { ValidationTypes } from '../../src/validation/ValidationTypes';
+ 
+@@ -332,4 +332,73 @@ describe('nested validation', () => {
+       expect(errors[1].constraints).toHaveProperty('nestedValidation');
+     });
+   });
++
++  describe('with missing elements in collections', () => {
++    class MySubClass {
++      @MinLength(5)
++      name: string;
++
++      constructor(name: string) {
++        this.name = name;
++      }
++    }
++
++    class OptionalElements {
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      items: any;
++    }
++
++    const valid = new MySubClass('long enough');
++    const invalid = new MySubClass('my');
++
++    it.each([
++      ['array', [valid, null, undefined]],
++      ['set', new Set([valid, null, undefined])],
++      [
++        'map',
++        new Map([
++          ['a', valid],
++          ['b', null],
++          ['c', undefined],
++        ] as [string, any][]),
++      ],
++      ['nested array', [[valid, null], null]],
++      ['null property', null],
++      ['undefined property', undefined],
++    ])('should accept missing elements when IsOptional has each: true (%s)', async (_, items) => {
++      const model = new OptionalElements();
++      model.items = items;
++
++      expect(await validator.validate(model)).toEqual([]);
++    });
++
++    it('should still validate the present elements when IsOptional has each: true', async () => {
++      const model = new OptionalElements();
++      model.items = [null, invalid, 'primitive'];
++
++      const errors = await validator.validate(model);
++      expect(errors).toHaveLength(1);
++      expect(errors[0].children.map(child => child.property)).toEqual(['1', '2']);
++      expect(errors[0].children[0].children[0].constraints).toHaveProperty('minLength');
++      expect(errors[0].children[1].constraints).toHaveProperty(ValidationTypes.NESTED_VALIDATION);
++    });
++
++    it('should reject null elements when IsOptional does not have each: true', async () => {
++      class MyClass {
++        @IsOptional()
++        @ValidateNested({ each: true })
++        items: MySubClass[];
++      }
++
++      const model = new MyClass();
++      model.items = [valid, null];
++
++      const errors = await validator.validate(model);
++      expect(errors).toHaveLength(1);
++      expect(errors[0].children).toHaveLength(1);
++      expect(errors[0].children[0].property).toEqual('1');
++      expect(errors[0].children[0].constraints).toHaveProperty(ValidationTypes.NESTED_VALIDATION);
++    });
++  });
+ });

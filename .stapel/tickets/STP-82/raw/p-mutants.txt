@@ -1,0 +1,23 @@
+Killed 17
+Survived 4
+Killed line 178 BooleanLiteral: true
+Killed line 218 ConditionalExpression: false
+Killed line 218 ConditionalExpression: true
+Killed line 218 LogicalOperator: parentHasOptionalElements && conditionalValidationMetadatas.some(metadata => metadata.name === IS_OP
+Killed line 219 ArrowFunction: () => undefined
+Killed line 219 ConditionalExpression: false
+Killed line 219 ConditionalExpression: true
+Killed line 219 EqualityOperator: metadata.name !== IS_OPTIONAL
+Killed line 219 LogicalOperator: metadata.name === IS_OPTIONAL || metadata.each
+Killed line 381 ConditionalExpression: false
+Killed line 381 ConditionalExpression: false
+Killed line 381 ConditionalExpression: true
+Killed line 381 ConditionalExpression: true
+Killed line 381 EqualityOperator: subValue !== null
+Killed line 381 EqualityOperator: subValue !== undefined
+Killed line 381 LogicalOperator: hasOptionalElements || subValue === null || subValue === undefined
+Killed line 381 LogicalOperator: subValue === null && subValue === undefined
+Survived line 219 ConditionalExpression: true
+Survived line 219 MethodExpression: conditionalValidationMetadatas.every(metadata => metadata.name === IS_OPTIONAL && metadata.each)
+Survived line 381 ConditionalExpression: false
+Survived line 387 ArrayDeclaration: ["Stryker was here"]
