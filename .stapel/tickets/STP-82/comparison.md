@@ -73,14 +73,16 @@ its dialogs may not be comparable. The pilot tickets were features, this is a bu
 3. One typed `yes`.
 
 Outside of the measure, and with no counterpart in P: `stapel trust` for the clone; an exception in the person's rules of the auto
-mode; the configuration of `[check]` and of the worktree setup, which the agent of STP-82 wrote. The commits of the first preparation span about 5 minutes of the
-agent's work, the waits for the person left out; the second copy S came on top and was not timed.
+mode; the configuration of `[check]` and of the worktree setup, which the agent of STP-82 wrote. The preparation was not timed; the times of the commits in
+`run-notes.md` give an estimate of about 5 minutes for the agent, without the waits for the person and the second copy S.
 
 ## What went wrong
 
 - The first start of S was not valid. The agent of STP-82 had written a shortened start of the issue into its instruction, and
   this shortened text went into the session. The start was repeated in a new copy with the whole text. The person had seen
   a session on a near-by behaviour before S; it said nothing on this issue.
+- A departure from RR-7: before the runs the person was told not only the number of the hidden tests, but also how many fail on
+  the base and how many open choices there are. The content of the tests and of the choices was not told.
 - The first copies had no git name. S and P both got one before their valid runs.
 - TF-1, a fault of stapel found in the trial: a step is `unverified` when its test file already holds two tests with one full
   name; 3 of 15 test files of the project do. S put its tests into other files.

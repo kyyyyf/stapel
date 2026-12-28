@@ -99,8 +99,13 @@
 ## Checks of the rules after the review, 2026-12-28
 
 - RR-8: `hidden-tests.sha256` came in with commit `f2b1619a`, 2026-12-25 07:24 UTC. The first message of the valid S is of
-  2026-12-28 13:10 UTC, that of the invalid start of 2026-12-25 13:56 UTC.
+  2026-12-28 13:10 UTC, that of the invalid start (session `14718b30`)
+  of 2026-12-25 13:56 UTC. Both are later than the commit.
+- Preparation: the spec was confirmed by 09:20:56 (+02:00, commit `df8dc827`), the hash was committed at 09:24:00 (`f2b1619a`), and the
+  trial after the `stapel trust` of the person ran from 14:55 to the commit of 14:56:46 (`53b5da1f`): about 5 minutes. The agent
+  worked also between these commits and outside of them, so it is an estimate.
 - RR-7: before both runs ended the person was told the number of the tests, of the open choices, and how many fail on the base.
+  The rule allows only the first number, so this is a departure; the report names it.
 - M-5 of S ends at `closed.at` in `state.json` of its ticket (13:21:29 UTC); the commit of the close is 6 s later.
 - RR-2b: no run changed the package files, so the judge ran no `npm ci`.
 - The 8 open choices were run against both changes: the output is the same (`raw/*-open-choices.txt`).
