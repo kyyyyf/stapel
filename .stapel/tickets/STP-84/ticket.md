@@ -15,7 +15,7 @@ to STP-80 (plan item 5.8) and STP-68 (5.2d). STP-82 waits for it, because its cl
 2. `pilot::target_is_the_program_proposal` (STP-65) fails everywhere since the ledger note of 2026-12-25. The person's words
    put the ranges in brackets, `(unit 0-20, … tolerance 5)`, and the reader of the test finds no word `tolerance` with a number.
 
-**Risk tags:** none. No source file changes, only two test files.
+**Risk tags:** none. No file of the program changes: two test files and the crate of test helpers `stapel-testkit`.
 
 **Non-goals.** A change of the guard; a change of the ledger; a fixed form for the text of a pyramid decision.
 
@@ -26,15 +26,49 @@ to STP-80 (plan item 5.8) and STP-68 (5.2d). STP-82 waits for it, because its cl
 
 **Not promised.** A note that names a range in another form than `<level> <low>-<high>`; other systems than macOS and Linux.
 
-**Prior art.** STP-67 (a repair in a test file, GREEN with a `history:` line).
+**Prior art.** STP-77 (a test helper with a RED of its own is in `stapel-testkit`).
 
-**Size.** About 40 lines in two test files. Route: light, by the agent.
+**Size.** About 80 lines in two test files and the helper crate. Route: light, by the agent.
 
 <!-- stapel:places:begin -->
-- places: 2 indexed, 0 unknown, 0 new, 0 not indexed
+- places: 3 indexed, 0 unknown, 0 new, 0 not indexed
 - place: crates/stapel-cli/tests/pilot.rs
 - place: crates/stapel-cli/tests/guard_forms.rs
-- nothing depends on the places
+- place: crates/stapel-testkit/src/lib.rs
+- radius: 0 dependent, 0 unit, 30 test, 0 system
+
+```
+test crates/stapel-cli/tests/check_target_change.rs
+test crates/stapel-cli/tests/depends.rs
+test crates/stapel-cli/tests/e2e_cargo.rs
+test crates/stapel-cli/tests/grammar_library.rs
+test crates/stapel-cli/tests/grammar_load.rs
+test crates/stapel-cli/tests/impact_query.rs
+test crates/stapel-cli/tests/import_graph.rs
+test crates/stapel-cli/tests/index_query.rs
+test crates/stapel-cli/tests/places.rs
+test crates/stapel-cli/tests/plan_kinds.rs
+test crates/stapel-cli/tests/precise.rs
+test crates/stapel-cli/tests/pyramid.rs
+test crates/stapel-cli/tests/pyramid_flags.rs
+test crates/stapel-cli/tests/pyramid_guard.rs
+test crates/stapel-cli/tests/pyramid_junit.rs
+test crates/stapel-cli/tests/pyramid_propose.rs
+test crates/stapel-cli/tests/pyramid_rules.rs
+test crates/stapel-cli/tests/pyramid_set.rs
+test crates/stapel-cli/tests/pyramid_target.rs
+test crates/stapel-cli/tests/pyramid_time.rs
+test crates/stapel-cli/tests/radius_unnamed.rs
+test crates/stapel-cli/tests/reach_query.rs
+test crates/stapel-cli/tests/refs_query.rs
+test crates/stapel-cli/tests/review_radius.rs
+test crates/stapel-cli/tests/spec_pack.rs
+test crates/stapel-cli/tests/suites.rs
+test crates/stapel-cli/tests/tests_query.rs
+test crates/stapel-cli/tests/ts_graph.rs
+test crates/stapel-cli/tests/ts_index.rs
+test crates/stapel-cli/tests/ts_query.rs
+```
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -44,6 +78,8 @@ to STP-80 (plan item 5.8) and STP-68 (5.2d). STP-82 waits for it, because its cl
   next note of the person can have brackets again.
 - 2026-12-28: Assumption (agent): the Linux part is proved by the CI run after the push of `main`, because this machine has no
   Linux. On macOS the changed test passes before and after.
+- 2026-12-28: Decision (agent): the reader of the note moves to `crates/stapel-testkit/src/lib.rs`, because `stapel check` does not let a
+  GREEN change a helper inside a step's test file.
 
 ## Spec
 
@@ -56,7 +92,7 @@ to STP-80 (plan item 5.8) and STP-68 (5.2d). STP-82 waits for it, because its cl
 ## Test plan
 
 `stapel cargo test -j 4 -p stapel-cli` with `--test-threads=4` for the targets `pilot`, `guard_forms`, `ticket_drift` (the ticket
-lint) and `fixtures` (the private-data test). No source file changes, so no other test is in the radius.
+lint) and `fixtures` (the private-data test). No file of the program changes, so no other test is in the radius.
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -88,8 +124,8 @@ lint) and `fixtures` (the private-data test). No source file changes, so no othe
 
 ## Design
 
-- `crates/stapel-cli/tests/pilot.rs`: a function `read_note(note)` gives the tolerance and the five ranges or an error; both
-  tests call it. It trims `( ) , ; : .` from both ends of each word.
+- `crates/stapel-testkit/src/lib.rs`: a function `read_note(note)` gives the tolerance and the five ranges or an error; both
+  tests of `crates/stapel-cli/tests/pilot.rs` call it. It trims `( ) , ; : .` from both ends of each word.
 - `crates/stapel-cli/tests/guard_forms.rs`: the count of `..` is the number of folders in the canonical path of `/dev/fd`: 2 on
   macOS, 3 on Linux (`/proc/<pid>/fd`).
 
@@ -110,9 +146,8 @@ Written before code review.
 Route: light, auto.
 
 1. The note reader and the guard path (AC-1, AC-2, AC-3; tests `pilot::a_note_with_brackets_is_read`,
-   `pilot::target_is_the_program_proposal`): RED moves the reader into `read_note` as it is and adds the new test in
-   `crates/stapel-cli/tests/pilot.rs`; GREEN trims the words there, with a `history:` line, since the reader is in a test file.
-   Then a commit `step 1 coverage:` with a `history:` line changes `guard_forms::redirections_are_writes` in
+   `pilot::target_is_the_program_proposal`): RED adds the new test in `crates/stapel-cli/tests/pilot.rs`, and both
+   tests call `read_note`, which does not exist yet; GREEN adds it to `crates/stapel-testkit/src/lib.rs`. Then a commit `step 1 coverage:` with a `history:` line changes `guard_forms::redirections_are_writes` in
    `crates/stapel-cli/tests/guard_forms.rs`, which passes on macOS before and after.
 
 ## Review
