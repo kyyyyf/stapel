@@ -39,3 +39,9 @@
 - A session in copy S (`4a4808b2`, 13:55 UTC) got the copy command of the first message instead of the message. It read the
   first lines of the issue and the path of this ticket, read no code and made no ticket. It is not part of S and is not
   counted; S starts in a new session (RR-4).
+
+## During S
+
+- Interruption 1, a fault of the preparation (this ticket, not stapel): the copies had no git `user.name`, so `stapel findings
+  import` refused, and the agent of S asked the person to set it. The person asked in the chat of STP-82 what to do. The wait
+  and the messages of this interruption are named apart in the report. Copy P got the same name and address before its run.
