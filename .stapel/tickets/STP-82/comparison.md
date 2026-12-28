@@ -10,7 +10,7 @@ message. The rules, the sources and the events are in `ticket.md` and `run-notes
   first pilot ticket. One bug of about 30 source lines is smaller than a pilot ticket, so this does not say how much of
   the difference comes from 3b-6.
 - **Against P:** S is still far from it. P took no minute, no dialog and no question, 51 seconds against 11 min 28 s, and a tenth
-  of the output tokens. The two source changes do the same thing in the same places, and both pass every hidden test and
+  of the output tokens (3,779 against 37,147 of the main session and the reviewer together). The two source changes do the same thing in the same places, and both pass every hidden test and
   every CI command. On this bug stapel found no defect that the plain agent left in.
 
 ## The measures
@@ -50,9 +50,10 @@ and the line breaks differ. S also adds an example to the README.
 **The mutants.** 3 survivors are the same in both. The fourth of P replaces `some` by `every` in the search for `IsOptional`,
 which would also skip `null` elements with no `IsOptional` at all. P has no test for that case; S has one.
 
-**The open choices.** The hidden tests list 8 choices that neither the issue nor the README decides. The source of both runs
-behaves the same in all of them. S asked the person about two (other validators; the depth) before the spec. P decided
-both alone, in the same way, and named the first one in its last answer.
+**The open choices.** The hidden tests list 8 choices that neither the issue nor the README decides. After the runs
+each was run once against both changes, and both gave the same output in all 8 (`raw/open-choices.spec.ts`,
+`raw/s-open-choices.txt`, `raw/p-open-choices.txt`). S asked the person about two (other validators; the depth) before the spec. P decided
+both alone, in the same way, and named the first one in its last answer (`raw/p-last-answer.txt`).
 
 ## Beside the pilot
 
@@ -72,7 +73,8 @@ its dialogs may not be comparable. The pilot tickets were features, this is a bu
 3. One typed `yes`.
 
 Outside of the measure, and with no counterpart in P: `stapel trust` for the clone; an exception in the person's rules of the auto
-mode; the configuration of `[check]` and of the worktree setup, which the agent of STP-82 wrote.
+mode; the configuration of `[check]` and of the worktree setup, which the agent of STP-82 wrote. The commits of the first preparation span about 5 minutes of the
+agent's work, the waits for the person left out; the second copy S came on top and was not timed.
 
 ## What went wrong
 
@@ -83,6 +85,10 @@ mode; the configuration of `[check]` and of the worktree setup, which the agent 
 - TF-1, a fault of stapel found in the trial: a step is `unverified` when its test file already holds two tests with one full
   name; 3 of 15 test files of the project do. S put its tests into other files.
 - After the close `stapel export` refused in copy S, because the base branch holds `.stapel`.
+
+- The read of the issue and the pull requests before S (RR-9) is of 2026-12-25, three days before the valid S. The read of
+  2026-12-28, between S and P, found no fix and no comment, so nothing public had changed before S either.
+- Claude Code went from 2.1.357 to 2.1.358 after the preparation; S and P both ran on 2.1.358.
 
 ## What one bug cannot show
 

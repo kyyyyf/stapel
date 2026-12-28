@@ -288,6 +288,8 @@ writes the report. No tag, so one stapel-reviewer for the code review.
 5. The report (AC-1, AC-2, AC-3; tests `comparison::every_measure_has_one_row`,
    `comparison::every_cell_has_a_value_or_a_reason`, `comparison::hidden_tests_match_their_hash`): RED in
    `crates/stapel-cli/tests/comparison.rs`; GREEN adds `comparison.md` and `hidden-tests.spec.ts`.
+6. The findings of code review round 1 (CR-1 to CR-5): run the open choices against both changes and correct `comparison.md` and
+   `run-notes.md`. No test; one commit `STP-82 step 6 fix: …`.
 
 ## Review
 
@@ -302,6 +304,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 7 | 3 | 0 | defer 1, patch 10 |
 | spec-review | 2 | external | 0 | 2 | 3 | 0 | no-change 1, patch 4 |
+| code-review | 1 | reviewer | 0 | 1 | 4 | 0 | patch 5 |
 | criteria-review | c-111f26534834 | external | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs: none

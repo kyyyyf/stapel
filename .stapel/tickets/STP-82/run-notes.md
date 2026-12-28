@@ -95,3 +95,12 @@
 ## Acceptance of P, 2026-12-28
 
 - The person accepted the result of P as it is, in the chat of STP-82, after the numbers were shown there (RR-5a).
+
+## Checks of the rules after the review, 2026-12-28
+
+- RR-8: `hidden-tests.sha256` came in with commit `f2b1619a`, 2026-12-25 07:24 UTC. The first message of the valid S is of
+  2026-12-28 13:10 UTC, that of the invalid start of 2026-12-25 13:56 UTC.
+- RR-7: before both runs ended the person was told the number of the tests, of the open choices, and how many fail on the base.
+- M-5 of S ends at `closed.at` in `state.json` of its ticket (13:21:29 UTC); the commit of the close is 6 s later.
+- RR-2b: no run changed the package files, so the judge ran no `npm ci`.
+- The 8 open choices were run against both changes: the output is the same (`raw/*-open-choices.txt`).
