@@ -104,7 +104,7 @@ Terms:
 - **Base**: commit `2e1a5c27` of `typestack/class-validator` with its packages installed, `jest-junit` among them.
 - **Judge**: a third copy at the base. Every number about the code is taken there, after the diff of a run is applied to it.
 - **Diff of a run**: the difference between the commit the run starts from and its end state, untracked files included
-  (`git add -A`, then `git diff --cached <start>`), without the process files `.stapel/`, `.claude/` and `docs/spec/`,
+  (`git add -A`, then `git diff --cached <start>`), without the process files `.stapel/`, `.claude/` and `./docs/spec/`,
   the only paths that `stapel init --local` writes in the working tree (F-4).
 - **Survivor**: a mutant with the Stryker status `Survived` or `NoCoverage`. `Timeout` counts as killed; `CompileError`,
   `RuntimeError` and `Ignored` do not count at all.
@@ -231,7 +231,7 @@ Measured on 2026-12-25 in a scratch copy, Node 24.21.0:
   to the run.
 - F-3: no open pull request names the issue, and the issue has no comment and no reference to it.
 - F-4: `stapel init --prefix CVA --local` ends with exit code 0 there; `git status` then shows only `.stapel/`,
-  `.claude/` and `docs/spec/` as new, and no tracked file such as `.gitignore` is changed. S starts from the commit of these
+  `.claude/` and `./docs/spec/` as new, and no tracked file such as `.gitignore` is changed. S starts from the commit of these
   files. `[check]` stays commented out, and the person or
   this ticket fills it in.
 - F-5: `stapel check` refuses a ticket with no RED and GREEN commits, and the close needs a passing check. This is why the
@@ -257,7 +257,11 @@ Measured on 2026-12-25 in a scratch copy, Node 24.21.0:
 
 ### As built
 
-Written before code review.
+- `comparison.rs` reads the table with small functions on a text; each test first runs them on short table texts and then on
+  the report. The line `Contamination:` must stand above the first row of the table.
+- The valid S is the second start; the first got a shortened first message and is not counted (`run-notes.md`).
+- M-5 of P ends at the last answer of its agent, because the person accepted P later and in another session.
+- The transcripts stay outside the repository; `raw/` holds the output of the commands and the findings of S.
 
 ## Proof
 

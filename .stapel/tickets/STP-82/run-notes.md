@@ -91,3 +91,7 @@
 - Two copies of `judge`, one for each diff. No run changed `package.json` or the lock file. Raw output: `raw/`.
 - Stryker 8 with the jest runner, per-test coverage, on the ranges in `raw/*-mutate-ranges.txt`.
 - The hidden tests match `hidden-tests.sha256`.
+
+## Acceptance of P, 2026-12-28
+
+- The person accepted the result of P as it is, in the chat of STP-82, after the numbers were shown there (RR-5a).
