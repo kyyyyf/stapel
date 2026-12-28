@@ -63,5 +63,11 @@
       "text": "Route: full, pinned by the agent: the spec is reviewed before the runs. Steps 1 to 4 have no test; the orchestrator does them, and\neach ends with one commit `STP-82 step <n> <word>: …`. Step 5 has a stapel-builder for the test; the orchestrator\nwrites the report. No tag, so one stapel-reviewer for the code review.\n\n1. Copies and trial (feeds AC-1; RR-1, RR-2, RR-2a, RR-3): build copy S, copy P and the trial copy, run the trial, write\n   `first-message.md` and the start of `run-notes.md`.\n2. Hidden tests (feeds AC-3; RR-7, RR-8): one agent writes them in `.stapel/scratch/`; commit `hidden-tests.sha256`.\n3. The runs (feeds AC-1; RR-4 to RR-6, RR-9): the person runs S, then P; the times and events go into `run-notes.md`.\n4. The numbers (feeds AC-1; RR-2b, RR-10): the search of the transcripts, the judge, the hidden tests, the CI commands, the mutation run; commit `s.diff`, `p.diff` and\n   `raw/`.\n5. The report (AC-1, AC-2, AC-3; tests `comparison::every_measure_has_one_row`,\n   `comparison::every_cell_has_a_value_or_a_reason`, `comparison::hidden_tests_match_their_hash`): RED in\n   `crates/stapel-cli/tests/comparison.rs`; GREEN adds `comparison.md` and `hidden-tests.spec.ts`.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2026-12-28T18:26:25Z",
+    "reason": "Both runs are done and measured, the report answers its question, the check passes with 1910 tests and no finding is open.",
+    "via": "agent"
+  }
 }

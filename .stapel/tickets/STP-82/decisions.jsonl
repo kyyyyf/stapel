@@ -3,3 +3,4 @@
 {"v":1,"id":"d-9f9b96ccfa0a","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c18417e266aab2123197e68fd43a3b4a734f26054a396e24f05dc629945ae5b1","via":"grant"}
 {"v":1,"id":"d-4104de03ff26","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:b352c7209e62c5cb1dd7b8ded6e0e1ba1961f61e432c33b5148691cd5b3d036a","via":"grant"}
 {"v":1,"id":"d-bf0f6ffd50b0","at":"2026-12-25T07:20:39Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:e5ba6cfe6abd66d3813782e92c042042f80c7572d2421d2f72ead0429ccfae6e","via":"grant"}
+{"v":1,"id":"d-9676f29f9606","at":"2026-12-28T18:26:25Z","by":"kyyyyf","action":"close","reason":"Both runs are done and measured, the report answers its question, the check passes with 1910 tests and no finding is open.","via":"agent"}
