@@ -58,3 +58,21 @@
   is given on the command line from the file, so that it cannot be shortened.
 - What the person learned from the invalid session: the area of the nested validation, four other cases that fail, no word on
   the issue 2587. The report names this.
+
+## S, 2026-12-28
+
+- Session `62f0cb10`, Claude Code 2.1.358, `claude-opus-5-6`, permission mode auto, stapel `f285a228`. First message: the whole
+  text of the issue, 13:10:01 UTC; close record 13:21:29 UTC. So the wall time is 11 min 28 s. `stapel tokens measure` counts to the last
+  line of the transcript (14 min).
+- One question dialog with two questions (which validators, which depth), one permission dialog (`stapel ok`), two typed
+  messages. One of the two is the first message. The other, `yes` at 13:17:43, is an extra return.
+- No agent of S used the web, this repository, the hidden tests or another copy (tool calls and text of all transcripts).
+- After the close the agent asked whether to merge the branch into `develop`. It is not answered and not counted. `stapel export`
+  refused, because `develop` holds `.stapel` (`history = "local"`).
+- Claude Code changed from 2.1.357 to 2.1.358 between the preparation and S.
+- Other Claude sessions were open on the machine during S (STP-83 and others); whether they built something is not known.
+
+## Before P, 2026-12-28
+
+- The issue is open, has no comment and is unchanged since 2025-02-28; no pull request names it; `develop` is at `2e1a5c27`.
+- Copy P is clean at `2e1a5c2`, has no remote and no file of stapel, and has the git name of copy S.
