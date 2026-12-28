@@ -45,3 +45,16 @@
 - Interruption 1, a fault of the preparation (this ticket, not stapel): the copies had no git `user.name`, so `stapel findings
   import` refused, and the agent of S asked the person to set it. The person asked in the chat of STP-82 what to do. The wait
   and the messages of this interruption are named apart in the report. Copy P got the same name and address before its run.
+
+## The first start of S is not valid, found on 2026-12-28
+
+- Session `14718b30` got only the words `fix: ValidateNested always fails…` as its first message, not the text of the issue. The
+  cause is the instruction of the orchestrator of STP-82, which quoted a shortened start of the text; it is no fault of the
+  person or of stapel. The agent saw that the title was cut, asked which case was meant, and wrote a spec for another
+  behaviour. No code was changed.
+- RR-4 is broken, so this session is not S. RR-6 does not apply: the person did not give up a run of the issue. The copy is kept
+  as `s-invalid`; its interruption by the missing git name goes with it.
+- The new copy S is made from the same base with the same configuration and has a git name. Its first message, and that of P,
+  is given on the command line from the file, so that it cannot be shortened.
+- What the person learned from the invalid session: the area of the nested validation, four other cases that fail, no word on
+  the issue 2587. The report names this.
