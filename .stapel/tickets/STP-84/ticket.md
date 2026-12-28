@@ -162,7 +162,9 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | dependency | STP-82:f1dcee9d:0e59caaa | depends | 0 | 0 | 1 | 0 | open 1 |
+| dependency | STP-82:f1dcee9d:f49ea46a | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-83:dcd3c94e:0e59caaa | depends | 0 | 0 | 1 | 0 | no-change 1 |
+| dependency | STP-83:dcd3c94e:f49ea46a | depends | 0 | 0 | 1 | 0 | no-change 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
