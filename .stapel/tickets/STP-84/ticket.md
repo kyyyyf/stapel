@@ -131,7 +131,9 @@ lint) and `fixtures` (the private-data test). No file of the program changes, so
 
 ### As built
 
-Written before code review.
+- `read_note` keeps the rule of the old reader: the first `tolerance` with a number, and for each level the first word pair of
+  level and range. Only the trimming of both ends of a word is new.
+- The two tests of `pilot.rs` do not compile at RED, because the helper does not exist there.
 
 ## Proof
 
