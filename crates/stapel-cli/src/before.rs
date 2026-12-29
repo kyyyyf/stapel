@@ -245,9 +245,7 @@ impl Before {
             "ignored": self.counts.2,
             "cached": self.cached,
         });
-        if let Some(sha) = &self.sha {
-            value["commit"] = serde_json::json!(sha);
-        }
+        value["commit"] = serde_json::json!(self.sha);
         value
     }
 

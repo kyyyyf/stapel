@@ -38,6 +38,11 @@ const OTHER_LABELS: [&str; 4] = ["**Problem", "**Plan item", "**Prior art", "**S
 /// has no fact and no block in the pack.
 const KIND: (&str, &str) = ("kind", "**Kind");
 
+/// A kind line: `**Kind` and then `:` or `*`; `**Kinds:` and `**Kind of change:` are other words.
+fn is_kind_line(line: &str) -> bool {
+    line.strip_prefix(KIND.1).is_some_and(|rest| rest.starts_with([':', '*']))
+}
+
 const PLACES_BEGIN: &str = "<!-- stapel:places:begin -->";
 
 fn normal(lines: &[&str]) -> String {
@@ -52,10 +57,17 @@ pub fn part_texts(description: &str, part: &str) -> Vec<String> {
         None => return Vec::new(),
     };
     let scanned = scan(description);
+    let starts_part = |line: &str| {
+        if part == KIND.0 {
+            is_kind_line(line)
+        } else {
+            line.starts_with(label)
+        }
+    };
     let is_label = |s: &crate::ticket::Scanned| {
         !s.in_block
             && (PARTS.iter().any(|p| s.line.starts_with(p.1))
-                || s.line.starts_with(KIND.1)
+                || is_kind_line(&s.line)
                 || OTHER_LABELS.iter().any(|l| s.line.starts_with(l)))
     };
     // A part is read only in the Frame: from `### Frame` to the next heading.
@@ -73,7 +85,7 @@ pub fn part_texts(description: &str, part: &str) -> Vec<String> {
     let mut at = 0;
     while at < scanned.len() {
         let s = &scanned[at];
-        if !frame[at] || s.in_block || !s.line.starts_with(label) {
+        if !frame[at] || s.in_block || !starts_part(&s.line) {
             at += 1;
             continue;
         }
