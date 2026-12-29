@@ -1010,7 +1010,7 @@ fn run_turn(
     let before = if crate::before::wanted(&steps) {
         match crate::before::start(&root, &ticket.key, &at, bounds) {
             Ok(start) => Some(crate::before::run(start.as_deref(), &level_now, |commit| {
-                runner.before_suite(commit, &ticket.key, &level_now, &excluded)
+                runner.before_suite(commit, &ticket.key, &level_now, &excluded, &toolchain_now)
             })),
             Err(e) => return refuse(e),
         }
@@ -1019,6 +1019,9 @@ fn run_turn(
     };
     if let Some(before) = &before {
         say!("{}", before.line());
+        if let Some(line) = before.warning() {
+            say!("{line}");
+        }
         if let Some(line) = before.not_compared() {
             say!("{line}");
         }
@@ -2893,12 +2896,21 @@ impl Runner<'_> {
 
     /// The before run of a Refactor ticket (STP-83 AC-13): the suite at `commit` with the selection
     /// rules and the exclusions of the after run. Its times and slowest targets are not kept.
-    fn before_suite(&self, commit: &str, key: &str, level: &str, excluded: &[String]) -> crate::before::Ran {
+    fn before_suite(
+        &self,
+        commit: &str,
+        key: &str,
+        level: &str,
+        excluded: &[String],
+        toolchain: &str,
+    ) -> crate::before::Ran {
         let said = |outcome: &str, detail: String| crate::before::Ran {
             outcome: outcome.into(),
             detail,
             passing: Vec::new(),
             cut: false,
+            cached: false,
+            warning: None,
         };
         *self.run_names.borrow_mut() = (Vec::new(), false);
         let mut chosen = None;
@@ -2911,15 +2923,52 @@ impl Runner<'_> {
         if chosen.as_ref().is_some_and(|c| c.count == 0) {
             return said("unverified", "the ticket suite selects no test".into());
         }
+        // The kept result of an earlier before run: same Start commit, command, selection,
+        // exclusions, toolchain and version of stapel; never at `full`.
+        let skip_text = excluded.join("\u{1}");
+        let names_text = chosen.as_ref().map(|c| c.names.join("\u{1}")).unwrap_or_default();
+        let command_text = match &self.junit {
+            Some(j) => format!("{} {}", j.command, j.report),
+            None => self.cargo.display().to_string(),
+        };
+        let kept_key = [
+            "stapel",
+            env!("CARGO_PKG_VERSION"),
+            toolchain,
+            &command_text,
+            level,
+            &skip_text,
+            &names_text,
+        ];
+        if level != "full"
+            && let Some(passing) = crate::before::read_kept(self.root, commit, &kept_key)
+        {
+            return crate::before::Ran {
+                outcome: "pass".into(),
+                detail: String::new(),
+                passing,
+                cut: false,
+                cached: true,
+                warning: None,
+            };
+        }
         let suite = self.suite(commit, excluded, chosen.as_ref().map(|c| c.names.as_slice()));
         *self.suite_times.borrow_mut() = (None, None);
         self.slowest.borrow_mut().clear();
         let (passing, cut) = std::mem::take(&mut *self.run_names.borrow_mut());
+        let mut warning = None;
+        if level != "full" && suite.outcome == "pass" && !cut {
+            if let Err(e) = crate::before::write_kept(self.root, commit, &kept_key, &passing) {
+                warning = Some(format!("warning: the before result is not kept: {e}"));
+            }
+        }
         crate::before::Ran {
             outcome: suite.outcome,
             detail: suite.detail,
             passing,
             cut,
+            cached: false,
+            warning,
         }
     }
 

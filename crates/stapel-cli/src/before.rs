@@ -13,6 +13,8 @@ pub(crate) struct Before {
     sha: Option<String>,
     /// The Run name of each passing result of the run, one entry for each result.
     passing: Vec<String>,
+    /// A warning to print after the line.
+    warning: Option<String>,
 }
 
 /// What one suite run gave: the outcome, the detail, and the Run names of its passing results.
@@ -22,6 +24,65 @@ pub(crate) struct Ran {
     pub(crate) passing: Vec<String>,
     /// The output reached its limit and was cut: the names are not all known.
     pub(crate) cut: bool,
+    /// The result was read from the kept file; no suite ran.
+    pub(crate) cached: bool,
+    /// A warning for the check to print (the kept result could not be written).
+    pub(crate) warning: Option<String>,
+}
+
+/// The file that keeps the before run at `start`: `<git common dir>/stapel/before/<start>`.
+fn kept_path(root: &Path, start: &str) -> Option<std::path::PathBuf> {
+    let common = stapel_core::steps::git_text(
+        root,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()?;
+    Some(std::path::PathBuf::from(common.trim()).join("stapel/before").join(start))
+}
+
+/// The hash of the first line of a kept file: the key and the names.
+fn kept_hash(key: &[&str], names: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for part in key {
+        h.update(part.as_bytes());
+        h.update([0u8]);
+    }
+    h.update([1u8]);
+    for name in names {
+        h.update(name.as_bytes());
+        h.update([b'\n']);
+    }
+    crate::grammar::hex(&h.finalize())
+}
+
+/// The names of a kept before run at `start` for `key`; `None` when the file is missing, cut,
+/// changed, or made under another key.
+pub(crate) fn read_kept(root: &Path, start: &str, key: &[&str]) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(kept_path(root, start)?).ok()?;
+    if !text.ends_with('\n') {
+        return None;
+    }
+    let mut lines = text.lines();
+    let hash = lines.next()?;
+    let names: Vec<String> = lines.map(str::to_string).collect();
+    (hash == kept_hash(key, &names)).then_some(names)
+}
+
+/// Keeps the passing names of a before run at `start` under `key`.
+pub(crate) fn write_kept(root: &Path, start: &str, key: &[&str], names: &[String]) -> Result<(), String> {
+    if names.iter().any(|n| n.contains('\n')) {
+        return Ok(());
+    }
+    let path = kept_path(root, start).ok_or("no git directory")?;
+    let folder = path.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let mut text = format!("{}\n", kept_hash(key, names));
+    for name in names {
+        text.push_str(name);
+        text.push('\n');
+    }
+    crate::grammar::write_replacing(&path, text.as_bytes()).map_err(|e| e.message)
 }
 
 /// The Run name of a libtest name: the part after its last `::`; of a doc test the same part of its
@@ -90,6 +151,7 @@ pub(crate) fn run(
             detail: "level steps".into(),
             sha: None,
             passing: Vec::new(),
+            warning: None,
         };
     }
     match start {
@@ -98,12 +160,15 @@ pub(crate) fn run(
             detail: "no start commit".into(),
             sha: None,
             passing: Vec::new(),
+            warning: None,
         },
         Some(sha) => {
             let ran = suite(sha);
             // A cut output does not hold every name: the run is not verified.
             let (outcome, detail) = if ran.cut {
                 ("unverified".to_string(), "the output was cut".to_string())
+            } else if ran.cached {
+                ("cached".to_string(), format!("{} passed", ran.passing.len()))
             } else {
                 (ran.outcome, ran.detail)
             };
@@ -112,6 +177,7 @@ pub(crate) fn run(
                 detail,
                 sha: Some(sha.to_string()),
                 passing: ran.passing,
+                warning: ran.warning,
             }
         }
     }
@@ -133,12 +199,17 @@ impl Before {
 
     /// Whether the run does not stop the check: it passed, or it was skipped at the level `steps`.
     pub(crate) fn passed(&self) -> bool {
-        self.outcome == "pass" || self.outcome == "skipped"
+        self.outcome == "pass" || self.outcome == "skipped" || self.outcome == "cached"
     }
 
-    /// Whether the before run was made and passed: only then the Lost tests are compared.
+    /// Whether the before run was made (or kept) and passed: only then the Lost tests are compared.
     pub(crate) fn compares(&self) -> bool {
-        self.outcome == "pass"
+        self.outcome == "pass" || self.outcome == "cached"
+    }
+
+    /// The warning to print after the line, if any.
+    pub(crate) fn warning(&self) -> Option<&str> {
+        self.warning.as_deref()
     }
 
     /// The Run names of the passing results of the before run.

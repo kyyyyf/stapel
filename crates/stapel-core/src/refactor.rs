@@ -119,6 +119,8 @@ pub struct Unexplained {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OldTests {
     pub changes: Vec<OldChange>,
+    /// The runner is junit: the Run name of a test is its whole name.
+    pub junit: bool,
 }
 
 fn short(sha: &str) -> &str {
@@ -151,12 +153,16 @@ impl OldTests {
     }
 
     /// The Run names of the tests whose change or removal has a Reason: the part of `<path>::<name>`
-    /// after its last `::`. Test support has no name and gives none.
+    /// after its last `::`, under junit the whole `<name>`. Test support has no name and gives none.
     pub fn explained_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for c in self.changes.iter().filter(|c| c.reason.is_some()) {
             if let Some((_, name)) = c.what.split_once("::") {
-                let run = name.rsplit("::").next().unwrap_or(name).to_string();
+                let run = if self.junit {
+                    name.trim().to_string()
+                } else {
+                    name.rsplit("::").next().unwrap_or(name).to_string()
+                };
                 if !names.contains(&run) {
                     names.push(run);
                 }
@@ -490,5 +496,8 @@ pub fn old_tests_of(
             });
         }
     }
-    Ok(Some(OldTests { changes }))
+    Ok(Some(OldTests {
+        changes,
+        junit: matches!(lang, Lang::Junit(_)),
+    }))
 }
