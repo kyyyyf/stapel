@@ -1,0 +1,307 @@
+diff --git a/README.md b/README.md
+index c472dae..b76dd63 100644
+--- a/README.md
++++ b/README.md
+@@ -343,6 +343,20 @@ export class Plan2D {
+ }
+ ```
+ 
++If a nested array, set or map can contain `null` or `undefined` elements, add `@IsOptional({ each: true })` to skip them:
++
++```typescript
++import { IsOptional, ValidateNested } from 'class-validator';
++
++export class Plan {
++  @IsOptional({ each: true })
++  @ValidateNested({ each: true })
++  points: (Point | null)[];
++}
++```
++
++This only affects `@ValidateNested()`. Other validators with `each: true` still check `null` and `undefined` elements.
++
+ ## Validating promises
+ 
+ If your object contains property with `Promise`-returned value that should be validated, then you need to use the `@ValidatePromise()` decorator:
+diff --git a/src/validation/ValidationExecutor.ts b/src/validation/ValidationExecutor.ts
+index c86a789..0d72f77 100644
+--- a/src/validation/ValidationExecutor.ts
++++ b/src/validation/ValidationExecutor.ts
+@@ -8,6 +8,7 @@ import { ValidationArguments } from './ValidationArguments';
+ import { ValidationUtils } from './ValidationUtils';
+ import { isPromise, convertToArray } from '../utils';
+ import { getMetadataStorage } from '../metadata/MetadataStorage';
++import { IS_OPTIONAL } from '../decorator/common/IsOptional';
+ 
+ /**
+  * Executes validation over given object.
+@@ -173,7 +174,8 @@ export class ValidationExecutor {
+     propertyName: string,
+     definedMetadatas: ValidationMetadata[],
+     metadatas: ValidationMetadata[],
+-    validationErrors: ValidationError[]
++    validationErrors: ValidationError[],
++    skipMissingElements: boolean = false
+   ): void {
+     const customValidationMetadatas = metadatas.filter(metadata => metadata.type === ValidationTypes.CUSTOM_VALIDATION);
+     const nestedValidationMetadatas = metadatas.filter(metadata => metadata.type === ValidationTypes.NESTED_VALIDATION);
+@@ -210,7 +212,13 @@ export class ValidationExecutor {
+     }
+ 
+     this.customValidations(object, value, customValidationMetadatas, validationError);
+-    this.nestedValidations(value, nestedValidationMetadatas, validationError);
++    this.nestedValidations(
++      value,
++      nestedValidationMetadatas,
++      validationError,
++      skipMissingElements ||
++        conditionalValidationMetadatas.some(metadata => metadata.name === IS_OPTIONAL && metadata.each)
++    );
+ 
+     this.mapContexts(object, value, metadatas, validationError);
+     this.mapContexts(object, value, customValidationMetadatas, validationError);
+@@ -346,7 +354,12 @@ export class ValidationExecutor {
+     });
+   }
+ 
+-  private nestedValidations(value: any, metadatas: ValidationMetadata[], error: ValidationError): void {
++  private nestedValidations(
++    value: any,
++    metadatas: ValidationMetadata[],
++    error: ValidationError,
++    skipMissingElements: boolean
++  ): void {
+     if (value === void 0) {
+       return;
+     }
+@@ -366,7 +379,18 @@ export class ValidationExecutor {
+         // Treats Set as an array - as index of Set value is value itself and it is common case to have Object as value
+         const arrayLikeValue = value instanceof Set ? Array.from(value) : value;
+         arrayLikeValue.forEach((subValue: any, index: any) => {
+-          this.performValidations(value, subValue, index.toString(), [], metadatas, error.children);
++          // `@IsOptional({ each: true })` makes the elements optional, at every depth of nested collections
++          if (skipMissingElements && (subValue === null || subValue === undefined)) return;
++
++          this.performValidations(
++            value,
++            subValue,
++            index.toString(),
++            [],
++            metadatas,
++            error.children,
++            skipMissingElements
++          );
+         });
+       } else if (value instanceof Object) {
+         const targetSchema = typeof metadata.target === 'string' ? metadata.target : metadata.target.name;
+diff --git a/test/functional/conditional-validation.spec.ts b/test/functional/conditional-validation.spec.ts
+index e633763..5cb5b45 100644
+--- a/test/functional/conditional-validation.spec.ts
++++ b/test/functional/conditional-validation.spec.ts
+@@ -1,4 +1,4 @@
+-import { IsNotEmpty, ValidateIf, IsOptional, Equals } from '../../src/decorator/decorators';
++import { IsNotEmpty, ValidateIf, IsOptional, Equals, MinLength, ValidateNested } from '../../src/decorator/decorators';
+ import { Validator } from '../../src/validation/Validator';
+ 
+ const validator = new Validator();
+@@ -92,4 +92,57 @@ describe('conditional validation', () => {
+       expect(errors[0].value).toEqual('bad_value');
+     });
+   });
++
++  it('should reject null elements when IsOptional is absent', async () => {
++    class MyClass {
++      @ValidateNested({ each: true })
++      list: null[] = [null];
++    }
++
++    const errors = await validator.validate(new MyClass());
++    expect(errors).toHaveLength(1);
++    expect(errors[0].children).toHaveLength(1);
++    expect(errors[0].children[0].property).toEqual('0');
++    expect(errors[0].children[0].constraints).toHaveProperty('nestedValidation');
++  });
++
++  it('should reject null elements when IsOptional has no each', async () => {
++    class MyClass {
++      @IsOptional()
++      @ValidateNested({ each: true })
++      list: null[] = [null];
++    }
++
++    const errors = await validator.validate(new MyClass());
++    expect(errors).toHaveLength(1);
++    expect(errors[0].children).toHaveLength(1);
++    expect(errors[0].children[0].constraints).toHaveProperty('nestedValidation');
++  });
++
++  it('should reject null elements when IsOptional each belongs to an inactive group', async () => {
++    class MyClass {
++      @IsOptional({ each: true, groups: ['draft'] })
++      @ValidateNested({ each: true, groups: ['draft', 'final'] })
++      list: null[] = [null];
++    }
++
++    expect(await validator.validate(new MyClass(), { groups: ['draft'] })).toEqual([]);
++
++    const errors = await validator.validate(new MyClass(), { groups: ['final'] });
++    expect(errors).toHaveLength(1);
++    expect(errors[0].children).toHaveLength(1);
++    expect(errors[0].children[0].constraints).toHaveProperty('nestedValidation');
++  });
++
++  it('should reject null elements for other validators when IsOptional each is set', async () => {
++    class MyClass {
++      @IsOptional({ each: true })
++      @MinLength(5, { each: true })
++      list: (string | null)[] = ['valid name', null];
++    }
++
++    const errors = await validator.validate(new MyClass());
++    expect(errors).toHaveLength(1);
++    expect(errors[0].constraints).toHaveProperty('minLength');
++  });
+ });
+diff --git a/test/functional/nested-validation.spec.ts b/test/functional/nested-validation.spec.ts
+index b7c3eb1..1683246 100644
+--- a/test/functional/nested-validation.spec.ts
++++ b/test/functional/nested-validation.spec.ts
+@@ -1,4 +1,4 @@
+-import { Contains, IsDefined, MinLength, ValidateNested } from '../../src/decorator/decorators';
++import { Contains, IsDefined, IsOptional, MinLength, ValidateNested } from '../../src/decorator/decorators';
+ import { Validator } from '../../src/validation/Validator';
+ import { ValidationTypes } from '../../src/validation/ValidationTypes';
+ 
+@@ -332,4 +332,132 @@ describe('nested validation', () => {
+       expect(errors[1].constraints).toHaveProperty('nestedValidation');
+     });
+   });
++
++  it('should skip null and undefined elements of nested arrays, sets and maps when IsOptional each is set', async () => {
++    class MySubClass {
++      @MinLength(5)
++      name: string;
++
++      constructor(name: string) {
++        this.name = name;
++      }
++    }
++
++    class MyClass {
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      list: (MySubClass | null | undefined)[];
++
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      set: Set<MySubClass | null | undefined>;
++
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      map: Map<string, MySubClass | null | undefined>;
++    }
++
++    const model = new MyClass();
++    model.list = [new MySubClass('valid name'), null, undefined];
++    model.set = new Set([new MySubClass('valid name'), null, undefined]);
++    model.map = new Map([
++      ['a', new MySubClass('valid name')],
++      ['b', null],
++      ['c', undefined],
++    ]);
++
++    expect(await validator.validate(model)).toEqual([]);
++  });
++
++  it('should skip null elements at every depth when IsOptional each is set', async () => {
++    class MySubClass {
++      @MinLength(5)
++      name: string;
++
++      constructor(name: string) {
++        this.name = name;
++      }
++    }
++
++    class MyClass {
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      matrix: (MySubClass | null)[][][];
++    }
++
++    const model = new MyClass();
++    model.matrix = [[[new MySubClass('valid name'), null], null], null];
++
++    expect(await validator.validate(model)).toEqual([]);
++  });
++
++  it('should still validate present elements when IsOptional each is set', async () => {
++    class MySubClass {
++      @MinLength(5)
++      name: string;
++
++      constructor(name: string) {
++        this.name = name;
++      }
++    }
++
++    class MyClass {
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      list: any[];
++
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      set: Set<any>;
++
++      @IsOptional({ each: true })
++      @ValidateNested({ each: true })
++      map: Map<string, any>;
++    }
++
++    const model = new MyClass();
++    model.list = [null, new MySubClass('my'), 'invalid'];
++    model.set = new Set([null, new MySubClass('my'), 'invalid']);
++    model.map = new Map<string, any>([
++      ['a', null],
++      ['b', new MySubClass('my')],
++      ['c', 'invalid'],
++    ]);
++
++    const errors = await validator.validate(model);
++    expect(errors.map(error => error.property)).toEqual(['list', 'set', 'map']);
++    expect(errors.map(error => error.children.map(child => child.property))).toEqual([
++      ['1', '2'],
++      ['1', '2'],
++      ['b', 'c'],
++    ]);
++    errors.forEach(error => {
++      expect(error.children[0].children[0].constraints).toHaveProperty('minLength');
++      expect(error.children[1].constraints).toEqual({
++        nestedValidation: `each value in nested property ${error.property} must be either object or array`,
++      });
++    });
++  });
++
++  it('should skip null elements when ValidateNested has no each', async () => {
++    class MySubClass {
++      @MinLength(5)
++      name: string;
++
++      constructor(name: string) {
++        this.name = name;
++      }
++    }
++
++    class MyClass {
++      @IsOptional({ each: true })
++      @ValidateNested()
++      list: (MySubClass | null)[];
++    }
++
++    const model = new MyClass();
++    model.list = [new MySubClass('valid name'), null];
++
++    expect(await validator.validate(model)).toEqual([]);
++  });
+ });

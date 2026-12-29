@@ -1,0 +1,10 @@
+{"v":1,"id":"d-07f552678d3b","at":"2026-12-28T13:52:48Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:864e173ef110c7dd672fabfbcfcffe3bcc338c1716ffeb8f56ddfd0ac4301b2a","via":"grant"}
+{"v":1,"id":"d-1972df341852","at":"2026-12-28T13:52:48Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:4135d1e36ddbd46ba04289c2068349dd457407e854f7dc23a1f96034463363e2","via":"grant"}
+{"v":1,"id":"d-2cf31e418076","at":"2026-12-28T13:52:48Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:f1bc0fc13b861696af8338c5586ff7451cc2ca8748513c4fdce906927de53c35","via":"grant"}
+{"v":1,"id":"d-fed6faed81fe","at":"2026-12-28T13:52:48Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:028ab7b2fa756ac09aa7aba5444ac321bf31b7c205f35840f86cca9fb0245fc9","via":"grant"}
+{"v":1,"id":"d-db0968645ffb","at":"2026-12-28T13:52:48Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:a7748f29921cc8efa6f10f480b1cad50dfc2c280886efa0251ffb6f60f09617b","via":"grant"}
+{"v":1,"id":"d-e52b8c713bde","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:5c69d7365a4998c6036b80e471d058843cea9dee605bdec268825f6c6c825bf5","via":"grant"}
+{"v":1,"id":"d-0a0e550126a8","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:7ae5a57cc196edb9e63bc85a4a1d0acbf08112122be7f7a2cf5e2dd050579589","via":"grant"}
+{"v":1,"id":"d-bc72b7042b64","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:028ab7b2fa756ac09aa7aba5444ac321bf31b7c205f35840f86cca9fb0245fc9","via":"grant"}
+{"v":1,"id":"d-0a09f9a73f6f","at":"2026-12-28T17:32:43Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:044766857fb5773b433dfababa3340e654f63decaa551398541144c7dc885604","via":"grant"}
+{"v":1,"id":"d-ee7a522871b8","at":"2026-12-28T18:01:24Z","by":"kyyyyf","action":"close","reason":"Both red tests of CI are repaired, the check passes with 1907 tests and the review found nothing; the run on Linux follows after the push.","via":"agent"}

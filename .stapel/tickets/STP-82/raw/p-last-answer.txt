@@ -1,0 +1,15 @@
+The bare `tsc` errors are in files I didn't touch, so I'll check with the project's own build configs.
+`@IsOptional({ each: true })` combined with `@ValidateNested({ each: true })` now accepts `null` and `undefined` elements, so arrays and Maps like those in the issue's snippet validate without errors. The full test suite passes, and the CJS, ES2015 and ESM5 build configs type-check cleanly. I haven't committed anything.
+
+**Cause:** when validating a collection, `ValidationExecutor` checked each element using only the `@ValidateNested` rule. The `@IsOptional` rule was dropped, so a `null` element was reported as "must be either object or array".
+
+**Fix (`src/validation/ValidationExecutor.ts`):** the executor now remembers that elements are optional and skips the missing ones. This works for arrays, Sets, Maps and nested arrays.
+
+These behaviours stay the same:
+- Elements that are present are still validated, and errors keep their original index or key.
+- Plain `@IsOptional()` without `each` still only covers the property itself, so `null` elements are rejected.
+- `@IsOptional({ each: true })` still allows the whole property to be `null` or `undefined`.
+
+I added tests for all of this in `test/functional/nested-validation.spec.ts`.
+
+**Not covered:** the fix only applies to `@ValidateNested`. `@IsOptional({ each: true })` with other validators, such as `@IsString({ each: true })` on `['a', null]`, still fails on the `null`. `@ValidateIf` with `each: true` also still ignores `each`. Changing either would affect more existing users, so I'd handle them separately.

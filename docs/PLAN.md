@@ -38,12 +38,12 @@ ship is built step by step before it is launched.
 9. One binary, no environment on the developer's machine.
 10. The process is data: sections, checks, roles and models live in TOML and Markdown.
 
-## 3. What exists (2026-12-23)
+## 3. What exists (2026-12-29)
 
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-81, built:
+On top of it the closed tickets up to STP-82, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -67,7 +67,9 @@ On top of it the closed tickets up to STP-81, built:
   page and at the close (6.1, the first parts of 6.3 and 6.4). This repository has no tree yet (6.2).
 
 The pilot on a foreign TypeScript repository (three tickets, `docs/HISTORY.md` part 2, stage B) is over; its
-reports are in `.stapel/scratch/pilot/`.
+reports are lost, the numbers are in the history. The early comparison on one small bug of `class-validator` (5.11a, STP-82,
+`.stapel/tickets/STP-82/comparison.md`) is the base line for 6.2 and 6.8: stapel took 5 minutes of the person and 2 dialogs, the plain
+agent none, with equal fixes.
 
 ## 4. How success is measured
 
@@ -83,21 +85,20 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 5.11a, the early comparison on one bug.
-2. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
+1. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
-3. 6.4a, one heading and fence rule; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
-4. 5.11, the rest of the comparison on a foreign repository.
-5. 5.12, Python.
-6. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
-7. Phase 4, the feature level.
-8. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
+2. 6.4a, one heading and fence rule; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
+3. 5.11, the rest of the comparison on a foreign repository.
+4. 5.12, Python.
+5. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
+6. Phase 4, the feature level.
+7. 6.6, the NFR; then phase 7 with 6.7 first and with 5.4a.
 
 **Three sessions in parallel** (ledger 2026-12-22). Lane A builds the next item of the order. Lane B builds an
 item that shares no code file with the open tickets and depends on none of them; it may take such an item before
 its turn. Lane C writes the spec of the next ticket of A or B and no code, with at most two specs ahead. The
 first pairs: 3b-6 with 5.14, then 3b-7 and 5.8 (both closed) with the rest of 5.14, then 5.15 with 5.11a
-(which changes no file of stapel), then 5.9 with 5.4 and 5.10, then 6.2 with 5.12. No second code build runs
+(closed), then 5.9 with 5.4 and 5.10, then 6.2 with 5.12. No second code build runs
 beside 5.15, because it changes most shared files. One ticket at a time is merged into main; the other build
 merges main between two steps, not between a RED and its GREEN. One `stapel check` runs at a time on the
 machine; when it swaps, `[cargo] slots` goes from 3 to 2.
@@ -177,15 +178,12 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
 - 5.10 TypeScript to the end (ledger 2026-12-22; taken after 5.14): the runner data of the test marks for
   jest and vitest. A mark needs an attribute line today, and `it("…")` and `test("…")` have none; the name of
   such a test is a string. Proved on local copies of `typestack/class-validator` (jest) and `honojs/hono`
-  (vitest).
+  (vitest). Also TF-1 of STP-82 (ledger 2026-12-29): a step whose test file already holds two tests with one full
+  name is `unverified`, although the names are not of the step.
 - 5.11 the comparison on a foreign repository (ledger 2026-12-22; taken after 6.8): two or three open bugs of
   `typestack/class-validator`, each solved by stapel and by a plain agent in copies of their own; the
   measures are those of section 4. The pilot of 2026-11 gave 51 to 88 minutes of the person against 14.
   Nothing is sent to the authors of the project. The reserve is `sharkdp/fd`.
-- 5.11a the early comparison (ledger 2026-12-22; taken after 5.8, beside 5.15): one open bug of
-  `typestack/class-validator`, solved by stapel and by a plain agent in copies of their own, with the measures
-  of section 4 and a mutation run on the diff. The junit runner is enough for it, as in the pilot. It shows
-  whether 3b-6 reduced the minutes and the dialogs of the person, and is the base line for 6.2 and 6.8.
 - 5.12 Python (ledger 2026-12-22; taken after 5.11): pytest in `stapel check` through junit, in the test
   names of the lint, in the test marks and in the kinds of tests, and the Python adapter of the index; the
   Frame splits it, probably into two tickets. Proved on a local copy of `simonw/sqlite-utils`. It moves up,

@@ -1077,6 +1077,14 @@ documents, not the orchestrator).
   (`changes`) and asks nothing while they have their confirmed text; a late record of an old round answers no finding of a
   merge round; the criteria pack names the first free id. The dependency round reads each Plan at `HEAD`, so a draft starts
   no round. The build took 15 steps, 3 of them from code review and 2 from checks of the orchestrator.
+- 5.11a the early comparison (STP-82): issue 2587 of `typestack/class-validator`, solved once by stapel (S) and once by a plain agent
+  (P) in copies of their own, with one model and one first message. The person's minutes 5 against 0, permission dialogs 1 against
+  0, question dialogs 1 against 0, wall time 11.5 minutes against 51 seconds, output tokens 37 thousand against 4 thousand; both
+  pass 15 of 15 hidden tests and every CI command, and 3 against 4 of 21 mutants survive. The pilot had 51 to 88 minutes and, in its
+  first ticket, 11 permission dialogs. One small bug, one run each: no general statement. The report is
+  `.stapel/tickets/STP-82/comparison.md`.
+- Outside the plan, two red tests of CI (STP-84): the reader of the pyramid note accepts brackets, and the guard test leaves
+  `/dev/fd` on macOS and on Linux.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and
   `$'…'` words hide no command from the guard; a redirection and the file arguments of the named programs get the answer of
   the Write tool, a recursive `cp` for each file; a PreToolUse hook that fails or needs more than 8 seconds denies;

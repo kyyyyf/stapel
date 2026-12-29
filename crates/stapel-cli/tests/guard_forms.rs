@@ -273,7 +273,11 @@ fn redirections_are_writes() {
     // A path that starts with `/dev/` and leaves it with `..` is judged as the path it names.
     let config = dir.join(".git/config").display().to_string();
     denies_as_write(dir, &format!("echo x > /dev/..{config}"), ".git/config");
-    denies_as_write(dir, &format!("echo x > /dev/fd/../..{config}"), ".git/config");
+    // The way up from `/dev/fd` is the depth of its real folder: a folder on macOS, on Linux a link to
+    // `/proc/<pid>/fd` (STP-84).
+    let depth = std::fs::canonicalize("/dev/fd").unwrap().components().count() - 1;
+    let up = "/..".repeat(depth);
+    denies_as_write(dir, &format!("echo x > /dev/fd{up}{config}"), ".git/config");
     denies_as_write(dir, "echo x >| src/main.rs", "src/main.rs");
     assert!(write_reason(dir, "src/main.rs", None, None).contains("build is not allowed"));
     // A quoted path is one path, with spaces and with a line end.
