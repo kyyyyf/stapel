@@ -217,7 +217,8 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         labels: steps.iter().map(|s| s.label.clone()).collect(),
         greens: steps
             .iter()
-            .filter(|s| s.greens().next().is_some())
+            // A Refactor step with its commit is done as a step with a GREEN (STP-83 AC-6).
+            .filter(|s| s.greens().next().is_some() || s.refactors().next().is_some())
             .map(|s| s.label.clone())
             .collect(),
         faults,
