@@ -1016,3 +1016,158 @@ fn missing_part_names_its_label() {
         );
     }
 }
+
+/// `FRAME` with the line `**Kind:** <value>` after the plan item.
+fn frame_with_kind(value: &str) -> String {
+    FRAME.replace(
+        "**Plan item:** 1.1.\n\n",
+        &format!("**Plan item:** 1.1.\n\n**Kind:** {value}\n\n"),
+    )
+}
+
+// AC-1 (STP-83)
+#[test]
+fn kind_is_a_contract_part() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let fact = "contract: kind changed since confirmed";
+    // (name, confirmed Frame, current Frame)
+    let cases: [(&str, String, String); 2] = [
+        ("the line added", FRAME.to_string(), frame_with_kind("refactor")),
+        ("the line removed", frame_with_kind("refactor"), FRAME.to_string()),
+    ];
+    for (name, confirmed, current) in cases {
+        let repo = unconfirmed_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &confirmed);
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        assert!(write_allowed(dir), "{name}: fresh ticket, write allowed");
+        set_section(dir, "ABC-1", "Description", &current);
+        assert!(!write_allowed(dir), "{name}: write denied");
+        let text = next_text(dir);
+        assert!(
+            text.lines().any(|l| l == format!("blocked: {fact}")),
+            "{name}: no fact {fact} in: {text}"
+        );
+        stapel(dir).args(["ok", "description"]).assert().success();
+        assert!(write_allowed(dir), "{name}: write allowed after the ok");
+        let text = next_text(dir);
+        assert!(!text.contains("contract:"), "{name}: {text}");
+    }
+
+    // The line changed to another value: the guard denies and the value is unknown.
+    let repo = unconfirmed_ticket(plan);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Description", &frame_with_kind("refactor"));
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    set_section(dir, "ABC-1", "Description", &frame_with_kind("bug"));
+    assert!(!write_allowed(dir), "the line changed: write denied");
+    let text = next_text(dir);
+    assert!(
+        text.lines().any(|l| l == "blocked: contract: kind unknown: bug"),
+        "the line changed: {text}"
+    );
+
+    // Blanks around the value do not count.
+    let repo = unconfirmed_ticket(plan);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Description", &frame_with_kind("refactor"));
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    set_section(dir, "ABC-1", "Description", &FRAME.replace(
+        "**Plan item:** 1.1.\n\n",
+        "**Plan item:** 1.1.\n\n**Kind:**    refactor   \n\n",
+    ));
+    assert!(write_allowed(dir), "blanks only: write allowed");
+}
+
+// AC-2 (STP-83)
+#[test]
+fn unknown_kind() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let twice = FRAME.replace(
+        "**Plan item:** 1.1.\n\n",
+        "**Plan item:** 1.1.\n\n**Kind:** refactor\n\n**Kind:** refactor\n\n",
+    );
+    let fenced = format!("{FRAME}\n\n```\n**Kind:** bug\n```");
+    let outside = format!("{FRAME}\n\n### Notes\n\n**Kind:** bug");
+    // (name, Frame, the fact that stands, none when the Frame has no kind)
+    let cases: Vec<(&str, String, Option<&str>)> = vec![
+        ("bug", frame_with_kind("bug"), Some("contract: kind unknown: bug")),
+        ("capital", frame_with_kind("Refactor"), Some("contract: kind unknown: Refactor")),
+        ("empty", frame_with_kind(""), Some("contract: kind unknown:")),
+        (
+            "more words",
+            frame_with_kind("refactor now"),
+            Some("contract: kind unknown: refactor now"),
+        ),
+        ("two lines", twice, Some("contract: kind stands twice")),
+        ("a code fence", fenced, None),
+        ("outside the Frame", outside, None),
+    ];
+    for level in ["all", "close", "spec"] {
+        for (name, body, fact) in &cases {
+            let repo = spec_ticket(plan);
+            let dir = repo.path();
+            let toml = dir.join(".stapel/stapel.toml");
+            let text = std::fs::read_to_string(&toml).unwrap();
+            std::fs::write(
+                &toml,
+                text.replacen("dialogs = \"spec\"", &format!("dialogs = \"{level}\""), 1),
+            )
+            .unwrap();
+            set_section(dir, "ABC-1", "Description", body);
+            let text = next_text(dir);
+            let out = stapel(dir).arg("check").output().unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            match fact {
+                Some(fact) => {
+                    assert!(
+                        text.lines().any(|l| l.trim_end() == format!("blocked: {fact}")),
+                        "{level} / {name}: no fact in: {text}"
+                    );
+                    assert!(
+                        action_line(&text).starts_with("next: write-section Description"),
+                        "{level} / {name}: {text}"
+                    );
+                    assert_eq!(out.status.code(), Some(2), "{level} / {name}: {stderr}");
+                    assert!(stderr.contains(fact), "{level} / {name}: {stderr}");
+                }
+                None => {
+                    assert!(!text.contains("contract: kind"), "{level} / {name}: {text}");
+                    assert!(!stderr.contains("contract: kind"), "{level} / {name}: {stderr}");
+                }
+            }
+        }
+    }
+}
+
+// AC-27 (STP-83)
+#[test]
+fn pack_shows_the_kind() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let pack_of = |frame: &str| -> String {
+        let repo = unconfirmed_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", frame);
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        set_section(dir, "ABC-1", "Spec", &SPEC.replace("does it.", "does it, changed."));
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        common::read(dir, ".stapel/scratch/review/ABC-1-criteria/pack.md")
+    };
+    let with = pack_of(&frame_with_kind("refactor"));
+    assert!(with.contains("### kind\n\n**Kind:** refactor\n"), "with the line: {with}");
+    let without = pack_of(FRAME);
+    assert!(!without.contains("### kind"), "without the line: {without}");
+    let round = |pack: &str| pack.lines().find(|l| l.starts_with("round: ")).unwrap().to_string();
+    assert_ne!(round(&with), round(&without), "the kind is in the round");
+}
