@@ -574,10 +574,20 @@ fn run_turn(
         return refuse(e);
     }
     // A kind line that is not allowed is refused at every level (STP-83 AC-2).
+    let mut refactor_kind = false;
     if let Ok(text) = stapel_core::ticket::read(&ticket.dir.join("ticket.md")) {
         let sections = stapel_core::ticket::parse(&text);
         if let Some(fact) = stapel_core::refactor::broken_fact(&config, &sections) {
             return refuse(fact);
+        }
+        // The kind of the ticket goes into the record as `ticket_kind` (AC-20).
+        if let Some(def) = config.section("description") {
+            if let stapel_core::ticket::Lookup::Found(description) =
+                stapel_core::ticket::find(&sections, &def.title)
+            {
+                refactor_kind = stapel_core::refactor::kind_of(description)
+                    == stapel_core::refactor::KindLine::Refactor;
+            }
         }
     }
     let head = match read_head(&root) {
@@ -1264,6 +1274,9 @@ fn run_turn(
         record["pyramid"] = json;
     }
     // The fields of a Refactor ticket (STP-83 AC-20).
+    if refactor_kind {
+        record["ticket_kind"] = serde_json::json!("refactor");
+    }
     if let Some(before) = &before {
         record["before"] = before.json();
     }
