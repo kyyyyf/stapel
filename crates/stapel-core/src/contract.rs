@@ -34,6 +34,10 @@ const PARTS: [(&str, &str, bool); 4] = [
 /// The other Frame labels; they end a part but start none.
 const OTHER_LABELS: [&str; 4] = ["**Problem", "**Plan item", "**Prior art", "**Size"];
 
+/// The part `kind` (STP-83): the line `**Kind:** refactor`; it is no entry of `PARTS`, so a Frame without it
+/// has no fact and no block in the pack.
+const KIND: (&str, &str) = ("kind", "**Kind");
+
 const PLACES_BEGIN: &str = "<!-- stapel:places:begin -->";
 
 fn normal(lines: &[&str]) -> String {
@@ -42,13 +46,16 @@ fn normal(lines: &[&str]) -> String {
 
 /// The normal form of each place where a part stands, in text order.
 pub fn part_texts(description: &str, part: &str) -> Vec<String> {
-    let Some((_, label, _)) = PARTS.iter().find(|p| p.0 == part) else {
-        return Vec::new();
+    let label = match PARTS.iter().find(|p| p.0 == part) {
+        Some((_, label, _)) => *label,
+        None if part == KIND.0 => KIND.1,
+        None => return Vec::new(),
     };
     let scanned = scan(description);
     let is_label = |s: &crate::ticket::Scanned| {
         !s.in_block
             && (PARTS.iter().any(|p| s.line.starts_with(p.1))
+                || s.line.starts_with(KIND.1)
                 || OTHER_LABELS.iter().any(|l| s.line.starts_with(l)))
     };
     // A part is read only in the Frame: from `### Frame` to the next heading.
@@ -118,6 +125,17 @@ pub fn changes(confirmed: &str, current: &str) -> Vec<Change> {
             out.push(Change { part, kind });
         }
     }
+    let kind_now = part_texts(current, KIND.0);
+    let kind = match kind_now.len() {
+        0 | 1 => (part_texts(confirmed, KIND.0) != kind_now).then_some(Kind::Changed),
+        _ => Some(Kind::Twice),
+    };
+    if let Some(kind) = kind {
+        out.push(Change {
+            part: KIND.0,
+            kind,
+        });
+    }
     if delta_text(confirmed) != delta_text(current) {
         out.push(Change {
             part: "spec delta",
@@ -130,14 +148,17 @@ pub fn changes(confirmed: &str, current: &str) -> Vec<Change> {
 /// The facts of the Description in `sections` about the required parts that are missing or the parts that
 /// stand twice, at the level `spec` only; none when the Description is not there once.
 pub fn broken_facts(config: &Config, sections: &[Section]) -> Vec<String> {
-    if !is_spec_level(config) {
-        return Vec::new();
-    }
     let Some(Lookup::Found(description)) = config.section("description").map(|d| find(sections, &d.title))
     else {
         return Vec::new();
     };
-    let mut out = Vec::new();
+    // A kind line that is not allowed counts at every level (STP-83 AC-2).
+    let mut out: Vec<String> = crate::refactor::fact(&crate::refactor::kind_of(description))
+        .into_iter()
+        .collect();
+    if !is_spec_level(config) {
+        return out;
+    }
     for (part, _, required) in PARTS {
         let kind = match part_texts(description, part).len() {
             0 if required => Kind::Missing,
@@ -239,6 +260,7 @@ pub fn contract_text(description: &str) -> String {
         lines.extend(part_texts(description, part));
     }
     lines.extend(delta_text(description));
+    lines.extend(part_texts(description, KIND.0));
     lines.join("\n")
 }
 
@@ -298,6 +320,10 @@ pub fn criteria_pack(description: &str, confirmed_spec: &str, current_spec: &str
     }
     blocks.push("### spec delta".to_string());
     blocks.push(delta_text(description).unwrap_or_else(|| "none".into()));
+    if let Some(kind) = part_texts(description, KIND.0).first() {
+        blocks.push(format!("### {}", KIND.0));
+        blocks.push(kind.clone());
+    }
     blocks.push("## Changed criteria".to_string());
     let (_, changed, rest) = spec_blocks(confirmed_spec, current_spec);
     blocks.push(changed.unwrap_or_else(|| "none".to_string()));

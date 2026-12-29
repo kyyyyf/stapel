@@ -573,6 +573,13 @@ fn run_turn(
     if let Err(e) = status_refusal(&ticket) {
         return refuse(e);
     }
+    // A kind line that is not allowed is refused at every level (STP-83 AC-2).
+    if let Ok(text) = stapel_core::ticket::read(&ticket.dir.join("ticket.md")) {
+        let sections = stapel_core::ticket::parse(&text);
+        if let Some(fact) = stapel_core::refactor::broken_fact(&config, &sections) {
+            return refuse(fact);
+        }
+    }
     let head = match read_head(&root) {
         Ok(h) => h,
         Err(e) => return refuse(e),
