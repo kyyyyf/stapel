@@ -271,3 +271,101 @@ fn mixed_step() {
         "{text}"
     );
 }
+
+// AC-21
+#[test]
+fn ordinary_ticket_as_before() {
+    // The fake cargo behind a wrapper that logs each call.
+    fn wrapped_cargo(bin: &Path, log: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let real = bin.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        common::fake_cargo(&real);
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> {}\nexec {} \"$@\"\n",
+            log.display(),
+            real.join("cargo").display()
+        );
+        let path = bin.join("cargo");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    // A ticket without a `**Kind` line: a RED and GREEN step, then a commit `step 1 refactor:`.
+    let repo = common::git_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    stapel(dir)
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    stapel(dir).args(["new", "First"]).assert().success();
+    commit(dir, "initial");
+    write(
+        dir,
+        "crates/tiny/tests/basic.rs",
+        "#[test]\nfn needs_two() {\n    // fake: needs pub fn two\n}\n",
+    );
+    commit(dir, "ABC-1 step 1 RED: two is missing");
+    write(
+        dir,
+        "crates/tiny/src/lib.rs",
+        "pub fn one() {}\npub fn two() {}\n",
+    );
+    commit(dir, "ABC-1 step 1 GREEN: two");
+    write(
+        dir,
+        "crates/tiny/src/lib.rs",
+        "pub fn one() {}\npub fn two() {}\n// tidy\n",
+    );
+    commit(dir, "ABC-1 step 1 refactor: tidy the library");
+
+    let bin = tempfile::tempdir().unwrap();
+    let log = bin.path().join("calls.log");
+    wrapped_cargo(bin.path(), &log);
+    let path = std::env::var_os("PATH").unwrap();
+    let mut paths = vec![bin.path().to_path_buf()];
+    paths.extend(std::env::split_paths(&path));
+    let out = stapel(dir)
+        .args(["check", "ABC-1"])
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.lines().any(|l| l.starts_with("step 1: pass: ")), "{text}");
+    assert!(!text.contains("refactor"), "{text}");
+
+    // One suite run: one `cargo test --workspace` that is no build only.
+    let calls = std::fs::read_to_string(&log).unwrap();
+    let suite_runs = calls
+        .lines()
+        .filter(|l| l.contains("--workspace") && !l.contains("--no-run"))
+        .count();
+    assert_eq!(suite_runs, 1, "{calls}");
+
+    // The record has no new field.
+    let record = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    assert!(!record.contains("refactor"), "{record}");
+    assert!(!record.contains("before"), "{record}");
+}
