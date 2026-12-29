@@ -1638,3 +1638,75 @@ fn one_limit_for_both_runs() {
     );
     assert!(!text.lines().any(|l| l == "result: pass"), "{text}");
 }
+
+// AC-16
+#[test]
+fn explained_by_count() {
+    // Two tests with one Run name in two packages: an explained one does not hide the loss of the
+    // other.
+    const SAME_A: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n";
+    const SAME_B: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(2, 2), 4);\n}\n";
+    let one = block(&[("a::same", "ok")]);
+    let two = block(&[("b::same", "ok")]);
+    let files = [
+        ("crates/tiny/tests/a.rs", SAME_A),
+        ("crates/tiny/tests/b.rs", SAME_B),
+        ("out/one.txt", one.as_str()),
+        ("out/two.txt", two.as_str()),
+    ];
+    let reason = format!("{REFACTOR_COMMIT}\n\nhistory: the test has a better name");
+
+    // One is renamed with a Reason, the other is gone: the name is lost.
+    let f = lost_fixture(&files);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &reason,
+        &[
+            ("crates/tiny/tests/a.rs", &SAME_A.replace("same", "other")),
+            ("out/one.txt", &block(&[("a::other", "ok")])),
+            ("out/two.txt", &block(&[])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
+
+    // The other one is still there: nothing is lost.
+    let f = lost_fixture(&files);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &reason,
+        &[
+            ("crates/tiny/tests/a.rs", &SAME_A.replace("same", "other")),
+            ("out/one.txt", &block(&[("a::other", "ok")])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // One test changed in two commits counts once: the other one that is gone is lost.
+    let f = lost_fixture(&files);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &reason,
+        &[
+            ("crates/tiny/tests/a.rs", &SAME_A.replace("1, 1", "0, 2")),
+        ],
+    );
+    change(
+        dir,
+        &reason,
+        &[
+            ("crates/tiny/tests/a.rs", &SAME_A.replace("same", "other")),
+            ("out/one.txt", &block(&[("a::other", "ok")])),
+            ("out/two.txt", &block(&[])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
+}
