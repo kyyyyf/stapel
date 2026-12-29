@@ -724,3 +724,281 @@ fn base_merge_moves_the_start() {
         "{text}"
     );
 }
+
+/// The file in which the before run at `start` is kept: `<git common dir>/stapel/before/<start>`.
+fn kept_file(dir: &Path, start: &str) -> PathBuf {
+    let common = git(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    PathBuf::from(common).join("stapel/before").join(start)
+}
+
+// AC-17
+#[test]
+fn before_is_kept() {
+    // A second check at `head` uses the result of the first one.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let end = sha_of(dir, "HEAD");
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert_eq!(suite_runs(&f).len(), 2, "{text}");
+    let kept = kept_file(dir, &start);
+    assert!(kept.is_file(), "no kept result at {}: {text}", kept.display());
+
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 1 passed"), "{text}");
+    let runs = suite_runs(&f);
+    assert_eq!(runs.len(), 1, "only the after run starts: {text}");
+    assert_eq!(runs[0].0, end, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // At `full` the before run starts, and it does not spoil the kept result.
+    let (code, text) = check(&f, &["--level", "full"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: pass: ").is_some(), "{text}");
+    assert_eq!(suite_runs(&f).len(), 2, "{text}");
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: cached: ").is_some(), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // A cut, changed, empty or missing file: the run starts anew and keeps its result again.
+    let whole = std::fs::read_to_string(&kept).unwrap();
+    for (what, text_of) in [
+        ("cut", whole[..whole.len() / 2].to_string()),
+        ("changed", format!("{whole}extra_name\n")),
+        ("empty", String::new()),
+    ] {
+        std::fs::write(&kept, text_of).unwrap();
+        let (code, text) = check(&f, &["--level", "head"]);
+        assert_eq!(code, 0, "{what}: {text}");
+        assert!(line_with(&text, "suite before: pass: ").is_some(), "{what}: {text}");
+        assert_eq!(suite_runs(&f).len(), 2, "{what}: {text}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), whole, "{what}: kept again");
+    }
+    std::fs::remove_file(&kept).unwrap();
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: pass: ").is_some(), "missing: {text}");
+    assert_eq!(suite_runs(&f).len(), 2, "missing: {text}");
+
+    // Another exclusion: the key differs, the run starts anew.
+    let toml = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+    change(
+        dir,
+        "ABC-1: exclude a test",
+        &[(
+            ".stapel/stapel.toml",
+            &toml.replace("timeout_secs = 3600", "timeout_secs = 3600\nsuite_exclude = [\"slow_one\"]"),
+        )],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: pass: ").is_some(), "{text}");
+    let runs = suite_runs(&f);
+    assert_eq!(runs.len(), 2, "{text}");
+    assert!(runs[0].1.contains("--skip slow_one"), "{text}");
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: cached: ").is_some(), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // The result of a failing before run is not kept.
+    let failing = "#[test]\nfn starts() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n\n\
+                   #[test]\nfn needs() {\n    // fake: needs FIXED\n}\n";
+    let f = fixture(ONE_STEP, "", &[("crates/tiny/tests/basic.rs", failing)]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(
+        dir,
+        "ABC-1 step 1 refactor: fix it",
+        &[("crates/tiny/src/lib.rs", &format!("{LIB}// FIXED\n"))],
+    );
+    for _ in 0..2 {
+        let (code, text) = check(&f, &["--level", "head"]);
+        assert_ne!(code, 0, "{text}");
+        assert!(line_with(&text, "suite before: fail: ").is_some(), "{text}");
+        assert!(!kept_file(dir, &start).exists(), "{text}");
+    }
+
+    // A kept result that cannot be written is a warning; the check goes on.
+    use std::os::unix::fs::PermissionsExt;
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let folder = kept_file(dir, &start).parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let (code, text) = check(&f, &["--level", "head"]);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        line_with(&text, "warning: the before result is not kept").is_some(),
+        "{text}"
+    );
+    assert_eq!(suite_runs(&f).len(), 2, "{text}");
+}
+
+/// A junit refactor ticket ABC-1: one Refactor step, `files` written, and a suite command that
+/// prints the files `out/*.xml` of the checked-out commit as the report and logs every run in
+/// `runs.log` of the tools folder. Committed as `initial`.
+fn junit_fixture(files: &[(&str, &str)]) -> common::JunitRepo {
+    let repo = common::junit_repo();
+    let dir = repo.dir();
+    let script = repo.tools.path().join("report.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "echo run >> '{}'\nprintf '<testsuites><testsuite name=\"s\">' > junit.xml\n\
+             cat out/*.xml >> junit.xml 2>/dev/null\nprintf '</testsuite></testsuites>' >> junit.xml\n",
+            repo.tools.path().join("runs.log").display()
+        ),
+    )
+    .unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text: String = std::fs::read_to_string(&toml)
+        .unwrap()
+        .lines()
+        .map(|l| {
+            if l.starts_with("command = ") {
+                format!("command = \"sh {} {{file}}\"\n", script.display())
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    if !text.contains("id = \"description\"") {
+        let entry = "[[sections]]\nid = \"spec\"";
+        assert!(text.contains(entry), "no spec section in: {text}");
+        text = text.replacen(
+            entry,
+            &format!(
+                "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+            ),
+            1,
+        );
+        text = text.replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+    }
+    std::fs::write(&toml, text).unwrap();
+    set_section(dir, "ABC-1", "Description", FRAME);
+    set_section(dir, "ABC-1", "Spec", SPEC);
+    set_section(dir, "ABC-1", "Design", "The design.");
+    set_section(dir, "ABC-1", "Proof", "The proof.");
+    set_section(dir, "ABC-1", "Plan", ONE_STEP);
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    for (rel, text) in files {
+        write(dir, rel, text);
+    }
+    commit(dir, "initial");
+    repo
+}
+
+/// Exit code and the text of both streams of `stapel check ABC-1 --level head` in a junit fixture.
+fn junit_check(repo: &common::JunitRepo) -> (i32, String) {
+    let out = stapel(repo.dir())
+        .args(["check", "ABC-1", "--level", "head"])
+        .output()
+        .unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+/// The report cases of passing tests with the names `names`, named with a leading space as
+/// jest-junit names a top-level test.
+fn cases(names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|n| format!("<testcase classname=\"\" name=\" {n}\"/>"))
+        .collect()
+}
+
+/// How many times the suite command ran.
+fn junit_runs(repo: &common::JunitRepo) -> usize {
+    std::fs::read_to_string(repo.tools.path().join("runs.log"))
+        .unwrap_or_default()
+        .lines()
+        .count()
+}
+
+// AC-19, AC-17
+#[test]
+fn junit_before_and_after() {
+    const TESTS: &str = "__tests__/x.test.ts";
+    const OUT: &str = "out/all.xml";
+    const SOURCE: &str = "it(\"a::b\", () => {});\n\
+                          describe(\"outer\", () => {\n  it(\"inner\", () => {});\n});\n\
+                          it(\"keep\", () => {});\n";
+    let all = cases(&["a::b", "outer inner", "keep", "c"]);
+
+    // Both pass: the before run is at the Start commit, nothing is lost.
+    let repo = junit_fixture(&[(TESTS, SOURCE), (OUT, &all)]);
+    let dir = repo.dir();
+    let start = sha_of(dir, "HEAD");
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[("src/index.ts", "export const one = 2;\n")],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 4 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+    assert_eq!(junit_runs(&repo), 2, "{text}");
+
+    // The kept result: the second check runs the suite once.
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 4 passed"), "{text}");
+    assert_eq!(junit_runs(&repo), 3, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // A test case that vanishes with no reason is lost.
+    let repo = junit_fixture(&[(TESTS, SOURCE), (OUT, &all)]);
+    let dir = repo.dir();
+    change(dir, REFACTOR_COMMIT, &[(OUT, &cases(&["a::b", "outer inner", "c"]))]);
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: keep"), "{text}");
+
+    // Test calls that are removed with a Reason are no loss: a name with `::` is one name, and the
+    // name of a call in a `describe` joins the titles. A case with no reason is still lost.
+    let repo = junit_fixture(&[(TESTS, SOURCE), (OUT, &all)]);
+    let dir = repo.dir();
+    change(
+        dir,
+        &format!("{REFACTOR_COMMIT}\n\nhistory: the two tests are covered elsewhere"),
+        &[
+            (TESTS, "it(\"keep\", () => {});\n"),
+            (OUT, &cases(&["keep"])),
+        ],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 1, "{text}");
+    // The two calls and the lines around the removed `describe` (the file's support text).
+    assert!(text.lines().any(|l| l == "old tests: 3 changed"), "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: c"), "{text}");
+}
