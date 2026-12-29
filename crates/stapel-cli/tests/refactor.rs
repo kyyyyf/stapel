@@ -272,6 +272,27 @@ fn mixed_step() {
     );
 }
 
+// AC-3
+#[test]
+fn lettered_step_is_marked() {
+    let repo = refactor_repo(
+        "Route: full, auto.\n\n4. Plain step (AC-1).\n4a. Refactor: split it (AC-1).\n\
+         4b. Plain repair (AC-1).",
+    );
+    let dir = repo.path();
+    refactor_commit(dir, "ABC-1 step 4a refactor: split the add function");
+    refactor_commit(dir, "ABC-1 step 4b refactor: not marked");
+    refactor_commit(dir, "ABC-1 step 4 refactor: the mark of 4a does not count");
+    let (code, text) = history(dir);
+    assert_eq!(code, 1, "{text}");
+    assert!(has_line(&text, "step 4a: refactor"), "{text}");
+    for n in ["4b", "4"] {
+        let line =
+            format!("step {n}: not-refactor: the Plan does not mark step {n} with Refactor:");
+        assert!(has_line(&text, &line), "{text}");
+    }
+}
+
 // AC-21
 #[test]
 fn ordinary_ticket_as_before() {

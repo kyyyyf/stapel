@@ -1591,3 +1591,67 @@ fn refactor_faults() {
     refactor(dir, "step 2");
     assert_silent(hook(dir), "an old test fault below a clean step at HEAD");
 }
+
+#[test]
+fn mix_made_at_head() {
+    const FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
+                         **Kind:** refactor\n\n**Risk tags:** `guard`.\n\n**Non-goals.** None.\n\n\
+                         **Promise (closed list).** One item.\n\n**Size.** Small.";
+    const SPEC: &str = "| № | Criterion | Test |\n|---|---|---|\n\
+                        | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
+    const MARKED: &str = "Route: full, auto.\n\n1. Refactor: tidy it (AC-1).\n2. Refactor: tidy more (AC-1).";
+
+    fn marked_fixture() -> TempDir {
+        let repo = fixture();
+        let dir = repo.path();
+        common::set_section(dir, "ABC-1", "Description", FRAME);
+        common::set_section(dir, "ABC-1", "Spec", SPEC);
+        common::set_section(dir, "ABC-1", "Plan", MARKED);
+        commit(dir, "ABC-1: the ticket");
+        repo
+    }
+    fn refactor(dir: &Path, label: &str) {
+        commit(dir, &format!("ABC-1 {label} refactor: tidy"));
+    }
+    fn mixed(text: &str, counts: &str) {
+        let line = format!("step 1: mixed: {counts}");
+        assert!(text.lines().any(|l| l == line), "no {line:?}:\n{text}");
+    }
+
+    // A RED after a Refactor commit makes the mix at HEAD.
+    let repo = marked_fixture();
+    let dir = repo.path();
+    refactor(dir, "step 1");
+    assert_silent(hook(dir), "a Refactor commit with no fault");
+    red(dir, "step 1", "one");
+    let red_sha = sha(dir, "HEAD");
+    let text = assert_fault(hook(dir), "RED made the mix");
+    mixed(&text, "1 refactor, 1 RED and 0 GREEN commits");
+    assert_eq!(advice(&text), vec![amend(&red_sha, "step 1")], "{text}");
+
+    // A later commit of the step: the mix is below HEAD.
+    green(dir, "step 1", "one");
+    let text = assert_fault(hook(dir), "GREEN after the mix");
+    mixed(&text, "1 refactor, 1 RED and 1 GREEN commits");
+    assert_eq!(advice(&text), vec![ask(&red_sha, "step 1")], "{text}");
+
+    // A GREEN after a Refactor commit makes the mix at HEAD.
+    let repo = marked_fixture();
+    let dir = repo.path();
+    refactor(dir, "step 1");
+    green(dir, "step 1", "one");
+    let green_sha = sha(dir, "HEAD");
+    let text = assert_fault(hook(dir), "GREEN made the mix");
+    mixed(&text, "1 refactor, 0 RED and 1 GREEN commits");
+    assert_eq!(advice(&text), vec![amend(&green_sha, "step 1")], "{text}");
+
+    // A Refactor commit after a GREEN makes the mix at HEAD.
+    let repo = marked_fixture();
+    let dir = repo.path();
+    clean_pair(dir, "step 1", "one");
+    refactor(dir, "step 1");
+    let head = sha(dir, "HEAD");
+    let text = assert_fault(hook(dir), "Refactor commit made the mix");
+    mixed(&text, "1 refactor, 1 RED and 1 GREEN commits");
+    assert_eq!(advice(&text), vec![amend(&head, "step 1")], "{text}");
+}
