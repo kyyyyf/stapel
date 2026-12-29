@@ -185,9 +185,10 @@ impl OldTests {
 /// The Reason of a commit message: a RED has `RED`, else the text of its `history:` line, else
 /// `spec change` when the message holds `spec change:`.
 fn reason_of(key: &str, message: &str) -> Option<String> {
-    use crate::steps::{Marker, history_reason, parse_subject};
+    use crate::steps::{Marker, history_reason};
     let subject = message.lines().next().unwrap_or("");
-    if matches!(parse_subject(key, subject), Some((_, Marker::Red))) {
+    // The first marker of the subject decides: `refactor:` before a later `RED:` is no RED.
+    if matches!(crate::steps::parse_subject_of(key, subject, true), Some((_, Marker::Red))) {
         return Some("RED".to_string());
     }
     history_reason(message).or_else(|| message.contains("spec change:").then(|| "spec change".to_string()))
@@ -235,37 +236,124 @@ fn blob(root: &Path, id: &str) -> Vec<u8> {
     crate::steps::git(root, &["cat-file", "blob", id]).unwrap_or_default()
 }
 
-/// The Changed old tests of the change `raw` of one commit, as names; each file is compared with itself.
-fn changed_in(root: &Path, raw: &Raw) -> Vec<String> {
+/// A test as the judgment compares it: the last part of its name, so that a move into a module or
+/// another file keeps it, and its words.
+type TestKey = (String, String);
+
+fn key_of(test: &(String, String)) -> TestKey {
+    (test.0.rsplit("::").next().unwrap_or("").to_string(), test.1.clone())
+}
+
+/// What one changed file of a commit leaves for the judgment of the whole commit.
+#[derive(Default)]
+struct Judged {
+    path: String,
+    /// Test support that changed.
+    support_changed: bool,
+    /// The words of the rest of a removed Rust file under `tests/`, that an added file may hold again.
+    removed_rest: Option<String>,
+    /// The old tests that the file lost, with their full names.
+    lost: Vec<(String, TestKey)>,
+    /// The tests that the file gained.
+    gained: Vec<TestKey>,
+    /// The words of the rest of an added Rust file.
+    added_rest: Option<String>,
+}
+
+/// The change `raw` of one commit: each file is compared with itself first.
+fn judge_file(root: &Path, raw: &Raw) -> Judged {
     let support = under_crate_tests(&raw.path);
     let rust = raw.path.ends_with(".rs");
-    if raw.status == 'A' {
-        return Vec::new();
-    }
+    let mut out = Judged { path: raw.path.clone(), ..Judged::default() };
     let mode_changed = raw.old_mode != raw.new_mode;
+    if raw.status == 'A' {
+        if rust && let Ok(text) = String::from_utf8(blob(root, &raw.new)) {
+            let (tests, rest) = crate::rust_tests::tests_and_rest(&text);
+            out.gained = tests.iter().map(key_of).collect();
+            out.added_rest = Some(rest);
+        }
+        return out;
+    }
     if !rust {
-        let changed = raw.old != raw.new || mode_changed;
-        return if support && changed { vec![raw.path.clone()] } else { Vec::new() };
+        out.support_changed = support && (raw.old != raw.new || mode_changed);
+        return out;
     }
     let old_bytes = blob(root, &raw.old);
     let new_bytes = if raw.status == 'D' { Vec::new() } else { blob(root, &raw.new) };
     let (Ok(old_text), Ok(new_text)) = (String::from_utf8(old_bytes.clone()), String::from_utf8(new_bytes.clone()))
     else {
-        let changed = old_bytes != new_bytes || mode_changed;
-        return if support && changed { vec![raw.path.clone()] } else { Vec::new() };
+        out.support_changed = support && (old_bytes != new_bytes || mode_changed);
+        return out;
     };
     let (old_tests, old_rest) = crate::rust_tests::tests_and_rest(&old_text);
-    let (mut new_tests, new_rest) = crate::rust_tests::tests_and_rest(&new_text);
-    let mut names = Vec::new();
-    if support && (old_rest != new_rest || (raw.status != 'D' && mode_changed)) {
-        names.push(raw.path.clone());
-    }
-    for test in old_tests {
-        match new_tests.iter().position(|t| *t == test) {
-            Some(at) => {
-                new_tests.remove(at);
+    let (new_tests, new_rest) = crate::rust_tests::tests_and_rest(&new_text);
+    if support {
+        if raw.status == 'D' {
+            if old_rest != new_rest {
+                out.removed_rest = Some(old_rest);
             }
-            None => names.push(format!("{}::{}", raw.path, test.0)),
+        } else if old_rest != new_rest || mode_changed {
+            out.support_changed = true;
+        }
+    }
+    let mut new_keys: Vec<TestKey> = new_tests.iter().map(key_of).collect();
+    for test in &old_tests {
+        let key = key_of(test);
+        match new_keys.iter().position(|t| *t == key) {
+            Some(at) => {
+                new_keys.remove(at);
+            }
+            None => out.lost.push((format!("{}::{}", raw.path, test.0), key)),
+        }
+    }
+    out.gained = new_keys;
+    out
+}
+
+/// The Changed old tests of one commit, as names, from its changes against its first parent. The commit is
+/// compared as a whole: a test or a file that comes back with the same text in another changed file is moved.
+fn changed_in(root: &Path, raws: &[Raw]) -> Vec<String> {
+    // A removed file whose content an added file has again is a rename.
+    let mut skip = vec![false; raws.len()];
+    for i in 0..raws.len() {
+        if raws[i].status != 'D' {
+            continue;
+        }
+        if let Some(j) = (0..raws.len()).find(|&j| !skip[j] && raws[j].status == 'A' && raws[j].new == raws[i].old) {
+            skip[i] = true;
+            skip[j] = true;
+        }
+    }
+    let files: Vec<Judged> = raws
+        .iter()
+        .zip(&skip)
+        .filter(|(_, skipped)| !**skipped)
+        .map(|(raw, _)| judge_file(root, raw))
+        .collect();
+    let mut gained: Vec<TestKey> = files.iter().flat_map(|f| f.gained.iter().cloned()).collect();
+    let mut rests: Vec<String> = files.iter().filter_map(|f| f.added_rest.clone()).collect();
+    let mut names = Vec::new();
+    for file in &files {
+        let rest_lost = match &file.removed_rest {
+            Some(rest) => match rests.iter().position(|r| r == rest) {
+                Some(at) => {
+                    rests.remove(at);
+                    false
+                }
+                None => true,
+            },
+            None => false,
+        };
+        if file.support_changed || rest_lost {
+            names.push(file.path.clone());
+        }
+        for (name, key) in &file.lost {
+            match gained.iter().position(|k| k == key) {
+                Some(at) => {
+                    gained.remove(at);
+                }
+                None => names.push(name.clone()),
+            }
         }
     }
     names
@@ -288,6 +376,10 @@ pub fn old_tests_of(
         let Some(parent) = parents.split_whitespace().next() else {
             continue;
         };
+        // A Base merge is not judged; another merge is judged against its first parent.
+        if crate::build_inputs::base_merge_parent(root, &sha, bounds.base_branch).is_some() {
+            continue;
+        }
         let raw = crate::steps::git(
             root,
             &["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-ext-diff", parent, &sha],
@@ -295,15 +387,13 @@ pub fn old_tests_of(
         let reason = reason_of(key, message);
         let subject = message.lines().next().unwrap_or("");
         let label = crate::steps::parse_subject_of(key, subject, true).map(|(label, _)| label);
-        for change in raw_changes(&raw) {
-            for what in changed_in(root, &change) {
-                changes.push(OldChange {
-                    sha: sha.clone(),
-                    label: label.clone(),
-                    what,
-                    reason: reason.clone(),
-                });
-            }
+        for what in changed_in(root, &raw_changes(&raw)) {
+            changes.push(OldChange {
+                sha: sha.clone(),
+                label: label.clone(),
+                what,
+                reason: reason.clone(),
+            });
         }
     }
     Ok(Some(OldTests { changes }))
