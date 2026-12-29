@@ -246,11 +246,37 @@ struct Raw {
 fn raw_changes(bytes: &[u8]) -> Vec<Raw> {
     let mut out = Vec::new();
     let mut fields = bytes.split(|b| *b == 0);
+    let mut split = false;
     while let Some(meta) = fields.next() {
         let Some(path) = fields.next() else { break };
         let meta = String::from_utf8_lossy(meta);
-        let parts: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
+        let parts: Vec<&str> = meta.trim_start_matches(['\n', ':']).split(' ').collect();
         if parts.len() < 5 {
+            continue;
+        }
+        let status = parts[4].chars().next().unwrap_or('M');
+        // A rename of the form `-M` is a removal and an addition, as `--no-renames` gives them.
+        if status == 'R' || status == 'C' {
+            let Some(new_path) = fields.next() else { break };
+            if status == 'R' {
+                out.push(Raw {
+                    old_mode: parts[0].to_string(),
+                    new_mode: "000000".to_string(),
+                    old: parts[2].to_string(),
+                    new: "0".repeat(parts[3].len()),
+                    status: 'D',
+                    path: String::from_utf8_lossy(path).into_owned(),
+                });
+            }
+            out.push(Raw {
+                old_mode: "000000".to_string(),
+                new_mode: parts[1].to_string(),
+                old: "0".repeat(parts[2].len()),
+                new: parts[3].to_string(),
+                status: 'A',
+                path: String::from_utf8_lossy(new_path).into_owned(),
+            });
+            split = true;
             continue;
         }
         out.push(Raw {
@@ -258,9 +284,13 @@ fn raw_changes(bytes: &[u8]) -> Vec<Raw> {
             new_mode: parts[1].to_string(),
             old: parts[2].to_string(),
             new: parts[3].to_string(),
-            status: parts[4].chars().next().unwrap_or('M'),
+            status,
             path: String::from_utf8_lossy(path).into_owned(),
         });
+    }
+    if split {
+        // `git` lists the changes by path.
+        out.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
     }
     out
 }
@@ -272,7 +302,10 @@ fn under_crate_tests(path: &str) -> bool {
 }
 
 fn blob(root: &Path, id: &str) -> Vec<u8> {
-    crate::steps::git(root, &["cat-file", "blob", id]).unwrap_or_default()
+    match crate::git_read::blob(root, None, id) {
+        Some(found) => found.unwrap_or_default(),
+        None => crate::steps::git(root, &["cat-file", "blob", id]).unwrap_or_default(),
+    }
 }
 
 /// The language of the tests of a project: what a test and Test support are.
@@ -489,19 +522,29 @@ pub fn old_tests_of(
     let lang = Lang::of(root);
     let mut changes = Vec::new();
     for sha in crate::build_inputs::range(root, key, at, bounds)? {
-        let text = crate::steps::git_text(root, &["log", "-1", "--format=%P%x00%B", &sha])?;
-        let (parents, message) = text.split_once('\0').unwrap_or(("", ""));
-        let Some(parent) = parents.split_whitespace().next() else {
-            continue;
+        let (parent, message) = match crate::git_read::parent_and_changes(root, &sha) {
+            Some((parent, _, message)) => (parent, message),
+            None => {
+                let text = crate::steps::git_text(root, &["log", "-1", "--format=%P%x00%B", &sha])?;
+                let (parents, message) = text.split_once('\0').unwrap_or(("", ""));
+                let Some(parent) = parents.split_whitespace().next() else {
+                    continue;
+                };
+                (parent.to_string(), message.to_string())
+            }
         };
+        let message = message.as_str();
         // A Base merge is not judged; another merge is judged against its first parent.
         if crate::build_inputs::base_merge_parent(root, &sha, bounds.base_branch).is_some() {
             continue;
         }
-        let raw = crate::steps::git(
-            root,
-            &["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-ext-diff", parent, &sha],
-        )?;
+        let raw = match crate::git_read::plain_changes(root, &sha) {
+            Some(raw) => raw,
+            None => crate::steps::git(
+                root,
+                &["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-ext-diff", &parent, &sha],
+            )?,
+        };
         let reason = reason_of(key, message);
         let subject = message.lines().next().unwrap_or("");
         let label = crate::steps::parse_subject_of(key, subject, true).map(|(label, _)| label);
