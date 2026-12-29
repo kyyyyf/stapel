@@ -152,6 +152,14 @@ system crates/stapel-cli/tests/guard_programs.rs
   no test there is a finding of the spec review, not of the lint, as today.
 - 2026-12-25: Assumption (agent): a commit `refactor:` in a ticket without the kind stays as it is. STP-49 has one after a
   finished step, and a new refusal there would fail closed tickets.
+- 2026-12-29: Decision (agent): the check record names the kind of the ticket in the field `ticket_kind`. AC-20 said `kind`,
+  but that field is the journal kind of a record, always `check`, and readers depend on it.
+- 2026-12-29: Decision (agent): a Marked step may have a label with a letter, as `4a`, because the Plan allows such labels for
+  repairs.
+- 2026-12-29: Decision (agent): in a mixed step the faulty commit is the first one that makes the mix, so the hook advises to amend
+  it while it is `HEAD`.
+- 2026-12-29: Decision (agent): the steps 12a to 12c repair what the orchestrator's own reading found after step 12. They
+  widen nothing, so the ticket is not split.
 
 ## Spec
 
@@ -188,24 +196,24 @@ Terms:
 |---|---|---|
 | AC-1 | WHEN the line `**Kind:** refactor` is added to a confirmed Frame, removed or changed THE Contract waits with the fact `contract: kind changed since confirmed`, and the guard denies code until `stapel ok`. | `contract::kind_is_a_contract_part` |
 | AC-2 | IF the Frame has a `**Kind` line whose value is not `refactor`, or two such lines, THEN `stapel next` names `write-section Description` with `contract: kind unknown: <value>` or `contract: kind stands twice`, and `stapel check` exits 2 with the same text, whether `[process] dialogs` is `all`, `close` or `spec`. | `contract::unknown_kind` |
-| AC-3 | WHEN a Marked step has Refactor commits THE commands `stapel check` and `stapel check --history` print `step <n>: refactor`, start no run for that step, and count it as passing; a ticket with Refactor steps only is no longer refused with `no step commits`. | `refactor::step_without_red_and_green` |
+| AC-3 | WHEN a Marked step has Refactor commits THE commands `stapel check` and `stapel check --history` print `step <n>: refactor`, start no run for that step, and count it as passing; a ticket with Refactor steps only is no longer refused with `no step commits`. | `refactor::step_without_red_and_green`, `refactor::lettered_step_is_marked` |
 | AC-4 | IF a Refactor step is not marked in the Plan THEN its outcome is `not-refactor: the Plan does not mark step <n> with Refactor:`, the check fails, and `stapel next` names `fix-history`. | `refactor::only_a_marked_step` |
 | AC-5 | IF a step label has a Refactor commit and a RED or GREEN commit THEN its outcome is `mixed: <a> refactor, <b> RED and <c> GREEN commits`, also when the step is not marked, and the check fails. | `refactor::mixed_step` |
 | AC-6 | WHEN a Refactor step has no fault THE command `stapel next` takes it as done and names the next open step; a Marked step with no commit is `build-step`. | `refactor::next_goes_on` |
 | AC-7 | IF a commit of a Refactor ticket has a Changed old test and no Reason THEN both check commands print `old tests: fail: <sha> changes <names>; add a line history: <reason>` and fail, and `stapel next` names `fix-history`. | `refactor::changed_old_test_needs_a_reason` |
 | AC-8 | WHEN each commit with a Changed old test has a Reason THE commands print `old tests: <n> changed` and one line `  <path>::<name> by <sha>: <reason>` for each, `<path>` alone for Test support, at most 20 and then `  and <m> more`; with none they print `old tests: unchanged`. | `refactor::reasons_are_listed` |
 | AC-9 | WHEN a commit moves an Old test with the same name and text to another file, renames a file, or changes only comments and blanks of a test THE judgment finds no Changed old test there. | `refactor::moved_test_is_unchanged` |
-| AC-10 | THE judgment of the old tests reads each commit of the Range, whatever its subject; a Base merge is not judged, another merge is judged against its first parent, and a RED needs no line. | `refactor::red_and_base_merge` |
+| AC-10 | THE judgment of the old tests reads each commit of the Range, whatever its subject; a Base merge is not judged, another merge is judged against its first parent, and a RED needs no line. | `refactor::red_and_base_merge`, `history_speed::old_tests_start_few` |
 | AC-11 | WHEN the runner is `junit` THE rules of AC-7 to AC-10 hold for test calls and for files that match a test glob. | `refactor::junit_old_tests` |
-| AC-12 | WHEN a commit of a Refactor ticket has the fault of AC-4, AC-5 or AC-7 THE hook `post-tool-use` reports it at that commit with the advice to amend it. | `hook_post::refactor_faults` |
-| AC-13 | WHEN a ticket with a Refactor step is checked at the level `head` or `full` THE before run has the same command, selection rules and exclusions as the after run and comes first; the check prints `suite before: <outcome>: <detail> at <sha>`; at the level `steps` it prints `suite before: skipped: level steps`. | `refactor_suite::before_and_after` |
+| AC-12 | WHEN a commit of a Refactor ticket has the fault of AC-4, AC-5 or AC-7 THE hook `post-tool-use` reports it at that commit with the advice to amend it. | `hook_post::refactor_faults`, `hook_post::mix_made_at_head` |
+| AC-13 | WHEN a ticket with a Refactor step is checked at the level `head` or `full` THE before run has the same command, selection rules and exclusions as the after run and comes first; the check prints `suite before: <outcome>: <detail> at <sha>`; at the level `steps` it prints `suite before: skipped: level steps`. | `refactor_suite::before_and_after`, `refactor_suite::members_at_the_start` |
 | AC-14 | IF the before run does not pass, or there is no Start commit, THEN the check prints the line that the table of causes gives, then `lost tests: not compared`, and fails. | `refactor_suite::before_must_pass` |
 | AC-15 | WHEN both runs pass THE check compares the Run names; with no Lost test it prints `lost tests: none`; IF there is one THEN it prints `lost tests: <names>`, at most 20 and then `and <m> more`, and fails. | `refactor_suite::lost_test` |
 | AC-16 | WHEN a test that a commit of the Range changed or removed with its reason, or a test that is ignored in the before run, does not pass in the after run THE check does not call it lost. | `refactor_suite::explained_names` |
-| AC-17 | WHEN a before run passed on this machine THE check at the level `head` uses its result again for the same Start commit, suite command, selection, exclusions, toolchain and version of stapel, and prints `suite before: cached: <n> passed at <sha>`; at `full`, or when one of these differs, the before run starts. | `refactor_suite::before_is_kept` |
+| AC-17 | WHEN a before run passed on this machine THE check at the level `head` uses its result again for the same Start commit, suite command, selection, exclusions, toolchain and version of stapel, and prints `suite before: cached: <n> passed at <sha>`; at `full`, or when one of these differs, the before run starts. | `refactor_suite::before_is_kept`, `refactor_suite::kept_key` |
 | AC-18 | WHEN the Range has a Base merge THE Start commit is the merged commit, for a closed ticket too, and a test that the base branch removed is not lost. | `refactor_suite::base_merge_moves_the_start` |
 | AC-19 | WHEN the runner is `junit` THE before run, the Lost tests and the kept result work as under cargo. | `refactor_suite::junit_before_and_after` |
-| AC-20 | THE check record has `kind`, `before` (`commit`, `outcome`, `passed`, `failed`, `ignored`, `cached`), `lost` and `old_tests`. | `refactor_suite::record_fields` |
+| AC-20 | THE check record of a Refactor ticket has `ticket_kind` with the value `refactor`, `before` (`commit`, `outcome`, `passed`, `failed`, `ignored`, `cached`), `lost` and `old_tests`; its field `kind` stays `check`. | `refactor_suite::record_fields`, `refactor_suite::record_names_the_kind` |
 | AC-21 | WHILE a ticket has no `**Kind` line THE output, the record and the number of suite runs of `stapel check` stay as today, also with a commit `refactor:`. | `refactor::ordinary_ticket_as_before` |
 | AC-22 | WHEN `stapel brief` prints a Marked step THE header has the line `kind: refactor`; a Marked step that names no criterion is refused as today, and the brief of any other step stays as today. | `brief::refactor_step` |
 | AC-23 | WHEN a Refactor step has its commit THE command `stapel lint` checks that the tests which the step names exist, as for a step with a GREEN. | `lint::refactor_step_is_built` |
@@ -266,14 +274,20 @@ No old test changes: the golden files of the packs, the check and the report are
 | RED and merge | a RED that changes an old test; a merge of the base branch that brings a commit with a changed test and no `history:` line (no fault); a merge of another branch that brings one (judged) | `refactor::red_and_base_merge` |
 | junit | a changed, removed and moved test call; a changed comment and changed blanks in one (no change); changed blanks in a string (changed); a changed helper file and snapshot under a test glob | `refactor::junit_old_tests` |
 | Hook | the three faults at `HEAD` and below it | `hook_post::refactor_faults` |
-| Runs | the arguments and the order of both runs; a ticket suite whose members differ at the two commits; `suite_exclude`; the level `steps`; no Refactor commit yet (no before run) | `refactor_suite::before_and_after` |
+| Mix at HEAD | a RED and a GREEN after a Refactor commit, each at `HEAD` (amend); a Refactor commit after a GREEN at `HEAD` (amend); a later commit of the step after the mix (no amend) | `hook_post::mix_made_at_head` |
+| Lettered step | `4a. Refactor:` with its commit; `4a` without the mark (`not-refactor`); the mark of `4` alone does not count for `4a` | `refactor::lettered_step_is_marked` |
+| Few processes | the number of `git` processes of `check --history` with 1 and with 40 changed test files in one commit, and with 2 and 20 commits | `history_speed::old_tests_start_few` |
+| Runs | the arguments and the order of both runs; `suite_exclude`; the level `steps`; no Refactor commit yet (no before run) | `refactor_suite::before_and_after` |
+| Members | a ticket suite whose members differ at the two commits | `refactor_suite::members_at_the_start` |
 | Before | a failing test, a build that fails, an old lock file, the time limit, a ticket whose first commit is the root commit | `refactor_suite::before_must_pass` |
 | Lost | a test that no longer builds in; one of two results with the same Run name; 21 names; a doc test whose line moved (not lost) | `refactor_suite::lost_test` |
 | Explained | a removed test with a Reason; a renamed test with a Reason; an ignored test | `refactor_suite::explained_names` |
-| Kept result | a second check; another Start commit, toolchain, exclusion and version; `full`; a cut or missing file (runs); a failing before run (not kept); a second ticket with the same Start commit (used) | `refactor_suite::before_is_kept` |
+| Kept result | a second check; another exclusion; `full`; a cut or missing file (runs); a failing before run (not kept) | `refactor_suite::before_is_kept` |
+| Key | another Start commit; another toolchain; a second ticket with the same Start commit (used). Another version of stapel has no test: one binary has one version | `refactor_suite::kept_key` |
 | Merge | no merge, one and two merges of the base branch; a closed ticket that is merged into the base branch | `refactor_suite::base_merge_moves_the_start` |
 | junit runs | both pass; a lost test case; the kept result | `refactor_suite::junit_before_and_after` |
 | Record | each field, of a pass, a fail and a kept result | `refactor_suite::record_fields` |
+| Kind in the record | a pass, a fail, no Refactor commit yet; a ticket without the kind (no field) | `refactor_suite::record_names_the_kind` |
 | Pyramid | the pyramid is worse and: the before run fails; a test is lost; an old test has no reason; none of these (`accept-pyramid`) | `refactor_suite::not_only_the_pyramid` |
 | Ordinary ticket | a RED and GREEN step and a commit `step 1 refactor:` after it: one suite run, no new line and no new field | `refactor::ordinary_ticket_as_before` |
 | Brief | a Marked step; a Marked step with no criterion (refused); another step of the same ticket; the mark in a ticket without the kind | `brief::refactor_step` |
@@ -286,7 +300,7 @@ No old test changes: the golden files of the packs, the check and the report are
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `contract::kind_is_a_contract_part`, `contract::unknown_kind`, `refactor::step_without_red_and_green`, `refactor::only_a_marked_step`, `refactor::mixed_step`, `refactor::next_goes_on`, `refactor::changed_old_test_needs_a_reason`, `refactor::reasons_are_listed`, `refactor::moved_test_is_unchanged`, `refactor::red_and_base_merge`, `refactor::junit_old_tests`, `hook_post::refactor_faults`, `refactor_suite::before_and_after`, `refactor_suite::before_must_pass`, `refactor_suite::lost_test`, `refactor_suite::explained_names`, `refactor_suite::before_is_kept`, `refactor_suite::base_merge_moves_the_start`, `refactor_suite::junit_before_and_after`, `refactor_suite::record_fields`, `refactor_suite::not_only_the_pyramid`, `contract::pack_shows_the_kind`, `refactor::ordinary_ticket_as_before`, `refactor::red_helper_stays_protected`, `brief::refactor_step`, `lint::refactor_step_is_built`, `review::pack_lists_old_tests`, `close_report::lists_old_tests`, `init_process::refactor_texts` |
+| system | example | `contract::kind_is_a_contract_part`, `contract::unknown_kind`, `refactor::step_without_red_and_green`, `refactor::only_a_marked_step`, `refactor::mixed_step`, `refactor::next_goes_on`, `refactor::changed_old_test_needs_a_reason`, `refactor::reasons_are_listed`, `refactor::moved_test_is_unchanged`, `refactor::red_and_base_merge`, `refactor::junit_old_tests`, `hook_post::refactor_faults`, `refactor_suite::before_and_after`, `refactor_suite::before_must_pass`, `refactor_suite::lost_test`, `refactor_suite::explained_names`, `refactor_suite::before_is_kept`, `refactor_suite::base_merge_moves_the_start`, `refactor_suite::junit_before_and_after`, `refactor_suite::record_fields`, `refactor_suite::not_only_the_pyramid`, `contract::pack_shows_the_kind`, `refactor::ordinary_ticket_as_before`, `refactor::red_helper_stays_protected`, `brief::refactor_step`, `lint::refactor_step_is_built`, `review::pack_lists_old_tests`, `close_report::lists_old_tests`, `init_process::refactor_texts`, `refactor::lettered_step_is_marked`, `hook_post::mix_made_at_head`, `refactor_suite::record_names_the_kind`, `history_speed::old_tests_start_few`, `refactor_suite::members_at_the_start`, `refactor_suite::kept_key` |
 
 ### Inputs
 
@@ -341,7 +355,7 @@ No old test changes: the golden files of the packs, the check and the report are
 
 **Review Focus:** two tests with the same name and one of them removed (`refactor::moved_test_is_unchanged`); a doc test whose
 line number moves (`refactor_suite::lost_test`); a ticket suite that selects other tests at the Start commit
-(`refactor_suite::before_and_after`); a closed ticket that is already in the base branch
+(`refactor_suite::members_at_the_start`); a closed ticket that is already in the base branch
 (`refactor_suite::base_merge_moves_the_start`); a RED and GREEN step beside a Refactor step that changes its helper
 (`refactor::red_helper_stays_protected`).
 
@@ -398,24 +412,24 @@ code, because the tests that did not change are the same files; counts in place 
 |---|---|
 | AC-1 | `contract::kind_is_a_contract_part` |
 | AC-2 | `contract::unknown_kind` |
-| AC-3 | `refactor::step_without_red_and_green` |
+| AC-3 | `refactor::step_without_red_and_green`, `refactor::lettered_step_is_marked` |
 | AC-4 | `refactor::only_a_marked_step` |
 | AC-5 | `refactor::mixed_step` |
 | AC-6 | `refactor::next_goes_on` |
 | AC-7 | `refactor::changed_old_test_needs_a_reason` |
 | AC-8 | `refactor::reasons_are_listed` |
 | AC-9 | `refactor::moved_test_is_unchanged` |
-| AC-10 | `refactor::red_and_base_merge` |
+| AC-10 | `refactor::red_and_base_merge`, `history_speed::old_tests_start_few` |
 | AC-11 | `refactor::junit_old_tests` |
-| AC-12 | `hook_post::refactor_faults` |
-| AC-13 | `refactor_suite::before_and_after` |
+| AC-12 | `hook_post::refactor_faults`, `hook_post::mix_made_at_head` |
+| AC-13 | `refactor_suite::before_and_after`, `refactor_suite::members_at_the_start` |
 | AC-14 | `refactor_suite::before_must_pass` |
 | AC-15 | `refactor_suite::lost_test` |
 | AC-16 | `refactor_suite::explained_names` |
-| AC-17 | `refactor_suite::before_is_kept` |
+| AC-17 | `refactor_suite::before_is_kept`, `refactor_suite::kept_key` |
 | AC-18 | `refactor_suite::base_merge_moves_the_start` |
 | AC-19 | `refactor_suite::junit_before_and_after` |
-| AC-20 | `refactor_suite::record_fields` |
+| AC-20 | `refactor_suite::record_fields`, `refactor_suite::record_names_the_kind` |
 | AC-21 | `refactor::ordinary_ticket_as_before` |
 | AC-22 | `brief::refactor_step` |
 | AC-23 | `lint::refactor_step_is_built` |
@@ -476,6 +490,15 @@ Route: full (tags `guard`, `interface`), auto.
     `crates/stapel-core/src/brief.rs`, `crates/stapel-cli/assets/skill.md`, `crates/stapel-cli/assets/agents/builder.md`,
     `crates/stapel-cli/assets/agents/reviewer.md`, `crates/stapel-cli/assets/config/process-rules.toml` and the installed
     files that `stapel init` of the branch writes.
+12a. Repairs of the mark and the mix (AC-3, AC-12; tests `refactor::lettered_step_is_marked`,
+    `hook_post::mix_made_at_head`): RED in `crates/stapel-cli/tests/refactor.rs` and `crates/stapel-cli/tests/hook_post.rs`;
+    GREEN in `crates/stapel-core/src/refactor.rs` and `crates/stapel-core/src/outcomes.rs`.
+12b. The old tests with the shared reader (AC-10; test `history_speed::old_tests_start_few`): RED in
+    `crates/stapel-cli/tests/history_speed.rs`; GREEN in `crates/stapel-core/src/refactor.rs`, which reads commits and files through
+    `crates/stapel-core/src/git_read.rs` and `crates/stapel-core/src/steps.rs`.
+12c. The kind in the record (AC-20; test `refactor_suite::record_names_the_kind`): RED in
+    `crates/stapel-cli/tests/refactor_suite.rs`; GREEN in `crates/stapel-cli/src/check.rs`. After the GREEN, a coverage commit
+    `step 12c coverage:` adds only `refactor_suite::members_at_the_start` (AC-13) and `refactor_suite::kept_key` (AC-17).
 
 ## Review
 
