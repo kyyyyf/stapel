@@ -1612,3 +1612,29 @@ fn rules_of_the_checked_commit() {
     assert!(runs[1].1.ends_with("--exact starts"), "{}", runs[1].1);
     assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
 }
+
+// AC-14
+#[test]
+fn one_limit_for_both_runs() {
+    // Each suite run sleeps 6 s, inside the limit of 10 s; the two together are not. The limit
+    // holds for both runs together, so the check does not pass.
+    let slow = format!("// fake: sleeps 6\n{BASIC}");
+    let f = scaffold(ONE_STEP, "", &[("crates/tiny/tests/basic.rs", &slow)]);
+    let dir = f.repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml)
+        .unwrap()
+        .replace("timeout_secs = 3600", "timeout_secs = 10");
+    assert!(text.contains("timeout_secs = 10"), "{text}");
+    std::fs::write(&toml, text).unwrap();
+    commit(dir, "initial");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.contains("the time limit of 10 s for the check ran out")),
+        "{text}"
+    );
+    assert!(!text.lines().any(|l| l == "result: pass"), "{text}");
+}
