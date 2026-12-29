@@ -13,6 +13,10 @@ pub(crate) struct Before {
     sha: Option<String>,
     /// The Run name of each passing result of the run, one entry for each result.
     passing: Vec<String>,
+    /// The counts of passed, failed and ignored tests.
+    counts: (u64, u64, u64),
+    /// The result was read from the kept file.
+    cached: bool,
     /// A warning to print after the line.
     warning: Option<String>,
 }
@@ -22,6 +26,8 @@ pub(crate) struct Ran {
     pub(crate) outcome: String,
     pub(crate) detail: String,
     pub(crate) passing: Vec<String>,
+    /// The counts of passed, failed and ignored tests.
+    pub(crate) counts: (u64, u64, u64),
     /// The output reached its limit and was cut: the names are not all known.
     pub(crate) cut: bool,
     /// The result was read from the kept file; no suite ran.
@@ -151,6 +157,8 @@ pub(crate) fn run(
             detail: "level steps".into(),
             sha: None,
             passing: Vec::new(),
+            counts: (0, 0, 0),
+            cached: false,
             warning: None,
         };
     }
@@ -160,11 +168,19 @@ pub(crate) fn run(
             detail: "no start commit".into(),
             sha: None,
             passing: Vec::new(),
+            counts: (0, 0, 0),
+            cached: false,
             warning: None,
         },
         Some(sha) => {
             let ran = suite(sha);
             // A cut output does not hold every name: the run is not verified.
+            let counts = if ran.cached {
+                (ran.passing.len() as u64, 0, 0)
+            } else {
+                ran.counts
+            };
+            let cached = ran.cached && !ran.cut;
             let (outcome, detail) = if ran.cut {
                 ("unverified".to_string(), "the output was cut".to_string())
             } else if ran.cached {
@@ -177,6 +193,8 @@ pub(crate) fn run(
                 detail,
                 sha: Some(sha.to_string()),
                 passing: ran.passing,
+                counts,
+                cached,
                 warning: ran.warning,
             }
         }
@@ -205,6 +223,21 @@ impl Before {
     /// Whether the before run was made (or kept) and passed: only then the Lost tests are compared.
     pub(crate) fn compares(&self) -> bool {
         self.outcome == "pass" || self.outcome == "cached"
+    }
+
+    /// The field `before` of the check record (STP-83 AC-20).
+    pub(crate) fn json(&self) -> serde_json::Value {
+        let mut value = serde_json::json!({
+            "outcome": self.outcome,
+            "passed": self.counts.0,
+            "failed": self.counts.1,
+            "ignored": self.counts.2,
+            "cached": self.cached,
+        });
+        if let Some(sha) = &self.sha {
+            value["commit"] = serde_json::json!(sha);
+        }
+        value
     }
 
     /// The warning to print after the line, if any.

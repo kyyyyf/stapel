@@ -989,8 +989,14 @@ fn run_turn(
     }
     // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
     let mut explained: Vec<String> = Vec::new();
+    let mut old_tests_json: Option<serde_json::Value> = None;
+    let mut lost_json: Option<Vec<String>> = None;
     match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
         Ok(Some(old)) => {
+            old_tests_json = Some(serde_json::json!({
+                "changed": old.changes.len(),
+                "unexplained": old.changes.iter().filter(|c| c.reason.is_none()).count(),
+            }));
             for line in old.lines() {
                 say!("{line}");
             }
@@ -1104,8 +1110,9 @@ fn run_turn(
             say!("lost tests: not compared");
             ok = false;
         } else {
-            let (line, fine) =
-                crate::before::lost_line(&crate::before::lost(before.passing(), &after, &explained));
+            let names = crate::before::lost(before.passing(), &after, &explained);
+            let (line, fine) = crate::before::lost_line(&names);
+            lost_json = Some(names);
             say!("{line}");
             ok &= fine;
         }
@@ -1255,6 +1262,16 @@ fn run_turn(
     }
     if let Some(json) = pyramid_json {
         record["pyramid"] = json;
+    }
+    // The fields of a Refactor ticket (STP-83 AC-20).
+    if let Some(before) = &before {
+        record["before"] = before.json();
+    }
+    if let Some(lost) = &lost_json {
+        record["lost"] = serde_json::json!(lost);
+    }
+    if let Some(old) = old_tests_json {
+        record["old_tests"] = old;
     }
     record["target"] = serde_json::json!({"outcome": target_outcome});
     if !history.is_empty() {
@@ -2908,6 +2925,7 @@ impl Runner<'_> {
             outcome: outcome.into(),
             detail,
             passing: Vec::new(),
+            counts: (0, 0, 0),
             cut: false,
             cached: false,
             warning: None,
@@ -2946,6 +2964,7 @@ impl Runner<'_> {
             return crate::before::Ran {
                 outcome: "pass".into(),
                 detail: String::new(),
+                counts: (passing.len() as u64, 0, 0),
                 passing,
                 cut: false,
                 cached: true,
@@ -2965,6 +2984,7 @@ impl Runner<'_> {
         crate::before::Ran {
             outcome: suite.outcome,
             detail: suite.detail,
+            counts: suite.counts,
             passing,
             cut,
             cached: false,
