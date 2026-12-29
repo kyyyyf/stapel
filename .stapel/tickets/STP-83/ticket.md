@@ -380,25 +380,30 @@ plan, the Proof and the Plan.
 
 - `crates/stapel-core/src/refactor.rs` (new): the kind of a Description, the marks of a Plan, the Changed old tests of a
   range and the Start commit. The Changed old tests of a commit are the multiset of (name, text) of the tests in the files it changes, before
-  minus after, and the Test support by path. It reads through `show`, `changes` and `parent`, so the reader of STP-81 serves it
-  and the number of `git` processes does not grow with the files.
+  minus after, and the Test support by path. As built, it reads through `parent_and_changes`, `plain_changes` and `blob` of
+  `crates/stapel-core/src/git_read.rs`, each with the plain `git` call as the fallback, so the number of `git` processes does not grow
+  with the files. A rename of `git` is taken apart into a removal and an addition before the comparison.
 - `crates/stapel-core/src/contract.rs`: `kind` is one more optional part, with its label among the Frame labels. The pack
   and the Contract text name it only when it is there, so the Criteria rounds of other tickets stay.
 - `crates/stapel-core/src/steps.rs`: `Marker::Refactor`. `step_commits` takes the kind of the ticket and gives Refactor commits only
   for a Refactor ticket, so every other ticket keeps its steps.
 - `crates/stapel-core/src/outcomes.rs`: a label with a Refactor commit gets `refactor`, `mixed` or `not-refactor` before
-  the RED and GREEN rules; `passing` takes `refactor`.
+  the RED and GREEN rules; `passing` takes `refactor`. The faulty commit of a mix is the first one that makes it.
 - `crates/stapel-core/src/rust_tests.rs`: one function more, the name and the text of each test, inline modules too.
 - `crates/stapel-core/src/ts_tests.rs`: `test_calls` gives the text as written, with comments and blanks; one function more
   gives the name and the words of each test call, and the words of the rest of the file. `test_calls` itself stays, because
   the RED and GREEN rules use it.
 - `crates/stapel-cli/src/before.rs` (new): the before run, the Run names, the Lost tests and the kept result in
-  `<git common dir>/stapel/before/`. `check.rs` calls it and gets no logic of its own, because 5.15c splits that file.
+  `<git common dir>/stapel/before/`. The first line of a kept file is the hash of the key and the names. `check.rs`
+  starts the run (`before_suite`), builds the key and prints the lines; the rules are in `before.rs`, because 5.15c splits `check.rs`.
 - `crates/stapel-cli/src/check.rs`: `Runner::suite` takes the commit and gives the passing names back; the before run comes
-  after the steps and before the after run. The history report carries the Changed old tests for `next.rs` and the hook.
+  after the steps and before the after run. The history report carries the Changed old tests for `next.rs` and the hook. An after run that fails, or whose output is cut, gives
+  `lost tests: not compared`, and the check fails.
 - `crates/stapel-core/src/records.rs`: `pyramid_only` also asks for a passing `before`, no `lost` and no failing `old_tests`.
-- `crates/stapel-core/src/review.rs` and `crates/stapel-core/src/report.rs` get the lines as an argument; `brief.rs` and `lint.rs`
-  ask `refactor.rs` for the mark and the built steps.
+  The record has `old_tests` as `changed` and `unexplained`, and no `lost` when nothing was compared.
+- `crates/stapel-core/src/review.rs` and `crates/stapel-core/src/report.rs` get the lines as an argument. `brief.rs` asks
+  `refactor.rs` for the mark; `lint.rs` and `next.rs` take a step with a Refactor commit as built. `process-rules.toml` did not change: a
+  test holds the closed list of its rules, and no criterion needs a new one.
 
 Cost: the first check of a Refactor ticket runs the suite twice, here about 12 minutes more; later checks use the kept
 result until the base branch is merged again. A fresh clone in CI has no kept result and always runs both.
