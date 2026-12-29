@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-85",
+  "title": "One interface of a runner: cargo and junit behind it, and one reader of the libtest output",
+  "base": "00b8f1952580873a1ef9adc708b25d40b50a75a0",
+  "base_branch": "main",
+  "confirmations": []
+}
