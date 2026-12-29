@@ -369,3 +369,66 @@ fn ordinary_ticket_as_before() {
     assert!(!record.contains("refactor"), "{record}");
     assert!(!record.contains("before"), "{record}");
 }
+
+fn next_line(dir: &Path) -> String {
+    let (code, text) = run(dir, &["next"]);
+    assert_eq!(code, 0, "{text}");
+    text.lines().last().unwrap_or("").to_string()
+}
+
+// AC-6
+#[test]
+fn next_goes_on() {
+    let plan = "Route: full, auto.\n\n1. Refactor: split it (AC-1).\n\
+                2. Add the function (AC-1).\n3. Refactor: join it (AC-1).";
+    let repo = refactor_repo(plan);
+    let dir = repo.path();
+    // The Marked step first, with no commit: a step to build.
+    assert_eq!(
+        next_line(dir),
+        "next: build-step step 1 — stapel brief ABC-1 1"
+    );
+    // After its commit the step is done: the point `step` asks for a check of level steps.
+    refactor_commit(dir, "ABC-1 step 1 refactor: split the add function");
+    assert_eq!(
+        next_line(dir),
+        "next: run-check — stapel check ABC-1 --level steps"
+    );
+    // The check without the point goes straight to the next open step.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(
+        &toml,
+        text.replace("timeout_secs = 3600", "timeout_secs = 3600\npoints = [\"close\"]"),
+    )
+    .unwrap();
+    commit(dir, "points off");
+    assert_eq!(
+        next_line(dir),
+        "next: build-step step 2 — stapel brief ABC-1 2"
+    );
+    // A RED and GREEN step in the middle, then the last Marked step.
+    pair(dir, "step 2", "one");
+    assert_eq!(
+        next_line(dir),
+        "next: build-step step 3 — stapel brief ABC-1 3"
+    );
+    refactor_commit(dir, "ABC-1 step 3 refactor: join the parts");
+    let last = next_line(dir);
+    assert!(
+        !last.starts_with("next: build-step") && !last.starts_with("next: green-step"),
+        "{last}"
+    );
+    assert!(!last.starts_with("next: fix-"), "{last}");
+
+    // The Marked step last of a ticket that starts with a RED and GREEN step.
+    let repo = refactor_repo("Route: full, auto.\n\n1. Add the function (AC-1).\n2. Refactor: join it (AC-1).");
+    let dir = repo.path();
+    pair(dir, "step 1", "one");
+    let line = next_line(dir);
+    assert!(
+        line == "next: run-check — stapel check ABC-1 --level steps"
+            || line == "next: build-step step 2 — stapel brief ABC-1 2",
+        "{line}"
+    );
+}
