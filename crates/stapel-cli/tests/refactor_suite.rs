@@ -1124,6 +1124,89 @@ fn record_fields() {
     assert!(record.get("before").is_none() && record.get("lost").is_none(), "{record}");
 }
 
+// AC-20
+#[test]
+fn record_names_the_kind() {
+    // A pass: the record names the kind of the ticket, and `kind` stays the journal kind.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["kind"], "check", "{record}");
+    assert_eq!(record["ticket_kind"], "refactor", "{record}");
+
+    // A fail: the same field.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[("crates/tiny/tests/basic.rs", &BASIC.replace("(1, 1), 2", "(2, 2), 5"))],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_ne!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["result"], "fail", "{record}");
+    assert_eq!(record["kind"], "check", "{record}");
+    assert_eq!(record["ticket_kind"], "refactor", "{record}");
+
+    // No Refactor commit yet: only a RED and a GREEN commit; the kind is still named.
+    let f = fixture("Route: full, auto.\n\n1. Add the function (AC-1).", "", &[]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        "ABC-1 step 1 RED: two is missing",
+        &[(
+            "crates/tiny/tests/two.rs",
+            "#[test]\nfn two() {\n    // fake: needs pub fn two\n}\n",
+        )],
+    );
+    change(
+        dir,
+        "ABC-1 step 1 GREEN: two",
+        &[(
+            "crates/tiny/src/lib.rs",
+            &format!("{LIB}pub fn two() -> u32 {{\n    2\n}}\n"),
+        )],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["ticket_kind"], "refactor", "{record}");
+
+    // A ticket without the kind line: no field. The Frame is written again and confirmed again.
+    let f = scaffold("Route: full, auto.\n\n1. Add the function (AC-1).", "", &[]);
+    let dir = f.repo.path();
+    let plain = FRAME.replace("**Kind:** refactor\n\n", "");
+    assert!(!plain.contains("Kind"), "{plain}");
+    set_section(dir, "ABC-1", "Description", &plain);
+    stapel(dir).args(["ok", "description"]).assert().success();
+    commit(dir, "initial");
+    change(
+        dir,
+        "ABC-1 step 1 RED: two is missing",
+        &[(
+            "crates/tiny/tests/two.rs",
+            "#[test]\nfn two() {\n    // fake: needs pub fn two\n}\n",
+        )],
+    );
+    change(
+        dir,
+        "ABC-1 step 1 GREEN: two",
+        &[(
+            "crates/tiny/src/lib.rs",
+            &format!("{LIB}pub fn two() -> u32 {{\n    2\n}}\n"),
+        )],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["kind"], "check", "{record}");
+    assert!(record.get("ticket_kind").is_none(), "{record}");
+}
+
 /// A check record of ABC-1 at HEAD of `dir` that fails only in the pyramid guard, with the
 /// Refactor fields `before`, `lost` and `old_tests` set by `tweak`.
 fn pyramid_run(dir: &Path, tweak: impl Fn(&mut serde_json::Value)) -> String {
