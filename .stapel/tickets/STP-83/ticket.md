@@ -518,9 +518,14 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 4 | 3 | 0 | patch 8 |
 | spec-review | 2 | external | 0 | 2 | 2 | 0 | patch 4 |
+| criteria-review | c-c6e7bbddcecc | external | 0 | 0 | 3 | 0 | no-change 3 |
 | dependency | STP-82:f1dcee9d:dcd3c94e | depends | 0 | 0 | 1 | 0 | open 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 70e64de | 2026-12-29T16:54:07Z | pass 15 |
 <!-- stapel:review:end -->
 
 ## Summary
