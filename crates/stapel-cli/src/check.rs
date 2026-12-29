@@ -1026,7 +1026,7 @@ fn run_turn(
     let before = if crate::before::wanted(&steps) {
         match crate::before::start(&root, &ticket.key, &at, bounds) {
             Ok(start) => Some(crate::before::run(start.as_deref(), &level_now, |commit| {
-                runner.before_suite(commit, &ticket.key, &level_now, &excluded, &toolchain_now)
+                runner.before_suite(commit, &at, &ticket.key, &level_now, &excluded, &toolchain_now)
             })),
             Err(e) => return refuse(e),
         }
@@ -1057,7 +1057,7 @@ fn run_turn(
         let mut chosen = None;
         let mut unreadable: Option<String> = None;
         if level_now == "head" {
-            match runner.ticket_members(&at, &ticket.key, &excluded) {
+            match runner.ticket_members(&at, &at, &ticket.key, &excluded) {
                 Ok(c) => chosen = c,
                 Err(e) => unreadable = Some(e),
             }
@@ -2909,6 +2909,7 @@ impl Runner<'_> {
     fn ticket_members(
         &self,
         commit: &str,
+        rules_at: &str,
         key: &str,
         excluded: &[String],
     ) -> Result<Option<crate::suites::Chosen>, String> {
@@ -2919,8 +2920,17 @@ impl Runner<'_> {
         if !crate::suites::has_ticket_table(self.root).map_err(|e| e.message)? {
             return Ok(None);
         }
-        self.wt.checkout(commit)?;
-        crate::suites::ticket_members(&self.wt.path, self.root, key, excluded)
+        // The table and the kinds are those of `rules_at`; the tests to choose from are those of
+        // `commit` (STP-83 AC-13).
+        self.wt.checkout(rules_at)?;
+        let Some(rules) = crate::suites::ticket_rules(&self.wt.path).map_err(|e| e.message)? else {
+            return Ok(None);
+        };
+        if rules_at != commit {
+            self.wt.checkout(commit)?;
+        }
+        crate::suites::ticket_members(&self.wt.path, self.root, key, excluded, &rules)
+            .map(Some)
             .map_err(|e| e.message)
     }
 
@@ -2929,6 +2939,7 @@ impl Runner<'_> {
     fn before_suite(
         &self,
         commit: &str,
+        rules_at: &str,
         key: &str,
         level: &str,
         excluded: &[String],
@@ -2946,7 +2957,7 @@ impl Runner<'_> {
         *self.run_names.borrow_mut() = (Vec::new(), false);
         let mut chosen = None;
         if level == "head" {
-            match self.ticket_members(commit, key, excluded) {
+            match self.ticket_members(commit, rules_at, key, excluded) {
                 Ok(c) => chosen = c,
                 Err(e) => return said("unverified", format!("the ticket suite cannot be read: {e}")),
             }
