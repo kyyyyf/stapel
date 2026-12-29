@@ -156,6 +156,18 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
         }
     }
 
+    // A commit that changes an old test of a Refactor ticket and gives no Reason is a fault (STP-83 AC-7).
+    if let Some(old) = report.as_ref().and_then(|r| r.old_tests.as_ref()) {
+        for u in old.unexplained() {
+            faults.push(Fault {
+                label: u.label.clone().unwrap_or_else(|| short(&u.sha)),
+                outcome: "old-tests".to_string(),
+                sha: short(&u.sha),
+                reason: stapel_core::refactor::OldTests::fail_text(&u),
+            });
+        }
+    }
+
     let walk = walk_range(base.as_deref(), &head);
     let subjects = git_text(root, &["log", "--first-parent", "--format=%s", &walk])
         .map_err(Fail::failed)?

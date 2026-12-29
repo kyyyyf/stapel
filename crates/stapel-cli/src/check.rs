@@ -986,6 +986,17 @@ fn run_turn(
     for line in history_lines(&history) {
         say!("{line}");
     }
+    // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
+    match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
+        Ok(Some(old)) => {
+            for line in old.lines() {
+                say!("{line}");
+            }
+            ok &= old.unexplained().is_empty();
+        }
+        Ok(None) => {}
+        Err(e) => return refuse(e),
+    }
     // The entries left out of the local suite; at `full` nothing is left out (AC-12).
     let excluded: Vec<String> = if level_now == "full" {
         Vec::new()
@@ -3150,6 +3161,8 @@ pub(crate) struct HistoryReport {
     pub steps: Vec<HistoryStep>,
     /// STP-37 AC-13: the history commits of the range as (full id, reason), oldest first.
     pub history: Vec<(String, String)>,
+    /// STP-83 AC-7, AC-8: the Changed old tests of a Refactor ticket; `None` for any other ticket.
+    pub old_tests: Option<stapel_core::refactor::OldTests>,
 }
 
 pub(crate) fn history_report(
@@ -3203,10 +3216,12 @@ pub(crate) fn history_report(
         })
         .collect();
     let history = build_inputs::history_commits(root, key, at, bounds)?;
+    let old_tests = stapel_core::refactor::old_tests_of(root, key, at, bounds)?;
     Ok(HistoryReport {
         inputs,
         steps,
         history,
+        old_tests,
     })
 }
 
@@ -3245,6 +3260,12 @@ fn print_history(
     }
     for line in history_lines(&report.history) {
         say!("{line}");
+    }
+    if let Some(old) = &report.old_tests {
+        for line in old.lines() {
+            say!("{line}");
+        }
+        ok &= old.unexplained().is_empty();
     }
     if ok {
         say!("result: no history faults");

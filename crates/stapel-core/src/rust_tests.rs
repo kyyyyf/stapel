@@ -630,6 +630,30 @@ pub fn with_tests_from(base: &str, newer: &str, names: &[String]) -> String {
     out
 }
 
+/// STP-83: the name and the words of each test of a file, inline modules and attribute paths that end
+/// in `test` included (the name has the module path in front), in file order; and the words of the rest
+/// of the file. Comments and blanks are no words.
+pub fn tests_and_rest(src: &str) -> (Vec<(String, String)>, String) {
+    let tokens = lex(src);
+    let mut ranges = Vec::new();
+    scan(&tokens, 0, tokens.len(), true, true, Some(""), &mut ranges);
+    ranges.retain(|(_, a, b)| a < b);
+    let mut keep = vec![true; tokens.len()];
+    for (_, a, b) in &ranges {
+        keep[*a..*b].iter_mut().for_each(|k| *k = false);
+    }
+    let tests = ranges
+        .into_iter()
+        .map(|(name, a, b)| (name, join(&tokens[a..b])))
+        .collect();
+    let rest: Vec<Token> = tokens
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(t, k)| k.then_some(t))
+        .collect();
+    (tests, join(&rest))
+}
+
 /// The file's text as tokens without its test functions: the helpers and other items.
 pub fn helper_text(src: &str) -> String {
     let tokens = lex(src);
