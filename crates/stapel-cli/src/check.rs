@@ -842,6 +842,7 @@ fn run_turn(
         times: std::cell::RefCell::new(BTreeMap::new()),
         suite_times: std::cell::RefCell::new((None, None)),
         slowest: std::cell::RefCell::new(Vec::new()),
+        run_names: std::cell::RefCell::new((Vec::new(), false)),
     };
     if !junit {
         say!("copy: {copy_secs} s");
@@ -987,12 +988,14 @@ fn run_turn(
         say!("{line}");
     }
     // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
+    let mut explained: Vec<String> = Vec::new();
     match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
         Ok(Some(old)) => {
             for line in old.lines() {
                 say!("{line}");
             }
             ok &= old.unexplained().is_empty();
+            explained = old.explained_names();
         }
         Ok(None) => {}
         Err(e) => return refuse(e),
@@ -1090,6 +1093,19 @@ fn run_turn(
             String::new()
         };
         say!("failing: {}{more}", suite.failing.join(", "));
+    }
+    // The Lost tests of a passing before run and the after run (STP-83 AC-15, AC-16).
+    if let Some(before) = before.as_ref().filter(|b| b.compares()) {
+        let (after, cut) = runner.run_names.borrow().clone();
+        if suite.outcome != "pass" || cut {
+            say!("lost tests: not compared");
+            ok = false;
+        } else {
+            let (line, fine) =
+                crate::before::lost_line(&crate::before::lost(before.passing(), &after, &explained));
+            say!("{line}");
+            ok &= fine;
+        }
     }
     let slowest: Vec<(String, String)> = runner.slowest.borrow().clone();
     if !slowest.is_empty() {
@@ -1784,6 +1800,9 @@ struct Runner<'a> {
     suite_times: std::cell::RefCell<(Option<Duration>, Option<Duration>)>,
     /// The slowest targets of the suite run, `(target, time as printed)` (STP-45 AC-8).
     slowest: std::cell::RefCell<Vec<(String, String)>>,
+    /// The Run names of the passing results of the last suite run, and whether its output was cut
+    /// (STP-83 AC-15).
+    run_names: std::cell::RefCell<(Vec<String>, bool)>,
 }
 
 /// The `times:` line of a step and its record object, `None` when the step ran no cargo.
@@ -2158,6 +2177,15 @@ impl Runner<'_> {
             Ok(s) => s,
             Err(e) => return unverified(format!("report of the suite: {e}")),
         };
+        *self.run_names.borrow_mut() = (
+            suites
+                .iter()
+                .flat_map(|s| s.cases.iter())
+                .filter(|c| c.outcome == CaseOutcome::Passed)
+                .map(|c| c.name.trim().to_string())
+                .collect(),
+            false,
+        );
         let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
         for case in suites.iter().flat_map(|s| s.cases.iter()) {
             match case.outcome {
@@ -2865,21 +2893,34 @@ impl Runner<'_> {
 
     /// The before run of a Refactor ticket (STP-83 AC-13): the suite at `commit` with the selection
     /// rules and the exclusions of the after run. Its times and slowest targets are not kept.
-    fn before_suite(&self, commit: &str, key: &str, level: &str, excluded: &[String]) -> (String, String) {
+    fn before_suite(&self, commit: &str, key: &str, level: &str, excluded: &[String]) -> crate::before::Ran {
+        let said = |outcome: &str, detail: String| crate::before::Ran {
+            outcome: outcome.into(),
+            detail,
+            passing: Vec::new(),
+            cut: false,
+        };
+        *self.run_names.borrow_mut() = (Vec::new(), false);
         let mut chosen = None;
         if level == "head" {
             match self.ticket_members(commit, key, excluded) {
                 Ok(c) => chosen = c,
-                Err(e) => return ("unverified".into(), format!("the ticket suite cannot be read: {e}")),
+                Err(e) => return said("unverified", format!("the ticket suite cannot be read: {e}")),
             }
         }
         if chosen.as_ref().is_some_and(|c| c.count == 0) {
-            return ("unverified".into(), "the ticket suite selects no test".into());
+            return said("unverified", "the ticket suite selects no test".into());
         }
         let suite = self.suite(commit, excluded, chosen.as_ref().map(|c| c.names.as_slice()));
         *self.suite_times.borrow_mut() = (None, None);
         self.slowest.borrow_mut().clear();
-        (suite.outcome, suite.detail)
+        let (passing, cut) = std::mem::take(&mut *self.run_names.borrow_mut());
+        crate::before::Ran {
+            outcome: suite.outcome,
+            detail: suite.detail,
+            passing,
+            cut,
+        }
     }
 
     /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
@@ -2888,6 +2929,7 @@ impl Runner<'_> {
         if let Some(junit) = &self.junit {
             return self.suite_junit(commit, junit);
         }
+        *self.run_names.borrow_mut() = (Vec::new(), false);
         let unverified = |reason: String| Suite {
             outcome: "unverified".into(),
             detail: reason,
@@ -3082,6 +3124,7 @@ impl Runner<'_> {
             _ => (outcome, detail),
         };
         *self.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
+        *self.run_names.borrow_mut() = (crate::before::passing_names(&run.stdout), run.stdout_cut);
         let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
         let failing_more = failing.len().saturating_sub(MAX_FAILING);
         failing.truncate(MAX_FAILING);

@@ -150,6 +150,21 @@ impl OldTests {
         )
     }
 
+    /// The Run names of the tests whose change or removal has a Reason: the part of `<path>::<name>`
+    /// after its last `::`. Test support has no name and gives none.
+    pub fn explained_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for c in self.changes.iter().filter(|c| c.reason.is_some()) {
+            if let Some((_, name)) = c.what.split_once("::") {
+                let run = name.rsplit("::").next().unwrap_or(name).to_string();
+                if !names.contains(&run) {
+                    names.push(run);
+                }
+            }
+        }
+        names
+    }
+
     /// The lines that `stapel check` prints: a line for each commit with no Reason, else the count and
     /// the entries, else `old tests: unchanged`.
     pub fn lines(&self) -> Vec<String> {
