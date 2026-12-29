@@ -432,3 +432,295 @@ fn before_must_pass() {
     );
     assert!(text.lines().any(|l| l == "lost tests: not compared"), "{text}");
 }
+
+/// One block of libtest output: the `running` line, a line for each `(name, result)` and the result
+/// line, as a test binary prints them.
+fn block(results: &[(&str, &str)]) -> String {
+    let count = |word: &str| results.iter().filter(|(_, r)| *r == word).count();
+    let (passed, failed, ignored) = (count("ok"), count("FAILED"), count("ignored"));
+    let plural = if results.len() == 1 { "" } else { "s" };
+    let mut text = format!("running {} test{plural}\n", results.len());
+    for (name, result) in results {
+        text.push_str(&format!("test {name} ... {result}\n"));
+    }
+    let word = if failed == 0 { "ok" } else { "FAILED" };
+    text.push_str(&format!(
+        "\ntest result: {word}. {passed} passed; {failed} failed; {ignored} ignored; \
+         0 measured; 0 filtered out; finished in 0.00s\n\n"
+    ));
+    text
+}
+
+/// A `[check] cargo` stand-in for the lost-test fixtures: a run of the whole workspace prints the
+/// files `out/*.txt` of the checked-out commit, so each commit says what its suite prints; a
+/// non-empty file `cut.flag` adds 17 MB of output after them, more than a run keeps. Every other call
+/// goes to the recording stand-in. Gives its path.
+fn scripted(f: &Fixture) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let scripts = f._scripts.path();
+    let recording = scripts.join("cargo");
+    let path = scripts.join("scripted");
+    let body = [
+        "#!/bin/sh".to_string(),
+        "case \"$*\" in".to_string(),
+        "  *--workspace*) ;;".to_string(),
+        format!("  *) exec {} \"$@\" ;;", recording.display()),
+        "esac".to_string(),
+        "case \"$*\" in".to_string(),
+        "  *--no-run*) echo \"    Finished \\`test\\` profile\" >&2; exit 0 ;;".to_string(),
+        "esac".to_string(),
+        "echo \"     Running tests/out.rs (target/debug/deps/out-0000000000000000)\" >&2".to_string(),
+        "cat out/*.txt 2>/dev/null".to_string(),
+        "if [ -s cut.flag ]; then head -c 17000000 /dev/zero | tr '\\0' x; fi".to_string(),
+        "if cat out/*.txt 2>/dev/null | grep -q FAILED; then exit 101; fi".to_string(),
+        "exit 0".to_string(),
+        String::new(),
+    ]
+    .join("\n");
+    std::fs::write(&path, body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// `fixture` whose `[check] cargo` is `scripted`; `files` are the first suite output and more.
+fn lost_fixture(files: &[(&str, &str)]) -> Fixture {
+    let f = scaffold(ONE_STEP, "", files);
+    let toml = f.repo.path().join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let old = format!("cargo = \"{}\"", f._scripts.path().join("cargo").display());
+    assert!(text.contains(&old), "no cargo entry in: {text}");
+    let new = format!("cargo = \"{}\"", scripted(&f));
+    std::fs::write(&toml, text.replace(&old, &new)).unwrap();
+    commit(f.repo.path(), "initial");
+    f
+}
+
+/// The name of the checked-out branch.
+fn branch_of(dir: &Path) -> String {
+    git(dir, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+const REFACTOR_COMMIT: &str = "ABC-1 step 1 refactor: split the add function";
+
+// AC-15
+#[test]
+fn lost_test() {
+    // A target that is taken out loses its tests; a moved test and the same names under other
+    // modules are no loss. The names are Run names: the part after the last `::`.
+    let a = block(&[("old::a_one", "ok")]);
+    let b = block(&[("m::b_two", "ok")]);
+    let c = block(&[("c_three", "ok")]);
+    let f = lost_fixture(&[("out/a.txt", &a), ("out/b.txt", &b), ("out/c.txt", &c)]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[
+            ("out/a.txt", &block(&[("new::a_one", "ok")])),
+            ("out/b.txt", &block(&[])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(line_with(&text, "suite: pass: ").is_some(), "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: b_two"), "{text}");
+    assert!(
+        position(&text, "suite before: ") < position(&text, "lost tests: "),
+        "{text}"
+    );
+
+    // No test is lost: a doc test whose line moved, a test in another module.
+    let doc = block(&[("src/lib.rs - util::add (line 5)", "ok")]);
+    let f = lost_fixture(&[("out/a.txt", &a), ("out/doc.txt", &doc), ("out/c.txt", &c)]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[
+            ("out/a.txt", &block(&[("new::a_one", "ok")])),
+            ("out/doc.txt", &block(&[("src/lib.rs - util::add (line 9)", "ok")])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // One of two results with the same Run name is lost.
+    let one = block(&[("a::same", "ok")]);
+    let two = block(&[("b::same", "ok")]);
+    let f = lost_fixture(&[("out/one.txt", &one), ("out/two.txt", &two)]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[("out/two.txt", &block(&[]))]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
+
+    // 21 names: 20 are printed, then the count of the rest.
+    let names: Vec<String> = (1..=21).map(|n| format!("n{n:02}")).collect();
+    let many = block(&names.iter().map(|n| (n.as_str(), "ok")).collect::<Vec<_>>());
+    let f = lost_fixture(&[("out/many.txt", &many)]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[("out/many.txt", &block(&[]))]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    let want = format!("lost tests: {} and 1 more", names[..20].join(", "));
+    assert_eq!(line_with(&text, "lost tests: "), Some(want.as_str()), "{text}");
+
+    // The output of the before run was cut: its names are not known.
+    let f = lost_fixture(&[("out/a.txt", &a), ("cut.flag", "x")]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[("cut.flag", "")]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: unverified: the output was cut"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "lost tests: not compared"), "{text}");
+    assert!(!text.contains("lost tests: none"), "{text}");
+
+    // The output of the after run was cut: the comparison is not a passing one.
+    let f = lost_fixture(&[("out/a.txt", &a), ("cut.flag", "")]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[("cut.flag", "x")]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_ne!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: pass: ").is_some(), "{text}");
+    let line = line_with(&text, "lost tests: ").unwrap_or_else(|| panic!("no lost line: {text}"));
+    assert_ne!(line, "lost tests: none", "{text}");
+}
+
+// AC-16
+#[test]
+fn explained_names() {
+    // A removed test with a Reason is no loss; a name that vanishes with no reason is.
+    const TWO: &str = "#[test]\nfn starts() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n\n\
+                       #[test]\nfn extra() {\n    assert_eq!(tiny::add(2, 2), 4);\n}\n";
+    let both = block(&[("starts", "ok"), ("extra", "ok")]);
+    let vanish = block(&[("vanish", "ok")]);
+    let f = lost_fixture(&[
+        ("crates/tiny/tests/basic.rs", TWO),
+        ("out/basic.txt", &both),
+        ("out/vanish.txt", &vanish),
+    ]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &format!("{REFACTOR_COMMIT}\n\nhistory: extra repeats starts"),
+        &[
+            ("crates/tiny/tests/basic.rs", BASIC),
+            ("out/basic.txt", &block(&[("starts", "ok")])),
+            ("out/vanish.txt", &block(&[])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert!(text.lines().any(|l| l == "old tests: 1 changed"), "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: vanish"), "{text}");
+
+    // A renamed test with a Reason is no loss.
+    let starts = block(&[("starts", "ok")]);
+    let f = lost_fixture(&[("out/basic.txt", &starts)]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &format!("{REFACTOR_COMMIT}\n\nhistory: the test has a better name"),
+        &[
+            ("crates/tiny/tests/basic.rs", &BASIC.replace("starts", "begins")),
+            ("out/basic.txt", &block(&[("begins", "ok")])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "old tests: 1 changed"), "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // A test that is ignored in the before run is no loss; one that passed is.
+    let slow = block(&[("slow", "ignored")]);
+    let gone = block(&[("gone", "ok")]);
+    let f = lost_fixture(&[("out/slow.txt", &slow), ("out/gone.txt", &gone)]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[("out/slow.txt", &block(&[])), ("out/gone.txt", &block(&[]))],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: gone"), "{text}");
+}
+
+// AC-18
+#[test]
+fn base_merge_moves_the_start() {
+    let keep = block(&[("keep", "ok")]);
+    let (gone_a, gone_b, gone_c) = (
+        block(&[("gone_a", "ok")]),
+        block(&[("gone_b", "ok")]),
+        block(&[("gone_c", "ok")]),
+    );
+    let f = lost_fixture(&[
+        ("out/keep.txt", &keep),
+        ("out/gone_a.txt", &gone_a),
+        ("out/gone_b.txt", &gone_b),
+        ("out/gone_c.txt", &gone_c),
+    ]);
+    let dir = f.repo.path();
+    let main = branch_of(dir);
+    let mut state = common::state_json(dir, "ABC-1");
+    state["base_branch"] = serde_json::json!(main);
+    write(
+        dir,
+        ".stapel/tickets/ABC-1/state.json",
+        &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    );
+    commit(dir, "ABC-1: base branch");
+    git(dir, &["checkout", "-q", "-b", "ticket"]);
+
+    // No merge: the ticket drops `gone_a` itself.
+    change(dir, REFACTOR_COMMIT, &[("out/gone_a.txt", &block(&[]))]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: gone_a"), "{text}");
+
+    // One Base merge: the base branch dropped `gone_b`, which is no loss; `gone_a` still is.
+    for (n, gone) in [("gone_b", "out/gone_b.txt"), ("gone_c", "out/gone_c.txt")] {
+        git(dir, &["checkout", "-q", &main]);
+        change(dir, &format!("the base branch drops {n}"), &[(gone, &block(&[]))]);
+        git(dir, &["checkout", "-q", "ticket"]);
+        git(dir, &["merge", "--no-ff", "-q", "-m", "Merge the base branch", &main]);
+        let (code, text) = check(&f, &["--level", "head"]);
+        assert_eq!(code, 1, "{n}: {text}");
+        assert_eq!(
+            line_with(&text, "lost tests: "),
+            Some("lost tests: gone_a"),
+            "{n}: {text}"
+        );
+    }
+
+    // A closed ticket: the Range ends at its last commit, a later commit of the branch changes nothing.
+    let mut state = common::state_json(dir, "ABC-1");
+    state["closed"] = serde_json::json!({
+        "by": "test-user",
+        "at": "2026-12-29T00:00:00Z",
+        "reason": "done",
+        "via": "agent"
+    });
+    write(
+        dir,
+        ".stapel/tickets/ABC-1/state.json",
+        &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+    );
+    commit(dir, "ABC-1: close");
+    change(dir, "later work", &[("out/later.txt", &block(&[("later", "ok")]))]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(
+        line_with(&text, "lost tests: "),
+        Some("lost tests: gone_a"),
+        "{text}"
+    );
+}
