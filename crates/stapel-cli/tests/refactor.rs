@@ -1050,3 +1050,154 @@ fn red_and_base_merge() {
         }
     }
 }
+
+// AC-11
+#[test]
+fn junit_old_tests() {
+    const BASE: &str = "__tests__/base.test.ts";
+    const BASE_TEXT: &str = "const helper = 1;\nit(\"base\", () => {});\n\
+                             it(\"keeps\", () => { /* needs src/index.ts */ });\n";
+    const KEEPS: &str = "it(\"keeps\", () => { /* needs src/index.ts */ });\n";
+    const STR: &str = "__tests__/str.test.ts";
+    const HELPER: &str = "__tests__/helper.ts";
+    const SNAP: &str = "__tests__/__snapshots__/base.test.ts.snap";
+
+    /// A junit refactor ticket whose Range holds one Refactor commit that adds test support.
+    fn junit_refactor_repo() -> common::JunitRepo {
+        let repo = common::junit_repo();
+        let dir = repo.dir();
+        let toml = dir.join(".stapel/stapel.toml");
+        let mut text = std::fs::read_to_string(&toml).unwrap();
+        if !text.contains("id = \"description\"") {
+            let entry = "[[sections]]\nid = \"spec\"";
+            assert!(text.contains(entry), "no spec section in: {text}");
+            text = text.replacen(
+                entry,
+                &format!(
+                    "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+                ),
+                1,
+            );
+            text = text.replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+        }
+        std::fs::write(&toml, text).unwrap();
+        set_section(dir, "ABC-1", "Description", FRAME);
+        set_section(dir, "ABC-1", "Spec", SPEC);
+        set_section(dir, "ABC-1", "Design", "The design.");
+        set_section(dir, "ABC-1", "Proof", "The proof.");
+        set_section(
+            dir,
+            "ABC-1",
+            "Plan",
+            "Route: full, auto.\n\n1. Refactor: tidy it (AC-1).\n2. Change the old test (AC-1).",
+        );
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        commit(dir, "ABC-1: the ticket");
+        write(dir, STR, "it(\"str\", () => { const s = \"a b\"; });\n");
+        write(dir, HELPER, "export const h = 1;\n");
+        write(dir, SNAP, "exports[`base`] = `one`;\n");
+        commit(dir, "ABC-1 step 1 refactor: add support");
+        repo
+    }
+
+    // (what, the change, the names of the failing line; `None` when no old test changes)
+    type Case<'a> = (&'a str, &'a dyn Fn(&Path), Option<&'a str>);
+    let cases: Vec<Case> = vec![
+        (
+            "a changed call",
+            &|dir| write(dir, BASE, &BASE_TEXT.replacen("() => {}", "() => { const a = 1; }", 1)),
+            Some("__tests__/base.test.ts::base"),
+        ),
+        (
+            "a removed call",
+            &|dir| write(dir, BASE, &BASE_TEXT.replacen(KEEPS, "", 1)),
+            Some("__tests__/base.test.ts::keeps"),
+        ),
+        (
+            "a moved call",
+            &|dir| {
+                write(dir, BASE, &BASE_TEXT.replacen(KEEPS, "", 1));
+                write(dir, "__tests__/moved.test.ts", KEEPS);
+            },
+            None,
+        ),
+        (
+            "a changed comment in a call",
+            &|dir| write(dir, BASE, &BASE_TEXT.replacen("src/index.ts */", "src/index.ts, again */", 1)),
+            None,
+        ),
+        (
+            "changed blanks in a call",
+            &|dir| write(dir, BASE, &BASE_TEXT.replacen("it(\"base\", () => {});", "it( \"base\",\n   () => {  }\n);", 1)),
+            None,
+        ),
+        (
+            "changed blanks in a string",
+            &|dir| write(dir, STR, "it(\"str\", () => { const s = \"a  b\"; });\n"),
+            Some("__tests__/str.test.ts::str"),
+        ),
+        (
+            "a helper line of a test file",
+            &|dir| write(dir, BASE, &BASE_TEXT.replacen("helper = 1", "helper = 2", 1)),
+            Some("__tests__/base.test.ts"),
+        ),
+        (
+            "a helper file",
+            &|dir| write(dir, HELPER, "export const h = 2;\n"),
+            Some("__tests__/helper.ts"),
+        ),
+        (
+            "a snapshot",
+            &|dir| write(dir, SNAP, "exports[`base`] = `two`;\n"),
+            Some("__tests__/__snapshots__/base.test.ts.snap"),
+        ),
+        (
+            "a renamed snapshot",
+            &|dir| {
+                std::fs::remove_file(dir.join(SNAP)).unwrap();
+                write(dir, "__tests__/__snapshots__/moved.test.ts.snap", "exports[`base`] = `one`;\n");
+            },
+            None,
+        ),
+        (
+            "a source file",
+            &|dir| write(dir, "src/index.ts", "export const one = 2;\n"),
+            None,
+        ),
+    ];
+
+    for (what, change, names) in cases {
+        let repo = junit_refactor_repo();
+        let dir = repo.dir();
+        let (_, text) = history(dir);
+        assert!(has_line(&text, "old tests: unchanged"), "{what}: {text}");
+        change(dir);
+        commit(dir, "ABC-1 step 1 refactor: move it");
+        let sha = head_sha(dir);
+        let (code, text) = history(dir);
+        match names {
+            None => {
+                assert_eq!(code, 0, "{what}: {text}");
+                assert!(has_line(&text, "old tests: unchanged"), "{what}: {text}");
+            }
+            Some(names) => {
+                assert_eq!(code, 1, "{what}: {text}");
+                let want = format!("old tests: fail: {sha} changes {names}; add a line history: <reason>");
+                assert!(has_line(&text, &want), "{what}: {text}");
+            }
+        }
+    }
+
+    // A Reason lifts the failure and is listed.
+    let repo = junit_refactor_repo();
+    let dir = repo.dir();
+    write(dir, BASE, &BASE_TEXT.replacen("() => {}", "() => { const a = 1; }", 1));
+    commit(dir, "ABC-1 step 1 refactor: tidy\n\nhistory: the body changes");
+    let sha = head_sha(dir);
+    let line = format!("  __tests__/base.test.ts::base by {sha}: the body changes");
+    let (code, text) = history(dir);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(entries(&text, "old tests: 1 changed"), vec![line.as_str()], "{text}");
+}

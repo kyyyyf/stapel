@@ -1466,3 +1466,128 @@ fn config_fault_with_parallel_conflict() {
     assert!(fault < found, "the fault comes first:\n{text}");
     assert!(!text.contains("is HEAD"), "a step line:\n{text}");
 }
+
+// ---- STP-83 AC-12 ----
+
+#[test]
+fn refactor_faults() {
+    const FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
+                         **Kind:** refactor\n\n**Risk tags:** `guard`.\n\n**Non-goals.** None.\n\n\
+                         **Promise (closed list).** One item.\n\n**Size.** Small.";
+    const SPEC: &str = "| № | Criterion | Test |\n|---|---|---|\n\
+                        | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
+    const MARKED: &str = "Route: full, auto.\n\n1. Refactor: tidy it (AC-1).\n2. Refactor: tidy more (AC-1).";
+    const UNMARKED: &str = "Route: full, auto.\n\n1. Tidy it (AC-1).\n2. Refactor: tidy more (AC-1).";
+    const BASIC: &str = "crates/tiny/tests/basic.rs";
+
+    /// A refactor ticket ABC-1 with the Plan `plan`, committed.
+    fn refactor_fixture(plan: &str) -> TempDir {
+        let repo = fixture();
+        let dir = repo.path();
+        common::set_section(dir, "ABC-1", "Description", FRAME);
+        common::set_section(dir, "ABC-1", "Spec", SPEC);
+        common::set_section(dir, "ABC-1", "Plan", plan);
+        commit(dir, "ABC-1: the ticket");
+        repo
+    }
+    fn refactor(dir: &Path, label: &str) {
+        commit(dir, &format!("ABC-1 {label} refactor: tidy"));
+    }
+    fn change_test(dir: &Path, to: &str) {
+        write(
+            dir,
+            BASIC,
+            &format!("#[test]\nfn starts() {{\n    assert_eq!({to}, 2);\n}}\n"),
+        );
+    }
+    fn old_line(sha: &str) -> String {
+        format!("old tests: fail: {sha} changes {BASIC}::starts; add a line history: <reason>")
+    }
+    fn has(text: &str, line: &str, what: &str) {
+        assert!(text.lines().any(|l| l == line), "{what}: no {line:?}:\n{text}");
+    }
+    const NOT_MARKED: &str = "step 1: not-refactor: the Plan does not mark step 1 with Refactor:";
+    const MIXED: &str = "step 1: mixed: 1 refactor, 1 RED and 1 GREEN commits";
+
+    const CHANGED: &str = "tiny::add(1, 1) + 0";
+
+    // Each fault at HEAD: the line and the advice to amend.
+    let repo = refactor_fixture(UNMARKED);
+    let dir = repo.path();
+    refactor(dir, "step 1");
+    let text = assert_fault(hook(dir), "not marked at HEAD");
+    has(&text, NOT_MARKED, "not marked at HEAD");
+    assert_eq!(advice(&text), vec![amend(&sha(dir, "HEAD"), "step 1")], "{text}");
+
+    let repo = refactor_fixture(MARKED);
+    let dir = repo.path();
+    clean_pair(dir, "step 1", "one");
+    assert_silent(hook(dir), "a clean pair of a marked step");
+    refactor(dir, "step 1");
+    let text = assert_fault(hook(dir), "mixed at HEAD");
+    has(&text, MIXED, "mixed at HEAD");
+    assert_eq!(advice(&text), vec![amend(&sha(dir, "HEAD"), "step 1")], "{text}");
+
+    let repo = refactor_fixture(MARKED);
+    let dir = repo.path();
+    refactor(dir, "step 1");
+    assert_silent(hook(dir), "a Refactor commit with no fault");
+    change_test(dir, CHANGED);
+    commit(dir, "ABC-1 step 1 refactor: tidy the test");
+    let head = sha(dir, "HEAD");
+    let text = assert_fault(hook(dir), "old test at HEAD");
+    has(&text, &old_line(&head), "old test at HEAD");
+    assert_eq!(advice(&text), vec![amend(&head, "step 1")], "{text}");
+
+    // The same change with a Reason, a RED that changes the test, a commit with no step: no fault
+    // for a Reason; a commit with no step is judged too.
+    let repo = refactor_fixture(MARKED);
+    let dir = repo.path();
+    change_test(dir, CHANGED);
+    commit(dir, "ABC-1 step 1 refactor: tidy the test\n\nhistory: the sum is written another way");
+    assert_silent(hook(dir), "an old test with a Reason");
+    let repo = refactor_fixture(MARKED);
+    let dir = repo.path();
+    refactor(dir, "step 1");
+    change_test(dir, CHANGED);
+    commit(dir, "ABC-1: tidy the test");
+    let head = sha(dir, "HEAD");
+    let text = assert_fault(hook(dir), "old test, no step");
+    has(&text, &old_line(&head), "old test, no step");
+    assert_eq!(advice(&text), vec![amend(&head, "old tests")], "{text}");
+
+    // Each fault below HEAD: the advice to ask, while HEAD is a commit of the same step.
+    let repo = refactor_fixture(UNMARKED);
+    let dir = repo.path();
+    refactor(dir, "step 1");
+    let fault = sha(dir, "HEAD");
+    refactor(dir, "step 1");
+    let text = assert_fault(hook(dir), "not marked below HEAD");
+    has(&text, NOT_MARKED, "not marked below HEAD");
+    assert_eq!(advice(&text), vec![ask(&fault, "step 1")], "{text}");
+
+    let repo = refactor_fixture(MARKED);
+    let dir = repo.path();
+    clean_pair(dir, "step 1", "one");
+    refactor(dir, "step 1");
+    let fault = sha(dir, "HEAD");
+    refactor(dir, "step 1");
+    let text = assert_fault(hook(dir), "mixed below HEAD");
+    has(&text, "step 1: mixed: 2 refactor, 1 RED and 1 GREEN commits", "mixed below HEAD");
+    assert_eq!(advice(&text), vec![ask(&fault, "step 1")], "{text}");
+
+    let repo = refactor_fixture(MARKED);
+    let dir = repo.path();
+    change_test(dir, CHANGED);
+    commit(dir, "ABC-1 step 1 refactor: tidy the test");
+    let fault = sha(dir, "HEAD");
+    refactor(dir, "step 1");
+    let text = assert_fault(hook(dir), "old test below HEAD");
+    has(&text, &old_line(&fault), "old test below HEAD");
+    assert_eq!(advice(&text), vec![ask(&fault, "step 1")], "{text}");
+
+    // A fault of an earlier step, and HEAD in a later step with no fault: silent, as for any fault
+    // that was reported before.
+    refactor(dir, "step 2");
+    assert_silent(hook(dir), "an old test fault below a clean step at HEAD");
+}
