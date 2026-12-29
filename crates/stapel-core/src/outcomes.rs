@@ -506,6 +506,22 @@ pub fn analyse_in(
         if let Some(first) = refactors.first() {
             a.fault = Some(first.sha.clone());
             if !reds.is_empty() || !greens.is_empty() {
+                // The fault is the first commit that makes the mix: the first commit of the
+                // other sort after the first commit of its own sort.
+                let mut ordered: Vec<&StepCommit> = step.commits.iter().collect();
+                ordered.sort_by_key(|c| pos(c));
+                let (mut seen_refactor, mut seen_other) = (false, false);
+                for c in ordered {
+                    if c.marker == Marker::Refactor {
+                        seen_refactor = true;
+                    } else {
+                        seen_other = true;
+                    }
+                    if seen_refactor && seen_other {
+                        a.fault = Some(c.sha.clone());
+                        break;
+                    }
+                }
                 fix(
                     &mut a,
                     "mixed",

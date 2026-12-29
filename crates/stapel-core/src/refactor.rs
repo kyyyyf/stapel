@@ -61,12 +61,9 @@ pub fn broken_fact(config: &Config, sections: &[Section]) -> Option<String> {
 pub fn marked_labels(plan: &str) -> Vec<String> {
     plan.lines()
         .filter_map(|line| {
-            let (number, text) = line.split_once(". ")?;
-            if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            text.starts_with("Refactor:")
-                .then(|| format!("step {}", number.trim_start_matches('0')))
+            let label = crate::next::step_label(line)?;
+            let (_, text) = line.split_once(". ")?;
+            text.starts_with("Refactor:").then_some(label)
         })
         .collect()
 }
