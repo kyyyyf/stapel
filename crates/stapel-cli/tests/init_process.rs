@@ -2776,3 +2776,45 @@ fn texts_name_trust_and_seen_reviews() {
         }
     }
 }
+
+// STP-83 AC-26: the skill, the builder and the reviewer cover Refactor steps.
+#[test]
+fn refactor_texts() {
+    const SKILL_SENTENCES: [&str; 4] = [
+        "A ticket whose Frame has the line `**Kind:** refactor` is a refactor ticket.",
+        "A step of a refactor ticket whose text starts with `Refactor:` after its label is built by commits `<KEY> step <n> refactor: <short>`, with no RED and no GREEN.",
+        "The text of a Refactor step names a criterion and an existing test.",
+        "Steps that move test helpers come before a RED.",
+    ];
+    const BUILDER_SENTENCES: [&str; 3] = [
+        "For a step whose brief header has the line `kind: refactor`, make one or more Refactor commits `<KEY> step <STEP> refactor: <short>`, with no RED and no GREEN.",
+        "Run the step's tests before the first Refactor commit and after the last one.",
+        "A commit that changes or removes an old test, a test helper or a test data file has a line `history: <reason>`.",
+    ];
+    const REVIEWER_SENTENCES: [&str; 1] = [
+        "Judge each entry of `## Changed old tests` in pack.md: does the changed test still mean the same?",
+    ];
+    let repo = git_repo();
+    let dir = repo.path();
+    init_in(dir);
+    let asset = |rel: &str| {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(rel))
+            .unwrap()
+    };
+    let cases: [(&[&str], &str, &str); 3] = [
+        (&SKILL_SENTENCES, SKILL, "skill.md"),
+        (&BUILDER_SENTENCES, AGENTS[0], "agents/builder.md"),
+        (&REVIEWER_SENTENCES, AGENTS[2], "agents/reviewer.md"),
+    ];
+    for (sentences, rel, source) in cases {
+        for (name, flat) in [
+            ("init", collapsed(&body_of(dir, rel))),
+            ("repository", collapsed(&body_of(repo_root(), rel))),
+            ("asset", collapsed(&asset(source))),
+        ] {
+            for sentence in sentences {
+                assert!(flat.contains(sentence), "{rel} {name}: missing {sentence:?}");
+            }
+        }
+    }
+}

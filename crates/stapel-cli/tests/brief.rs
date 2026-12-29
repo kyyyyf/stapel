@@ -1909,3 +1909,53 @@ fn parallel_tickets_part() {
         format!("{full}{}", part(&[WARN, STEP2]))
     );
 }
+
+// STP-83 AC-22: the header of the brief of a Marked step has the line `kind: refactor`.
+#[test]
+fn refactor_step() {
+    const KIND_FRAME: &str = "### Frame\n\n\
+        **Problem.** The thing.\n\n\
+        **Kind:** refactor\n\n\
+        **Promise.** One item.";
+    const MARKED: &str = "1. Refactor: split it (AC-1; test brief::t1)\n\
+        2. Two. Names AC-2.\n\
+        3. Refactor: no criterion here.";
+    fn header(text: &str) -> &str {
+        text.split("\n## ").next().unwrap()
+    }
+    let repo = fixture();
+    let dir = repo.path();
+
+    // A Marked step: the header has the line, once.
+    set_section(dir, "ABC-1", "Description", KIND_FRAME);
+    set_section(dir, "ABC-1", "Plan", MARKED);
+    let text = brief(dir, "1");
+    assert_eq!(
+        header(&text).matches("\nkind: refactor\n").count(),
+        1,
+        "{text}"
+    );
+    assert!(text.contains("\n## Step\n1. Refactor: split it"), "{text}");
+
+    // Another step of the same ticket: no line.
+    let other = brief(dir, "2");
+    assert!(!other.contains("kind:"), "{other}");
+
+    // A Marked step that names no criterion is refused as any step.
+    let out = stapel(dir)
+        .args(["brief", "ABC-1", "3"])
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "stapel: step 3 names no criterion and no finding\n"
+    );
+
+    // The mark in a ticket without the kind: no line.
+    set_section(dir, "ABC-1", "Description", FRAME);
+    let plain = brief(dir, "1");
+    assert!(!plain.contains("kind:"), "{plain}");
+}
