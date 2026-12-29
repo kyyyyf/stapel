@@ -460,6 +460,7 @@ pub fn analyse_in(
         named: HashMap::new(),
     };
     let mut includes = Includes::new(root);
+    let marks = crate::refactor::marks_of(root, key).unwrap_or_default();
     // Every step commit of the ticket by sha: its label and marker.
     let mut by_sha: BTreeMap<String, (String, Marker)> = BTreeMap::new();
     let mut position: BTreeMap<String, usize> = BTreeMap::new();
@@ -500,6 +501,34 @@ pub fn analyse_in(
             red_files: Vec::new(),
         };
         let fix = |a: &mut Analysis, o: &str, r: String| a.fixed = Some((o.to_string(), r));
+        // STP-83: a step with Refactor commits has no RED and GREEN to pair.
+        let refactors: Vec<&StepCommit> = step.refactors().collect();
+        if let Some(first) = refactors.first() {
+            a.fault = Some(first.sha.clone());
+            if !reds.is_empty() || !greens.is_empty() {
+                fix(
+                    &mut a,
+                    "mixed",
+                    format!(
+                        "{} refactor, {} RED and {} GREEN commits",
+                        refactors.len(),
+                        reds.len(),
+                        greens.len()
+                    ),
+                );
+            } else if marks.contains(&step.label) {
+                fix(&mut a, "refactor", String::new());
+                a.fault = None;
+            } else {
+                fix(
+                    &mut a,
+                    "not-refactor",
+                    format!("the Plan does not mark {} with Refactor:", step.label),
+                );
+            }
+            out.push(a);
+            continue;
+        }
         if reds.is_empty() || greens.is_empty() || pos(greens[0]) < pos(reds[0]) {
             let (reason, fault) = if reds.is_empty() {
                 ("no RED commit", Some(greens[0].sha.clone()))
@@ -824,5 +853,5 @@ pub fn history_outcome(a: &Analysis, blocked: Option<&str>) -> Option<(String, S
 
 /// Whether an outcome counts as passing.
 pub fn passing(outcome: &str) -> bool {
-    outcome == "pass" || outcome == "retired" || outcome == "cached"
+    outcome == "pass" || outcome == "retired" || outcome == "cached" || outcome == "refactor"
 }
