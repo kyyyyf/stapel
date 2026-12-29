@@ -441,6 +441,43 @@ pub fn has_only_call(text: &str) -> bool {
     })
 }
 
+/// STP-83: the name and the words of each test call of the file, in source order, and the words of the rest
+/// of the file. A word is a token as written, so a string keeps its blanks; comments and the blanks between
+/// tokens are no words.
+pub fn tests_and_rest(text: &str) -> (Vec<(String, String)>, String) {
+    let c: Vec<char> = text.chars().collect();
+    let toks = lex(&c);
+    let word = |t: &Token| c[t.start..t.end].iter().collect::<String>();
+    let ranges = calls(&c);
+    let tests = ranges
+        .iter()
+        .map(|k| {
+            let words: Vec<String> = toks
+                .iter()
+                .filter(|t| t.start >= k.start && t.end <= k.end)
+                .map(word)
+                .collect();
+            (k.name.clone(), words.join(" "))
+        })
+        .collect();
+    let mut rest: Vec<String> = Vec::new();
+    let mut at = 0;
+    // Whether the token before was the last one of a call: its `;` goes with it.
+    let mut after_call = false;
+    for t in &toks {
+        // A call that starts inside an earlier call is a part of it.
+        while at < ranges.len() && ranges[at].end <= t.start {
+            at += 1;
+        }
+        let inside = at < ranges.len() && t.start >= ranges[at].start;
+        if !inside && !(after_call && t.kind == Kind::Punct(';')) {
+            rest.push(word(t));
+        }
+        after_call = inside && ranges.iter().any(|k| k.end == t.end);
+    }
+    (tests, rest.join(" "))
+}
+
 /// The file without its test calls.
 pub fn rest_text(text: &str) -> String {
     let c: Vec<char> = text.chars().collect();

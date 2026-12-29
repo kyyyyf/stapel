@@ -236,13 +236,66 @@ fn blob(root: &Path, id: &str) -> Vec<u8> {
     crate::steps::git(root, &["cat-file", "blob", id]).unwrap_or_default()
 }
 
-/// A test as the judgment compares it: the last part of its name, so that a move into a module or
-/// another file keeps it, and its words.
-type TestKey = (String, String);
-
-fn key_of(test: &(String, String)) -> TestKey {
-    (test.0.rsplit("::").next().unwrap_or("").to_string(), test.1.clone())
+/// The language of the tests of a project: what a test and Test support are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lang {
+    /// Test functions of `.rs` files; Test support under `crates/*/tests/`.
+    Cargo,
+    /// Test calls of test files; Test support is each file that matches one of the test globs.
+    Junit(Vec<String>),
 }
+
+impl Lang {
+    /// The language of the `[check]` of the project at `root`.
+    pub fn of(root: &Path) -> Lang {
+        let check = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+            .ok()
+            .and_then(|text| Config::parse_at(&text, root).ok())
+            .and_then(|config| config.check)
+            .filter(|check| check.runner == "junit");
+        match check {
+            Some(check) => Lang::Junit(check.tests.unwrap_or_else(|| {
+                crate::config::DEFAULT_TEST_GLOBS.iter().map(|g| g.to_string()).collect()
+            })),
+            None => Lang::Cargo,
+        }
+    }
+
+    /// Whether the file holds tests that are read.
+    fn parses(&self, path: &str) -> bool {
+        match self {
+            Lang::Cargo => path.ends_with(".rs"),
+            Lang::Junit(globs) => crate::steps::is_test_file(path, globs),
+        }
+    }
+
+    /// Whether the file is Test support (the tests in it apart).
+    fn support(&self, path: &str) -> bool {
+        match self {
+            Lang::Cargo => under_crate_tests(path),
+            Lang::Junit(globs) => globs.iter().any(|g| crate::config::glob_matches(g, path)),
+        }
+    }
+
+    /// The tests of a file and the words of the rest.
+    fn split(&self, text: &str) -> (Vec<(String, String)>, String) {
+        match self {
+            Lang::Cargo => crate::rust_tests::tests_and_rest(text),
+            Lang::Junit(_) => crate::ts_tests::tests_and_rest(text),
+        }
+    }
+
+    /// A test as the judgment compares it: under cargo the last part of its name, so that a move into a
+    /// module or another file keeps it, and its words.
+    fn key_of(&self, test: &(String, String)) -> TestKey {
+        match self {
+            Lang::Cargo => (test.0.rsplit("::").next().unwrap_or("").to_string(), test.1.clone()),
+            Lang::Junit(_) => test.clone(),
+        }
+    }
+}
+
+type TestKey = (String, String);
 
 /// What one changed file of a commit leaves for the judgment of the whole commit.
 #[derive(Default)]
@@ -261,15 +314,15 @@ struct Judged {
 }
 
 /// The change `raw` of one commit: each file is compared with itself first.
-fn judge_file(root: &Path, raw: &Raw) -> Judged {
-    let support = under_crate_tests(&raw.path);
-    let rust = raw.path.ends_with(".rs");
+fn judge_file(root: &Path, lang: &Lang, raw: &Raw) -> Judged {
+    let support = lang.support(&raw.path);
+    let rust = lang.parses(&raw.path);
     let mut out = Judged { path: raw.path.clone(), ..Judged::default() };
     let mode_changed = raw.old_mode != raw.new_mode;
     if raw.status == 'A' {
         if rust && let Ok(text) = String::from_utf8(blob(root, &raw.new)) {
-            let (tests, rest) = crate::rust_tests::tests_and_rest(&text);
-            out.gained = tests.iter().map(key_of).collect();
+            let (tests, rest) = lang.split(&text);
+            out.gained = tests.iter().map(|t| lang.key_of(t)).collect();
             out.added_rest = Some(rest);
         }
         return out;
@@ -285,8 +338,8 @@ fn judge_file(root: &Path, raw: &Raw) -> Judged {
         out.support_changed = support && (old_bytes != new_bytes || mode_changed);
         return out;
     };
-    let (old_tests, old_rest) = crate::rust_tests::tests_and_rest(&old_text);
-    let (new_tests, new_rest) = crate::rust_tests::tests_and_rest(&new_text);
+    let (old_tests, old_rest) = lang.split(&old_text);
+    let (new_tests, new_rest) = lang.split(&new_text);
     if support {
         if raw.status == 'D' {
             if old_rest != new_rest {
@@ -296,9 +349,9 @@ fn judge_file(root: &Path, raw: &Raw) -> Judged {
             out.support_changed = true;
         }
     }
-    let mut new_keys: Vec<TestKey> = new_tests.iter().map(key_of).collect();
+    let mut new_keys: Vec<TestKey> = new_tests.iter().map(|t| lang.key_of(t)).collect();
     for test in &old_tests {
-        let key = key_of(test);
+        let key = lang.key_of(test);
         match new_keys.iter().position(|t| *t == key) {
             Some(at) => {
                 new_keys.remove(at);
@@ -312,7 +365,7 @@ fn judge_file(root: &Path, raw: &Raw) -> Judged {
 
 /// The Changed old tests of one commit, as names, from its changes against its first parent. The commit is
 /// compared as a whole: a test or a file that comes back with the same text in another changed file is moved.
-fn changed_in(root: &Path, raws: &[Raw]) -> Vec<String> {
+fn changed_in(root: &Path, lang: &Lang, raws: &[Raw]) -> Vec<String> {
     // A removed file whose content an added file has again is a rename.
     let mut skip = vec![false; raws.len()];
     for i in 0..raws.len() {
@@ -328,7 +381,7 @@ fn changed_in(root: &Path, raws: &[Raw]) -> Vec<String> {
         .iter()
         .zip(&skip)
         .filter(|(_, skipped)| !**skipped)
-        .map(|(raw, _)| judge_file(root, raw))
+        .map(|(raw, _)| judge_file(root, lang, raw))
         .collect();
     let mut gained: Vec<TestKey> = files.iter().flat_map(|f| f.gained.iter().cloned()).collect();
     let mut rests: Vec<String> = files.iter().filter_map(|f| f.added_rest.clone()).collect();
@@ -369,6 +422,7 @@ pub fn old_tests_of(
     if marks_of(root, key).is_none() {
         return Ok(None);
     }
+    let lang = Lang::of(root);
     let mut changes = Vec::new();
     for sha in crate::build_inputs::range(root, key, at, bounds)? {
         let text = crate::steps::git_text(root, &["log", "-1", "--format=%P%x00%B", &sha])?;
@@ -387,7 +441,7 @@ pub fn old_tests_of(
         let reason = reason_of(key, message);
         let subject = message.lines().next().unwrap_or("");
         let label = crate::steps::parse_subject_of(key, subject, true).map(|(label, _)| label);
-        for what in changed_in(root, &raw_changes(&raw)) {
+        for what in changed_in(root, &lang, &raw_changes(&raw)) {
             changes.push(OldChange {
                 sha: sha.clone(),
                 label: label.clone(),

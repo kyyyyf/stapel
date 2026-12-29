@@ -3354,7 +3354,11 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
                             a.fault.clone(),
                             matches!(
                                 fixed.as_str(),
-                                "no-tests" | "red-changes-code" | "tests-changed"
+                                "no-tests"
+                                    | "red-changes-code"
+                                    | "tests-changed"
+                                    | "mixed"
+                                    | "not-refactor"
                             ),
                         ),
                         (None, Some(changed)) => (Some(changed.clone()), true),
@@ -3374,6 +3378,29 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
                 f.2 &= amend;
             }
             None => faults.push((sha, vec![a.label.clone()], amend)),
+        }
+    }
+    // STP-83 AC-12: a commit of a Refactor ticket that changes old tests and gives no Reason. An amend
+    // fixes it at `HEAD`; below `HEAD` it counts while `HEAD` is a commit of the same step.
+    if let Some(old) = &report.old_tests {
+        for u in old.unexplained() {
+            let label = u.label.clone().unwrap_or_else(|| "old tests".to_string());
+            let in_step = steps
+                .iter()
+                .any(|s| s.label == label && s.commits.iter().any(|c| c.sha == head));
+            if u.sha != head && !in_step {
+                continue;
+            }
+            lines.push(format!(
+                "old tests: fail: {} {}",
+                short(&u.sha),
+                stapel_core::refactor::OldTests::fail_text(&u)
+            ));
+            seen = true;
+            match faults.iter_mut().find(|f| f.0 == u.sha) {
+                Some(f) => f.1.push(label),
+                None => faults.push((u.sha.clone(), vec![label], true)),
+            }
         }
     }
     // Faults below `HEAD` of steps without a commit at `HEAD` were reported before (AC-20).
