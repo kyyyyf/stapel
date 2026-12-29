@@ -60,6 +60,11 @@ the file to use; the facts that block an action come first. Do not re-read the w
 - Every acceptance criterion has a test that fails first. Commits come in pairs: RED (tests only), then
   GREEN (code). One plan step is one pair. [rule: red-green-pair] A test that passes before any code is a coverage test and goes
   in a commit of its own.
+- A ticket whose Frame has the line `**Kind:** refactor` is a refactor ticket. The line is a part of the Contract, so only
+  the person's `stapel ok` lets it in, out or changed. A step of a refactor ticket whose text starts with `Refactor:` after its label
+  is built by commits `<KEY> step <n> refactor: <short>`, with no RED and no GREEN. A step without the mark needs RED and GREEN as above.
+  The text of a Refactor step names a criterion and an existing test. Steps that move test helpers come before a RED.
+  A commit that changes or removes an old test, a test helper or a test data file says why in a line `history: <reason>`.
 - Review before merge, by risk (see Build and review). Reviewers work on the copy that `stapel review start` makes, with no
   write access to git or to the working tree, and run no builds.
 - Every model call is recorded in the ticket's token journal with its role and the mark `measured` or

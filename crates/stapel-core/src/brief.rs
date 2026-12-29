@@ -47,6 +47,12 @@ pub fn assemble(
     let mut out = format!("# Brief: {key} step {step}\n");
     out.push_str(&format!("ticket: .stapel/tickets/{key}/ticket.md\n"));
     out.push_str(&format!("base: {}\n", base.unwrap_or("none")));
+    if let Lookup::Found(description) = find(&sections, "Description") {
+        let marked = crate::refactor::marked_labels(plan).contains(&format!("step {step}"));
+        if marked && crate::refactor::kind_of(description) == crate::refactor::KindLine::Refactor {
+            out.push_str("kind: refactor\n");
+        }
+    }
     if !tests.is_empty() {
         out.push_str(&format!("tests: {}\n", tests.join(", ")));
     }
