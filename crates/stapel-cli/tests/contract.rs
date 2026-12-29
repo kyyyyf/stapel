@@ -1171,3 +1171,37 @@ fn pack_shows_the_kind() {
     let round = |pack: &str| pack.lines().find(|l| l.starts_with("round: ")).unwrap().to_string();
     assert_ne!(round(&with), round(&without), "the kind is in the round");
 }
+
+// AC-2 (STP-83)
+#[test]
+fn other_words_are_no_kind() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    // Lines that only start with the letters `**Kind`: no kind line, so no kind fact, and the
+    // Frame has no kind part in the pack.
+    let cases = [
+        ("plural", "**Kinds:** x"),
+        ("longer label", "**Kind of change:** cleanup"),
+        ("both", "**Kinds:** x\n\n**Kind of change:** cleanup"),
+    ];
+    for (name, line) in cases {
+        let frame = FRAME.replace(
+            "**Plan item:** 1.1.\n\n",
+            &format!("**Plan item:** 1.1.\n\n{line}\n\n"),
+        );
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &frame);
+        let text = next_text(dir);
+        let out = stapel(dir).arg("check").output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!text.contains("contract: kind"), "{name}: {text}");
+        assert!(!stderr.contains("contract: kind"), "{name}: {stderr}");
+        set_section(dir, "ABC-1", "Spec", &SPEC.replace("does it.", "does it, changed."));
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        let pack = common::read(dir, ".stapel/scratch/review/ABC-1-criteria/pack.md");
+        assert!(!pack.contains("### kind"), "{name}: {pack}");
+    }
+}

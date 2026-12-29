@@ -1710,3 +1710,22 @@ fn explained_by_count() {
     assert_eq!(code, 1, "{text}");
     assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
 }
+
+// AC-20
+#[test]
+fn record_without_a_run() {
+    // The level `steps` makes no before run: `commit` stands in the record and is null.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (_, text) = check(&f, &["--level", "steps"]);
+    let record = newest_record(dir);
+    assert_eq!(record["kind"], "check", "{record}\n{text}");
+    let before = record.get("before").unwrap_or_else(|| panic!("no before: {record}\n{text}"));
+    let object = before.as_object().unwrap_or_else(|| panic!("not an object: {record}"));
+    assert!(object.contains_key("commit"), "{record}");
+    assert!(object["commit"].is_null(), "{record}");
+    for key in ["outcome", "passed", "failed", "ignored", "cached"] {
+        assert!(object.contains_key(key), "{key}: {record}");
+    }
+}

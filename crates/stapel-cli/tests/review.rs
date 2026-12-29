@@ -1627,3 +1627,28 @@ fn pack_lists_old_tests() {
     let pack = pack_of(dir, 1);
     assert!(!pack.contains("Changed old tests"), "{pack}");
 }
+
+// AC-24
+#[test]
+fn pack_marks_a_missing_reason() {
+    const MANY: &str = "crates/tiny/tests/many.rs";
+    let repo = tests_ticket(REFACTOR_FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join(MANY), many_tests(1)).unwrap();
+    commit_all(dir, "ABC-1 step 1 refactor: tidy");
+    let bare = short_head(dir);
+    std::fs::write(dir.join(MANY), many_tests(2)).unwrap();
+    commit_all(dir, "ABC-1 step 1 refactor: tidy more\n\nhistory: the reason");
+    let reasoned = short_head(dir);
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let pack = pack_of(dir, 1);
+    assert_eq!(
+        old_tests_section(&pack).unwrap_or_else(|| panic!("no section in: {pack}")),
+        vec![
+            "old tests: 2 changed".to_string(),
+            format!("  {MANY}::t00 by {bare}: no reason"),
+            format!("  {MANY}::t01 by {reasoned}: the reason"),
+        ],
+        "{pack}"
+    );
+}
