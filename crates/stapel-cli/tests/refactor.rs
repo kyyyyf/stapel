@@ -432,3 +432,80 @@ fn next_goes_on() {
         "{line}"
     );
 }
+
+// AC-29
+#[test]
+fn red_helper_stays_protected() {
+    const PLAN: &str = "Route: full, auto.\n\n1. Add the function (AC-1).\n2. Refactor: tidy it (AC-1).";
+
+    // The helper file and the golden file as the RED adds them: the helper of its test and its data.
+    fn support(dir: &Path, helper: &str, golden: &str) {
+        write(
+            dir,
+            "crates/tiny/tests/support/mod.rs",
+            &format!("pub fn shared() -> u32 {{\n    {helper}\n}}\n"),
+        );
+        write(dir, "crates/tiny/tests/golden/out.txt", golden);
+    }
+
+    // A RED whose test uses a helper and a golden file; a Refactor commit with a Reason changes the
+    // helper or the golden file before the RED (`before_red`) or after its GREEN.
+    fn ticket_with(changed: &str, before_red: bool) -> (TempDir, String) {
+        let repo = refactor_repo(PLAN);
+        let dir = repo.path();
+        let (helper, golden) = match (changed, before_red) {
+            ("helper", true) => ("1 + 0", "one\n"),
+            ("golden", true) => ("1", "one\nmore\n"),
+            _ => ("1", "one\n"),
+        };
+        support(dir, helper, golden);
+        if before_red {
+            commit(
+                dir,
+                "ABC-1 step 2 refactor: move the shared part\n\nhistory: the shared part moves",
+            );
+        }
+        write(
+            dir,
+            "crates/tiny/tests/one.rs",
+            "mod support;\n\n#[test]\nfn one() {\n    assert_eq!(support::shared(), tiny::one());\n    \
+             assert!(!include_str!(\"golden/out.txt\").is_empty());\n}\n",
+        );
+        commit(dir, "ABC-1 step 1 RED: one is missing");
+        let lib = std::fs::read_to_string(dir.join("crates/tiny/src/lib.rs")).unwrap();
+        write(
+            dir,
+            "crates/tiny/src/lib.rs",
+            &format!("{lib}\npub fn one() -> u32 {{\n    1\n}}\n"),
+        );
+        commit(dir, "ABC-1 step 1 GREEN: one");
+        if !before_red {
+            let (helper, golden) = if changed == "helper" {
+                ("1 + 0", "one\n")
+            } else {
+                ("1", "one\nmore\n")
+            };
+            support(dir, helper, golden);
+            commit(
+                dir,
+                "ABC-1 step 2 refactor: move the shared part\n\nhistory: the shared part moves",
+            );
+        }
+        let (_, text) = history(dir);
+        (repo, text)
+    }
+
+    for what in ["helper", "golden"] {
+        let (_repo, text) = ticket_with(what, false);
+        assert!(
+            text.lines().any(|l| l.starts_with("step 1: tests-changed")),
+            "{what}: {text}"
+        );
+        // The Refactor commit has its Reason and still does not lift the protection.
+        assert!(has_line(&text, "result: fail"), "{what}: {text}");
+
+        // The same change before the RED is no change of the RED's tests.
+        let (_repo, text) = ticket_with(what, true);
+        assert!(!text.contains("tests-changed"), "{what}: {text}");
+    }
+}
