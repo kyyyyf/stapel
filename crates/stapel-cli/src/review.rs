@@ -634,7 +634,17 @@ fn write_pack(
         }
         (round >= 2 || list.len() > listed).then_some(list)
     };
+    // A Refactor ticket lists its Changed old tests, all of them.
+    let bounds = stapel_core::build_inputs::Bounds {
+        base: Some(ticket_base),
+        base_branch,
+        closed: false,
+    };
+    let old_tests = stapel_core::refactor::old_tests_of(root, key, head, bounds)
+        .map_err(Fail::failed)?
+        .map(|old| old.section());
     let pack = stapel_core::review::pack_text(&stapel_core::review::Pack {
+        old_tests: old_tests.as_deref(),
         key,
         round,
         base,

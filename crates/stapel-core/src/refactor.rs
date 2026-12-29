@@ -171,6 +171,27 @@ impl OldTests {
         names
     }
 
+    /// The body of the section `## Changed old tests` of the review pack and the report: the count and
+    /// every entry of `lines`, with no cut after 20 entries, else `none`.
+    pub fn section(&self) -> String {
+        if self.changes.is_empty() {
+            return "none".to_string();
+        }
+        let mut lines = vec![format!("old tests: {} changed", self.changes.len())];
+        for c in &self.changes {
+            let reason: String = c
+                .reason
+                .as_deref()
+                .unwrap_or("")
+                .chars()
+                .take(200)
+                .map(|ch| if ch.is_control() { ' ' } else { ch })
+                .collect();
+            lines.push(format!("  {} by {}: {reason}", c.what, short(&c.sha)));
+        }
+        lines.join("\n")
+    }
+
     /// The lines that `stapel check` prints: a line for each commit with no Reason, else the count and
     /// the entries, else `old tests: unchanged`.
     pub fn lines(&self) -> Vec<String> {
