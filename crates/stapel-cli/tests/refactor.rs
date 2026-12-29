@@ -509,3 +509,309 @@ fn red_helper_stays_protected() {
         assert!(!text.contains("tests-changed"), "{what}: {text}");
     }
 }
+
+const SECOND: &str = "#[test]\nfn one_a() {\n    assert_eq!(1, 1);\n}\n\n\
+                      #[test]\nfn one_b() {\n    assert_eq!(2, 2);\n}\n";
+
+const INLINE: &str = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn inner() {\n        \
+                      assert_eq!(super::add(1, 1), 2);\n    }\n}\n";
+
+/// A file of 21 tests `t00` to `t20`; the first `changed` of them have another text.
+fn many(changed: usize) -> String {
+    (0..21)
+        .map(|i| {
+            let expr = if i < changed { "1 + 0" } else { "1" };
+            format!("#[test]\nfn t{i:02}() {{\n    assert_eq!({expr}, 1);\n}}\n\n")
+        })
+        .collect()
+}
+
+/// A refactor ticket whose Range already holds a Refactor commit that adds the tests and the test
+/// support that the cases change. Adding a file changes no old test.
+fn old_tests_repo() -> TempDir {
+    let repo = refactor_repo(
+        "Route: full, auto.\n\n1. Refactor: tidy it (AC-1).\n2. Change the old test (AC-1).",
+    );
+    let dir = repo.path();
+    write(dir, "crates/tiny/tests/second.rs", SECOND);
+    write(dir, "crates/tiny/tests/many.rs", &many(0));
+    write(dir, "crates/tiny/tests/support/mod.rs", "pub fn shared() -> u32 {\n    1\n}\n");
+    write(dir, "crates/tiny/tests/golden/out.txt", "one\n");
+    let lib = std::fs::read_to_string(dir.join("crates/tiny/src/lib.rs")).unwrap();
+    write(dir, "crates/tiny/src/lib.rs", &format!("{lib}{INLINE}"));
+    commit(dir, "ABC-1 step 1 refactor: add tests and support");
+    repo
+}
+
+fn head_sha(dir: &Path) -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--short=7", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// The lines under the line `header`: the entries, each with two blanks in front.
+fn entries<'a>(text: &'a str, header: &str) -> Vec<&'a str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| *l == header)
+        .unwrap_or_else(|| panic!("no line {header:?} in: {text}"));
+    lines[at + 1..]
+        .iter()
+        .copied()
+        .take_while(|l| l.starts_with("  "))
+        .collect()
+}
+
+// AC-7
+#[test]
+fn changed_old_test_needs_a_reason() {
+    const SECOND_PATH: &str = "crates/tiny/tests/second.rs";
+    let both = format!("{SECOND_PATH}::one_a, {SECOND_PATH}::one_b");
+    let one_a = format!("{SECOND_PATH}::one_a");
+    let one_b = format!("{SECOND_PATH}::one_b");
+    let reasonless = "ABC-1 step 1 refactor: tidy the tests";
+    let changed = |dir: &Path| {
+        write(
+            dir,
+            SECOND_PATH,
+            &SECOND.replacen("assert_eq!(1, 1)", "assert_eq!(1 + 0, 1)", 1),
+        )
+    };
+
+    // (what, commit message, change, the names of the line, whether the names are exact)
+    type Case<'a> = (&'a str, &'a str, &'a dyn Fn(&Path), &'a str, bool);
+    let cases: Vec<Case> = vec![
+        ("a changed test", reasonless, &changed, &one_a, true),
+        (
+            "a removed test",
+            reasonless,
+            &|dir| write(dir, SECOND_PATH, SECOND.split_once("\n#[test]\nfn one_b").unwrap().0),
+            &one_b,
+            true,
+        ),
+        (
+            "a removed file",
+            reasonless,
+            &|dir| std::fs::remove_file(dir.join(SECOND_PATH)).unwrap(),
+            &both,
+            true,
+        ),
+        (
+            "ignore added",
+            reasonless,
+            &|dir| write(dir, SECOND_PATH, &SECOND.replacen("fn one_a", "#[ignore]\nfn one_a", 1)),
+            &one_a,
+            true,
+        ),
+        (
+            "a test in an inline module of src",
+            reasonless,
+            &|dir| {
+                let lib = std::fs::read_to_string(dir.join("crates/tiny/src/lib.rs")).unwrap();
+                write(dir, "crates/tiny/src/lib.rs", &lib.replacen("add(1, 1), 2", "add(2, 0), 2", 1));
+            },
+            "crates/tiny/src/lib.rs::",
+            false,
+        ),
+        (
+            "a helper",
+            reasonless,
+            &|dir| write(dir, "crates/tiny/tests/support/mod.rs", "pub fn shared() -> u32 {\n    2\n}\n"),
+            "crates/tiny/tests/support/mod.rs",
+            true,
+        ),
+        (
+            "a golden file",
+            reasonless,
+            &|dir| write(dir, "crates/tiny/tests/golden/out.txt", "two\n"),
+            "crates/tiny/tests/golden/out.txt",
+            true,
+        ),
+        (
+            "a changed file mode",
+            reasonless,
+            &|dir| {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(
+                    dir.join("crates/tiny/tests/golden/out.txt"),
+                    std::fs::Permissions::from_mode(0o755),
+                )
+                .unwrap();
+            },
+            "crates/tiny/tests/golden/out.txt",
+            true,
+        ),
+        (
+            "an empty history line",
+            "ABC-1 step 1 refactor: tidy the tests\n\nhistory:",
+            &changed,
+            &one_a,
+            true,
+        ),
+        (
+            "a history line with another case",
+            "ABC-1 step 1 refactor: tidy the tests\n\nHistory: the answer moves",
+            &changed,
+            &one_a,
+            true,
+        ),
+        (
+            "a step with another word",
+            "ABC-1 step 1 cleanup: tidy the tests",
+            &changed,
+            &one_a,
+            true,
+        ),
+        ("a commit with no step", "tidy the tests", &changed, &one_a, true),
+    ];
+
+    for (what, message, change, names, exact) in cases {
+        let repo = old_tests_repo();
+        let dir = repo.path();
+        // The setup commit alone changes no old test.
+        let (_, text) = history(dir);
+        assert!(has_line(&text, "old tests: unchanged"), "{what}: {text}");
+
+        change(dir);
+        commit(dir, message);
+        let sha = head_sha(dir);
+        let (code, text) = history(dir);
+        assert_eq!(code, 1, "{what}: {text}");
+        let line = text
+            .lines()
+            .find(|l| l.starts_with("old tests: fail: "))
+            .unwrap_or_else(|| panic!("{what}: no failing line in: {text}"));
+        let middle = line
+            .strip_prefix(&format!("old tests: fail: {sha} changes "))
+            .and_then(|rest| rest.strip_suffix("; add a line history: <reason>"))
+            .unwrap_or_else(|| panic!("{what}: wrong line {line:?}, commit {sha}"));
+        if exact {
+            assert_eq!(middle, names, "{what}: {text}");
+        } else {
+            assert!(middle.contains(names) && middle.contains("inner"), "{what}: {text}");
+        }
+        assert!(has_line(&text, "result: fail"), "{what}: {text}");
+    }
+
+    // The other check command says the same, and `next` names the fix.
+    let repo = old_tests_repo();
+    let dir = repo.path();
+    changed(dir);
+    commit(dir, reasonless);
+    let sha = head_sha(dir);
+    let (code, text) = run(dir, &["check", "ABC-1", "--level", "steps"]);
+    assert_eq!(code, 1, "{text}");
+    let want = format!("old tests: fail: {sha} changes {one_a}; add a line history: <reason>");
+    assert!(has_line(&text, &want), "{text}");
+    assert_eq!(
+        next_line(dir),
+        "next: fix-history step 1 — stapel check --history ABC-1"
+    );
+
+    // A commit that adds a Reason lifts the failure for itself, not for the commit before.
+    write(dir, SECOND_PATH, &SECOND.replacen("assert_eq!(1, 1)", "assert_eq!(3 - 2, 1)", 1));
+    commit(dir, "ABC-1 step 1 refactor: again\n\nhistory: the sum is written another way");
+    let (code, text) = history(dir);
+    assert_eq!(code, 1, "{text}");
+    assert!(has_line(&text, &want), "{text}");
+}
+
+// AC-8
+#[test]
+fn reasons_are_listed() {
+    const SECOND_PATH: &str = "crates/tiny/tests/second.rs";
+    let change = |dir: &Path, to: &str| {
+        write(dir, SECOND_PATH, &SECOND.replacen("assert_eq!(1, 1)", to, 1));
+    };
+
+    // None: both check commands.
+    let repo = old_tests_repo();
+    let dir = repo.path();
+    let (code, text) = history(dir);
+    assert_eq!(code, 0, "{text}");
+    assert!(has_line(&text, "old tests: unchanged"), "{text}");
+    assert!(!text.contains("old tests: fail"), "{text}");
+    let (code, text) = run(dir, &["check", "ABC-1", "--level", "steps"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(has_line(&text, "old tests: unchanged"), "{text}");
+
+    // One changed test with a Reason.
+    change(dir, "assert_eq!(1 + 0, 1)");
+    commit(dir, "ABC-1 step 1 refactor: tidy\n\nhistory: the sum is written another way");
+    let sha = head_sha(dir);
+    let line = format!("  {SECOND_PATH}::one_a by {sha}: the sum is written another way");
+    for (code, text) in [history(dir), run(dir, &["check", "ABC-1", "--level", "steps"])] {
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(entries(&text, "old tests: 1 changed"), vec![line.as_str()], "{text}");
+    }
+
+    // A second commit that changes the same test: two entries, oldest first.
+    change(dir, "assert_eq!(0 + 1, 1)");
+    commit(dir, "ABC-1 step 1 refactor: tidy again\n\nhistory: the order of the sum");
+    let second = head_sha(dir);
+    let (code, text) = history(dir);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        entries(&text, "old tests: 2 changed"),
+        vec![
+            line.as_str(),
+            format!("  {SECOND_PATH}::one_a by {second}: the order of the sum").as_str()
+        ],
+        "{text}"
+    );
+
+    // A removed support file is listed by its path alone; the reason of `spec change:`.
+    let repo = old_tests_repo();
+    let dir = repo.path();
+    std::fs::remove_file(dir.join("crates/tiny/tests/support/mod.rs")).unwrap();
+    commit(dir, "ABC-1 step 1 refactor: drop it\n\nspec change: AC-1 is worded anew");
+    let sha = head_sha(dir);
+    let (code, text) = history(dir);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(
+        entries(&text, "old tests: 1 changed"),
+        vec![format!("  crates/tiny/tests/support/mod.rs by {sha}: spec change").as_str()],
+        "{text}"
+    );
+
+    // A RED that changes an old test has the Reason RED.
+    let repo = old_tests_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "crates/tiny/tests/basic.rs",
+        "#[test]\nfn starts() {\n    assert_eq!(tiny::add(1, 1), 3);\n}\n",
+    );
+    commit(dir, "ABC-1 step 2 RED: the sum is three");
+    let sha = head_sha(dir);
+    let (_, text) = history(dir);
+    assert_eq!(
+        entries(&text, "old tests: 1 changed"),
+        vec![format!("  crates/tiny/tests/basic.rs::starts by {sha}: RED").as_str()],
+        "{text}"
+    );
+    assert!(!text.contains("old tests: fail"), "{text}");
+
+    // 20 and 21 changed tests of one commit: the 21st test is named by a count.
+    for count in [20, 21] {
+        let repo = old_tests_repo();
+        let dir = repo.path();
+        write(dir, "crates/tiny/tests/many.rs", &many(count));
+        commit(dir, "ABC-1 step 1 refactor: tidy\n\nhistory: tidy");
+        let sha = head_sha(dir);
+        let (code, text) = history(dir);
+        assert_eq!(code, 0, "{count}: {text}");
+        let shown = entries(&text, &format!("old tests: {count} changed"));
+        let mut want: Vec<String> = (0..count.min(20))
+            .map(|i| format!("  crates/tiny/tests/many.rs::t{i:02} by {sha}: tidy"))
+            .collect();
+        if count > 20 {
+            want.push("  and 1 more".to_string());
+        }
+        assert_eq!(shown, want, "{count}: {text}");
+    }
+}
