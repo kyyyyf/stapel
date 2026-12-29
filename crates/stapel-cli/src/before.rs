@@ -111,16 +111,27 @@ pub(crate) fn passing_names(stdout: &str) -> Vec<String> {
 }
 
 /// The Lost tests: each Run name with more passing results in `before` than in `after`, except the
-/// `explained` ones; sorted, each once.
+/// `explained` ones: each explained test (one entry of `explained`) takes one result off the before
+/// run of its name; sorted, each once.
 pub(crate) fn lost(before: &[String], after: &[String], explained: &[String]) -> Vec<String> {
-    let count = |names: &[String], name: &str| names.iter().filter(|n| *n == name).count();
-    let mut out: Vec<String> = before
+    use std::collections::HashMap;
+    fn counts(names: &[String]) -> HashMap<&str, usize> {
+        let mut map: HashMap<&str, usize> = HashMap::new();
+        for n in names {
+            *map.entry(n.as_str()).or_insert(0) += 1;
+        }
+        map
+    }
+    let (before_n, after_n, explained_n) = (counts(before), counts(after), counts(explained));
+    let mut out: Vec<String> = before_n
         .iter()
-        .filter(|n| !explained.contains(n) && count(before, n) > count(after, n))
-        .cloned()
+        .filter(|(name, n)| {
+            let left = n.saturating_sub(explained_n.get(*name).copied().unwrap_or(0));
+            left > after_n.get(*name).copied().unwrap_or(0)
+        })
+        .map(|(name, _)| name.to_string())
         .collect();
     out.sort();
-    out.dedup();
     out
 }
 

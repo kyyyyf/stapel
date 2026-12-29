@@ -150,19 +150,22 @@ impl OldTests {
     }
 
     /// The Run names of the tests whose change or removal has a Reason: the part of `<path>::<name>`
-    /// after its last `::`, under junit the whole `<name>`. Test support has no name and gives none.
+    /// after its last `::`, under junit the whole `<name>`; one entry for each distinct
+    /// `<path>::<name>`, so a name can come more than once. Test support has no name and gives none.
     pub fn explained_names(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for c in self.changes.iter().filter(|c| c.reason.is_some()) {
+            if !seen.insert(c.what.as_str()) {
+                continue;
+            }
             if let Some((_, name)) = c.what.split_once("::") {
                 let run = if self.junit {
                     name.trim().to_string()
                 } else {
                     name.rsplit("::").next().unwrap_or(name).to_string()
                 };
-                if !names.contains(&run) {
-                    names.push(run);
-                }
+                names.push(run);
             }
         }
         names
