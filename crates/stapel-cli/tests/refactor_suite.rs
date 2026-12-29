@@ -1294,3 +1294,185 @@ fn not_only_the_pyramid() {
         "old tests"
     );
 }
+
+// AC-13
+#[test]
+fn members_at_the_start() {
+    // A ticket suite whose members differ at the two commits: the before run holds the members of
+    // the Start commit, the after run those of the checked commit. The grammar library comes from
+    // the fake cargo of the testkit, so no real build starts.
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
+    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    let rules = std::fs::read_to_string(&rules).unwrap_or_else(|e| panic!("{}: {e}", rules.display()));
+    let unit = |names: &[&str]| -> String {
+        let tests: String = names
+            .iter()
+            .map(|n| format!("#[test]\nfn {n}() {{}}\n"))
+            .collect();
+        format!("{LIB}{tests}")
+    };
+    let f = scaffold(
+        ONE_STEP,
+        "[suites.ticket]\nlevels = [\"unit\"]\n",
+        &[
+            ("crates/tiny/src/lib.rs", &unit(&["u", "v"])),
+            (".stapel/config/test-kinds/cargo.toml", &rules),
+        ],
+    );
+    let dir = f.repo.path();
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    // The stand-in names each test after `--exact` as passing; the builds go to the fake cargo.
+    let script_path = f._scripts.path().join("cargo");
+    let script = std::fs::read_to_string(&script_path).unwrap();
+    let exact = "case \" $* \" in\n\
+                 *\" --no-run \"*) ;;\n\
+                 *\" --exact \"*)\n\
+                 S=0; N=0\n\
+                 for a in \"$@\"; do\n\
+                 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+                 if [ \"$a\" = --exact ]; then S=1; fi\n\
+                 done\n\
+                 echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"\n\
+                 exit 0 ;;\n\
+                 esac\n\
+                 exec ";
+    assert!(script.contains("exec "), "{script}");
+    std::fs::write(&script_path, script.replacen("exec ", exact, 1)).unwrap();
+    commit(dir, "initial");
+    let start = sha_of(dir, "HEAD");
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[("crates/tiny/src/lib.rs", &unit(&["u", "v", "w"]))],
+    );
+    let end = sha_of(dir, "HEAD");
+
+    std::fs::write(&f.log, "").unwrap();
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("CARGO_BUILD_JOBS", "2")
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 2 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "ticket suite: 3 tests"), "{text}");
+    let runs = suite_runs(&f);
+    assert_eq!(runs.len(), 2, "{text}");
+    assert_eq!(runs[0].0, start, "{text}");
+    assert!(runs[0].1.ends_with("--exact u v"), "{}", runs[0].1);
+    assert_eq!(runs[1].0, end, "{text}");
+    assert!(runs[1].1.ends_with("--exact u v w"), "{}", runs[1].1);
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+}
+
+// AC-17
+#[test]
+fn kept_key() {
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    let main = branch_of(dir);
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(suite_runs(&f).len(), 2, "{text}");
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: cached: ").is_some(), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // Another toolchain: the result is not used, and the new one is kept.
+    let real = f._scripts.path().join("real/cargo");
+    let script = std::fs::read_to_string(&real).unwrap();
+    assert!(script.contains("cargo 0.0.0 (fake)"), "{script}");
+    std::fs::write(&real, script.replace("cargo 0.0.0 (fake)", "cargo 0.0.1 (fake)")).unwrap();
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert_eq!(suite_runs(&f).len(), 2, "{text}");
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(line_with(&text, "suite before: cached: ").is_some(), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // Another Start commit: the ticket starts after a commit of its own branch.
+    commit(dir, "journal");
+    git(dir, &["checkout", "-q", "-b", "other", &start]);
+    change(dir, "prep", &[]);
+    let prep = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &prep),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert_eq!(suite_runs(&f).len(), 2, "{text}");
+    commit(dir, "journal");
+    git(dir, &["checkout", "-q", &main]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 1 passed"), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // A second ticket with the same Start commit uses the kept result: the key names no ticket.
+    commit(dir, "journal");
+    git(dir, &["checkout", "-q", "-b", "second", &start]);
+    // `stapel new` makes the branch and the worktree of the ticket from the commit it is run at.
+    stapel(dir).args(["new", "Second"]).assert().success();
+    let wt = dir.join(".claude/worktrees/ABC-2");
+    set_section(&wt, "ABC-2", "Description", FRAME);
+    set_section(&wt, "ABC-2", "Spec", SPEC);
+    set_section(&wt, "ABC-2", "Design", "The design.");
+    set_section(&wt, "ABC-2", "Proof", "The proof.");
+    set_section(&wt, "ABC-2", "Plan", ONE_STEP);
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(&wt).args(["ok", "ABC-2", s]).assert().success();
+    }
+    commit(&wt, "ABC-2: the ticket");
+    change(&wt, "ABC-2 step 1 refactor: split the add function", &[]);
+    std::fs::write(&f.log, "").unwrap();
+    let out = stapel(&wt)
+        .args(["check", "ABC-2", "--level", "head"])
+        .env("CARGO_BUILD_JOBS", "2")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 1 passed"), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+}
