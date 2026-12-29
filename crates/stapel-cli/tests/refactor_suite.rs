@@ -1476,3 +1476,139 @@ fn kept_key() {
     assert_eq!(head_of_line(line, &start), Some("suite before: cached: 1 passed"), "{text}");
     assert_eq!(suite_runs(&f).len(), 1, "{text}");
 }
+
+// AC-13
+#[test]
+fn rules_of_the_checked_commit() {
+    // The ticket adds, removes or changes `[suites.ticket]`: both runs take the table and the kinds
+    // of the checked commit, so no test is called lost. The unit test `u` is in src, the test
+    // `starts` is in tests/.
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
+    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    let rules = std::fs::read_to_string(&rules).unwrap_or_else(|e| panic!("{}: {e}", rules.display()));
+    let lib = format!("{LIB}#[test]\nfn u() {{}}\n");
+    // Runs one case: the table text at the Start commit and at the checked one. Gives the check
+    // output, the Start commit, the checked commit and the suite runs.
+    let run_case = |first: &str, last: &str| -> (String, String, String, Vec<(String, String)>) {
+        let f = scaffold(
+            ONE_STEP,
+            first,
+            &[
+                ("crates/tiny/src/lib.rs", &lib),
+                (".stapel/config/test-kinds/cargo.toml", &rules),
+            ],
+        );
+        let dir = f.repo.path();
+        stapel(dir)
+            .args(["grammar", "build"])
+            .env("PATH", &path)
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .assert()
+            .success();
+        // The stand-in names each test after `--exact` as passing, and prints both tests for a
+        // run of the whole workspace; the builds go to the fake cargo.
+        let script_path = f._scripts.path().join("cargo");
+        let script = std::fs::read_to_string(&script_path).unwrap();
+        let named = "case \" $* \" in\n\
+                     *\" --no-run \"*) ;;\n\
+                     *\" --exact \"*)\n\
+                     S=0; N=0\n\
+                     for a in \"$@\"; do\n\
+                     if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+                     if [ \"$a\" = --exact ]; then S=1; fi\n\
+                     done\n\
+                     echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"\n\
+                     exit 0 ;;\n\
+                     *\" --workspace \"*)\n\
+                     echo \"test u ... ok\"; echo \"test starts ... ok\"\n\
+                     echo \"test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured\"\n\
+                     exit 0 ;;\n\
+                     esac\n\
+                     exec ";
+        assert!(script.contains("exec "), "{script}");
+        std::fs::write(&script_path, script.replacen("exec ", named, 1)).unwrap();
+        commit(dir, "initial");
+        let start = sha_of(dir, "HEAD");
+        let toml = dir.join(".stapel/stapel.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        assert!(text.contains(first), "no table text in: {text}");
+        let changed = if first.is_empty() {
+            format!("{text}{last}")
+        } else {
+            text.replacen(first, last, 1)
+        };
+        change(
+            dir,
+            REFACTOR_COMMIT,
+            &[
+                (".stapel/stapel.toml", &changed),
+                ("crates/tiny/src/lib.rs", &format!("{lib}// changed\n")),
+            ],
+        );
+        let end = sha_of(dir, "HEAD");
+        std::fs::write(&f.log, "").unwrap();
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", "head"])
+            .env("CARGO_BUILD_JOBS", "2")
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.code(), Some(0), "{text}");
+        (text, start, end, suite_runs(&f))
+    };
+    let unit = "\n[suites.ticket]\nlevels = [\"unit\"]\n";
+    let api = "\n[suites.ticket]\nlevels = [\"library-api\"]\n";
+
+    // The ticket adds the table: the before run has only the members of the new table.
+    let (text, start, end, runs) = run_case("", unit);
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "ticket suite: 1 tests"), "{text}");
+    assert_eq!(runs.len(), 2, "{text}");
+    assert_eq!((runs[0].0.as_str(), runs[1].0.as_str()), (start.as_str(), end.as_str()), "{text}");
+    assert!(runs[0].1.ends_with("--exact u"), "{}", runs[0].1);
+    assert!(runs[1].1.ends_with("--exact u"), "{}", runs[1].1);
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // The ticket removes the table: both runs have the whole suite.
+    let (text, start, _end, runs) = run_case(unit, "");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 2 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert!(line_with(&text, "ticket suite: ").is_none(), "{text}");
+    assert_eq!(runs.len(), 2, "{text}");
+    assert!(!runs[0].1.contains("--exact"), "{}", runs[0].1);
+    assert!(!runs[1].1.contains("--exact"), "{}", runs[1].1);
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // The ticket changes the levels of the table: both runs have the new members.
+    let (text, start, _end, runs) = run_case(unit, api);
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert!(text.lines().any(|l| l == "ticket suite: 1 tests"), "{text}");
+    assert_eq!(runs.len(), 2, "{text}");
+    assert!(runs[0].1.ends_with("--exact starts"), "{}", runs[0].1);
+    assert!(runs[1].1.ends_with("--exact starts"), "{}", runs[1].1);
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+}
