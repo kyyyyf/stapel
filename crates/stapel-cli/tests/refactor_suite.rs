@@ -1002,3 +1002,212 @@ fn junit_before_and_after() {
     assert!(text.lines().any(|l| l == "old tests: 3 changed"), "{text}");
     assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: c"), "{text}");
 }
+
+/// The newest record of `runs.jsonl` of ABC-1.
+fn newest_record(dir: &Path) -> serde_json::Value {
+    let text = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    serde_json::from_str(text.lines().last().expect("a record")).unwrap()
+}
+
+// AC-20
+#[test]
+fn record_fields() {
+    use serde_json::json;
+
+    // A pass: the before run, no Lost test, no changed old test.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["kind"], "check", "{record}");
+    assert_eq!(record["result"], "pass", "{record}");
+    assert_eq!(
+        record["before"],
+        json!({"commit": start, "outcome": "pass", "passed": 1, "failed": 0, "ignored": 0, "cached": false}),
+        "{record}"
+    );
+    assert_eq!(record["lost"], json!([]), "{record}");
+    assert_eq!(record["old_tests"], json!({"changed": 0, "unexplained": 0}), "{record}");
+
+    // A kept result: the same fields with `cached`.
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(
+        record["before"],
+        json!({"commit": start, "outcome": "cached", "passed": 1, "failed": 0, "ignored": 0, "cached": true}),
+        "{record}"
+    );
+    assert_eq!(record["lost"], json!([]), "{record}");
+
+    // A failing before run: its counts, and no `lost` because nothing was compared.
+    let failing = "#[test]\nfn starts() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n\n\
+                   #[test]\nfn needs() {\n    // fake: needs FIXED\n}\n";
+    let f = fixture(ONE_STEP, "", &[("crates/tiny/tests/basic.rs", failing)]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(
+        dir,
+        "ABC-1 step 1 refactor: fix it",
+        &[("crates/tiny/src/lib.rs", &format!("{LIB}// FIXED\n"))],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_ne!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["result"], "fail", "{record}");
+    assert_eq!(
+        record["before"],
+        json!({"commit": start, "outcome": "fail", "passed": 1, "failed": 1, "ignored": 0, "cached": false}),
+        "{record}"
+    );
+    assert!(record.get("lost").is_none(), "{record}");
+    assert_eq!(record["old_tests"], json!({"changed": 0, "unexplained": 0}), "{record}");
+
+    // A Lost test: its Run name is in `lost`.
+    let b = block(&[("m::b_two", "ok")]);
+    let f = lost_fixture(&[("out/b.txt", &b)]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[("out/b.txt", &block(&[]))]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["before"]["outcome"], "pass", "{record}");
+    assert_eq!(record["lost"], json!(["b_two"]), "{record}");
+
+    // A changed old test: with a Reason it is counted, with no Reason it is counted as failing.
+    let starts = block(&[("starts", "ok")]);
+    let changed = BASIC.replace("(1, 1), 2", "(2, 2), 4");
+    let f = lost_fixture(&[("out/basic.txt", &starts)]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &format!("{REFACTOR_COMMIT}\n\nhistory: the sum is another one"),
+        &[("crates/tiny/tests/basic.rs", &changed)],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["old_tests"], json!({"changed": 1, "unexplained": 0}), "{record}");
+    let f = lost_fixture(&[("out/basic.txt", &starts)]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[("crates/tiny/tests/basic.rs", &changed)]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_ne!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["old_tests"], json!({"changed": 1, "unexplained": 1}), "{record}");
+
+    // A ticket whose steps have no Refactor commit has no before run and no `before` field.
+    let f = fixture("Route: full, auto.\n\n1. Add the function (AC-1).", "", &[]);
+    let dir = f.repo.path();
+    change(
+        dir,
+        "ABC-1 step 1 RED: two is missing",
+        &[(
+            "crates/tiny/tests/two.rs",
+            "#[test]\nfn two() {\n    // fake: needs pub fn two\n}\n",
+        )],
+    );
+    change(
+        dir,
+        "ABC-1 step 1 GREEN: two",
+        &[(
+            "crates/tiny/src/lib.rs",
+            &format!("{LIB}pub fn two() -> u32 {{\n    2\n}}\n"),
+        )],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert!(record.get("before").is_none() && record.get("lost").is_none(), "{record}");
+}
+
+/// A check record of ABC-1 at HEAD of `dir` that fails only in the pyramid guard, with the
+/// Refactor fields `before`, `lost` and `old_tests` set by `tweak`.
+fn pyramid_run(dir: &Path, tweak: impl Fn(&mut serde_json::Value)) -> String {
+    let mut record = serde_json::json!({
+        "v": 1,
+        "kind": "check",
+        "id": "run-1",
+        "at": "2026-12-01T10:00:00Z",
+        "ticket": "ABC-1",
+        "head": sha_of(dir, "HEAD"),
+        "result": "fail",
+        "level": "head",
+        "steps": [],
+        "suite": {"outcome": "pass", "passed": 1, "failed": 0, "ignored": 0},
+        "before": {"commit": sha_of(dir, "HEAD"), "outcome": "pass", "passed": 1, "failed": 0,
+                   "ignored": 0, "cached": false},
+        "lost": [],
+        "old_tests": {"changed": 1, "unexplained": 0},
+        "pyramid": {
+            "outcome": "worse",
+            "counts": {"unit": 5, "component": 0, "library-api": 0, "system": 5, "e2e": 0},
+            "worse": ["unit"],
+        },
+    });
+    tweak(&mut record);
+    record.to_string()
+}
+
+// AC-28
+#[test]
+fn not_only_the_pyramid() {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n");
+    std::fs::write(&toml, text).unwrap();
+    common::set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
+    common::set_section(dir, "ABC-1", "Spec", SPEC);
+    common::set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. One (AC-1).\n2. Two (AC-1).");
+    common::confirm_sections(dir, "ABC-1");
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "ABC-1: sections"]);
+
+    let action = |tweak: &dyn Fn(&mut serde_json::Value)| -> String {
+        std::fs::write(
+            dir.join(".stapel/tickets/ABC-1/runs.jsonl"),
+            format!("{}\n", pyramid_run(dir, tweak)),
+        )
+        .unwrap();
+        let out = stapel(dir).arg("next").output().unwrap();
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find(|l| l.starts_with("next: "))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let accept = "next: accept-pyramid — stapel pyramid accept ABC-1 --reason \"<text>\"";
+    let fix = "next: fix-check — .stapel/tickets/ABC-1/runs.jsonl";
+
+    // The pyramid is worse and nothing else is: a changed old test with a Reason is no fault.
+    assert_eq!(action(&|_| {}), accept);
+
+    // Beside it the before run fails, is unverified, or the output was cut.
+    for outcome in ["fail", "unverified"] {
+        assert_eq!(
+            action(&|r| r["before"]["outcome"] = outcome.into()),
+            fix,
+            "before {outcome}"
+        );
+    }
+    assert_eq!(
+        action(&|r| {
+            r.as_object_mut().unwrap().remove("lost");
+        }),
+        fix,
+        "not compared"
+    );
+    // A test is lost.
+    assert_eq!(action(&|r| r["lost"] = serde_json::json!(["gone"])), fix, "lost");
+    // An old test has no Reason.
+    assert_eq!(
+        action(&|r| r["old_tests"]["unexplained"] = 1.into()),
+        fix,
+        "old tests"
+    );
+}
