@@ -412,6 +412,31 @@ fn changed_in(root: &Path, lang: &Lang, raws: &[Raw]) -> Vec<String> {
     names
 }
 
+/// The Start commit of the ticket `key` at `at`: the second parent of the newest Base merge of the
+/// Range, else the base of `state.json`, else the first parent of the oldest commit of the ticket;
+/// `None` when the ticket has none (its first commit is the root commit).
+pub fn start_commit(
+    root: &Path,
+    key: &str,
+    at: &str,
+    bounds: crate::build_inputs::Bounds,
+) -> Result<Option<String>, String> {
+    let range = crate::build_inputs::range(root, key, at, bounds)?;
+    for sha in range.iter().rev() {
+        if let Some(second) = crate::build_inputs::base_merge_parent(root, sha, bounds.base_branch) {
+            return Ok(Some(second));
+        }
+    }
+    if let Some(base) = bounds.base {
+        return Ok(Some(base.to_string()));
+    }
+    let Some(oldest) = range.first() else {
+        return Ok(None);
+    };
+    let parents = crate::steps::git_text(root, &["log", "-1", "--format=%P", oldest])?;
+    Ok(parents.split_whitespace().next().map(str::to_string))
+}
+
 /// The Changed old tests of the Range of the ticket `key` at `at`, or `None` when it is no Refactor ticket.
 pub fn old_tests_of(
     root: &Path,

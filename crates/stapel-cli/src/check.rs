@@ -1003,6 +1003,24 @@ fn run_turn(
     } else {
         check.suite_exclude.clone().unwrap_or_default()
     };
+    // The before run of a Refactor ticket comes first (STP-83 AC-13, AC-14).
+    let before = if crate::before::wanted(&steps) {
+        match crate::before::start(&root, &ticket.key, &at, bounds) {
+            Ok(start) => Some(crate::before::run(start.as_deref(), &level_now, |commit| {
+                runner.before_suite(commit, &ticket.key, &level_now, &excluded)
+            })),
+            Err(e) => return refuse(e),
+        }
+    } else {
+        None
+    };
+    if let Some(before) = &before {
+        say!("{}", before.line());
+        if let Some(line) = before.not_compared() {
+            say!("{line}");
+        }
+        ok &= before.passed();
+    }
     let mut ticket_suite_members: Option<usize> = None;
     let suite = if level_now == "steps" {
         Suite {
@@ -1017,7 +1035,7 @@ fn run_turn(
         let mut chosen = None;
         let mut unreadable: Option<String> = None;
         if level_now == "head" {
-            match runner.ticket_members(&ticket.key, &excluded) {
+            match runner.ticket_members(&at, &ticket.key, &excluded) {
                 Ok(c) => chosen = c,
                 Err(e) => unreadable = Some(e),
             }
@@ -1046,7 +1064,7 @@ fn run_turn(
                 failing_more: 0,
             }
         } else {
-            runner.suite(&excluded, chosen.as_ref().map(|c| c.names.as_slice()))
+            runner.suite(&at, &excluded, chosen.as_ref().map(|c| c.names.as_slice()))
         }
     };
     ok &= suite.outcome == "pass" || suite.outcome == "skipped";
@@ -2083,7 +2101,7 @@ impl Runner<'_> {
 
     /// The whole suite at HEAD under junit (STP-28 AC-26, AC-34): the old report removed, `command`
     /// run once with only the word `{file}` left out, every test suite of the report summed.
-    fn suite_junit(&self, junit: &JunitRun) -> Suite {
+    fn suite_junit(&self, commit: &str, junit: &JunitRun) -> Suite {
         let unverified = |reason: String| Suite {
             outcome: "unverified".into(),
             detail: reason,
@@ -2091,7 +2109,7 @@ impl Runner<'_> {
             failing: Vec::new(),
             failing_more: 0,
         };
-        if let Err(e) = self.wt.checkout(self.head) {
+        if let Err(e) = self.wt.checkout(commit) {
             return unverified(e);
         }
         if let Err(e) = self.link_modules() {
@@ -2829,6 +2847,7 @@ impl Runner<'_> {
     /// ticket suite cannot be read (a table bad at the commit, a copy that does not check out).
     fn ticket_members(
         &self,
+        commit: &str,
         key: &str,
         excluded: &[String],
     ) -> Result<Option<crate::suites::Chosen>, String> {
@@ -2839,16 +2858,35 @@ impl Runner<'_> {
         if !crate::suites::has_ticket_table(self.root).map_err(|e| e.message)? {
             return Ok(None);
         }
-        self.wt.checkout(self.head)?;
+        self.wt.checkout(commit)?;
         crate::suites::ticket_members(&self.wt.path, self.root, key, excluded)
             .map_err(|e| e.message)
     }
 
+    /// The before run of a Refactor ticket (STP-83 AC-13): the suite at `commit` with the selection
+    /// rules and the exclusions of the after run. Its times and slowest targets are not kept.
+    fn before_suite(&self, commit: &str, key: &str, level: &str, excluded: &[String]) -> (String, String) {
+        let mut chosen = None;
+        if level == "head" {
+            match self.ticket_members(commit, key, excluded) {
+                Ok(c) => chosen = c,
+                Err(e) => return ("unverified".into(), format!("the ticket suite cannot be read: {e}")),
+            }
+        }
+        if chosen.as_ref().is_some_and(|c| c.count == 0) {
+            return ("unverified".into(), "the ticket suite selects no test".into());
+        }
+        let suite = self.suite(commit, excluded, chosen.as_ref().map(|c| c.names.as_slice()));
+        *self.suite_times.borrow_mut() = (None, None);
+        self.slowest.borrow_mut().clear();
+        (suite.outcome, suite.detail)
+    }
+
     /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
     /// `--skip`; `skip` then only says what was left out.
-    fn suite(&self, skip: &[String], chosen: Option<&[String]>) -> Suite {
+    fn suite(&self, commit: &str, skip: &[String], chosen: Option<&[String]>) -> Suite {
         if let Some(junit) = &self.junit {
-            return self.suite_junit(junit);
+            return self.suite_junit(commit, junit);
         }
         let unverified = |reason: String| Suite {
             outcome: "unverified".into(),
@@ -2860,7 +2898,7 @@ impl Runner<'_> {
         if let Some(why) = self.outside.borrow().clone() {
             return unverified(why);
         }
-        if let Err(e) = self.wt.checkout(self.head) {
+        if let Err(e) = self.wt.checkout(commit) {
             return unverified(e);
         }
         let mut args: Vec<String> = ["test", "--workspace", "--locked"]
@@ -3057,7 +3095,7 @@ impl Runner<'_> {
     }
 }
 
-fn short(sha: &str) -> &str {
+pub(crate) fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
