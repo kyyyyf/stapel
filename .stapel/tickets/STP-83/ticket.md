@@ -167,9 +167,10 @@ system crates/stapel-cli/tests/guard_programs.rs
 - 2026-12-30: Decision (person, CR5): the number of ignored tests is kept with the result of the before run, so the record of a kept
   result is true. Rejected: a fixed 0.
 - 2026-12-30: Decision (person, CR4): AC-2 has the exact rule of the kind line, as the term.
-- 2026-12-30: Decision (agent, R2-1): a reason excuses a test only when the test is gone from its file or switched off there. Not covered:
-  a test that the ticket itself adds and later removes with a reason, or that it edits and moves to another file, can still hide the
-  loss of another one with its name, because the runner gives no file with a name.
+- 2026-12-30: Decision (agent, R2-1, CX3-1): a reason excuses at most as many results of a name as live tests of that name are gone from the
+  sources. Rejected: a list of exceptions for each explained test; two reviews found a new hole in it each time. Not covered: a removed
+  test that the ticket suite did not select can still hide the loss of another one with its name, and a test that is switched off by its
+  `describe` or its module is called lost.
 - 2026-12-30: Decision (person, CR9): an after run that does not pass has a criterion of its own, AC-30.
 - 2026-12-29: Decision (agent, CX1-3): the label is the whole word `Kind`, so a line `**Kinds:**` or `**Kind of change:**` of another
   project is no kind line.
@@ -202,14 +203,15 @@ Terms:
 - **Before run** and **after run**: the suite run of `stapel check` at the Start commit and at the checked commit.
 - **Run name**: the part of a libtest name after its last `::`, of a doc test the same part of its item without the line
   number; under junit the name of the test case.
-- **Lost test**: a Run name with more passing results in the before run than in the after run, after one result is taken from the
-  before run for each test of that name whose change or removal has its reason under item 3 of the Promise, and which at the
-  checked commit is gone from its file or switched off there (`#[ignore]` or `#[cfg]`; under junit `.skip` or `.todo`).
+- **Lost test**: a Run name with more passing results in the before run than in the after run plus its Explained number.
+- **Explained number** of a Run name: how many tests of that name are changed or removed with their reason under item 3 of the
+  Promise, but at most the number by which its live tests in the files that differ between the Start commit and the checked commit
+  went down. A test with `#[ignore]` or `#[cfg]` is not live; under junit one with `.skip` or `.todo`.
 
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN the line `**Kind:** refactor` is added to a confirmed Frame, removed or changed THE Contract waits with the fact `contract: kind changed since confirmed`, and the guard denies code until `stapel ok`. | `contract::kind_is_a_contract_part` |
-| AC-2 | IF the Frame has a kind line (`**Kind` and then `:` or `*`) whose value, up to a blank line or the next line with `**`, is not `refactor`, or two such lines, THEN `stapel next` names `write-section Description` with `contract: kind unknown: <value>` or `contract: kind stands twice`, and `stapel check` exits 2 with the same text, whether `[process] dialogs` is `all`, `close` or `spec`. | `contract::unknown_kind`, `contract::other_words_are_no_kind`, `contract::kind_ends_at_its_line` |
+| AC-2 | IF the Frame has a kind line (`**Kind` and then `:` or `*`) whose value, up to a blank line or the next line that starts with `**`, is not `refactor`, or two such lines, THEN `stapel next` names `write-section Description` with `contract: kind unknown: <value>` or `contract: kind stands twice`, and `stapel check` exits 2 with the same text, whether `[process] dialogs` is `all`, `close` or `spec`. | `contract::unknown_kind`, `contract::other_words_are_no_kind`, `contract::kind_ends_at_its_line`, `contract::kind_is_read_at_its_line` |
 | AC-3 | WHEN a Marked step, also one with a letter as `4a`, has Refactor commits THE commands `stapel check` and `stapel check --history` print `step <n>: refactor`, start no run for that step, and count it as passing; a ticket with Refactor steps only is no longer refused with `no step commits`. | `refactor::step_without_red_and_green`, `refactor::lettered_step_is_marked`, `refactor::refactor_step_starts_no_run` |
 | AC-4 | IF a Refactor step is not marked in the Plan THEN its outcome is `not-refactor: the Plan does not mark step <n> with Refactor:`, the check fails, and `stapel next` names `fix-history`. | `refactor::only_a_marked_step` |
 | AC-5 | IF a step label has a Refactor commit and a RED or GREEN commit THEN its outcome is `mixed: <a> refactor, <b> RED and <c> GREEN commits`, also when the step is not marked, and the check fails. | `refactor::mixed_step` |
@@ -223,12 +225,12 @@ Terms:
 | AC-13 | WHEN a ticket with a Refactor step is checked at the level `head` or `full` THE before run has the same command, exclusions and selection rules (those of the checked commit) as the after run, selects among the tests of its own commit, and comes first; the check prints `suite before: <outcome>: <detail> at <sha>`; at the level `steps` it prints `suite before: skipped: level steps`. | `refactor_suite::before_and_after`, `refactor_suite::members_at_the_start`, `refactor_suite::rules_of_the_checked_commit` |
 | AC-14 | IF the before run does not pass (the time limit holds for both runs together), or there is no Start commit, THEN the check prints the line that the table of causes gives, then `lost tests: not compared`, and fails. | `refactor_suite::before_must_pass`, `refactor_suite::one_limit_for_both_runs` |
 | AC-15 | WHEN both runs pass THE check compares the Run names; with no Lost test it prints `lost tests: none`; IF there is one THEN it prints `lost tests: <names>`, at most 20 and then `and <m> more`, and fails. | `refactor_suite::lost_test` |
-| AC-16 | WHEN a test that a commit of the Range changed or removed with its reason is gone from its file or switched off there, or a test is ignored in the before run, THE check does not call it lost; another test with the same Run name that is gone is lost. | `refactor_suite::explained_names`, `refactor_suite::explained_by_count`, `refactor_suite::edited_test_hides_nothing` |
+| AC-16 | WHEN a Run name has fewer passing results in the after run THE check does not call it lost as far as its Explained number goes, and an ignored test of the before run is not lost; another test with the same Run name that is gone is lost. | `refactor_suite::explained_names`, `refactor_suite::explained_by_count`, `refactor_suite::edited_test_hides_nothing`, `refactor_suite::live_tests_decide` |
 | AC-17 | WHEN a before run passed on this machine, for any ticket, THE check at the level `head` uses its result again for the same Start commit, suite command, selection, exclusions, toolchain and version of stapel, and prints `suite before: cached: <n> passed at <sha>`; at `full`, or when one of these differs, the before run starts. | `refactor_suite::before_is_kept`, `refactor_suite::kept_key`, `refactor_suite::kept_key_parts` |
 | AC-18 | WHEN the Range has a Base merge THE Start commit is the merged commit, for a closed ticket too, and a test that the base branch removed is not lost. | `refactor_suite::base_merge_moves_the_start` |
 | AC-19 | WHEN the runner is `junit` THE before run, the Lost tests and the kept result work as under cargo. | `refactor_suite::junit_before_and_after` |
 | AC-20 | THE check record of a Refactor ticket has `ticket_kind` with the value `refactor`, `before` (`commit`, `outcome`, `passed`, `failed`, `ignored`, `cached`), `lost` and `old_tests`; its field `kind` stays `check`. `commit` is null when no before run was made; a kept result has the counts of its run. | `refactor_suite::record_fields`, `refactor_suite::record_names_the_kind`, `refactor_suite::record_without_a_run`, `refactor_suite::kept_ignored_count` |
-| AC-21 | WHILE a ticket has no `**Kind` line THE output, the record and the number of suite runs of `stapel check` stay as today, also with a commit `refactor:`. | `refactor::ordinary_ticket_as_before` |
+| AC-21 | WHILE a ticket has no `**Kind` line THE output, the record and the number of suite runs of `stapel check` stay as today, also with a commit `refactor:`. | `refactor::ordinary_ticket_as_before`, `refactor::ordinary_ticket_has_no_new_line` |
 | AC-22 | WHEN `stapel brief` prints a Marked step THE header has the line `kind: refactor`; a Marked step that names no criterion is refused as today, and the brief of any other step stays as today. | `brief::refactor_step` |
 | AC-23 | WHEN a Refactor step has its commit THE command `stapel lint` checks that the tests which the step names exist, as for a step with a GREEN. | `lint::refactor_step_is_built` |
 | AC-24 | WHEN `stapel review start --round N` writes the pack of a Refactor ticket THE pack has a section `## Changed old tests` with all lines of AC-8, or `none`, and `no reason` in the place of a Reason that is not there; the pack of another ticket stays as today. | `review::pack_lists_old_tests`, `review::pack_marks_a_missing_reason` |
@@ -305,6 +307,7 @@ No old test changes: the golden files of the packs, the check and the report are
 | Explained | a removed test with a Reason; a renamed test with a Reason; an ignored test | `refactor_suite::explained_names` |
 | Explained by count | two tests with one Run name in two packages: one renamed with a Reason and the other gone (lost); the other still there (not lost); one test changed in two commits and another of the name gone (lost) | `refactor_suite::explained_by_count` |
 | Edited | two tests with one Run name: one edited with a Reason and still there, the other gone (lost); one switched off with a Reason, the other there (not lost); the same under junit | `refactor_suite::edited_test_hides_nothing` |
+| Live tests | two tests with one Run name, the second gone with no word (lost), and the first: ignored before the ticket and removed with a Reason; edited and moved to another file, and to another module of its file; added by the ticket and removed with a Reason; given `#[cfg_attr(miri, ignore)]`. The first given `#[cfg(any())]`, and under junit `.todo`, with the second still there (not lost) | `refactor_suite::live_tests_decide` |
 | Kept result | a second check; another exclusion; `full`; a cut or missing file (runs); a failing before run (not kept) | `refactor_suite::before_is_kept` |
 | Key | another Start commit; another toolchain; a second ticket with the same Start commit (used). Another version of stapel has no test: one binary has one version | `refactor_suite::kept_key` |
 | Parts of the key | at one Start commit: another selection of the ticket suite; another command under junit (each runs anew) | `refactor_suite::kept_key_parts` |
@@ -315,7 +318,9 @@ No old test changes: the golden files of the packs, the check and the report are
 | Record without a run | no Start commit; the level `steps` | `refactor_suite::record_without_a_run` |
 | Kept counts | a before run with one ignored test, then the kept result (1 both times); a kept file of the old form (runs anew) | `refactor_suite::kept_ignored_count` |
 | Pyramid | the pyramid is worse and: the before run fails; a test is lost; an old test has no reason; none of these (`accept-pyramid`) | `refactor_suite::not_only_the_pyramid` |
-| Ordinary ticket | a RED and GREEN step and a commit `step 1 refactor:` after it: one suite run, no new line and no new field | `refactor::ordinary_ticket_as_before` |
+| Ordinary output | the check of a ticket without the kind: no line `step 1: refactor`, `old tests:`, `suite before:` or `lost tests:`, and no field `ticket_kind`, `before`, `lost` or `old_tests` | `refactor::ordinary_ticket_has_no_new_line` |
+| Kind is read | the pack shows the kind `refactor` when a label, a blank line and text follow it | `contract::kind_is_read_at_its_line` |
+| Ordinary ticket | a RED and GREEN step and a commit `step 1 refactor:` after it: one suite run, no new line and no new field | `refactor::ordinary_ticket_as_before`, `refactor::ordinary_ticket_has_no_new_line` |
 | Brief | a Marked step; a Marked step with no criterion (refused); another step of the same ticket; the mark in a ticket without the kind | `brief::refactor_step` |
 | Lint | a Refactor step that names a missing and an existing test, before and after its commit | `lint::refactor_step_is_built` |
 | Pack | two changed tests in two commits; none; a ticket without the kind | `review::pack_lists_old_tests` |
@@ -327,7 +332,7 @@ No old test changes: the golden files of the packs, the check and the report are
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `contract::kind_is_a_contract_part`, `contract::unknown_kind`, `refactor::step_without_red_and_green`, `refactor::only_a_marked_step`, `refactor::mixed_step`, `refactor::next_goes_on`, `refactor::changed_old_test_needs_a_reason`, `refactor::reasons_are_listed`, `refactor::moved_test_is_unchanged`, `refactor::red_and_base_merge`, `refactor::junit_old_tests`, `hook_post::refactor_faults`, `refactor_suite::before_and_after`, `refactor_suite::before_must_pass`, `refactor_suite::lost_test`, `refactor_suite::explained_names`, `refactor_suite::before_is_kept`, `refactor_suite::base_merge_moves_the_start`, `refactor_suite::junit_before_and_after`, `refactor_suite::record_fields`, `refactor_suite::not_only_the_pyramid`, `contract::pack_shows_the_kind`, `refactor::ordinary_ticket_as_before`, `refactor::red_helper_stays_protected`, `brief::refactor_step`, `lint::refactor_step_is_built`, `review::pack_lists_old_tests`, `close_report::lists_old_tests`, `init_process::refactor_texts`, `refactor::lettered_step_is_marked`, `hook_post::mix_made_at_head`, `refactor_suite::record_names_the_kind`, `history_speed::old_tests_start_few`, `refactor_suite::members_at_the_start`, `refactor_suite::kept_key`, `contract::other_words_are_no_kind`, `refactor_suite::rules_of_the_checked_commit`, `refactor_suite::one_limit_for_both_runs`, `refactor_suite::explained_by_count`, `refactor_suite::record_without_a_run`, `review::pack_marks_a_missing_reason`, `refactor_suite::kept_ignored_count`, `refactor_suite::after_must_pass`, `refactor_suite::edited_test_hides_nothing`, `refactor_suite::kept_key_parts`, `contract::kind_ends_at_its_line`, `refactor::refactor_step_starts_no_run` |
+| system | example | `contract::kind_is_a_contract_part`, `contract::unknown_kind`, `refactor::step_without_red_and_green`, `refactor::only_a_marked_step`, `refactor::mixed_step`, `refactor::next_goes_on`, `refactor::changed_old_test_needs_a_reason`, `refactor::reasons_are_listed`, `refactor::moved_test_is_unchanged`, `refactor::red_and_base_merge`, `refactor::junit_old_tests`, `hook_post::refactor_faults`, `refactor_suite::before_and_after`, `refactor_suite::before_must_pass`, `refactor_suite::lost_test`, `refactor_suite::explained_names`, `refactor_suite::before_is_kept`, `refactor_suite::base_merge_moves_the_start`, `refactor_suite::junit_before_and_after`, `refactor_suite::record_fields`, `refactor_suite::not_only_the_pyramid`, `contract::pack_shows_the_kind`, `refactor::ordinary_ticket_as_before`, `refactor::red_helper_stays_protected`, `brief::refactor_step`, `lint::refactor_step_is_built`, `review::pack_lists_old_tests`, `close_report::lists_old_tests`, `init_process::refactor_texts`, `refactor::lettered_step_is_marked`, `hook_post::mix_made_at_head`, `refactor_suite::record_names_the_kind`, `history_speed::old_tests_start_few`, `refactor_suite::members_at_the_start`, `refactor_suite::kept_key`, `contract::other_words_are_no_kind`, `refactor_suite::rules_of_the_checked_commit`, `refactor_suite::one_limit_for_both_runs`, `refactor_suite::explained_by_count`, `refactor_suite::record_without_a_run`, `review::pack_marks_a_missing_reason`, `refactor_suite::kept_ignored_count`, `refactor_suite::after_must_pass`, `refactor_suite::edited_test_hides_nothing`, `refactor_suite::kept_key_parts`, `contract::kind_ends_at_its_line`, `refactor::refactor_step_starts_no_run`, `refactor_suite::live_tests_decide`, `refactor::ordinary_ticket_has_no_new_line`, `contract::kind_is_read_at_its_line` |
 
 ### Inputs
 
@@ -443,7 +448,7 @@ code, because the tests that did not change are the same files; counts in place 
 | Criterion | Tests |
 |---|---|
 | AC-1 | `contract::kind_is_a_contract_part` |
-| AC-2 | `contract::unknown_kind`, `contract::other_words_are_no_kind`, `contract::kind_ends_at_its_line` |
+| AC-2 | `contract::unknown_kind`, `contract::other_words_are_no_kind`, `contract::kind_ends_at_its_line`, `contract::kind_is_read_at_its_line` |
 | AC-3 | `refactor::step_without_red_and_green`, `refactor::lettered_step_is_marked`, `refactor::refactor_step_starts_no_run` |
 | AC-4 | `refactor::only_a_marked_step` |
 | AC-5 | `refactor::mixed_step` |
@@ -457,12 +462,12 @@ code, because the tests that did not change are the same files; counts in place 
 | AC-13 | `refactor_suite::before_and_after`, `refactor_suite::members_at_the_start`, `refactor_suite::rules_of_the_checked_commit` |
 | AC-14 | `refactor_suite::before_must_pass`, `refactor_suite::one_limit_for_both_runs` |
 | AC-15 | `refactor_suite::lost_test` |
-| AC-16 | `refactor_suite::explained_names`, `refactor_suite::explained_by_count`, `refactor_suite::edited_test_hides_nothing` |
+| AC-16 | `refactor_suite::explained_names`, `refactor_suite::explained_by_count`, `refactor_suite::edited_test_hides_nothing`, `refactor_suite::live_tests_decide` |
 | AC-17 | `refactor_suite::before_is_kept`, `refactor_suite::kept_key`, `refactor_suite::kept_key_parts` |
 | AC-18 | `refactor_suite::base_merge_moves_the_start` |
 | AC-19 | `refactor_suite::junit_before_and_after` |
 | AC-20 | `refactor_suite::record_fields`, `refactor_suite::record_names_the_kind`, `refactor_suite::record_without_a_run`, `refactor_suite::kept_ignored_count` |
-| AC-21 | `refactor::ordinary_ticket_as_before` |
+| AC-21 | `refactor::ordinary_ticket_as_before`, `refactor::ordinary_ticket_has_no_new_line` |
 | AC-22 | `brief::refactor_step` |
 | AC-23 | `lint::refactor_step_is_built` |
 | AC-24 | `review::pack_lists_old_tests`, `review::pack_marks_a_missing_reason` |
@@ -553,6 +558,11 @@ Route: full (tags `guard`, `interface`), auto.
 20. Coverage after code review round 2: the parts of the key and no run for a step (AC-3, AC-17; tests
     `refactor::refactor_step_starts_no_run`, `refactor_suite::kept_key_parts`). Tests only, in `crates/stapel-cli/tests/refactor.rs`
     and `crates/stapel-cli/tests/refactor_suite.rs`, in a commit `step 20 coverage:`; the code does it already.
+21. Fix after code review round 3: the live tests decide (AC-16; test `refactor_suite::live_tests_decide`): RED in
+    `crates/stapel-cli/tests/refactor_suite.rs`; GREEN in `crates/stapel-core/src/refactor.rs` and `crates/stapel-cli/src/check.rs`.
+22. Coverage after code review round 3: an ordinary ticket and the kind that is read (AC-2, AC-21; tests
+    `refactor::ordinary_ticket_has_no_new_line`, `contract::kind_is_read_at_its_line`). Tests only, in `crates/stapel-cli/tests/refactor.rs`
+    and `crates/stapel-cli/tests/contract.rs`, in a commit `step 22 coverage:`; the code does it already.
 
 ## Review
 
@@ -576,6 +586,9 @@ above). The first answers of the reviewer and of drift covered one file each and
 **Code review round 2.** The same three. No HIGH; three MEDIUM: R2-1 and CX2-1, one defect (step 18), and DR2-2 (step 20). Drift was sent
 back once more, because it had not read the tests.
 
+**Code review round 3.** The same three. No HIGH; three MEDIUM: CX3-1 (step 21, the third hole in the rule for an explained test, so the
+rule was replaced), DR3-1 (step 21) and DR3-2 (step 22).
+
 <!-- stapel:review:begin -->
 Generated by stapel; edits between the markers are overwritten.
 
@@ -587,6 +600,7 @@ Findings:
 | spec-review | 2 | external | 0 | 2 | 2 | 0 | patch 4 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 15 | 0 | defer 1, no-change 5, patch 12 |
 | code-review | 2 | drift, external, reviewer | 0 | 3 | 13 | 0 | no-change 9, patch 7 |
+| code-review | 3 | drift, external, reviewer | 0 | 3 | 12 | 0 | no-change 8, patch 7 |
 | criteria-review | c-1820076ebfda | external | 0 | 0 | 2 | 0 | no-change 2 |
 | criteria-review | c-40152921dad9 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-a03787527038 | external | 0 | 1 | 4 | 0 | no-change 4, patch 1 |
