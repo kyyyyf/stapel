@@ -399,6 +399,70 @@ impl CheckRun for CargoRun {
             failing_more,
         }
     }
+
+    fn indexed_tests(
+        &self,
+        top: &Path,
+        store: bool,
+    ) -> Result<(Vec<crate::index::FoundTest>, Vec<crate::index::MarkComment>), crate::fail::Fail>
+    {
+        crate::index::compiled_tests(top, store)
+    }
+
+    fn counted_tests(
+        &self,
+        top: &Path,
+        store: bool,
+    ) -> Result<Vec<crate::index::FoundTest>, crate::fail::Fail> {
+        crate::index::compiled_tests(top, store).map(|(found, _)| found)
+    }
+
+    fn add_report_cases(
+        &self,
+        _top: &Path,
+        _kinds: &crate::test_kinds::Kinds,
+        tests: Vec<crate::index::FoundTest>,
+        _runs: Option<&mut crate::pyramid::Runs>,
+    ) -> Result<Vec<crate::index::FoundTest>, crate::fail::Fail> {
+        Ok(tests)
+    }
+
+    fn limit_opens_every_kind(&self) -> bool {
+        false
+    }
+
+    fn timed_runs(
+        &self,
+        top: &Path,
+        check: &stapel_core::config::Check,
+        kinds: &crate::test_kinds::Kinds,
+        tests: &[crate::index::FoundTest],
+    ) -> Result<crate::pyramid::Runs, crate::fail::Fail> {
+        use crate::fail::Fail;
+        use super::cargo_pyramid::{build, run_targets};
+        let cargo = resolve_cargo(check.cargo.as_deref())
+            .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
+        // One slot for the build and all runs.
+        let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
+        // The time limit counts from here, so the wait for the slot is outside it.
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+        Ok(if build(top, check, &cargo, &lock, deadline)? {
+            run_targets(top, check, &cargo, &lock, kinds, tests, deadline)?
+        } else {
+            crate::pyramid::Runs {
+                times: Vec::new(),
+                failed: Vec::new(),
+                not_run: Vec::new(),
+                exits: Vec::new(),
+                limit: Some("the build".to_string()),
+                pending: crate::pyramid::plan(kinds, tests)
+                    .keys()
+                    .map(|k| (k.0, k.1))
+                    .collect(),
+            }
+        })
+    }
 }
 
 /// The Run name of each passing result of the libtest output `stdout`.

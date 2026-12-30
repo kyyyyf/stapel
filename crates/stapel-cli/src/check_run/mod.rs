@@ -2,10 +2,17 @@
 //! for junit. What both share (the deadline, the log, the judgment of a step) stays in `check.rs`.
 
 mod cargo;
+mod cargo_pyramid;
 mod junit;
+mod junit_pyramid;
 
 use crate::check::{At, Runner, Suite};
+use crate::fail::Fail;
+use crate::index::{FoundTest, MarkComment};
+use crate::pyramid::Runs;
+use crate::test_kinds::Kinds;
 use stapel_core::build_inputs::BuildInputs;
+use stapel_core::config::Check;
 use stapel_core::outcomes::Analysis;
 use stapel_core::steps::TestId;
 use stapel_core::worktree::Worktree;
@@ -69,6 +76,44 @@ pub(crate) trait CheckRun {
         skip: &[String],
         chosen: Option<&[String]>,
     ) -> Suite;
+    /// The tests of the index of the tree at `top` and the `// stapel:` line comments of their files.
+    fn indexed_tests(&self, top: &Path, store: bool) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail>;
+    /// The tests that `stapel pyramid` counts in the tree at `top`. With `store` false the index cache
+    /// is not written.
+    fn counted_tests(&self, top: &Path, store: bool) -> Result<Vec<FoundTest>, Fail>;
+    /// Adds the tests of the cases of the report of the run to `tests`, and their times, failures and
+    /// skips to `runs`; the tests of a runner with no report stay as they are.
+    fn add_report_cases(
+        &self,
+        top: &Path,
+        kinds: &Kinds,
+        tests: Vec<FoundTest>,
+        runs: Option<&mut Runs>,
+    ) -> Result<Vec<FoundTest>, Fail>;
+    /// Whether a run stopped by the time limit leaves every kind with no known time.
+    fn limit_opens_every_kind(&self) -> bool;
+    /// The timed runs of `stapel pyramid --time`: the slot of cargo is taken here, and the time limit
+    /// counts from after the wait for it.
+    fn timed_runs(
+        &self,
+        top: &Path,
+        check: &Check,
+        kinds: &Kinds,
+        tests: &[FoundTest],
+    ) -> Result<Runs, Fail>;
+}
+
+/// The runs of the runner called `name` (a raw name of the TOML: an unknown one has the rules of cargo).
+pub(crate) fn for_runner(
+    name: &str,
+    command: Option<&String>,
+    report: Option<&String>,
+) -> Box<dyn CheckRun> {
+    for_check(
+        stapel_core::runners::for_name(name).reads_report(),
+        command,
+        report,
+    )
 }
 
 /// The runs of the runner of a check.

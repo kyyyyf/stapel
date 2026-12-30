@@ -350,6 +350,57 @@ impl CheckRun for JunitCheck {
             failing_more,
         }
     }
+
+    fn indexed_tests(
+        &self,
+        top: &Path,
+        store: bool,
+    ) -> Result<(Vec<crate::index::FoundTest>, Vec<crate::index::MarkComment>), crate::fail::Fail>
+    {
+        crate::index::junit_tests(top, store)
+    }
+
+    fn counted_tests(
+        &self,
+        top: &Path,
+        store: bool,
+    ) -> Result<Vec<crate::index::FoundTest>, crate::fail::Fail> {
+        crate::index::junit_tests(top, store)
+            .and_then(|(found, _)| super::junit_pyramid::with_report(top, found))
+            .map(|(tests, _)| tests)
+    }
+
+    fn add_report_cases(
+        &self,
+        top: &Path,
+        kinds: &crate::test_kinds::Kinds,
+        tests: Vec<crate::index::FoundTest>,
+        runs: Option<&mut crate::pyramid::Runs>,
+    ) -> Result<Vec<crate::index::FoundTest>, crate::fail::Fail> {
+        let (merged, cases) = super::junit_pyramid::with_report(top, tests)?;
+        if let Some(runs) = runs {
+            super::junit_pyramid::case_runs(kinds, &merged, &cases, runs);
+        }
+        Ok(merged)
+    }
+
+    fn limit_opens_every_kind(&self) -> bool {
+        true
+    }
+
+    fn timed_runs(
+        &self,
+        top: &Path,
+        check: &stapel_core::config::Check,
+        _kinds: &crate::test_kinds::Kinds,
+        _tests: &[crate::index::FoundTest],
+    ) -> Result<crate::pyramid::Runs, crate::fail::Fail> {
+        // One slot for the command; no cargo runs.
+        let lock = crate::cargo::take("stapel pyramid --time").map_err(crate::fail::Fail::refused)?;
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
+        super::junit_pyramid::run_junit(top, check, &lock, deadline)
+    }
 }
 
 impl JunitCheck {

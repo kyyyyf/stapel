@@ -488,10 +488,9 @@ fn flag_lines_at(top: &Path, kinds: &test_kinds::Kinds, closed: &[String]) -> Re
 pub fn propose(kind_option: Option<&str>) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let runner = pyramid::runner_of(&top)?;
-    let junit = stapel_core::runners::for_name(&runner).reads_report();
     let kinds = test_kinds::load(&top, &runner)?;
     let found = proposal(&top, kind_option, &kinds.levels, &runner)?;
-    let tests = pyramid::counted_tests(&top, junit, false)?;
+    let tests = crate::check_run::for_runner(&runner, None, None).counted_tests(&top, false)?;
     let counts = pyramid::counts_of(&kinds, &tests);
     let sum: i128 = counts.iter().sum();
     say!("kind: {} ({})", found.kind, found.source);

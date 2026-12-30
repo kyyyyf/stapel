@@ -164,7 +164,6 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
         return Ok(None);
     }
     let runner = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))?;
-    let junit = stapel_core::runners::for_name(&runner).reads_report();
     let kinds = crate::test_kinds::load(top, &runner)
         .map_err(|e| MovesFault::Count(e.message))?;
     let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| MovesFault::Count(e.message))?
@@ -193,7 +192,9 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
             Some(counts).filter(|b| b.iter().sum::<i128>() > 0)
         }
     };
-    let tests = pyramid::counted_tests(top, junit, store).map_err(|e| MovesFault::Count(e.message))?;
+    let tests = crate::check_run::for_runner(&runner, None, None)
+        .counted_tests(top, store)
+        .map_err(|e| MovesFault::Count(e.message))?;
     let counted = pyramid::counts_of(&kinds, &tests);
     // The names under which a counted test stands in a ticket.
     let mut forms: Vec<String> = Vec::new();
