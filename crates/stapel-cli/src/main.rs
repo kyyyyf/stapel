@@ -5,6 +5,7 @@ mod brief;
 mod build_commit;
 mod cargo;
 mod check;
+mod check_run;
 mod close;
 mod depends;
 mod export;

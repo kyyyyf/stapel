@@ -13,8 +13,7 @@ use stapel_core::outcomes::{
     Analysis, MAX_NAMED, Mode, analyse_in, history_outcome, named, open_red, passing,
 };
 use stapel_core::runner::{
-    Parsed, TestState, cargo_version, parse_run_streams, resolve_cargo, run_program,
-    summary_counts,
+    TestState, cargo_version, resolve_cargo, run_program,
 };
 use stapel_core::rust_tests::test_functions;
 use stapel_core::runner::CHECK_LOCK_MARK;
@@ -751,6 +750,7 @@ fn run_turn(
         outside: std::cell::RefCell::new(blocked),
         junit: junit_run,
         rules,
+        run: crate::check_run::for_check(junit, check.command.as_ref(), &cargo_text),
         prepared: std::cell::Cell::new(false),
         jobs: check.jobs,
         test_threads: check.test_threads,
@@ -768,19 +768,13 @@ fn run_turn(
         slowest: std::cell::RefCell::new(Vec::new()),
         run_names: std::cell::RefCell::new((Vec::new(), false)),
     };
-    if !junit {
-        say!("copy: {copy_secs} s");
-        say!("clean: {clean_secs} s");
-        say!("cargo slot: waited {slot_wait} s");
-    }
+    runner.run.header(copy_secs, clean_secs, slot_wait);
     if end.is_some() {
         say!("ticket: {} at {} (closed)", ticket.key, short(&at));
     } else {
         say!("ticket: {} at {}", ticket.key, short(&head));
     }
-    if !junit {
-        say!("cargo: {cargo_text}");
-    }
+    runner.run.tool_line();
     // The level follows the `cargo:` line (AC-11).
     let level_now = level
         .or(check.level.as_deref())
@@ -829,11 +823,7 @@ fn run_turn(
         say!("build inputs: {}", named(&inputs.unchanged));
     }
     let lock_now = lock_hash(&root, &at, runner.rules.as_ref());
-    let toolchain_now = if junit {
-        check.command.clone().unwrap_or_default()
-    } else {
-        cargo_text.clone()
-    };
+    let toolchain_now = runner.run.toolchain();
     let tool_now = format!("stapel {}", env!("CARGO_PKG_VERSION"));
     let mut ok = true;
     let mut steps_json = Vec::new();
@@ -1303,23 +1293,23 @@ fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'
     "undecided"
 }
 
-struct Suite {
-    outcome: String,
-    detail: String,
-    counts: (u64, u64, u64),
+pub(crate) struct Suite {
+    pub(crate) outcome: String,
+    pub(crate) detail: String,
+    pub(crate) counts: (u64, u64, u64),
     /// The first failing names (at most `MAX_FAILING`) and how many more distinct ones there are.
-    failing: Vec<String>,
-    failing_more: usize,
+    pub(crate) failing: Vec<String>,
+    pub(crate) failing_more: usize,
 }
 
 /// At most this many failing names are printed and recorded.
-const MAX_FAILING: usize = 20;
+pub(crate) const MAX_FAILING: usize = 20;
 
 /// The distinct failing names of a cargo run, in output order: `<target> <name>` for each
 /// `test <name> ... FAILED` line of `stdout`, `doc <crate> <name>` for a doc test. The k-th block of
 /// `stdout` that starts with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of
 /// `stderr`; a block without such a line gives a bare name.
-fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
+pub(crate) fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
     let targets = cargo_targets(stderr);
     let mut names: Vec<String> = Vec::new();
     let mut block: Option<usize> = None;
@@ -1346,7 +1336,7 @@ fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
 /// first, equal ones in output order. A target time is the `finished in <x>s` of the `test result:`
 /// line of a block that ran one or more tests; a block without a target name or with a time that is
 /// not a number is left out.
-fn cargo_slowest(stdout: &str, stderr: &str) -> Vec<(String, String)> {
+pub(crate) fn cargo_slowest(stdout: &str, stderr: &str) -> Vec<(String, String)> {
     let targets = cargo_targets(stderr);
     let mut found: Vec<(String, String, f64)> = Vec::new();
     let mut block: Option<usize> = None;
@@ -1588,7 +1578,7 @@ fn names_of(outcome: &str, reason: &str) -> Vec<String> {
 /// The log of a check: the full output of every cargo run (STP-45 AC-1, AC-3).
 /// The logs of the ticket beyond the newest 10 are removed when the log is made (AC-2), with the
 /// warning `warning: old check log not removed: <path>: <error>` for one that stays.
-struct CheckLog {
+pub(crate) struct CheckLog {
     key: String,
     path: PathBuf,
     state: std::cell::RefCell<LogState>,
@@ -1615,7 +1605,7 @@ impl CheckLog {
     }
 
     /// Makes the file at the first cargo run and prints its path; later calls do nothing.
-    fn begin(&self) {
+    pub(crate) fn begin(&self) {
         let mut state = self.state.borrow_mut();
         if !matches!(*state, LogState::Fresh) {
             return;
@@ -1688,7 +1678,7 @@ impl CheckLog {
     }
 
     /// Appends the header and the kept output of one cargo run.
-    fn write_run(
+    pub(crate) fn write_run(
         &self,
         stage: &str,
         cargo: &Path,
@@ -1714,32 +1704,34 @@ impl CheckLog {
     }
 }
 
-struct Runner<'a> {
+pub(crate) struct Runner<'a> {
     root: &'a Path,
-    wt: &'a Worktree,
-    cargo: &'a Path,
-    target: PathBuf,
+    pub(crate) wt: &'a Worktree,
+    pub(crate) cargo: &'a Path,
+    pub(crate) target: PathBuf,
     timeout: Duration,
     /// The end of the time limit of the whole check.
     deadline: std::time::Instant,
-    head: &'a str,
+    pub(crate) head: &'a str,
     /// The ticket key and the bounds of its range, which `{files}` reads.
     key: &'a str,
     bounds: Bounds<'a>,
     /// Set when a build input lies above the worktree: no cargo runs, and every step and the suite
     /// read `unverified: build-input-outside: <path>`.
-    outside: std::cell::RefCell<Option<String>>,
+    pub(crate) outside: std::cell::RefCell<Option<String>>,
     /// Set under the junit runner: the command and the report path of `[check]`.
-    junit: Option<JunitRun<'a>>,
+    pub(crate) junit: Option<JunitRun<'a>>,
     /// The rules of the runner of `[check]`.
     rules: Box<dyn ProjectRunner>,
+    /// The runs of the runner of `[check]`.
+    run: Box<dyn crate::check_run::CheckRun>,
     /// Set when the check copy was cleaned and set to HEAD for the project commands.
     prepared: std::cell::Cell<bool>,
     /// `[check] jobs` and `test_threads` (STP-45 AC-11).
-    jobs: Option<i64>,
-    test_threads: Option<i64>,
+    pub(crate) jobs: Option<i64>,
+    pub(crate) test_threads: Option<i64>,
     /// The log of the cargo runs (STP-45 AC-1).
-    log: CheckLog,
+    pub(crate) log: CheckLog,
     /// The start of the check, the seconds between progress lines and the instant of the last one
     /// (STP-45 AC-9).
     check_started: std::time::Instant,
@@ -1747,15 +1739,15 @@ struct Runner<'a> {
     last_progress: std::cell::Cell<std::time::Instant>,
     /// The time of the cargo runs of the step that runs now, by commit kind `RED`, `GREEN`, `HEAD`
     /// (STP-45 AC-5).
-    times: std::cell::RefCell<BTreeMap<&'static str, Duration>>,
+    pub(crate) times: std::cell::RefCell<BTreeMap<&'static str, Duration>>,
     /// The time of the suite build and of the suite run (STP-45 AC-6); `None` for a run that did not
     /// run.
-    suite_times: std::cell::RefCell<(Option<Duration>, Option<Duration>)>,
+    pub(crate) suite_times: std::cell::RefCell<(Option<Duration>, Option<Duration>)>,
     /// The slowest targets of the suite run, `(target, time as printed)` (STP-45 AC-8).
-    slowest: std::cell::RefCell<Vec<(String, String)>>,
+    pub(crate) slowest: std::cell::RefCell<Vec<(String, String)>>,
     /// The Run names of the passing results of the last suite run, and whether its output was cut
     /// (STP-83 AC-15).
-    run_names: std::cell::RefCell<(Vec<String>, bool)>,
+    pub(crate) run_names: std::cell::RefCell<(Vec<String>, bool)>,
 }
 
 /// The `times:` line of a step and its record object, `None` when the step ran no cargo.
@@ -1842,17 +1834,17 @@ fn cached_from(
 }
 
 /// The `[check]` keys of a junit Per-file run.
-struct JunitRun<'a> {
-    command: &'a str,
-    report: &'a str,
+pub(crate) struct JunitRun<'a> {
+    pub(crate) command: &'a str,
+    pub(crate) report: &'a str,
 }
 
 /// The state of each test at one commit, or why the run does not count.
-type At = Result<BTreeMap<TestId, TestState>, String>;
+pub(crate) type At = Result<BTreeMap<TestId, TestState>, String>;
 
 impl Runner<'_> {
     /// What is left of the time limit of the check, or the reason of `unverified` when it ran out.
-    fn left(&self) -> Result<Duration, String> {
+    pub(crate) fn left(&self) -> Result<Duration, String> {
         let left = self
             .deadline
             .saturating_duration_since(std::time::Instant::now());
@@ -1865,7 +1857,7 @@ impl Runner<'_> {
 
     /// One cargo run with the progress watcher (STP-45 AC-9). `file` is the running file of a step
     /// run; a suite run reads it from its standard error.
-    fn cargo_run(
+    pub(crate) fn cargo_run(
         &self,
         stage: &str,
         file: Option<&str>,
@@ -1905,7 +1897,7 @@ impl Runner<'_> {
 
     /// What a cargo run that the time limit stopped printed last (STP-45 AC-10): the stage, the
     /// running file, then the last 20 lines of each kept stream.
-    fn report_limit(&self, stage: &str, file: Option<&str>, run: &stapel_core::runner::RunResult) {
+    pub(crate) fn report_limit(&self, stage: &str, file: Option<&str>, run: &stapel_core::runner::RunResult) {
         let running = match file {
             Some(f) => f.to_string(),
             None => {
@@ -1926,7 +1918,7 @@ impl Runner<'_> {
         }
     }
 
-    fn limit_reason(&self) -> String {
+    pub(crate) fn limit_reason(&self) -> String {
         format!(
             "the time limit of {} s for the check ran out",
             self.timeout.as_secs()
@@ -1935,7 +1927,7 @@ impl Runner<'_> {
 
     /// The search above the worktree, repeated after a cargo run (AC-7): a hit is kept, and every
     /// later run is refused.
-    fn found_outside(&self) -> Option<String> {
+    pub(crate) fn found_outside(&self) -> Option<String> {
         let path = build_input_outside(&self.wt.path)?;
         let why = format!("build-input-outside: {}", path.display());
         *self.outside.borrow_mut() = Some(why.clone());
@@ -1953,7 +1945,7 @@ impl Runner<'_> {
         PathBuf::from(program)
     }
 
-    fn package(&self, commit: &str, dir: &str) -> Result<String, String> {
+    pub(crate) fn package(&self, commit: &str, dir: &str) -> Result<String, String> {
         package_name(self.root, commit, dir)
     }
 
@@ -1989,73 +1981,11 @@ impl Runner<'_> {
             let text = self.rules.with_tests_from(&base, &newer, &names);
             std::fs::write(self.wt.path.join(path), text).map_err(|e| format!("{path}: {e}"))?;
         }
-        if let Some(junit) = &self.junit {
-            return self.at_junit(junit, commit, tests);
-        }
-        let mut groups: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-        for t in tests {
-            groups
-                .entry((t.dir.clone(), t.file.clone()))
-                .or_default()
-                .push(t.name.clone());
-        }
-        let mut out = BTreeMap::new();
-        for ((dir, file), names) in groups {
-            let package = self.package(commit, &dir)?;
-            let mut args: Vec<String> = ["test", "--locked"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect();
-            if let Some(j) = self.jobs {
-                args.push("-j".into());
-                args.push(j.to_string());
-            }
-            args.extend(["-p", &package, "--test", &file, "--"].map(String::from));
-            if let Some(t) = self.test_threads {
-                args.push(format!("--test-threads={t}"));
-            }
-            args.push("--exact".into());
-            args.extend(names.iter().cloned());
-            let left = self.left()?;
-            self.log.begin();
-            let started = std::time::Instant::now();
-            let ran = self.cargo_run(stage, Some(&format!("{dir}/{file}")), &args, left);
-            let kind = ["RED", "GREEN", "HEAD"]
-                .into_iter()
-                .find(|k| stage.ends_with(&format!(" {k}")));
-            if let Some(kind) = kind {
-                *self.times.borrow_mut().entry(kind).or_default() += started.elapsed();
-            }
-            let run = ran?;
-            self.log.write_run(stage, self.cargo, &args, &run);
-            if let Some(why) = self.found_outside() {
-                return Err(why);
-            }
-            if run.timed_out {
-                self.report_limit(stage, Some(&format!("{dir}/{file}")), &run);
-                return Err(self.limit_reason());
-            }
-            match parse_run_streams(&run.stdout, &run.stderr, &names, run.exit, &file, at_red) {
-                Parsed::Unverified(r) => return Err(format!("{r} (at {})", short(commit))),
-                Parsed::Counted(states) => {
-                    for (name, state) in states {
-                        out.insert(
-                            TestId {
-                                dir: dir.clone(),
-                                file: file.clone(),
-                                name,
-                            },
-                            state,
-                        );
-                    }
-                }
-            }
-        }
-        Ok(out)
+        self.run.steps(self, stage, commit, tests, at_red)
     }
 
     /// Links the working tree's `node_modules` into the check copy (STP-28 AC-23).
-    fn link_modules(&self) -> Result<(), String> {
+    pub(crate) fn link_modules(&self) -> Result<(), String> {
         let modules = self.root.join("node_modules");
         if !modules.exists() {
             return Err("node_modules is missing in the working tree".into());
@@ -2069,7 +1999,7 @@ impl Runner<'_> {
 
     /// The whole suite at HEAD under junit (STP-28 AC-26, AC-34): the old report removed, `command`
     /// run once with only the word `{file}` left out, every test suite of the report summed.
-    fn suite_junit(&self, commit: &str, junit: &JunitRun) -> Suite {
+    pub(crate) fn suite_junit(&self, commit: &str, junit: &JunitRun) -> Suite {
         let unverified = |reason: String| Suite {
             outcome: "unverified".into(),
             detail: reason,
@@ -2172,7 +2102,7 @@ impl Runner<'_> {
     /// Runs `tests` at `commit` under junit (STP-28 AC-10, AC-11): one Per-file run per test file in
     /// the checked-out copy, with the working tree's `node_modules` linked in and the old report
     /// removed; each test takes the state of its one test case.
-    fn at_junit(&self, junit: &JunitRun, commit: &str, tests: &[TestId]) -> At {
+    pub(crate) fn at_junit(&self, junit: &JunitRun, commit: &str, tests: &[TestId]) -> At {
         self.link_modules()?;
         let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for t in tests {
@@ -2452,13 +2382,7 @@ impl Runner<'_> {
                 }
             }
             if stop.is_none() && !prepared {
-                let result = self.wt.checkout(self.head).and_then(|()| {
-                    if self.junit.is_some() {
-                        self.link_modules()
-                    } else {
-                        Ok(())
-                    }
-                });
+                let result = self.run.prepare(self);
                 match result {
                     Ok(()) => {
                         prepared = true;
@@ -2477,12 +2401,8 @@ impl Runner<'_> {
             }
             let left = self.left().unwrap_or_default();
             // Under the cargo runner the command gets the environment of the cargo runs.
-            let target = self.target.to_string_lossy().into_owned();
-            let env: Vec<(&str, &str)> = if self.junit.is_some() {
-                Vec::new()
-            } else {
-                vec![("CARGO_TARGET_DIR", &target), ("CARGO_TERM_COLOR", "never")]
-            };
+            let env_owned = self.run.env(&self.target);
+            let env: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
             let run = run_program(
                 Path::new("/bin/sh"),
                 &self.wt.path,
@@ -2538,10 +2458,7 @@ impl Runner<'_> {
         let result = if self.prepared.get() {
             self.wt.reset_tracked(self.head)
         } else {
-            self.wt.checkout(self.head).and_then(|()| {
-                if self.junit.is_some() {
-                    self.link_modules()?;
-                }
+            self.run.prepare(self).and_then(|()| {
                 self.prepared.set(true);
                 Ok(())
             })
@@ -2601,10 +2518,7 @@ impl Runner<'_> {
                 let result = if self.prepared.get() {
                     self.wt.reset_tracked(self.head)
                 } else {
-                    self.wt.checkout(self.head).and_then(|()| {
-                        if self.junit.is_some() {
-                            self.link_modules()?;
-                        }
+                    self.run.prepare(self).and_then(|()| {
                         self.prepared.set(true);
                         Ok(())
                     })
@@ -2633,12 +2547,8 @@ impl Runner<'_> {
                 git_text(self.root, &["cat-file", "blob", &path]).ok()
             });
             let left = self.left().unwrap_or_default();
-            let target = self.target.to_string_lossy().into_owned();
-            let env: Vec<(&str, &str)> = if self.junit.is_some() {
-                Vec::new()
-            } else {
-                vec![("CARGO_TARGET_DIR", &target), ("CARGO_TERM_COLOR", "never")]
-            };
+            let env_owned = self.run.env(&self.target);
+            let env: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
             let run = run_program(
                 Path::new("/bin/sh"),
                 &self.wt.path,
@@ -2885,10 +2795,7 @@ impl Runner<'_> {
         // exclusions, toolchain and version of stapel; never at `full`.
         let skip_text = excluded.join("\u{1}");
         let names_text = chosen.as_ref().map(|c| c.names.join("\u{1}")).unwrap_or_default();
-        let command_text = match &self.junit {
-            Some(j) => format!("{} {}", j.command, j.report),
-            None => self.cargo.display().to_string(),
-        };
+        let command_text = self.run.before_command(self);
         let kept_key = [
             "stapel",
             env!("CARGO_PKG_VERSION"),
@@ -2932,218 +2839,10 @@ impl Runner<'_> {
         }
     }
 
-    /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
-    /// `--skip`; `skip` then only says what was left out.
+    /// The whole suite at `commit` by the runner of the check; with `chosen`, the libtest names of a
+    /// ticket suite, `skip` then only says what was left out.
     fn suite(&self, commit: &str, skip: &[String], chosen: Option<&[String]>) -> Suite {
-        if let Some(junit) = &self.junit {
-            return self.suite_junit(commit, junit);
-        }
-        *self.run_names.borrow_mut() = (Vec::new(), false);
-        let unverified = |reason: String| Suite {
-            outcome: "unverified".into(),
-            detail: reason,
-            counts: (0, 0, 0),
-            failing: Vec::new(),
-            failing_more: 0,
-        };
-        if let Some(why) = self.outside.borrow().clone() {
-            return unverified(why);
-        }
-        if let Err(e) = self.wt.checkout(commit) {
-            return unverified(e);
-        }
-        let mut args: Vec<String> = ["test", "--workspace", "--locked"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        if let Some(j) = self.jobs {
-            args.push("-j".into());
-            args.push(j.to_string());
-        }
-        // The runs of a ticket suite hold at most 500 names each (STP-63); the first is `args`.
-        let mut later_runs: Vec<Vec<String>> = Vec::new();
-        if let Some(names) = chosen {
-            let base = args.clone();
-            let mut runs: Vec<Vec<String>> = Vec::new();
-            for chunk in names.chunks(500) {
-                let mut run = base.clone();
-                run.push("--".into());
-                if let Some(t) = self.test_threads {
-                    run.push(format!("--test-threads={t}"));
-                }
-                run.push("--exact".into());
-                run.extend(chunk.iter().cloned());
-                runs.push(run);
-            }
-            if runs.is_empty() {
-                let mut run = base;
-                run.push("--".into());
-                run.push("--exact".into());
-                runs.push(run);
-            }
-            args = runs.remove(0);
-            later_runs = runs;
-        } else if self.test_threads.is_some() || !skip.is_empty() {
-            args.push("--".into());
-            if let Some(t) = self.test_threads {
-                args.push(format!("--test-threads={t}"));
-            }
-            for entry in skip {
-                args.push("--skip".into());
-                args.push(entry.clone());
-            }
-        }
-        let left = match self.left() {
-            Ok(l) => l,
-            Err(e) => return unverified(e),
-        };
-        // The build first (STP-45 AC-6); the run follows whatever the build gave, unless the limit
-        // ran out in it.
-        let mut build_args: Vec<String> = args
-            .iter()
-            .take_while(|a| a.as_str() != "--")
-            .cloned()
-            .collect();
-        build_args.push("--no-run".into());
-        self.log.begin();
-        let started = std::time::Instant::now();
-        let built = self.cargo_run("suite build", None, &build_args, left);
-        self.suite_times.borrow_mut().0 = Some(started.elapsed());
-        let built = match built {
-            Ok(r) => r,
-            Err(e) => return unverified(e),
-        };
-        self.log
-            .write_run("suite build", self.cargo, &build_args, &built);
-        if let Some(why) = self.found_outside() {
-            return unverified(why);
-        }
-        if built.timed_out {
-            self.report_limit("suite build", None, &built);
-            return unverified(self.limit_reason());
-        }
-        // A build that fails is judged by its own output and no run starts (STP-45 AC-14): the
-        // suite gets `fail: … the workspace does not compile` or `unverified: Cargo.lock is out
-        // of date`; a build input above the copy was found above.
-        let build_failed = built.exit != Some(0)
-            || built.output.contains("because --locked was passed")
-            || built
-                .output
-                .lines()
-                .any(|l| l.starts_with("error: could not compile"));
-        let run = if build_failed {
-            built
-        } else {
-            let left = match self.left() {
-                Ok(l) => l,
-                Err(e) => return unverified(e),
-            };
-            let started = std::time::Instant::now();
-            let mut all: Option<stapel_core::runner::RunResult> = None;
-            let mut left = left;
-            for (n, args) in std::iter::once(&args).chain(later_runs.iter()).enumerate() {
-                if n > 0 {
-                    left = match self.left() {
-                        Ok(l) => l,
-                        Err(e) => return unverified(e),
-                    };
-                }
-                let ran = self.cargo_run("suite run", None, args, left);
-                self.suite_times.borrow_mut().1 = Some(started.elapsed());
-                let run = match ran {
-                    Ok(r) => r,
-                    Err(e) => return unverified(e),
-                };
-                self.log.write_run("suite run", self.cargo, args, &run);
-                if let Some(why) = self.found_outside() {
-                    return unverified(why);
-                }
-                if run.timed_out {
-                    self.report_limit("suite run", None, &run);
-                    return unverified(self.limit_reason());
-                }
-                all = Some(match all {
-                    None => run,
-                    Some(mut sum) => {
-                        sum.exit = match (sum.exit, run.exit) {
-                            (Some(0), e) => e,
-                            (e, _) => e,
-                        };
-                        sum.stdout.push_str(&run.stdout);
-                        sum.stderr.push_str(&run.stderr);
-                        sum.output = format!("{}{}", sum.stdout, sum.stderr);
-                        sum.stdout_cut |= run.stdout_cut;
-                        sum
-                    }
-                });
-            }
-            all.expect("one run at least")
-        };
-        if run.output.contains("because --locked was passed") {
-            return unverified("Cargo.lock is out of date".into());
-        }
-        let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
-        for (a, b, c) in run.output.lines().filter_map(summary_counts) {
-            p = p.saturating_add(a);
-            f = f.saturating_add(b);
-            i = i.saturating_add(c);
-        }
-        let mut detail = format!("{p} passed, {f} failed, {i} ignored");
-        let compiles = !run
-            .output
-            .lines()
-            .any(|l| l.starts_with("error: could not compile"));
-        if !skip.is_empty() {
-            detail = format!("{detail} (left out: {})", skip.join(", "));
-        }
-        let (outcome, detail) = if !compiles {
-            ("fail", format!("{detail}; the workspace does not compile"))
-        } else if run.exit == Some(0) && f == 0 {
-            ("pass", detail)
-        } else {
-            ("fail", detail)
-        };
-        // A member on no result line did not run; a passing suite is then unverified (STP-63 AC-22).
-        let (outcome, detail) = match chosen {
-            Some(names) if outcome == "pass" => {
-                let seen: std::collections::HashSet<&str> = run
-                    .output
-                    .lines()
-                    .filter_map(crate::suites::result_line)
-                    .map(|(n, _)| n)
-                    .collect();
-                let missing: Vec<&str> = names
-                    .iter()
-                    .map(|n| n.as_str())
-                    .filter(|n| !seen.contains(n))
-                    .collect();
-                if missing.is_empty() {
-                    (outcome, detail)
-                } else {
-                    (
-                        "unverified",
-                        format!(
-                            "{} members of the ticket suite did not run: {}",
-                            missing.len(),
-                            missing.join(", ")
-                        ),
-                    )
-                }
-            }
-            _ => (outcome, detail),
-        };
-        *self.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
-        *self.run_names.borrow_mut() = (crate::before::passing_names(&run.stdout), run.stdout_cut);
-        let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
-        let failing_more = failing.len().saturating_sub(MAX_FAILING);
-        failing.truncate(MAX_FAILING);
-        Suite {
-            outcome: outcome.into(),
-            detail,
-            counts: (p, f, i),
-            failing,
-            failing_more,
-        }
+        self.run.suite(self, commit, skip, chosen)
     }
 }
 

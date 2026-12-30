@@ -1,0 +1,342 @@
+//! The runs of a check under the `cargo` runner: the step tests of one commit, the suite, the
+//! environment of the project commands and the lines of the header.
+
+use super::CheckRun;
+use crate::check::{
+    At, MAX_FAILING, Runner, Suite, cargo_failing_names, cargo_slowest, short,
+};
+use stapel_core::runner::{Parsed, parse_run_streams, summary_counts};
+use stapel_core::steps::TestId;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The `cargo` runner of a check; `text` is the program with its version, as the header shows it.
+pub(crate) struct CargoRun {
+    pub(crate) text: String,
+}
+
+impl CheckRun for CargoRun {
+    fn header(&self, copy_secs: u64, clean_secs: u64, slot_wait: u64) {
+        say!("copy: {copy_secs} s");
+        say!("clean: {clean_secs} s");
+        say!("cargo slot: waited {slot_wait} s");
+    }
+
+    fn tool_line(&self) {
+        say!("cargo: {}", self.text);
+    }
+
+    fn toolchain(&self) -> String {
+        self.text.clone()
+    }
+
+    fn prepare(&self, r: &Runner<'_>) -> Result<(), String> {
+        r.wt.checkout(r.head)
+    }
+
+    fn env(&self, target: &Path) -> Vec<(&'static str, String)> {
+        let target = target.to_string_lossy().into_owned();
+        vec![("CARGO_TARGET_DIR", target), ("CARGO_TERM_COLOR", "never".into())]
+    }
+
+    fn before_command(&self, r: &Runner<'_>) -> String {
+        r.cargo.display().to_string()
+    }
+
+    /// Runs `tests` at `commit`, one cargo run per test file.
+    /// `stage` names the runs in the log (`step 1 RED`).
+    fn steps(
+        &self,
+        r: &Runner<'_>,
+        stage: &str,
+        commit: &str,
+        tests: &[TestId],
+        at_red: bool,
+    ) -> At {
+        let mut groups: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+        for t in tests {
+            groups
+                .entry((t.dir.clone(), t.file.clone()))
+                .or_default()
+                .push(t.name.clone());
+        }
+        let mut out = BTreeMap::new();
+        for ((dir, file), names) in groups {
+            let package = r.package(commit, &dir)?;
+            let mut args: Vec<String> = ["test", "--locked"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
+            if let Some(j) = r.jobs {
+                args.push("-j".into());
+                args.push(j.to_string());
+            }
+            args.extend(["-p", &package, "--test", &file, "--"].map(String::from));
+            if let Some(t) = r.test_threads {
+                args.push(format!("--test-threads={t}"));
+            }
+            args.push("--exact".into());
+            args.extend(names.iter().cloned());
+            let left = r.left()?;
+            r.log.begin();
+            let started = std::time::Instant::now();
+            let ran = r.cargo_run(stage, Some(&format!("{dir}/{file}")), &args, left);
+            let kind = ["RED", "GREEN", "HEAD"]
+                .into_iter()
+                .find(|k| stage.ends_with(&format!(" {k}")));
+            if let Some(kind) = kind {
+                *r.times.borrow_mut().entry(kind).or_default() += started.elapsed();
+            }
+            let run = ran?;
+            r.log.write_run(stage, r.cargo, &args, &run);
+            if let Some(why) = r.found_outside() {
+                return Err(why);
+            }
+            if run.timed_out {
+                r.report_limit(stage, Some(&format!("{dir}/{file}")), &run);
+                return Err(r.limit_reason());
+            }
+            match parse_run_streams(&run.stdout, &run.stderr, &names, run.exit, &file, at_red) {
+                Parsed::Unverified(why) => return Err(format!("{why} (at {})", short(commit))),
+                Parsed::Counted(states) => {
+                    for (name, state) in states {
+                        out.insert(
+                            TestId {
+                                dir: dir.clone(),
+                                file: file.clone(),
+                                name,
+                            },
+                            state,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
+    /// `--skip`; `skip` then only says what was left out.
+    fn suite(
+        &self,
+        r: &Runner<'_>,
+        commit: &str,
+        skip: &[String],
+        chosen: Option<&[String]>,
+    ) -> Suite {
+        *r.run_names.borrow_mut() = (Vec::new(), false);
+        let unverified = |reason: String| Suite {
+            outcome: "unverified".into(),
+            detail: reason,
+            counts: (0, 0, 0),
+            failing: Vec::new(),
+            failing_more: 0,
+        };
+        if let Some(why) = r.outside.borrow().clone() {
+            return unverified(why);
+        }
+        if let Err(e) = r.wt.checkout(commit) {
+            return unverified(e);
+        }
+        let mut args: Vec<String> = ["test", "--workspace", "--locked"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        if let Some(j) = r.jobs {
+            args.push("-j".into());
+            args.push(j.to_string());
+        }
+        // The runs of a ticket suite hold at most 500 names each (STP-63); the first is `args`.
+        let mut later_runs: Vec<Vec<String>> = Vec::new();
+        if let Some(names) = chosen {
+            let base = args.clone();
+            let mut runs: Vec<Vec<String>> = Vec::new();
+            for chunk in names.chunks(500) {
+                let mut run = base.clone();
+                run.push("--".into());
+                if let Some(t) = r.test_threads {
+                    run.push(format!("--test-threads={t}"));
+                }
+                run.push("--exact".into());
+                run.extend(chunk.iter().cloned());
+                runs.push(run);
+            }
+            if runs.is_empty() {
+                let mut run = base;
+                run.push("--".into());
+                run.push("--exact".into());
+                runs.push(run);
+            }
+            args = runs.remove(0);
+            later_runs = runs;
+        } else if r.test_threads.is_some() || !skip.is_empty() {
+            args.push("--".into());
+            if let Some(t) = r.test_threads {
+                args.push(format!("--test-threads={t}"));
+            }
+            for entry in skip {
+                args.push("--skip".into());
+                args.push(entry.clone());
+            }
+        }
+        let left = match r.left() {
+            Ok(l) => l,
+            Err(e) => return unverified(e),
+        };
+        // The build first (STP-45 AC-6); the run follows whatever the build gave, unless the limit
+        // ran out in it.
+        let mut build_args: Vec<String> = args
+            .iter()
+            .take_while(|a| a.as_str() != "--")
+            .cloned()
+            .collect();
+        build_args.push("--no-run".into());
+        r.log.begin();
+        let started = std::time::Instant::now();
+        let built = r.cargo_run("suite build", None, &build_args, left);
+        r.suite_times.borrow_mut().0 = Some(started.elapsed());
+        let built = match built {
+            Ok(b) => b,
+            Err(e) => return unverified(e),
+        };
+        r.log.write_run("suite build", r.cargo, &build_args, &built);
+        if let Some(why) = r.found_outside() {
+            return unverified(why);
+        }
+        if built.timed_out {
+            r.report_limit("suite build", None, &built);
+            return unverified(r.limit_reason());
+        }
+        // A build that fails is judged by its own output and no run starts (STP-45 AC-14): the
+        // suite gets `fail: … the workspace does not compile` or `unverified: Cargo.lock is out
+        // of date`; a build input above the copy was found above.
+        let build_failed = built.exit != Some(0)
+            || built.output.contains("because --locked was passed")
+            || built
+                .output
+                .lines()
+                .any(|l| l.starts_with("error: could not compile"));
+        let run = if build_failed {
+            built
+        } else {
+            let left = match r.left() {
+                Ok(l) => l,
+                Err(e) => return unverified(e),
+            };
+            let started = std::time::Instant::now();
+            let mut all: Option<stapel_core::runner::RunResult> = None;
+            let mut left = left;
+            for (n, args) in std::iter::once(&args).chain(later_runs.iter()).enumerate() {
+                if n > 0 {
+                    left = match r.left() {
+                        Ok(l) => l,
+                        Err(e) => return unverified(e),
+                    };
+                }
+                let ran = r.cargo_run("suite run", None, args, left);
+                r.suite_times.borrow_mut().1 = Some(started.elapsed());
+                let run = match ran {
+                    Ok(x) => x,
+                    Err(e) => return unverified(e),
+                };
+                r.log.write_run("suite run", r.cargo, args, &run);
+                if let Some(why) = r.found_outside() {
+                    return unverified(why);
+                }
+                if run.timed_out {
+                    r.report_limit("suite run", None, &run);
+                    return unverified(r.limit_reason());
+                }
+                all = Some(match all {
+                    None => run,
+                    Some(mut sum) => {
+                        sum.exit = match (sum.exit, run.exit) {
+                            (Some(0), e) => e,
+                            (e, _) => e,
+                        };
+                        sum.stdout.push_str(&run.stdout);
+                        sum.stderr.push_str(&run.stderr);
+                        sum.output = format!("{}{}", sum.stdout, sum.stderr);
+                        sum.stdout_cut |= run.stdout_cut;
+                        sum
+                    }
+                });
+            }
+            all.expect("one run at least")
+        };
+        if run.output.contains("because --locked was passed") {
+            return unverified("Cargo.lock is out of date".into());
+        }
+        let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
+        for (a, b, c) in run.output.lines().filter_map(summary_counts) {
+            p = p.saturating_add(a);
+            f = f.saturating_add(b);
+            i = i.saturating_add(c);
+        }
+        let mut detail = format!("{p} passed, {f} failed, {i} ignored");
+        let compiles = !run
+            .output
+            .lines()
+            .any(|l| l.starts_with("error: could not compile"));
+        if !skip.is_empty() {
+            detail = format!("{detail} (left out: {})", skip.join(", "));
+        }
+        let (outcome, detail) = if !compiles {
+            ("fail", format!("{detail}; the workspace does not compile"))
+        } else if run.exit == Some(0) && f == 0 {
+            ("pass", detail)
+        } else {
+            ("fail", detail)
+        };
+        // A member on no result line did not run; a passing suite is then unverified (STP-63 AC-22).
+        let (outcome, detail) = match chosen {
+            Some(names) if outcome == "pass" => {
+                let seen: std::collections::HashSet<&str> = run
+                    .output
+                    .lines()
+                    .filter_map(crate::suites::result_line)
+                    .map(|(n, _)| n)
+                    .collect();
+                let missing: Vec<&str> = names
+                    .iter()
+                    .map(|n| n.as_str())
+                    .filter(|n| !seen.contains(n))
+                    .collect();
+                if missing.is_empty() {
+                    (outcome, detail)
+                } else {
+                    (
+                        "unverified",
+                        format!(
+                            "{} members of the ticket suite did not run: {}",
+                            missing.len(),
+                            missing.join(", ")
+                        ),
+                    )
+                }
+            }
+            _ => (outcome, detail),
+        };
+        *r.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
+        *r.run_names.borrow_mut() = (passing_names(&run.stdout), run.stdout_cut);
+        let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
+        let failing_more = failing.len().saturating_sub(MAX_FAILING);
+        failing.truncate(MAX_FAILING);
+        Suite {
+            outcome: outcome.into(),
+            detail,
+            counts: (p, f, i),
+            failing,
+            failing_more,
+        }
+    }
+}
+
+/// The Run name of each passing result of the libtest output `stdout`.
+fn passing_names(stdout: &str) -> Vec<String> {
+    stapel_core::runner::own_lines(stdout)
+        .filter_map(crate::suites::result_line)
+        .filter(|(_, result)| *result == "ok")
+        .map(|(name, _)| crate::before::run_name(name))
+        .collect()
+}
