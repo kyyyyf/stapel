@@ -2072,3 +2072,103 @@ fn edited_test_hides_nothing() {
     assert_eq!(code, 0, "{text}");
     assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
 }
+
+// AC-16
+#[test]
+fn live_tests_decide() {
+    // Two tests with one Run name, `a::same` and `b::same`. The second one is gone from the after
+    // run with no word and its file is not touched; what the first one went through decides whether
+    // the name is lost.
+    const SAME_A: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n";
+    const SAME_B: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(2, 2), 4);\n}\n";
+    const A: &str = "crates/tiny/tests/a.rs";
+    const B: &str = "crates/tiny/tests/b.rs";
+    const C: &str = "crates/tiny/tests/c.rs";
+
+    /// A fixture of `start` files, then a commit for each of `steps`, each with a Reason. Gives the exit code and the text of the check.
+    fn run(start: &[(&str, &str)], steps: &[&[(&str, &str)]]) -> (i32, String) {
+        let f = lost_fixture(start);
+        let reason = format!("{REFACTOR_COMMIT}\n\nhistory: the test is simpler");
+        for step in steps {
+            change(f.repo.path(), &reason, step);
+        }
+        check(&f, &["--level", "head"])
+    }
+
+    let ok = |name: &str| block(&[(name, "ok")]);
+    let none = block(&[]);
+    let one = ok("a::same");
+    let two = ok("b::same");
+    let ignored_one = block(&[("a::same", "ignored")]);
+    let lost = |code: i32, text: &str| {
+        assert_eq!(code, 1, "{text}");
+        assert_eq!(line_with(text, "lost tests: "), Some("lost tests: same"), "{text}");
+    };
+
+    // The first is ignored before the ticket and removed with a Reason: it explains nothing, the
+    // other one is lost.
+    let ignored_a = SAME_A.replace("#[test]\n", "#[test]\n#[ignore]\n");
+    let (code, text) = run(
+        &[(A, &ignored_a), (B, SAME_B), ("out/one.txt", &ignored_one), ("out/two.txt", &two)],
+        &[&[(A, ""), ("out/one.txt", &none), ("out/two.txt", &none)]],
+    );
+    lost(code, &text);
+
+    let start = [(A, SAME_A), (B, SAME_B), ("out/one.txt", one.as_str()), ("out/two.txt", two.as_str())];
+
+    // The first is edited and moved to another file.
+    let moved = SAME_A.replace("1, 1", "0, 2");
+    let (code, text) = run(
+        &start,
+        &[&[(A, ""), (C, &moved), ("out/one.txt", &ok("c::same")), ("out/two.txt", &none)]],
+    );
+    lost(code, &text);
+
+    // The first is edited and moved to another module of its file.
+    let inner = format!("mod inner {{\n{}}}\n", SAME_A.replace("1, 1", "0, 2"));
+    let (code, text) = run(
+        &start,
+        &[&[(A, &inner), ("out/one.txt", &ok("a::inner::same")), ("out/two.txt", &none)]],
+    );
+    lost(code, &text);
+
+    // The first is added by the ticket and removed with a Reason.
+    let (code, text) = run(
+        &[(B, SAME_B), ("out/two.txt", &two)],
+        &[
+            &[(A, SAME_A), ("out/one.txt", &one)],
+            &[(A, ""), ("out/one.txt", &none), ("out/two.txt", &none)],
+        ],
+    );
+    lost(code, &text);
+
+    // The first is given `#[cfg_attr(miri, ignore)]`: it is still live.
+    let miri = SAME_A.replace("#[test]\n", "#[test]\n#[cfg_attr(miri, ignore)]\n");
+    let (code, text) = run(&start, &[&[(A, &miri), ("out/two.txt", &none)]]);
+    lost(code, &text);
+
+    // The first is given `#[cfg(any())]` and the second is still there: nothing is lost.
+    let off = SAME_A.replace("#[test]\n", "#[test]\n#[cfg(any())]\n");
+    let (code, text) = run(&start, &[&[(A, &off), ("out/one.txt", &none)]]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // The same under junit with `.todo`.
+    const X: &str = "__tests__/x.test.ts";
+    const Y: &str = "__tests__/y.test.ts";
+    let call = "it(\"same\", () => {});\n";
+    let repo = junit_fixture(&[
+        (X, call),
+        (Y, call),
+        ("out/x.xml", &cases(&["same"])),
+        ("out/y.xml", &cases(&["same"])),
+    ]);
+    change(
+        repo.dir(),
+        &format!("{REFACTOR_COMMIT}\n\nhistory: the test is simpler"),
+        &[(X, "it.todo(\"same\");\n"), ("out/x.xml", "")],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+}
