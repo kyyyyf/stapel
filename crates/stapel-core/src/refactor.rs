@@ -154,7 +154,9 @@ impl OldTests {
     /// (the part after the last `::`, under junit the whole `<name>`), with no look at the file; Test
     /// support has no name and gives none. The second is the live tests of the Run name at `start` minus
     /// those at `at`, never below 0, over the files that differ between the two commits (both sides of a
-    /// rename). A live test has no attribute `ignore` or `cfg`, under junit no `.skip`. One diff and each
+    /// rename). A live test has no attribute `ignore` or `cfg`, under junit no `.skip`; the tests with
+    /// `cfg` and no `ignore` are counted apart for each Run name, at `start` (cs) and at `at` (ca): the
+    /// live number is the plain tests plus cs at `start`, plus min(cs, ca) at `at`. One diff and each
     /// blob once.
     pub fn explained(&self, root: &Path, start: &str, at: &str) -> Vec<String> {
         use std::collections::{HashMap, HashSet};
@@ -184,11 +186,15 @@ impl OldTests {
         let lang = Lang::of(root);
         let mut before: HashMap<String, usize> = HashMap::new();
         let mut after: HashMap<String, usize> = HashMap::new();
-        let count = |id: &str, into: &mut HashMap<String, usize>| {
+        let mut cfg_before: HashMap<String, usize> = HashMap::new();
+        let mut cfg_after: HashMap<String, usize> = HashMap::new();
+        let count = |id: &str, into: &mut HashMap<String, usize>, cfg: &mut HashMap<String, usize>| {
             let text = String::from_utf8(blob(root, id)).unwrap_or_default();
             for (name, words) in lang.split(&text).0 {
                 if is_live(&words, self.junit) {
                     *into.entry(run_name(&name)).or_insert(0) += 1;
+                } else if is_cfg_only(&words, self.junit) {
+                    *cfg.entry(run_name(&name)).or_insert(0) += 1;
                 }
             }
         };
@@ -197,19 +203,21 @@ impl OldTests {
                 continue;
             }
             if r.status != 'A' {
-                count(&r.old, &mut before);
+                count(&r.old, &mut before, &mut cfg_before);
             }
             if r.status != 'D' {
-                count(&r.new, &mut after);
+                count(&r.new, &mut after, &mut cfg_after);
             }
         }
         let mut out = Vec::new();
         for (name, given) in given {
-            let gone = before
-                .get(&name)
-                .copied()
-                .unwrap_or(0)
-                .saturating_sub(after.get(&name).copied().unwrap_or(0));
+            // A `cfg` that was there before the ticket does not switch a test off: the tests with `cfg`
+            // are live at the start and, as far as the checked commit still has them, after.
+            let cs = cfg_before.get(&name).copied().unwrap_or(0);
+            let ca = cfg_after.get(&name).copied().unwrap_or(0);
+            let live_before = before.get(&name).copied().unwrap_or(0) + cs;
+            let live_after = after.get(&name).copied().unwrap_or(0) + cs.min(ca);
+            let gone = live_before.saturating_sub(live_after);
             out.extend(std::iter::repeat_n(name, given.min(gone)));
         }
         out
@@ -363,6 +371,17 @@ fn is_live(words: &str, junit: bool) -> bool {
     !parts
         .windows(3)
         .any(|w| w[0] == "#" && w[1] == "[" && (w[2] == "ignore" || w[2] == "cfg"))
+}
+
+/// Whether a test has an attribute `cfg` and no `ignore` (Rust only): it is counted apart.
+fn is_cfg_only(words: &str, junit: bool) -> bool {
+    if junit {
+        return false;
+    }
+    let head = words.split(" fn ").next().unwrap_or(words);
+    let parts: Vec<&str> = head.split(' ').collect();
+    let has = |name: &str| parts.windows(3).any(|w| w[0] == "#" && w[1] == "[" && w[2] == name);
+    has("cfg") && !has("ignore")
 }
 
 /// The language of the tests of a project: what a test and Test support are.
