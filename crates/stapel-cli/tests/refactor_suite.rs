@@ -1824,3 +1824,94 @@ fn after_must_pass() {
     change(dir, REFACTOR_COMMIT, &[("cut.flag", "x")]);
     assert_not_compared(&f, &start);
 }
+
+// AC-16
+#[test]
+fn edited_test_hides_nothing() {
+    // Two tests with one Run name. A test that a commit only edits (still there, still on) takes no
+    // result off the before run: the other one that is gone is lost. A test that is switched off takes
+    // one off.
+    const SAME_A: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n";
+    const SAME_B: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(2, 2), 4);\n}\n";
+    let one = block(&[("a::same", "ok")]);
+    let two = block(&[("b::same", "ok")]);
+    let files = [
+        ("crates/tiny/tests/a.rs", SAME_A),
+        ("crates/tiny/tests/b.rs", SAME_B),
+        ("out/one.txt", one.as_str()),
+        ("out/two.txt", two.as_str()),
+    ];
+    let reason = format!("{REFACTOR_COMMIT}\n\nhistory: the test is simpler");
+
+    // One is edited and still there, the other is gone: the name is lost.
+    let f = lost_fixture(&files);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &reason,
+        &[
+            ("crates/tiny/tests/a.rs", &SAME_A.replace("1, 1", "0, 2")),
+            ("out/two.txt", &block(&[])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
+
+    // One is switched off by an attribute, the other is there: nothing is lost.
+    let f = lost_fixture(&files);
+    let dir = f.repo.path();
+    change(
+        dir,
+        &reason,
+        &[
+            (
+                "crates/tiny/tests/a.rs",
+                &SAME_A.replace("#[test]\n", "#[test]\n#[ignore]\n"),
+            ),
+            ("out/one.txt", &block(&[("a::same", "ignored")])),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // The same under junit: an edited call still there hides nothing.
+    const X: &str = "__tests__/x.test.ts";
+    const Y: &str = "__tests__/y.test.ts";
+    let call = "it(\"same\", () => {});\n";
+    let junit_files = [
+        (X, call),
+        (Y, call),
+        ("out/x.xml", &cases(&["same"])),
+        ("out/y.xml", &cases(&["same"])),
+    ];
+    let repo = junit_fixture(&junit_files);
+    let dir = repo.dir();
+    change(
+        dir,
+        &reason,
+        &[
+            (X, "it(\"same\", () => { const a = 1; });\n"),
+            ("out/y.xml", ""),
+        ],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
+
+    // A call switched off with `.skip` takes one result off.
+    let repo = junit_fixture(&junit_files);
+    let dir = repo.dir();
+    change(
+        dir,
+        &reason,
+        &[
+            (X, "it.skip(\"same\", () => {});\n"),
+            ("out/x.xml", ""),
+        ],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+}
