@@ -207,9 +207,7 @@ fn write_list(path: &Path, text: &str) -> Result<(), Fail> {
 
 /// The libtest name and the result word of a line `test <name> ... <result>`.
 pub(crate) fn result_line(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("test ")?;
-    let (name, result) = rest.rsplit_once(" ... ")?;
-    Some((name.strip_suffix(" - should panic").unwrap_or(name), result))
+    stapel_core::libtest::result_line(line)
 }
 
 /// A member: the test, its level and its technique.
@@ -425,10 +423,16 @@ pub fn run(name: &str) -> Result<(), Fail> {
             say!("result: time limit after {} s", check.timeout_secs);
             return Err(Fail::failed(format!("suite {name}: time limit")));
         };
-        let parsed = crate::libtest_output::parse(&stdout);
-        let ran = !parsed.results.is_empty();
-        results.extend(parsed.results);
-        messages.extend(parsed.messages);
+        let reading = stapel_core::libtest::read(&stdout);
+        let before = results.len();
+        results.extend(reading.results().cloned());
+        let ran = results.len() > before;
+        messages.extend(
+            reading
+                .messages()
+                .map(|(name, lines)| (name.clone(), crate::libtest_output::trimmed(lines.clone())))
+                .filter(|(_, message)| !message.lines.is_empty()),
+        );
         if !status.success() {
             let both = format!("{stdout}\n{stderr}");
             // A Run with a result line is a Run of tests: the texts of cargo may come from a test.

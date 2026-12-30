@@ -18,6 +18,7 @@ pub mod identity;
 pub mod includes;
 pub mod inbox;
 pub mod journal;
+pub mod libtest;
 pub mod junit;
 pub mod next;
 pub mod outcomes;
