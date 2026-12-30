@@ -998,7 +998,7 @@ fn run_turn(
         say!("{line}");
     }
     // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
-    let mut explained: Vec<String> = Vec::new();
+    let mut old_held: Option<stapel_core::refactor::OldTests> = None;
     let mut old_tests_json: Option<serde_json::Value> = None;
     let mut lost_json: Option<Vec<String>> = None;
     match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
@@ -1011,7 +1011,7 @@ fn run_turn(
                 say!("{line}");
             }
             ok &= old.unexplained().is_empty();
-            explained = old.explained_standing(&root, &at);
+            old_held = Some(old);
         }
         Ok(None) => {}
         Err(e) => return refuse(e),
@@ -1120,6 +1120,10 @@ fn run_turn(
             say!("lost tests: not compared");
             ok = false;
         } else {
+            let explained = match (&old_held, before.start_sha()) {
+                (Some(old), Some(start)) => old.explained(&root, start, &at),
+                _ => Vec::new(),
+            };
             let names = crate::before::lost(before.passing(), &after, &explained);
             let (line, fine) = crate::before::lost_line(&names);
             lost_json = Some(names);

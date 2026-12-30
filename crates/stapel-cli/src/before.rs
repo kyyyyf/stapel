@@ -264,6 +264,10 @@ impl Before {
     }
 
     /// The Run names of the passing results of the before run.
+    pub(crate) fn start_sha(&self) -> Option<&str> {
+        self.sha.as_deref()
+    }
+
     pub(crate) fn passing(&self) -> &[String] {
         &self.passing
     }

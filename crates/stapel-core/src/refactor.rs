@@ -149,40 +149,70 @@ impl OldTests {
         )
     }
 
-    /// The Run names of the tests whose change or removal has a Reason: the part of `<path>::<name>`
-    /// after its last `::`, under junit the whole `<name>`; one entry for each distinct
-    /// `<path>::<name>`, so a name can come more than once. Test support has no name and gives none.
-    /// An entry counts only when at the commit `at` the file of the test has no test of that name (or is
-    /// gone), or the test there is switched off (an attribute `#[ignore…]` or `#[cfg…]`, under junit a call
-    /// with `.skip`). A test that was only edited and still runs counts for nothing. Each file is read once.
-    pub fn explained_standing(&self, root: &Path, at: &str) -> Vec<String> {
-        let lang = if self.junit { Lang::Junit(Vec::new()) } else { Lang::Cargo };
-        let mut files: std::collections::HashMap<&str, Vec<(String, String)>> = std::collections::HashMap::new();
-        let mut names: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    /// The Run names of the Explained tests, one entry for each: for each Run name the smaller of two
+    /// counts. The first is the distinct `<path>::<name>` entries with a Reason that have this Run name
+    /// (the part after the last `::`, under junit the whole `<name>`), with no look at the file; Test
+    /// support has no name and gives none. The second is the live tests of the Run name at `start` minus
+    /// those at `at`, never below 0, over the files that differ between the two commits (both sides of a
+    /// rename). A live test has no attribute `ignore` or `cfg`, under junit no `.skip`. One diff and each
+    /// blob once.
+    pub fn explained(&self, root: &Path, start: &str, at: &str) -> Vec<String> {
+        use std::collections::{HashMap, HashSet};
+        let run_name = |name: &str| -> String {
+            if self.junit { name.trim() } else { name.rsplit("::").next().unwrap_or(name) }.to_string()
+        };
+        let mut given: HashMap<String, usize> = HashMap::new();
+        let mut seen: HashSet<&str> = HashSet::new();
         for c in self.changes.iter().filter(|c| c.reason.is_some()) {
             if !seen.insert(c.what.as_str()) {
                 continue;
             }
-            let Some((path, name)) = c.what.split_once("::") else {
-                continue;
-            };
-            let tests = files.entry(path).or_insert_with(|| {
-                let bytes = at_commit(root, at, path);
-                let text = String::from_utf8(bytes).unwrap_or_default();
-                lang.split(&text).0
-            });
-            let name = if self.junit { name.trim() } else { name };
-            let switched_off = match tests.iter().find(|t| t.0.trim() == name) {
-                None => true,
-                Some((_, words)) => off_words(words, self.junit),
-            };
-            if switched_off {
-                let run = if self.junit { name } else { name.rsplit("::").next().unwrap_or(name) };
-                names.push(run.to_string());
+            if let Some((_, name)) = c.what.split_once("::") {
+                *given.entry(run_name(name)).or_insert(0) += 1;
             }
         }
-        names
+        if given.is_empty() {
+            return Vec::new();
+        }
+        let raw = match crate::steps::git(
+            root,
+            &["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-ext-diff", start, at],
+        ) {
+            Ok(raw) => raw,
+            Err(_) => return Vec::new(),
+        };
+        let lang = Lang::of(root);
+        let mut before: HashMap<String, usize> = HashMap::new();
+        let mut after: HashMap<String, usize> = HashMap::new();
+        let count = |id: &str, into: &mut HashMap<String, usize>| {
+            let text = String::from_utf8(blob(root, id)).unwrap_or_default();
+            for (name, words) in lang.split(&text).0 {
+                if is_live(&words, self.junit) {
+                    *into.entry(run_name(&name)).or_insert(0) += 1;
+                }
+            }
+        };
+        for r in raw_changes(&raw) {
+            if !lang.parses(&r.path) {
+                continue;
+            }
+            if r.status != 'A' {
+                count(&r.old, &mut before);
+            }
+            if r.status != 'D' {
+                count(&r.new, &mut after);
+            }
+        }
+        let mut out = Vec::new();
+        for (name, given) in given {
+            let gone = before
+                .get(&name)
+                .copied()
+                .unwrap_or(0)
+                .saturating_sub(after.get(&name).copied().unwrap_or(0));
+            out.extend(std::iter::repeat_n(name, given.min(gone)));
+        }
+        out
     }
 
     /// The body of the section `## Changed old tests` of the review pack and the report: the count and
@@ -318,29 +348,21 @@ fn blob(root: &Path, id: &str) -> Vec<u8> {
     }
 }
 
-/// The bytes of `path` at the commit `at`; empty when the file is not there.
-fn at_commit(root: &Path, at: &str, path: &str) -> Vec<u8> {
-    let spec = format!("{at}:{path}");
-    match crate::git_read::blob(root, Some(at), &spec) {
-        Some(found) => found.unwrap_or_default(),
-        None => crate::steps::git(root, &["cat-file", "blob", &spec]).unwrap_or_default(),
-    }
-}
-
-/// Whether the words of a test switch it off: an attribute `ignore…` or `cfg…` before its `fn`, under
-/// junit a call with `.skip`.
-fn off_words(words: &str, junit: bool) -> bool {
+/// Whether the words of a test leave it live: no attribute `ignore` or `cfg` (these names exactly)
+/// before its `fn`, under junit no call with `.skip`.
+fn is_live(words: &str, junit: bool) -> bool {
     if junit {
         let mut it = words.split(' ');
-        return it.next().is_some_and(|w| w == "test" || w == "it")
+        let skipped = it.next().is_some_and(|w| w == "test" || w == "it")
             && it.next() == Some(".")
             && it.next() == Some("skip");
+        return !skipped;
     }
     let head = words.split(" fn ").next().unwrap_or(words);
     let parts: Vec<&str> = head.split(' ').collect();
-    parts
+    !parts
         .windows(3)
-        .any(|w| w[0] == "#" && w[1] == "[" && (w[2].starts_with("ignore") || w[2].starts_with("cfg")))
+        .any(|w| w[0] == "#" && w[1] == "[" && (w[2] == "ignore" || w[2] == "cfg"))
 }
 
 /// The language of the tests of a project: what a test and Test support are.
