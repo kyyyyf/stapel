@@ -285,7 +285,13 @@ stapel runs in, not only this one.
   `git diff`; an edit of one requirement in the rendered view changes only its lines, because `stapel` hashes the
   text of a requirement; `stapel-lsp` shows its findings and buttons. The spec stays plain Markdown and the link to
   an editor is LSP, so stapel depends on no editor. By the scenario the person decides on phase 4b, 3c.2, the
-  navigation of 6.3 and 5.8a; phase 4b may fall away when the person chooses another editor.
+  navigation of 6.3 and 5.8a; phase 4b may fall away when the person chooses another editor. Beside the editors
+  (ledger 2026-12-30), folio (https://github.com/bobuk/folio) is tried on the same copy, as a window where the
+  person discusses the spec before `stapel ok`: only on ordinary Markdown, never `folio fmt`, whose marks change the
+  hash of a requirement; the copy stays byte for byte the same after a discussion; a question on words finds its place
+  again after the agent edits them. Compared with the discussion in the chat: the minutes of the person, the typed messages and the
+  changes of the spec after `stapel ok`. A choice or a Done in folio is no approval, because an agent can write it as
+  the person; folio becomes no dependency of stapel.
 - 6.3 the links from tickets to the tree (the links and their lint are built, STP-71; the trace, the hover and the
   navigation are open): a criterion names the requirement it covers (`Req: EXPORT-3`) or a
   dated Decision that says why none; the lint checks both ways (each requirement has a test through a
