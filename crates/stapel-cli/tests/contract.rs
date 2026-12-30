@@ -1268,3 +1268,37 @@ fn other_words_are_no_kind() {
         assert!(!pack.contains("### kind"), "{name}: {pack}");
     }
 }
+
+// AC-2 (STP-83)
+#[test]
+fn kind_is_read_at_its_line() {
+    // The kind line ends at a blank line: a label, a blank line and text after it do not change it,
+    // and the pack shows the kind `refactor`.
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let after = [
+        ("a label and text", "**Reviewers:** none\n\nSome words of the problem.\n\n"),
+        ("text only", "Some words of the problem.\n\n"),
+        ("a label only", "**Reviewers:** none\n\n"),
+    ];
+    for (name, tail) in after {
+        let frame = FRAME.replace(
+            "**Plan item:** 1.1.\n\n",
+            &format!("**Plan item:** 1.1.\n\n**Kind:** refactor\n\n{tail}"),
+        );
+        let repo = unconfirmed_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &frame);
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        set_section(dir, "ABC-1", "Spec", &SPEC.replace("does it.", "does it, changed."));
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        let pack = common::read(dir, ".stapel/scratch/review/ABC-1-criteria/pack.md");
+        assert!(pack.contains("### kind\n\n**Kind:** refactor\n"), "{name}: {pack}");
+        let text = next_text(dir);
+        assert!(!text.contains("contract: kind"), "{name}: {text}");
+    }
+}

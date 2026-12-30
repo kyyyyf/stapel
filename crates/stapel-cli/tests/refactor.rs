@@ -1282,3 +1282,59 @@ fn refactor_step_starts_no_run() {
     let (_, text) = run(dir, &["check", "ABC-1", "--level", "head"]);
     assert!(!calls().is_empty(), "the stand-in is called at head: {text}");
 }
+
+// AC-21
+#[test]
+fn ordinary_ticket_has_no_new_line() {
+    // A ticket without a `**Kind` line, with a RED, a GREEN and a commit `step 1 refactor:`: the
+    // output and the record have nothing of a refactor ticket.
+    let repo = common::git_repo();
+    let dir = repo.path();
+    write(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(dir, "Cargo.lock", "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n");
+    write(dir, ".gitignore", "/target\n");
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    stapel(dir).args(["new", "First"]).assert().success();
+    commit(dir, "initial");
+    write(
+        dir,
+        "crates/tiny/tests/basic.rs",
+        "#[test]\nfn needs_two() {\n    // fake: needs pub fn two\n}\n",
+    );
+    commit(dir, "ABC-1 step 1 RED: two is missing");
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\npub fn two() {}\n");
+    commit(dir, "ABC-1 step 1 GREEN: two");
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\npub fn two() {}\n// tidy\n");
+    commit(dir, "ABC-1 step 1 refactor: tidy the library");
+
+    let bin = tempfile::tempdir().unwrap();
+    common::fake_cargo(bin.path());
+    let path = std::env::var_os("PATH").unwrap();
+    let mut paths = vec![bin.path().to_path_buf()];
+    paths.extend(std::env::split_paths(&path));
+    let out = stapel(dir)
+        .args(["check", "ABC-1"])
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for prefix in ["step 1: refactor", "old tests:", "suite before:", "lost tests:"] {
+        assert!(!text.lines().any(|l| l.starts_with(prefix)), "line {prefix}: {text}");
+    }
+    let record = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+    assert!(!record.trim().is_empty(), "no record");
+    for field in ["ticket_kind", "before", "lost", "old_tests"] {
+        assert!(!record.contains(&format!("\"{field}\"")), "field {field}: {record}");
+    }
+}
