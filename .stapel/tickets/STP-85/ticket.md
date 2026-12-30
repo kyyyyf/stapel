@@ -146,6 +146,8 @@ system crates/stapel-cli/tests/guard_programs.rs
 - 2026-12-29: Decision (agent): an unknown runner name in a raw `stapel.toml` keeps its different readings of today (F-8 in the
   Design). To make them one is a change of behaviour.
 - 2026-12-29: Assumption (agent): a criterion of a step marked `Refactor:` names old tests that guard the behaviour, as STP-83 says.
+- 2026-12-31: Decision (agent): `crates/stapel-cli/src/libtest_output.rs` stays and holds only the limits of a Message for `stapel suite`.
+  The closed ticket STP-78 names the file, and the ticket lint refuses a missing path; a closed ticket and an old test stay as they are.
 
 ## Spec
 
@@ -363,7 +365,7 @@ judgment of a step from its states. 5.15c splits that file later.
 
 `crates/stapel-core/src/libtest.rs` (new) is the one reader. It gives the File outputs in order, each with its `<n>`, its result lines, its
 Messages and its summary; result lines and summaries come from Own lines only. It takes the place of `own_lines` and of
-`crates/stapel-cli/src/libtest_output.rs`; the limits of a Message (50 lines, 1000 characters) stay with `stapel suite`. All Closing lists are
+the reader in `crates/stapel-cli/src/libtest_output.rs`, which keeps only the limits of a Message (50 lines, 1000 characters) for `stapel suite`. All Closing lists are
 read once before the walk, so the time does not grow with the number of Messages times the length of the output. `parse_run` and
 `parse_run_streams` keep their signatures, which old tests call.
 
@@ -449,7 +451,7 @@ Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is 
 11. The reader (AC-14, AC-15, AC-16; tests `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`,
     `suites::end_of_a_message`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN in `crates/stapel-core/src/libtest.rs`,
     `crates/stapel-core/src/lib.rs`, `crates/stapel-cli/src/suites.rs`, `crates/stapel-cli/src/before.rs` and
-    `crates/stapel-cli/src/main.rs`; `crates/stapel-cli/src/libtest_output.rs` goes.
+    `crates/stapel-cli/src/main.rs`; `crates/stapel-cli/src/libtest_output.rs` keeps only the limits of a Message.
 12. The reader in the check (AC-17, AC-18; tests `check_failing::failures_of_two_runs`,
     `check_failing::nested_summary_is_not_counted`): RED in `crates/stapel-cli/tests/check_failing.rs`; GREEN in
     `crates/stapel-core/src/runner.rs`, `crates/stapel-cli/src/check_run/cargo.rs`, `crates/stapel-cli/src/check.rs`,
