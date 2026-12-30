@@ -1772,3 +1772,55 @@ fn record_without_a_run() {
         assert!(object.contains_key(key), "{key}: {record}");
     }
 }
+
+// AC-30
+#[test]
+fn after_must_pass() {
+    // The before run passes in each case; the after run does not. Each case prints the line
+    // `lost tests: not compared` and never `lost tests: none`, and fails.
+    fn assert_not_compared(f: &Fixture, start: &str) {
+        let (code, text) = check(f, &["--level", "head"]);
+        assert_ne!(code, 0, "{text}");
+        let line = line_with(&text, "suite before: ")
+            .unwrap_or_else(|| panic!("no before line: {text}"));
+        let head = head_of_line(line, start).unwrap_or_else(|| panic!("not at the start: {line}"));
+        assert!(
+            head.starts_with("suite before: pass") || head.starts_with("suite before: cached"),
+            "{text}"
+        );
+        assert!(text.lines().any(|l| l == "lost tests: not compared"), "{text}");
+        assert!(!text.contains("lost tests: none"), "{text}");
+        assert!(!text.lines().any(|l| l == "result: pass"), "{text}");
+    }
+
+    // A test fails in the after run.
+    let passing = block(&[("old::a_one", "ok")]);
+    let f = lost_fixture(&[("out/a.txt", &passing)]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[("out/a.txt", &block(&[("old::a_one", "FAILED")]))],
+    );
+    assert_not_compared(&f, &start);
+
+    // The workspace does not compile in the after run.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[("crates/tiny/src/lib.rs", "this does not compile\n")],
+    );
+    assert_not_compared(&f, &start);
+
+    // The output of the after run is cut.
+    let a = block(&[("old::a_one", "ok")]);
+    let f = lost_fixture(&[("out/a.txt", &a), ("cut.flag", "")]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[("cut.flag", "x")]);
+    assert_not_compared(&f, &start);
+}
