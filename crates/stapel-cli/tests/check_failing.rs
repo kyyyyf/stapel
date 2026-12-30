@@ -421,3 +421,34 @@ fn junit_names_failing_tests() {
     assert!(record["suite"].get("failing").is_none(), "{record}");
     assert!(record["suite"].get("failing_more").is_none(), "{record}");
 }
+
+// STP-85 AC-19: a failing test with `#[should_panic]` keeps ` - should panic` in its name on the line
+// `failing:` and in the record, beside another failing test.
+#[test]
+fn should_panic_name_stays() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    configure(dir, &canned_cargo(scripts.path()));
+    let output = "\
+     Running unittests src/lib.rs (target/debug/deps/tiny-0123abcd)
+
+running 2 tests
+test expects_a_panic - should panic ... FAILED
+test plain_failure ... FAILED
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+";
+    let (lines, record) = check_with(dir, scripts.path(), output, 101);
+    assert_eq!(
+        after_suite(&lines),
+        Some("failing: tiny expects_a_panic - should panic, tiny plain_failure"),
+        "{lines:?}"
+    );
+    assert_eq!(
+        record["suite"]["failing"],
+        serde_json::json!(["tiny expects_a_panic - should panic", "tiny plain_failure"]),
+        "{record}"
+    );
+    assert_eq!(record["suite"]["failed"], 2, "{record}");
+}

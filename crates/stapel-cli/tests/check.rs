@@ -6751,3 +6751,73 @@ fn tickets_folder_keeps_the_check() {
         "{stale}"
     );
 }
+
+// STP-85 AC-12: with RED tests in the folders `crates/a` and `crates/a-b`, whose package names differ
+// from their folders, `stapel check --list` prints the tests of `a` first (the order of the folders;
+// the order of the paths would put `a-b` first).
+#[test]
+fn list_order_of_folders() {
+    let repo = cargo_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\", \"crates/a\", \"crates/a-b\"]\nresolver = \"2\"\n",
+    );
+    for (folder, package) in [("a", "zeta"), ("a-b", "alpha")] {
+        write(
+            dir,
+            &format!("crates/{folder}/Cargo.toml"),
+            &format!("[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        );
+        write(dir, &format!("crates/{folder}/src/lib.rs"), "");
+    }
+    commit(dir, "ABC-1: two more crates");
+    write(dir, "crates/a/tests/one.rs", "#[test]\nfn in_a() {}\n");
+    write(dir, "crates/a-b/tests/one.rs", "#[test]\nfn in_a_b() {}\n");
+    commit(dir, "ABC-1 step 1 RED: tests in two folders");
+    let text = list(dir);
+    let tests: Vec<String> = step_block(&text, "step 1")
+        .into_iter()
+        .filter(|l| l.contains("::"))
+        .collect();
+    assert_eq!(tests, ["a/one::in_a", "a-b/one::in_a_b"], "{text}");
+}
+
+// STP-85 AC-13: a Closing list with the name of the test, with the counts of its own file and with more
+// text after it, inside the captured output of that test, does not end the output: the state is `Failed`
+// at RED and at GREEN.
+#[test]
+fn captured_list_of_the_same_name() {
+    let out = "running 1 test\n\
+test t ... FAILED\n\
+\n\
+failures:\n\
+\n\
+---- t stdout ----\n\
+running 1 test\n\
+test t ... FAILED\n\
+\n\
+failures:\n\
+    t\n\
+\n\
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
+\n\
+more text of the test after the nested list\n\
+thread 't' panicked at src/lib.rs:1:1:\n\
+boom\n\
+\n\
+failures:\n\
+    t\n\
+\n\
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    let names = vec!["t".to_string()];
+    for at_red in [true, false] {
+        let parsed = stapel_core::runner::parse_run(out, &names, Some(101), "basic", at_red);
+        let want = std::collections::BTreeMap::from([(
+            "t".to_string(),
+            stapel_core::runner::TestState::Failed,
+        )]);
+        assert_eq!(parsed, stapel_core::runner::Parsed::Counted(want));
+    }
+}
