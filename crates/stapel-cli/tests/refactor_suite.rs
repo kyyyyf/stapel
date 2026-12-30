@@ -2172,3 +2172,44 @@ fn live_tests_decide() {
     assert_eq!(code, 0, "{text}");
     assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
 }
+
+// AC-16
+#[test]
+fn platform_test_is_removed() {
+    // A test with `#[cfg(unix)]` that was there before the ticket is live at the Start commit; a
+    // `cfg` that the ticket adds switches a test off, and one that was there does not.
+    const SAME_A: &str = "#[test]\n#[cfg(unix)]\nfn same() {\n    assert_eq!(tiny::add(1, 1), 2);\n}\n";
+    const SAME_B: &str = "#[test]\nfn same() {\n    assert_eq!(tiny::add(2, 2), 4);\n}\n";
+    const A: &str = "crates/tiny/tests/a.rs";
+    const B: &str = "crates/tiny/tests/b.rs";
+    const C: &str = "crates/tiny/tests/c.rs";
+
+    let one = block(&[("a::same", "ok")]);
+    let two = block(&[("b::same", "ok")]);
+    let none = block(&[]);
+    let reason = format!("{REFACTOR_COMMIT}\n\nhistory: the test is simpler");
+
+    // The only test of its name is removed with a Reason: it is not lost.
+    let f = lost_fixture(&[(A, SAME_A), ("out/one.txt", &one)]);
+    change(f.repo.path(), &reason, &[(A, ""), ("out/one.txt", &none)]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.lines().any(|l| l == "lost tests: none"), "{text}");
+
+    // It is edited and moved to another file beside another test of its name that is gone: lost.
+    let f = lost_fixture(&[(A, SAME_A), (B, SAME_B), ("out/one.txt", &one), ("out/two.txt", &two)]);
+    let moved = SAME_A.replace("1, 1", "0, 2");
+    change(
+        f.repo.path(),
+        &reason,
+        &[
+            (A, ""),
+            (C, &moved),
+            ("out/one.txt", &block(&[("c::same", "ok")])),
+            ("out/two.txt", &none),
+        ],
+    );
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 1, "{text}");
+    assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
+}
