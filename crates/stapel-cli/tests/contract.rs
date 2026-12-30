@@ -1302,3 +1302,29 @@ fn kind_is_read_at_its_line() {
         assert!(!text.contains("contract: kind"), "{name}: {text}");
     }
 }
+
+// AC-2 (STP-83)
+#[test]
+fn kind_before_a_label_is_read() {
+    // A label on the very next line ends the kind line: the kind is `refactor`.
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let frame = FRAME.replace(
+        "**Plan item:** 1.1.\n\n",
+        "**Plan item:** 1.1.\n\n**Kind:** refactor\n**Reviewers:** none\n\n",
+    );
+    let repo = unconfirmed_ticket(plan);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Description", &frame);
+    for s in ["description", "spec", "design", "proof", "plan"] {
+        stapel(dir).args(["ok", s]).assert().success();
+    }
+    set_section(dir, "ABC-1", "Spec", &SPEC.replace("does it.", "does it, changed."));
+    stapel(dir)
+        .args(["review", "start", "ABC-1", "--stage", "criteria"])
+        .assert()
+        .success();
+    let pack = common::read(dir, ".stapel/scratch/review/ABC-1-criteria/pack.md");
+    assert!(pack.contains("### kind\n\n**Kind:** refactor\n"), "{pack}");
+    let text = next_text(dir);
+    assert!(!text.contains("contract: kind"), "{text}");
+}
