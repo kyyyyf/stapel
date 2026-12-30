@@ -145,7 +145,7 @@ pub fn proposal(
                 .cloned()
                 .unwrap_or_default();
             let found = signals.iter().filter_map(|s| s.as_table()).find(|s| {
-                s.get("runner").and_then(|r| r.as_str()) == Some(runner)
+                s.get("runner").and_then(|r| r.as_str()) == Some(stapel_core::runners::known_name(runner))
                     && holds(top, &files, runner, s)
             });
             let Some(kind) = found.and_then(|s| s.get("kind")?.as_str()) else {

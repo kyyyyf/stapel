@@ -36,6 +36,15 @@ pub fn reads_report(runner: &str) -> bool {
     runner == junit::NAME
 }
 
+/// The runner whose rules a name of the raw TOML takes: an unknown name counts as cargo.
+pub fn known_name(runner: &str) -> &'static str {
+    if reads_report(runner) {
+        junit::NAME
+    } else {
+        cargo::NAME
+    }
+}
+
 /// The rule file of the test kinds of the runner, relative to the top folder of the repository.
 pub fn rule_file(runner: &str) -> &'static str {
     if reads_report(runner) {
