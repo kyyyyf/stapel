@@ -5,8 +5,12 @@ mod cargo;
 mod junit;
 
 use crate::check::{At, Runner, Suite};
+use stapel_core::build_inputs::BuildInputs;
+use stapel_core::outcomes::Analysis;
 use stapel_core::steps::TestId;
-use std::path::Path;
+use stapel_core::worktree::Worktree;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub(crate) trait CheckRun {
     /// The lines before `ticket:`.
@@ -15,6 +19,33 @@ pub(crate) trait CheckRun {
     fn tool_line(&self);
     /// The toolchain part of the step cache key and of the record.
     fn toolchain(&self) -> String;
+    /// The program of the runner, found and validated before the check copy is cleaned; empty when
+    /// the runner has none.
+    fn find_program(&self, key: Option<&str>, root: &Path) -> Result<PathBuf, String>;
+    /// Empties the target folder of the check.
+    fn clean(&self, folder: &Path) -> Result<(), String>;
+    /// Looks for a reason that blocks every run before it starts: a build input changed by a commit
+    /// of the ticket (`changed`) or one above the copy. Keeps the toolchain text.
+    fn start(
+        &self,
+        wt: &Worktree,
+        cargo: &Path,
+        target: &Path,
+        timeout: Duration,
+        changed: Option<String>,
+    ) -> Result<Option<String>, String>;
+    /// Compares the toolchain pin of the checked commit with the program; prints its line.
+    fn pin(&self, r: &Runner<'_>) -> Result<(), String>;
+    /// The reason of `unverified` that holds a step before any run of it.
+    fn blocked(
+        &self,
+        r: &Runner<'_>,
+        a: &Analysis,
+        inputs: &BuildInputs,
+        walk: &[String],
+    ) -> Option<String>;
+    /// Whether the runner has a ticket suite of `[suites.ticket]`.
+    fn ticket_suite(&self) -> bool;
     /// Sets the check copy to HEAD for the project commands and the guards.
     fn prepare(&self, r: &Runner<'_>) -> Result<(), String>;
     /// The environment of a project command or a guard.
@@ -44,15 +75,16 @@ pub(crate) trait CheckRun {
 pub(crate) fn for_check(
     junit: bool,
     command: Option<&String>,
-    cargo_text: &str,
+    report: Option<&String>,
 ) -> Box<dyn CheckRun> {
     if junit {
         Box::new(junit::JunitCheck {
-            command: command.cloned(),
+            command: command.cloned().unwrap_or_default(),
+            report: report.cloned().unwrap_or_default(),
         })
     } else {
         Box::new(cargo::CargoRun {
-            text: cargo_text.to_string(),
+            text: std::cell::RefCell::new(String::new()),
         })
     }
 }

@@ -5,14 +5,20 @@ use super::CheckRun;
 use crate::check::{
     At, MAX_FAILING, Runner, Suite, cargo_failing_names, cargo_slowest, short,
 };
-use stapel_core::runner::{Parsed, parse_run_streams, summary_counts};
+use stapel_core::build_inputs::BuildInputs;
+use stapel_core::config::{validate_cargo, validate_path_cargo};
+use stapel_core::outcomes::Analysis;
+use stapel_core::runner::{Parsed, cargo_version, parse_run_streams, resolve_cargo, summary_counts};
 use stapel_core::steps::TestId;
+use stapel_core::worktree::{Worktree, build_input_outside};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The `cargo` runner of a check; `text` is the program with its version, as the header shows it.
+/// It is set by `start`.
 pub(crate) struct CargoRun {
-    pub(crate) text: String,
+    pub(crate) text: std::cell::RefCell<String>,
 }
 
 impl CheckRun for CargoRun {
@@ -23,11 +29,74 @@ impl CheckRun for CargoRun {
     }
 
     fn tool_line(&self) {
-        say!("cargo: {}", self.text);
+        say!("cargo: {}", self.text.borrow());
     }
 
     fn toolchain(&self) -> String {
-        self.text.clone()
+        self.text.borrow().clone()
+    }
+
+    fn find_program(&self, key: Option<&str>, root: &Path) -> Result<PathBuf, String> {
+        let cargo = resolve_cargo(key)?;
+        match key {
+            Some(key) => validate_cargo(key, root)?,
+            None => validate_path_cargo(&cargo, root)?,
+        }
+        Ok(cargo)
+    }
+
+    /// A cargo check starts from an empty target folder (STP-48 AC-1).
+    fn clean(&self, folder: &Path) -> Result<(), String> {
+        stapel_core::worktree::clean_target(folder)
+    }
+
+    fn start(
+        &self,
+        wt: &Worktree,
+        cargo: &Path,
+        target: &Path,
+        timeout: Duration,
+        changed: Option<String>,
+    ) -> Result<Option<String>, String> {
+        // A configuration above the worktree is found before any cargo run (AC-7).
+        let outside = build_input_outside(&wt.path);
+        // A build input changed by a commit of the ticket comes first (STP-6 AC-1, AC-2); no cargo runs.
+        let mut blocked =
+            changed.or(outside.map(|p| format!("build-input-outside: {}", p.display())));
+        let text = if blocked.is_some() {
+            cargo.display().to_string()
+        } else {
+            match cargo_version(cargo, &wt.path, target, timeout) {
+                Ok(v) => format!("{} ({v})", cargo.display()),
+                Err(e) => return Err(format!("{}: {e}", cargo.display())),
+            }
+        };
+        *self.text.borrow_mut() = text;
+        // The search is repeated after every cargo run, `cargo --version` included (AC-7).
+        if blocked.is_none() {
+            blocked = build_input_outside(&wt.path)
+                .map(|p| format!("build-input-outside: {}", p.display()));
+        }
+        Ok(blocked)
+    }
+
+    fn pin(&self, _r: &Runner<'_>) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// A build input found above the worktree after a cargo run blocks every later step (AC-7).
+    fn blocked(
+        &self,
+        r: &Runner<'_>,
+        _a: &Analysis,
+        _inputs: &BuildInputs,
+        _walk: &[String],
+    ) -> Option<String> {
+        r.outside.borrow().clone()
+    }
+
+    fn ticket_suite(&self) -> bool {
+        true
     }
 
     fn prepare(&self, r: &Runner<'_>) -> Result<(), String> {
