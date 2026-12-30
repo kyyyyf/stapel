@@ -604,6 +604,8 @@ rule was replaced), DR3-1 (step 21) and DR3-2 (step 22).
 
 **Code review round 5.** The same three, on step 23. No HIGH and no MEDIUM.
 
+**Merge round** (merge:17e355ac). The same three. No conflict with main; one proposal outside the promise, CXM-1.
+
 **Check.** `stapel check STP-83` at 39139a9: every step passes, `suite: pass: 1962 passed, 0 failed, 0 ignored; run 1274 s`, pyramid pass.
 
 <!-- stapel:review:begin -->
@@ -620,6 +622,7 @@ Findings:
 | code-review | 3 | drift, external, reviewer | 0 | 3 | 12 | 0 | no-change 8, patch 7 |
 | code-review | 4 | drift, external, reviewer | 0 | 2 | 8 | 0 | no-change 6, patch 4 |
 | code-review | 5 | drift, external, reviewer | 0 | 0 | 4 | 0 | no-change 4 |
+| code-review | merge:17e355ac | drift, external, reviewer | 0 | 1 | 3 | 0 | defer 1, no-change 3 |
 | criteria-review | c-1820076ebfda | external | 0 | 0 | 2 | 0 | no-change 2 |
 | criteria-review | c-40152921dad9 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-7044d9aadc6b | external | 0 | 1 | 3 | 0 | no-change 4 |
@@ -646,6 +649,8 @@ For the person to decide, not part of this ticket:
 
 - CX1-9 (deferred): with the Rust runner, Test support is read only under `crates/*/tests/`. A project with one crate at the root has no such
   folder, so a changed helper there needs no reason.
+- CXM-1 (deferred, outside the promise): the same gap for a crate that holds test helpers. This repository has one, `stapel-testkit`, so in
+  5.15b to 5.15d a changed helper there needs no reason, and the reviewer has to look at it.
 
 Limits that stay:
 
