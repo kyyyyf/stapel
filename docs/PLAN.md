@@ -38,12 +38,12 @@ ship is built step by step before it is launched.
 9. One binary, no environment on the developer's machine.
 10. The process is data: sections, checks, roles and models live in TOML and Markdown.
 
-## 3. What exists (2026-12-29)
+## 3. What exists (2026-12-30)
 
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-82, built:
+On top of it the closed tickets up to STP-83, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -61,6 +61,8 @@ On top of it the closed tickets up to STP-82, built:
   agent read the pack (5.8);
 - a judgment of the history with a number of `git` processes that does not grow with the files, answers and finding ids of a
   criteria review that stay, and a close that refuses broken findings before its dialog (3b-8);
+- the kind `refactor`: a ticket with `**Kind:** refactor` in its Frame has steps with no RED and GREEN, proved by the suite before
+  and after, with a reason for each changed old test and the names of the lost tests (5.15a);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -175,6 +177,8 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   `sharkdp/fd`. The Frame splits it when it outgrows one ticket.
   From STP-81 (ledger 2026-12-25): with `log.showSignature=true` and signed commits `stapel check --history` ends with an
   error; the tests of CX3-4, DR3-2 and CX4-2, and the rare names and links of CX4-1 and CXM-2.
+  From STP-83 (ledger 2026-12-30): the test support of a ticket of the kind `refactor` also in the root `tests/` of a project with
+  one crate (CX1-9) and in a crate of test helpers such as `stapel-testkit` (CXM-1).
 - 5.10 TypeScript to the end (ledger 2026-12-22; taken after 5.14): the runner data of the test marks for
   jest and vitest. A mark needs an attribute line today, and `it("…")` and `test("…")` have none; the name of
   such a test is a string. Proved on local copies of `typestack/class-validator` (jest) and `honojs/hono`
@@ -198,8 +202,6 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
 - 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged:
-  - 5.15a the kind `refactor` in its simple form: no RED and GREEN; the proof is that the suite passes before
-    and after with no old test changed in meaning; the code review does the deletion check;
   - 5.15b one interface of a runner and a language (where the tests are, how they are found, how they are run)
     in place of the path `crates/<dir>/tests/<file>.rs` in `steps.rs` and `outcomes.rs` and of the branches on
     the runner in ten files; its first two implementations are cargo and junit; one reader of the libtest output in
@@ -214,7 +216,8 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
     and one for child processes, one list of the machine files, the repeated test helpers in `tests/common`,
     and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
 
-  The Frame splits it into tickets; 5.15a and 5.15b come first.
+  5.15a, the kind `refactor`, is closed (STP-83). 5.15b to 5.15d are tickets of this kind, 5.15b first. Until 5.9 the reviewer looks
+  at each change of `stapel-testkit` in them, because the check asks for no reason there.
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).
@@ -285,7 +288,13 @@ stapel runs in, not only this one.
   `git diff`; an edit of one requirement in the rendered view changes only its lines, because `stapel` hashes the
   text of a requirement; `stapel-lsp` shows its findings and buttons. The spec stays plain Markdown and the link to
   an editor is LSP, so stapel depends on no editor. By the scenario the person decides on phase 4b, 3c.2, the
-  navigation of 6.3 and 5.8a; phase 4b may fall away when the person chooses another editor.
+  navigation of 6.3 and 5.8a; phase 4b may fall away when the person chooses another editor. Beside the editors
+  (ledger 2026-12-30), folio (https://github.com/bobuk/folio) is tried on the same copy, as a window where the
+  person discusses the spec before `stapel ok`: only on ordinary Markdown, never `folio fmt`, whose marks change the
+  hash of a requirement; the copy stays byte for byte the same after a discussion; a question on words finds its place
+  again after the agent edits them. Compared with the discussion in the chat: the minutes of the person, the typed messages and the
+  changes of the spec after `stapel ok`. A choice or a Done in folio is no approval, because an agent can write it as
+  the person; folio becomes no dependency of stapel.
 - 6.3 the links from tickets to the tree (the links and their lint are built, STP-71; the trace, the hover and the
   navigation are open): a criterion names the requirement it covers (`Req: EXPORT-3`) or a
   dated Decision that says why none; the lint checks both ways (each requirement has a test through a

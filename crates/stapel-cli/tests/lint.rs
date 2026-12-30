@@ -454,3 +454,53 @@ fn table_cells_by_one_rule() {
         ]
     );
 }
+
+// STP-83 AC-23: a Refactor step with a commit has its named tests checked, as a step with a GREEN.
+#[test]
+fn refactor_step_is_built() {
+    let repo = cargo_repo(&["here"]);
+    let dir = repo.path();
+    // The ticket has the kind refactor: the Description section is configured and its Frame has the line.
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"spec\"";
+    assert!(text.contains(entry), "no spec section in: {text}");
+    std::fs::write(
+        &toml,
+        text.replacen(
+            entry,
+            &format!(
+                "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+            ),
+            1,
+        ),
+    )
+    .unwrap();
+    ticket(
+        dir,
+        "ABC-1",
+        "# ABC-1\n\n## Description\n\n### Frame\n\n**Problem.** A problem.\n\n**Kind:** refactor\n\n\
+         ## Plan\n\n1. Refactor: first (test `x::gone_one`).\n\
+         2. Refactor: second (test `x::here`).\n\
+         3. Refactor: third (test `x::gone_three`).\n",
+        false,
+    );
+    commit(dir, "base");
+
+    // Before any commit of a step nothing is checked.
+    let (code, lines, err) = lint(dir, &["ABC-1"]);
+    assert_eq!(code, 0, "{lines:?} {err}");
+    assert_eq!(lines, ["lint: ABC-1 clean"]);
+
+    // After the commit of step 1 its missing test is reported; step 3 has no commit.
+    commit(dir, "ABC-1 step 1 refactor: first");
+    let (code, lines, err) = lint(dir, &["ABC-1"]);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1 names x::gone_one, which does not exist"]);
+
+    // A step whose test exists adds nothing.
+    commit(dir, "ABC-1 step 2 refactor: second");
+    let (code, lines, err) = lint(dir, &["ABC-1"]);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1 names x::gone_one, which does not exist"]);
+}

@@ -17,6 +17,8 @@ Work as two commits:
 
 For green-step the RED exists: make only the GREEN. Skip item 1.
 
+For a step whose brief header has the line `kind: refactor`, make one or more Refactor commits `<KEY> step <STEP> refactor: <short>`, with no RED and no GREEN. Run the step's tests before the first Refactor commit and after the last one. Each must pass both times. A commit that changes or removes an old test, a test helper or a test data file has a line `history: <reason>`.
+
 Commit subjects, which stapel reads: `<KEY> step <STEP> RED: <short>`, `<KEY> step <STEP> GREEN: <short>`,
 and for a coverage step `<KEY> step <STEP> coverage: <short>`.
 

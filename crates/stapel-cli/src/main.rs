@@ -1,5 +1,6 @@
 #[macro_use]
 mod out;
+mod before;
 mod brief;
 mod build_commit;
 mod cargo;

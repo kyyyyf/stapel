@@ -1502,3 +1502,153 @@ fn pack_lists_open_patches() {
     assert!(text.contains("\n- R-1 (HIGH): one claim\n"), "{text}");
     assert_eq!(text.matches("R-1").count(), 1, "{text}");
 }
+
+const REFACTOR_FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
+                              **Kind:** refactor\n\n**Risk tags:** `guard`.\n\n**Non-goals.** None.\n\n\
+                              **Promise (closed list).** One item.\n\n**Size.** Small.";
+
+/// A file of 21 tests `t00` to `t20`; the first `changed` of them have another text.
+fn many_tests(changed: usize) -> String {
+    (0..21)
+        .map(|i| {
+            let expr = if i < changed { "1 + 0" } else { "1" };
+            format!("#[test]\nfn t{i:02}() {{\n    assert_eq!({expr}, 1);\n}}\n\n")
+        })
+        .collect()
+}
+
+/// A ticket ABC-1 with `frame` as its Description and a file of 21 old tests, committed as the base;
+/// the tree is clean.
+fn tests_ticket(frame: &str) -> tempfile::TempDir {
+    let repo = repo_with_ticket();
+    let dir = repo.path();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let entry = "[[sections]]\nid = \"spec\"";
+    assert!(text.contains(entry), "no spec section in: {text}");
+    let text = text
+        .replacen(
+            entry,
+            &format!(
+                "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+            ),
+            1,
+        )
+        .replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+    std::fs::write(&toml, text).unwrap();
+    common::set_section(dir, "ABC-1", "Description", frame);
+    common::set_section(dir, "ABC-1", "Spec", SPEC_TWO);
+    common::set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. Refactor: tidy it (AC-1).");
+    std::fs::create_dir_all(dir.join("crates/tiny/tests")).unwrap();
+    std::fs::write(dir.join("crates/tiny/tests/many.rs"), many_tests(0)).unwrap();
+    commit_all(dir, "initial");
+    let base = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let mut state = state_json(dir, "ABC-1");
+    state["base"] = serde_json::json!(base);
+    write_state(dir, "ABC-1", &state);
+    commit_all(dir, "the base");
+    repo
+}
+
+fn short_head(dir: &Path) -> String {
+    git(dir, &["rev-parse", "--short=7", "HEAD"]).trim().to_string()
+}
+
+/// The lines of the section `## Changed old tests` of `pack`, without the blank after the heading;
+/// `None` when the pack has no such section.
+fn old_tests_section(pack: &str) -> Option<Vec<String>> {
+    let lines: Vec<&str> = pack.lines().collect();
+    let at = lines.iter().position(|l| *l == "## Changed old tests")?;
+    Some(
+        lines[at + 1..]
+            .iter()
+            .take_while(|l| !l.starts_with("## "))
+            .filter(|l| !l.is_empty())
+            .map(|l| l.to_string())
+            .collect(),
+    )
+}
+
+// AC-24
+#[test]
+fn pack_lists_old_tests() {
+    const MANY: &str = "crates/tiny/tests/many.rs";
+    let change = |dir: &Path, count: usize, message: &str| {
+        std::fs::write(dir.join(MANY), many_tests(count)).unwrap();
+        commit_all(dir, message);
+        short_head(dir)
+    };
+
+    // Two commits, each with a Reason: all entries, oldest first.
+    let repo = tests_ticket(REFACTOR_FRAME);
+    let dir = repo.path();
+    let first = change(dir, 2, "ABC-1 step 1 refactor: tidy\n\nhistory: the first reason");
+    let second = change(dir, 3, "ABC-1 step 1 refactor: tidy more\n\nhistory: the second reason");
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let pack = pack_of(dir, 1);
+    assert_eq!(
+        old_tests_section(&pack).unwrap_or_else(|| panic!("no section in: {pack}")),
+        vec![
+            "old tests: 3 changed".to_string(),
+            format!("  {MANY}::t00 by {first}: the first reason"),
+            format!("  {MANY}::t01 by {first}: the first reason"),
+            format!("  {MANY}::t02 by {second}: the second reason"),
+        ],
+        "{pack}"
+    );
+
+    // 21 changed tests: the pack lists all of them, not 20 and a count.
+    let repo = tests_ticket(REFACTOR_FRAME);
+    let dir = repo.path();
+    let sha = change(dir, 21, "ABC-1 step 1 refactor: tidy\n\nhistory: tidy");
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let pack = pack_of(dir, 1);
+    let section = old_tests_section(&pack).unwrap_or_else(|| panic!("no section in: {pack}"));
+    assert_eq!(section.len(), 22, "{pack}");
+    assert_eq!(section[0], "old tests: 21 changed", "{pack}");
+    assert_eq!(section[21], format!("  {MANY}::t20 by {sha}: tidy"), "{pack}");
+    assert!(!pack.contains(" more"), "{pack}");
+
+    // None changed: the word `none`.
+    let repo = tests_ticket(REFACTOR_FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join("code.txt"), "one\n").unwrap();
+    commit_all(dir, "ABC-1 step 1 refactor: tidy");
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let pack = pack_of(dir, 1);
+    assert_eq!(old_tests_section(&pack), Some(vec!["none".to_string()]), "{pack}");
+
+    // A ticket without the kind: the pack has no such section.
+    let frame = REFACTOR_FRAME.replace("**Kind:** refactor\n\n", "");
+    let repo = tests_ticket(&frame);
+    let dir = repo.path();
+    change(dir, 2, "ABC-1 step 1 GREEN: tidy\n\nhistory: a reason");
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let pack = pack_of(dir, 1);
+    assert!(!pack.contains("Changed old tests"), "{pack}");
+}
+
+// AC-24
+#[test]
+fn pack_marks_a_missing_reason() {
+    const MANY: &str = "crates/tiny/tests/many.rs";
+    let repo = tests_ticket(REFACTOR_FRAME);
+    let dir = repo.path();
+    std::fs::write(dir.join(MANY), many_tests(1)).unwrap();
+    commit_all(dir, "ABC-1 step 1 refactor: tidy");
+    let bare = short_head(dir);
+    std::fs::write(dir.join(MANY), many_tests(2)).unwrap();
+    commit_all(dir, "ABC-1 step 1 refactor: tidy more\n\nhistory: the reason");
+    let reasoned = short_head(dir);
+    start(dir, &["ABC-1", "--round", "1"]).code(0);
+    let pack = pack_of(dir, 1);
+    assert_eq!(
+        old_tests_section(&pack).unwrap_or_else(|| panic!("no section in: {pack}")),
+        vec![
+            "old tests: 2 changed".to_string(),
+            format!("  {MANY}::t00 by {bare}: no reason"),
+            format!("  {MANY}::t01 by {reasoned}: the reason"),
+        ],
+        "{pack}"
+    );
+}

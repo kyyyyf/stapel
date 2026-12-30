@@ -529,7 +529,10 @@ pub fn run(key: Option<&str>) -> ExitCode {
         plan_names(&text, |label| {
             commits
                 .iter()
-                .any(|s| s.label == label && s.greens().next().is_some())
+                .any(|s| {
+                    s.label == label
+                        && (s.greens().next().is_some() || s.refactors().next().is_some())
+                })
         })
     };
     let missing: BTreeSet<String> = checked

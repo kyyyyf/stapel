@@ -1083,6 +1083,12 @@ documents, not the orchestrator).
   pass 15 of 15 hidden tests and every CI command, and 3 against 4 of 21 mutants survive. The pilot had 51 to 88 minutes and, in its
   first ticket, 11 permission dialogs. One small bug, one run each: no general statement. The report is
   `.stapel/tickets/STP-82/comparison.md`.
+- 5.15a the kind `refactor` in its simple form (STP-83): a step marked `Refactor:` has commits `refactor:` and no RED and GREEN. The
+  check runs the suite at the Start commit and at the checked commit, keeps the first result on the machine, names each lost test and
+  asks for a `history:` line for each changed old test; the pack and the report list these tests. On a clone of this repository a
+  clean move passed with 1945 tests, and a move that left a test out of the build failed and named it. The build took 23 steps and
+  three lettered ones in place of 12, five rounds of code review with 11 MEDIUM and no HIGH; five of these were one rule, the count of
+  explained tests with one name.
 - Outside the plan, two red tests of CI (STP-84): the reader of the pyramid note accepts brackets, and the guard test leaves
   `/dev/fd` on macOS and on Linux.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and

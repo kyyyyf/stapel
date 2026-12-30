@@ -255,6 +255,8 @@ pub struct Pack<'a> {
     pub radius: &'a str,
     pub spec: &'a str,
     pub findings: Option<&'a [PatchFinding]>,
+    /// The body of the section `## Changed old tests`, for a Refactor ticket.
+    pub old_tests: Option<&'a str>,
 }
 
 pub fn pack_text(p: &Pack) -> String {
@@ -276,6 +278,9 @@ pub fn pack_text(p: &Pack) -> String {
         radius = p.radius.trim_end(),
         spec = p.spec.trim(),
     );
+    if let Some(old_tests) = p.old_tests {
+        out.push_str(&format!("\n## Changed old tests\n\n{}\n", old_tests.trim_end()));
+    }
     if let Some(findings) = p.findings {
         if p.round >= 2 {
             out.push_str(&format!(

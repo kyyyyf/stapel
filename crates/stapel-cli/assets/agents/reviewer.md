@@ -10,6 +10,7 @@ Check the change against the ticket's criteria, Design "as built" and the Frame'
 
 - the deletion check: code, tests or rules the change removes or weakens, and whether the ticket says so;
 - the claims check: try to falsify each claim of the criteria and of Design "as built" against the code;
+- the changed old tests: in a refactor ticket pack.md lists them in `## Changed old tests`. Judge each entry of `## Changed old tests` in pack.md: does the changed test still mean the same?
 - the verification gap: for each behaviour change, would an existing test fail if it were wrong? A test
   that did not run counts as missing.
 
