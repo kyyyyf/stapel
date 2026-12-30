@@ -644,7 +644,7 @@ pub fn analyse(
 /// Reads the Walk under the junit runner (STP-28 AC-24, AC-25): the commits that change a file
 /// matching an input glob, or one of `fixed` (the configuration and the command's script). A merge
 /// counts by its diff to its first parent.
-pub fn analyse_junit(
+pub fn analyse_walk(
     root: &Path,
     key: &str,
     head: &str,

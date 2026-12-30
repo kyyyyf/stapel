@@ -285,18 +285,6 @@ pub fn step_tests(root: &Path, red: &str) -> Result<Vec<TestId>, String> {
     crate::runners::cargo::step_tests(root, red)
 }
 
-/// Whether a path is a junit test file (STP-28): it matches a test glob and is named `*.ts`,
-/// `*.tsx`, `*.js`, `*.jsx`, `*.mts`, `*.cts`, `*.mjs` or `*.cjs`.
-pub fn is_test_file(path: &str, globs: &[String]) -> bool {
-    crate::runners::junit::is_test_file(path, globs)
-}
-
-/// The step tests of a RED commit under the junit runner: test calls of test files whose text it
-/// adds or changes; identity `<file>::<name>`.
-pub fn junit_step_tests(root: &Path, red: &str, globs: &[String]) -> Result<Vec<TestId>, String> {
-    crate::runners::junit::step_tests(root, red, globs)
-}
-
 /// The package name in `crates/<dir>/Cargo.toml` at a commit.
 pub fn package_name(root: &Path, commit: &str, dir: &str) -> Result<String, String> {
     let at = &commit[..commit.len().min(7)];

@@ -265,7 +265,7 @@ impl ProjectRunner for Junit {
                 fixed.push(word.trim_start_matches("./").to_string());
             }
         }
-        crate::build_inputs::analyse_junit(root, key, at, bounds, &self.inputs, &fixed)
+        crate::build_inputs::analyse_walk(root, key, at, bounds, &self.inputs, &fixed)
     }
 
     fn walk(&self, root: &Path, key: &str, at: &str, bounds: Bounds) -> Result<Vec<String>, String> {

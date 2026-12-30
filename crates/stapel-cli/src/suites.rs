@@ -117,9 +117,11 @@ fn read_tables(top: &Path, name: &str) -> Result<toml::Table, Fail> {
     let Some(suites) = suites.filter(|s| s.contains_key(name)) else {
         return Err(Fail::refused(format!("suite {name}: no [suites.{name}] table")));
     };
-    if stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?).reads_report() {
+    let runner = stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?);
+    if runner.reads_report() {
         return Err(Fail::refused(format!(
-            "suite {name}: the junit runner is not supported"
+            "suite {name}: the {} runner is not supported",
+            runner.name()
         )));
     }
     Ok(suites)
@@ -166,13 +168,15 @@ pub(crate) fn refuse_bad_with(top: &Path, rules: Option<&str>) -> Result<(), Fai
     let Some(first) = table.keys().next() else {
         return Ok(());
     };
-    if stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?).reads_report() {
+    let runner = stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?);
+    if runner.reads_report() {
         let named = table.keys().find(|k| NAMES.contains(&k.as_str())).unwrap_or(first);
         return Err(Fail::refused(format!(
-            "suite {named}: the junit runner is not supported"
+            "suite {named}: the {} runner is not supported",
+            runner.name()
         )));
     }
-    let kinds = crate::test_kinds::load_with(top, "cargo", rules)?;
+    let kinds = crate::test_kinds::load_with(top, stapel_core::runners::cargo::NAME, rules)?;
     // `read_table` checks every table and refuses an unknown name; `first` is a key, so it is found.
     read_table(table, first, &kinds).map(|_| ())
 }
@@ -282,7 +286,7 @@ pub(crate) fn ticket_rules(copy: &Path) -> Result<Option<Rules>, Fail> {
         return Ok(None);
     }
     let suites = read_tables(copy, "ticket")?;
-    let kinds = crate::test_kinds::load(copy, "cargo")?;
+    let kinds = crate::test_kinds::load(copy, stapel_core::runners::cargo::NAME)?;
     let table = read_table(&suites, "ticket", &kinds)?;
     Ok(Some(Rules { table, kinds }))
 }
@@ -335,7 +339,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
     // A bad target is refused as `stapel check` does, before any cargo run.
     crate::pyramid::refuse_bad_target(&top)?;
     let suites = read_tables(&top, name)?;
-    let kinds = crate::test_kinds::load(&top, "cargo")?;
+    let kinds = crate::test_kinds::load(&top, stapel_core::runners::cargo::NAME)?;
     let table = read_table(&suites, name, &kinds)?;
     let (found, _) = crate::index::compiled_tests(&top, true)?;
     let members = select(&found, &kinds, &table);

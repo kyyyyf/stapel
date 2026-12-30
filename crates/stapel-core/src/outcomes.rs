@@ -10,25 +10,7 @@ use crate::steps::{
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-/// The runner whose rules judge a step (STP-28): cargo, or junit with the test globs.
-#[derive(Debug, Clone, Copy)]
-pub enum Mode<'a> {
-    Cargo,
-    Junit(&'a [String]),
-}
-
-impl Mode<'_> {
-    /// The runner of this mode: the thin cover of `ProjectRunner` until `Mode` goes.
-    pub fn runner(&self) -> Box<dyn crate::runners::ProjectRunner> {
-        match self {
-            Mode::Cargo => Box::new(crate::runners::cargo::Cargo::new(crate::runners::cargo::NAME)),
-            Mode::Junit(globs) => Box::new(crate::runners::junit::Junit::of_globs(
-                globs.to_vec(),
-                Vec::new(),
-            )),
-        }
-    }
-}
+use crate::runners::ProjectRunner;
 
 /// At most this many paths or names are named in one reason.
 pub const MAX_NAMED: usize = 20;
@@ -82,10 +64,9 @@ fn judge_red(
     red: &str,
     head: &str,
     later_greens: Vec<String>,
-    mode: Mode,
+    runner: &dyn ProjectRunner,
 ) -> Result<RedVerdict, String> {
     let root = files.root;
-    let runner = mode.runner();
     let tests = runner.step_tests(root, red)?;
     if tests.is_empty() {
         return Ok(RedVerdict {
@@ -116,11 +97,11 @@ pub fn open_red(
     root: &Path,
     red: &str,
     head: &str,
-    mode: Mode,
+    runner: &dyn ProjectRunner,
 ) -> Result<Option<(String, String)>, String> {
     let mut files = Files::new(root);
     let mut includes = Includes::new(root);
-    Ok(judge_red(&mut files, &mut includes, red, head, Vec::new(), mode)?.fixed)
+    Ok(judge_red(&mut files, &mut includes, red, head, Vec::new(), runner)?.fixed)
 }
 
 /// Contents of files at commits, read once.
@@ -271,11 +252,12 @@ pub fn analyse(
     head: &str,
     steps: &[Step],
 ) -> Result<Vec<Analysis>, String> {
-    analyse_in(root, key, head, steps, None, None, Mode::Cargo)
+    let runner = crate::runners::for_name(crate::runners::cargo::NAME);
+    analyse_in(root, key, head, steps, None, None, &*runner)
 }
 
-/// `analyse` under a runner. Under junit the protected content is each step test call, the rest of
-/// each test file the RED changed and its other changed files that match a test glob.
+/// `analyse` under a runner: the protected content of a step is what the runner says (for the
+/// script runner each step test call, the rest of each test file and its other changed test files).
 pub fn analyse_in(
     root: &Path,
     key: &str,
@@ -283,11 +265,10 @@ pub fn analyse_in(
     steps: &[Step],
     base: Option<&str>,
     base_branch: Option<&str>,
-    mode: Mode,
+    runner: &dyn ProjectRunner,
 ) -> Result<Vec<Analysis>, String> {
     let mut files = Files::new(root);
     let mut includes = Includes::new(root);
-    let runner = mode.runner();
     let marks = crate::refactor::marks_of(root, key).unwrap_or_default();
     // Every step commit of the ticket by sha: its label and marker.
     let mut by_sha: BTreeMap<String, (String, Marker)> = BTreeMap::new();
@@ -415,7 +396,7 @@ pub fn analyse_in(
             .filter(|c| c.marker == Marker::Green && pos(c) > pos(reds[0]))
             .map(|c| c.sha.clone())
             .collect();
-        let verdict = judge_red(&mut files, &mut includes, &red, head, later_greens, mode)?;
+        let verdict = judge_red(&mut files, &mut includes, &red, head, later_greens, runner)?;
         a.tests = verdict.tests;
         if let Some(fixed) = verdict.fixed {
             a.fixed = Some(fixed);

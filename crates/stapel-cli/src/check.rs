@@ -7,7 +7,7 @@ use stapel_core::build_inputs::{Bounds, BuildInputs, Change};
 use stapel_core::config::Check;
 use stapel_core::journal::{append, new_id};
 use stapel_core::outcomes::{
-    Analysis, MAX_NAMED, Mode, analyse_in, history_outcome, named, open_red, passing,
+    Analysis, MAX_NAMED, analyse_in, history_outcome, named, open_red, passing,
 };
 use stapel_core::runner::{
     TestState, run_program,
@@ -28,24 +28,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// The test globs of a junit `[check]`; `None` under cargo.
-fn junit_globs_of(check: &Check) -> Option<Vec<String>> {
-    (check.runner == stapel_core::runners::junit::NAME).then(|| check.tests.clone().unwrap_or_default())
+/// The runner of a loaded `[check]`; the rules of the default runner when there is none.
+pub(crate) fn runner_of(check: Option<&Check>) -> Box<dyn ProjectRunner> {
+    stapel_core::runners::for_config(check)
+        .unwrap_or_else(|_| stapel_core::runners::for_name(stapel_core::runners::cargo::NAME))
 }
 
-/// The test globs of the repository's `[check]` when its runner is junit; a `stapel.toml` that
-/// fails to load is its fault, never a cargo check.
-pub(crate) fn junit_globs_at(root: &Path) -> Result<Option<Vec<String>>, String> {
+/// The runner of the repository's `[check]`; a `stapel.toml` that fails to load is its fault, never a
+/// check of the default runner.
+pub(crate) fn runner_at(root: &Path) -> Result<Box<dyn ProjectRunner>, String> {
     let config = repo::load(root)?;
-    Ok(config.check.and_then(|c| junit_globs_of(&c)))
-}
-
-/// The mode that judges steps for the globs of `junit_globs_at`.
-pub(crate) fn mode_of(globs: &Option<Vec<String>>) -> Mode<'_> {
-    match globs {
-        Some(g) => Mode::Junit(g),
-        None => Mode::Cargo,
-    }
+    Ok(runner_of(config.check.as_ref()))
 }
 
 /// A refusal: nothing was run, exit 2.
@@ -507,12 +500,11 @@ fn run_turn(
         Ok(s) => s,
         Err(e) => return refuse(e),
     };
-    let globs = config.check.as_ref().and_then(junit_globs_of);
     if list {
         if steps.is_empty() {
             return refuse(no_steps(&ticket.key));
         }
-        return match print_list(&root, &ticket.key, &steps, mode_of(&globs)) {
+        return match print_list(&root, &ticket.key, &steps, &*runner_of(config.check.as_ref())) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => refuse(e),
         };
@@ -604,7 +596,7 @@ fn run_turn(
         std::env::set_var(CHECK_LOCK_MARK, canonical(&dir.join("check.lock")));
     }
     let at = end.clone().unwrap_or_else(|| head.clone());
-    let junit = globs.is_some();
+    let rules = runner_of(Some(&check));
     let analyses = match analyse_in(
         &root,
         &ticket.key,
@@ -612,13 +604,9 @@ fn run_turn(
         &steps,
         bounds.base,
         bounds.base_branch,
-        mode_of(&globs),
+        &*rules,
     ) {
         Ok(a) => a,
-        Err(e) => return refuse(e),
-    };
-    let rules = match stapel_core::runners::for_check(&check) {
-        Ok(r) => r,
         Err(e) => return refuse(e),
     };
     let inputs = match rules.build_inputs(&root, &ticket.key, &at, &steps, bounds) {
@@ -640,7 +628,7 @@ fn run_turn(
         Err(e) => return refuse(e),
     };
     let copy_secs = copy_started.elapsed().as_secs();
-    let run = crate::check_run::for_check(junit, check.command.as_ref(), check.report.as_ref());
+    let run = crate::check_run::for_check(&*rules, check.command.as_ref(), check.report.as_ref());
     // Under junit no cargo is found or checked; the lock is taken as under cargo (AC-40).
     let cargo = match run.find_program(check.cargo.as_deref(), &root) {
         Ok(c) => c,
@@ -1017,29 +1005,17 @@ fn run_turn(
         "head": head,
         "tool": tool_now,
     });
-    if junit {
-        record["runner"] = serde_json::json!("junit");
-    } else {
-        record["cargo"] = serde_json::json!(toolchain_now);
-        record["times"] = serde_json::json!({"copy": copy_secs});
-        record["slot_wait"] = serde_json::json!(slot_wait);
-        if let Some(d) = suite_build {
-            record["times"]["suite_build"] = serde_json::json!(d.as_secs());
-        }
-        if let Some(d) = suite_run {
-            record["times"]["suite_run"] = serde_json::json!(d.as_secs());
-        }
-        if !slowest.is_empty() {
-            let list: Vec<serde_json::Value> = slowest
-                .iter()
-                .filter_map(|(t, x)| {
-                    let secs: f64 = x.parse().ok()?;
-                    Some(serde_json::json!({"target": t, "secs": secs}))
-                })
-                .collect();
-            record["slowest"] = serde_json::json!(list);
-        }
-    }
+    runner.run.record(
+        &mut record,
+        &crate::check_run::RecordFacts {
+            toolchain: &toolchain_now,
+            copy_secs,
+            slot_wait,
+            suite_build,
+            suite_run,
+            slowest: &slowest,
+        },
+    );
     // The fields that a later check reads (STP-35 AC-6).
     if let Some(path) = runner.log.made() {
         record["log"] = serde_json::json!(path.display().to_string());
@@ -2488,7 +2464,7 @@ pub(crate) fn history_report(
     if let Some(base) = bounds.base {
         stapel_core::git_read::prefetch(root, base, at);
     }
-    let globs = junit_globs_at(root)?;
+    let rules = stapel_core::runners::for_config(repo::load(root)?.check.as_ref())?;
     let analyses = analyse_in(
         root,
         key,
@@ -2496,9 +2472,8 @@ pub(crate) fn history_report(
         steps,
         bounds.base,
         bounds.base_branch,
-        mode_of(&globs),
+        &*rules,
     )?;
-    let rules = stapel_core::runners::for_config(repo::load(root)?.check.as_ref())?;
     let inputs = rules.build_inputs(root, key, at, steps, bounds)?;
     let walk = rules.walk(root, key, at, bounds)?;
     let steps = analyses
@@ -2640,7 +2615,7 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
             _ => None,
         };
         let (outcome, reason, fault, amend) = if let Some(red) = open {
-            match open_red(root, &red, &head, mode_of(&junit_globs_at(root).ok()?)).ok()? {
+            match open_red(root, &red, &head, &*runner_at(root).ok()?).ok()? {
                 Some((o, r)) => (o, r, Some(red), true),
                 None => continue,
             }
@@ -2728,7 +2703,7 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
     Some(lines)
 }
 
-fn print_list(root: &std::path::Path, key: &str, steps: &[Step], mode: Mode) -> Result<(), String> {
+fn print_list(root: &std::path::Path, key: &str, steps: &[Step], runner: &dyn ProjectRunner) -> Result<(), String> {
     say!("ticket: {key}");
     for step in steps {
         say!("{}", step.label);
@@ -2743,7 +2718,7 @@ fn print_list(root: &std::path::Path, key: &str, steps: &[Step], mode: Mode) -> 
             }
         }
         let tests = match reds.first() {
-            Some(red) => mode.runner().step_tests(root, &red.sha)?,
+            Some(red) => runner.step_tests(root, &red.sha)?,
             None => Vec::new(),
         };
         say!("  tests: {}", tests.len());

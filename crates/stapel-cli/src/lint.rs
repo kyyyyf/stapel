@@ -1,9 +1,9 @@
 //! `stapel lint [KEY]`: the two test-name checks of one ticket, for the cargo and the junit runner
 //! (STP-28): a test the ticket names does not exist, and a step test no ticket names.
 
-use crate::check::{base_of, junit_globs_at, read_head, shallow_refusal, status_refusal};
+use crate::check::{base_of, read_head, runner_at, shallow_refusal, status_refusal};
 use crate::repo;
-use stapel_core::runners::junit::is_script;
+use stapel_core::runners::is_script;
 use stapel_core::rust_tests::test_functions;
 use stapel_core::steps::{TestId, git, show, step_commits, steps};
 use stapel_core::tickets::{Status, list, match_branch, resolve};
@@ -508,11 +508,10 @@ pub fn run(key: Option<&str>) -> ExitCode {
         .collect();
 
     // The step tests of the RED commits that exist at HEAD and that no ticket names in a table row.
-    let globs = match junit_globs_at(&root) {
-        Ok(g) => g,
+    let runner = match runner_at(&root) {
+        Ok(r) => r,
         Err(e) => return refuse(e),
     };
-    let runner = crate::check::mode_of(&globs).runner();
     let mut step_tests_of = BTreeSet::new();
     for red in commits.iter().flat_map(|s| s.reds()) {
         match runner.step_tests(&root, &red.sha) {

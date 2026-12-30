@@ -14,12 +14,25 @@ use crate::test_kinds::Kinds;
 use stapel_core::build_inputs::BuildInputs;
 use stapel_core::config::Check;
 use stapel_core::outcomes::Analysis;
+use stapel_core::runners::ProjectRunner;
 use stapel_core::steps::TestId;
 use stapel_core::worktree::Worktree;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// What a runner puts into the record of a check besides the fields that every runner has.
+pub(crate) struct RecordFacts<'a> {
+    pub(crate) toolchain: &'a str,
+    pub(crate) copy_secs: u64,
+    pub(crate) slot_wait: u64,
+    pub(crate) suite_build: Option<Duration>,
+    pub(crate) suite_run: Option<Duration>,
+    pub(crate) slowest: &'a [(String, String)],
+}
+
 pub(crate) trait CheckRun {
+    /// Adds the fields of the runner to the record of a check.
+    fn record(&self, record: &mut serde_json::Value, facts: &RecordFacts<'_>);
     /// The lines before `ticket:`.
     fn header(&self, copy_secs: u64, clean_secs: u64, slot_wait: u64);
     /// The line of the program after `ticket:`.
@@ -109,20 +122,16 @@ pub(crate) fn for_runner(
     command: Option<&String>,
     report: Option<&String>,
 ) -> Box<dyn CheckRun> {
-    for_check(
-        stapel_core::runners::for_name(name).reads_report(),
-        command,
-        report,
-    )
+    for_check(&*stapel_core::runners::for_name(name), command, report)
 }
 
-/// The runs of the runner of a check.
+/// The runs of a runner: the only place that chooses between the two implementations.
 pub(crate) fn for_check(
-    junit: bool,
+    runner: &dyn ProjectRunner,
     command: Option<&String>,
     report: Option<&String>,
 ) -> Box<dyn CheckRun> {
-    if junit {
+    if runner.reads_report() {
         Box::new(junit::JunitCheck {
             command: command.cloned().unwrap_or_default(),
             report: report.cloned().unwrap_or_default(),

@@ -155,6 +155,9 @@ pub trait ProjectRunner {
     fn is_cfg_only(&self, words: &str) -> bool;
 }
 
+/// The name of the runner that reads a report, for the messages of the files that name no runner.
+pub const REPORT_RUNNER: &str = junit::NAME;
+
 /// The two runners, to ask for a path or a test whose runner is not known at the place.
 fn known() -> [Box<dyn ProjectRunner>; 2] {
     [
@@ -194,6 +197,11 @@ pub fn file_names(path: &str) -> Vec<String> {
     known().iter().flat_map(|r| r.file_names(path)).collect()
 }
 
+/// Whether a path is a script file that a runner of script tests reads: `*.ts`, `*.js` and the like.
+pub fn is_script(path: &str) -> bool {
+    junit::is_script(path)
+}
+
 /// The runner of a loaded `[check]`; an unknown runner is refused with the message of the key check.
 pub fn for_check(check: &Check) -> Result<Box<dyn ProjectRunner>, String> {
     match check.runner.as_str() {
@@ -225,7 +233,7 @@ pub fn for_root(root: &Path) -> Box<dyn ProjectRunner> {
     match check {
         Some(check) => Box::new(junit::Junit::of_globs(
             check.tests.unwrap_or_else(|| {
-                crate::config::DEFAULT_TEST_GLOBS
+                junit::DEFAULT_TEST_GLOBS
                     .iter()
                     .map(|g| g.to_string())
                     .collect()

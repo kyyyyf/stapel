@@ -242,12 +242,12 @@ pub(crate) fn runner_of(top: &std::path::Path) -> Result<String, Fail> {
     let runner = test_kinds::project_table(top)?
         .and_then(|mut table| table.remove("check"))
         .and_then(|check| check.get("runner").and_then(|r| r.as_str().map(str::to_string)));
-    Ok(runner.unwrap_or_else(|| "cargo".to_string()))
+    Ok(runner.unwrap_or_else(|| stapel_core::runners::cargo::NAME.to_string()))
 }
 
 fn default_check() -> stapel_core::config::Check {
     stapel_core::config::Check {
-        runner: "cargo".into(),
+        runner: stapel_core::runners::cargo::NAME.into(),
         timeout_secs: 3600,
         cargo: None,
         command: None,

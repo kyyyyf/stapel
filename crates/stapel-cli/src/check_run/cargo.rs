@@ -22,6 +22,29 @@ pub(crate) struct CargoRun {
 }
 
 impl CheckRun for CargoRun {
+    fn record(&self, record: &mut serde_json::Value, facts: &super::RecordFacts<'_>) {
+        record["cargo"] = serde_json::json!(facts.toolchain);
+        record["times"] = serde_json::json!({"copy": facts.copy_secs});
+        record["slot_wait"] = serde_json::json!(facts.slot_wait);
+        if let Some(d) = facts.suite_build {
+            record["times"]["suite_build"] = serde_json::json!(d.as_secs());
+        }
+        if let Some(d) = facts.suite_run {
+            record["times"]["suite_run"] = serde_json::json!(d.as_secs());
+        }
+        if !facts.slowest.is_empty() {
+            let list: Vec<serde_json::Value> = facts
+                .slowest
+                .iter()
+                .filter_map(|(t, x)| {
+                    let secs: f64 = x.parse().ok()?;
+                    Some(serde_json::json!({"target": t, "secs": secs}))
+                })
+                .collect();
+            record["slowest"] = serde_json::json!(list);
+        }
+    }
+
     fn header(&self, copy_secs: u64, clean_secs: u64, slot_wait: u64) {
         say!("copy: {copy_secs} s");
         say!("clean: {clean_secs} s");

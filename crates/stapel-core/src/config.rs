@@ -383,8 +383,6 @@ pub struct Check {
     pub project: Option<Vec<String>>,
 }
 
-pub use crate::runners::junit::{DEFAULT_INPUT_GLOBS, DEFAULT_TEST_GLOBS};
-
 /// Whether the glob matches the repository path (STP-28 AC-6): `*` and `?` stay inside one part;
 /// `**` as a part matches any parts, none included, but a trailing `/**` needs at least one.
 pub fn glob_matches(glob: &str, path: &str) -> bool {
@@ -434,7 +432,7 @@ fn part_matches(glob: &str, part: &str) -> bool {
 }
 
 fn default_runner() -> String {
-    "cargo".into()
+    crate::runners::cargo::NAME.into()
 }
 
 fn default_timeout() -> u64 {
