@@ -309,7 +309,7 @@ Read in the code at `00b8f195`; "tried" means a run on 2026-12-29 with rustc 1.9
   `check.rs` (74 lines), `pyramid.rs` (40), `outcomes.rs` (19), `refactor.rs` (16) and `test_kinds.rs` (12).
 - F-2: `under_tests` and `test_file` hold the path of a cargo test; `cargo_file` in `lint.rs` is a second copy,
   and `under_crate_tests` in `refactor.rs` a third one of the folder.
-- F-3: `TestId` sorts by folder, file and name. The folder `a` comes before `a-b`, but the path `crates/a-b/` comes before `crates/a/`.
+- F-3: `TestId` sorts by folder, file and name. The folder `a` comes before `a-b`, but in the folder `crates` the path `a-b/` comes before `a/`.
 - F-4, tried: `own_lines` in `runner.rs` leaves out everything from the first heading to the last `failures:` of the whole text. With
   two failing outputs one after the other, the line `test beta ... FAILED` of the second one is lost.
 - F-5: `stapel check` joins the outputs of its suite runs, one for each 500 names, and reads names and times through `own_lines`. The
