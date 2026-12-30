@@ -97,6 +97,10 @@ pub fn part_texts(description: &str, part: &str) -> Vec<String> {
             if t.heading.is_some() || t.line.trim() == PLACES_BEGIN || is_label(t) {
                 break;
             }
+            // The kind ends at a blank line or at the next line that starts with `**`.
+            if part == KIND.0 && (t.line.trim().is_empty() || t.line.starts_with("**")) {
+                break;
+            }
             lines.push(t.line.as_str());
             next += 1;
         }
