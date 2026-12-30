@@ -17,6 +17,8 @@ fn empty_tree(root: &Path) -> String {
 pub enum Marker {
     Red,
     Green,
+    /// STP-83: a Refactor commit of a refactor ticket.
+    Refactor,
 }
 
 #[derive(Debug, Clone)]
@@ -41,6 +43,9 @@ impl Step {
     }
     pub fn greens(&self) -> impl Iterator<Item = &StepCommit> {
         self.commits.iter().filter(|c| c.marker == Marker::Green)
+    }
+    pub fn refactors(&self) -> impl Iterator<Item = &StepCommit> {
+        self.commits.iter().filter(|c| c.marker == Marker::Refactor)
     }
 }
 
@@ -95,20 +100,20 @@ pub fn git_text(root: &Path, args: &[&str]) -> Result<String, String> {
 /// The label and marker of a subject `<KEY> <label> RED: …` or `<KEY> <label> GREEN: …`: the marker
 /// is the first ` RED: ` or ` GREEN: ` after the key, the label the trimmed text before it.
 pub fn parse_subject(key: &str, subject: &str) -> Option<(String, Marker)> {
+    parse_subject_of(key, subject, false)
+}
+
+/// `parse_subject`; in a refactor ticket (STP-83) ` refactor: ` is a marker as well.
+pub fn parse_subject_of(key: &str, subject: &str, refactor: bool) -> Option<(String, Marker)> {
     let rest = subject.strip_prefix(key)?.strip_prefix(' ')?;
-    let red = rest.find(" RED: ").map(|i| (i, Marker::Red));
-    let green = rest.find(" GREEN: ").map(|i| (i, Marker::Green));
-    let (at, marker) = match (red, green) {
-        (Some(r), Some(g)) => {
-            if r.0 < g.0 {
-                r
-            } else {
-                g
-            }
-        }
-        (Some(m), None) | (None, Some(m)) => m,
-        (None, None) => return None,
-    };
+    let mut found = vec![
+        rest.find(" RED: ").map(|i| (i, Marker::Red)),
+        rest.find(" GREEN: ").map(|i| (i, Marker::Green)),
+    ];
+    if refactor {
+        found.push(rest.find(" refactor: ").map(|i| (i, Marker::Refactor)));
+    }
+    let (at, marker) = found.into_iter().flatten().min_by_key(|m| m.0)?;
     let label = rest[..at].trim();
     (!label.is_empty()).then(|| (label.to_string(), marker))
 }
@@ -156,6 +161,7 @@ pub fn step_commits(
         .split(|b| *b == 0)
         .map(|f| String::from_utf8_lossy(f).into_owned())
         .collect();
+    let refactor = crate::refactor::marks_of(root, key).is_some();
     let mut out = Vec::new();
     for c in fields.chunks(3) {
         let [sha, subject, message] = c else { continue };
@@ -163,7 +169,7 @@ pub fn step_commits(
         if sha.is_empty() {
             continue;
         }
-        if let Some((label, marker)) = parse_subject(key, subject) {
+        if let Some((label, marker)) = parse_subject_of(key, subject, refactor) {
             out.push(StepCommit {
                 sha: sha.to_string(),
                 subject: subject.to_string(),

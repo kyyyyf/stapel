@@ -602,6 +602,25 @@ pub fn pyramid_only(run: &Map<String, Value>) -> Option<&str> {
     {
         return None;
     }
+    // A Refactor ticket (STP-83 AC-28): the before run passed, the Lost tests were compared and
+    // none is lost, and no changed old test lacks a Reason.
+    let empty_list = |v: Option<&Value>| v.and_then(Value::as_array).is_some_and(Vec::is_empty);
+    if let Some(before) = run.get("before") {
+        let passed = matches!(
+            before.get("outcome").and_then(Value::as_str),
+            Some("pass" | "cached")
+        );
+        if !passed || !empty_list(run.get("lost")) {
+            return None;
+        }
+    } else if run.get("lost").is_some_and(|l| !empty_list(Some(l))) {
+        return None;
+    }
+    if let Some(old) = run.get("old_tests")
+        && old.get("unexplained").and_then(Value::as_u64) != Some(0)
+    {
+        return None;
+    }
     match run.get("pyramid")?.get("outcome")?.as_str()? {
         o @ ("worse" | "removed") => Some(o),
         _ => None,

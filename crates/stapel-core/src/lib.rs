@@ -26,6 +26,7 @@ pub mod parallel;
 pub mod privacy;
 pub mod process_rules;
 pub mod records;
+pub mod refactor;
 pub mod report;
 pub mod review;
 pub mod review_block;

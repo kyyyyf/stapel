@@ -203,9 +203,32 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
     // level `all`, so it writes and prints nothing more.
     let report_rel = format!(".stapel/tickets/{}/{}", ticket.key, stapel_core::report::FILE);
     let records = stapel_core::triage::ticket_records(&ticket.dir);
-    let report = (stapel_core::contract::standing(&config, &sections, &state, &records)
-        != stapel_core::contract::Standing::NotSpec)
-        .then(|| stapel_core::report::text_of(&ticket.key, &config, &sections, &state, &records));
+    let report = if stapel_core::contract::standing(&config, &sections, &state, &records)
+        != stapel_core::contract::Standing::NotSpec
+    {
+        // A Refactor ticket lists its Changed old tests, all of them.
+        let bounds = stapel_core::build_inputs::Bounds {
+            base: state.base.as_deref(),
+            base_branch: state.base_branch.as_deref(),
+            closed: false,
+        };
+        let old_tests = stapel_core::refactor::old_tests_of(&root, &ticket.key, "HEAD", bounds)
+            .map_err(|e| {
+                restore(&root, &undo);
+                e
+            })?
+            .map(|old| old.section());
+        Some(stapel_core::report::text_of(
+            &ticket.key,
+            &config,
+            &sections,
+            &state,
+            &records,
+            old_tests.as_deref(),
+        ))
+    } else {
+        None
+    };
     if let Some(report) = &report {
         let old = std::fs::read(root.join(&report_rel)).ok();
         if let Err(e) = put(&root, &report_rel, report, false) {

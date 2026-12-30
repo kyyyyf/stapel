@@ -475,3 +475,105 @@ fn git_refuses_the_report() {
     assert!(stdout.lines().any(|l| l == format!("report: {REPORT}")), "{stdout}");
     assert!(!stdout.contains("warning: report:"), "{stdout}");
 }
+
+const MANY: &str = "crates/tiny/tests/many.rs";
+
+/// A file of 21 tests `t00` to `t20`; the first `changed` of them have another text.
+fn many_tests(changed: usize) -> String {
+    (0..21)
+        .map(|i| {
+            let expr = if i < changed { "1 + 0" } else { "1" };
+            format!("#[test]\nfn t{i:02}() {{\n    assert_eq!({expr}, 1);\n}}\n\n")
+        })
+        .collect()
+}
+
+/// A ticket at the level `spec` with the Description `frame`, whose old tests are committed before the
+/// first commit of the ticket.
+fn tests_ticket(frame: &str) -> tempfile::TempDir {
+    let repo = ticket_at(Some("spec"), frame);
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join("crates/tiny/tests")).unwrap();
+    std::fs::write(dir.join(MANY), many_tests(0)).unwrap();
+    commit(dir, "the old tests");
+    repo
+}
+
+/// Changes the first `count` tests and commits with `message`; the short id of the commit.
+fn change_tests(dir: &Path, count: usize, message: &str) -> String {
+    std::fs::write(dir.join(MANY), many_tests(count)).unwrap();
+    commit(dir, message);
+    common::git_in(dir, &["rev-parse", "--short=7", "HEAD"]).trim().to_string()
+}
+
+/// The lines of the section `## Changed old tests` of a report, without the blank lines.
+fn old_tests_part(report: &str) -> Option<Vec<String>> {
+    let lines: Vec<&str> = report.lines().collect();
+    let at = lines.iter().position(|l| *l == "## Changed old tests")?;
+    Some(
+        lines[at + 1..]
+            .iter()
+            .take_while(|l| !l.starts_with("## "))
+            .filter(|l| !l.is_empty())
+            .map(|l| l.to_string())
+            .collect(),
+    )
+}
+
+// AC-25
+#[test]
+fn lists_old_tests() {
+    let refactor = FRAME.replace("**Risk tags:**", "**Kind:** refactor\n\n**Risk tags:**");
+    assert!(refactor.contains("**Kind:** refactor"), "{refactor}");
+
+    // Two changed tests in two commits: all entries, oldest first.
+    let repo = tests_ticket(&refactor);
+    let dir = repo.path();
+    let first = change_tests(dir, 2, "ABC-1 step 1 refactor: tidy\n\nhistory: the first reason");
+    let second = change_tests(dir, 3, "ABC-1 step 1 refactor: tidy more\n\nhistory: the second reason");
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = common::read(dir, REPORT);
+    assert_eq!(
+        old_tests_part(&report).unwrap_or_else(|| panic!("no section in: {report}")),
+        vec![
+            "old tests: 3 changed".to_string(),
+            format!("  {MANY}::t00 by {first}: the first reason"),
+            format!("  {MANY}::t01 by {first}: the first reason"),
+            format!("  {MANY}::t02 by {second}: the second reason"),
+        ],
+        "{report}"
+    );
+
+    // 21 changed tests: all of them, not 20 and a count.
+    let repo = tests_ticket(&refactor);
+    let dir = repo.path();
+    let sha = change_tests(dir, 21, "ABC-1 step 1 refactor: tidy\n\nhistory: tidy");
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = common::read(dir, REPORT);
+    let part = old_tests_part(&report).unwrap_or_else(|| panic!("no section in: {report}"));
+    assert_eq!(part.len(), 22, "{report}");
+    assert_eq!(part[0], "old tests: 21 changed", "{report}");
+    assert_eq!(part[21], format!("  {MANY}::t20 by {sha}: tidy"), "{report}");
+    assert!(!report.contains(" more"), "{report}");
+
+    // None changed: the word `none`.
+    let repo = tests_ticket(&refactor);
+    let dir = repo.path();
+    std::fs::write(dir.join("code.txt"), "one\n").unwrap();
+    commit(dir, "ABC-1 step 1 refactor: tidy");
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = common::read(dir, REPORT);
+    assert_eq!(old_tests_part(&report), Some(vec!["none".to_string()]), "{report}");
+
+    // A ticket without the kind: the report is as today.
+    let repo = tests_ticket(FRAME);
+    let dir = repo.path();
+    change_tests(dir, 2, "ABC-1 step 1 GREEN: tidy\n\nhistory: a reason");
+    let out = close(dir);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = common::read(dir, REPORT);
+    assert!(!report.contains("Changed old tests"), "{report}");
+}

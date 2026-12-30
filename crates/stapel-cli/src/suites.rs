@@ -270,23 +270,36 @@ pub(crate) fn has_ticket_table(top: &Path) -> Result<bool, Fail> {
         .is_some_and(|s| s.as_table().is_some_and(|t| t.contains_key("ticket"))))
 }
 
-/// The members of `[suites.ticket]` in the check copy `copy`, less those whose libtest name holds an
-/// entry of `excluded`; none when the project has no such table. The list file of the check is written
-/// in the git dir of `root`.
-pub(crate) fn ticket_members(
-    copy: &Path,
-    root: &Path,
-    key: &str,
-    excluded: &[String],
-) -> Result<Option<Chosen>, Fail> {
+/// The table `[suites.ticket]` and the test kinds of one commit of the project.
+pub(crate) struct Rules {
+    table: Table,
+    kinds: crate::test_kinds::Kinds,
+}
+
+/// The rules of `[suites.ticket]` in the check copy `copy`; none when it has no such table.
+pub(crate) fn ticket_rules(copy: &Path) -> Result<Option<Rules>, Fail> {
     if !has_ticket_table(copy)? {
         return Ok(None);
     }
     let suites = read_tables(copy, "ticket")?;
     let kinds = crate::test_kinds::load(copy, "cargo")?;
     let table = read_table(&suites, "ticket", &kinds)?;
+    Ok(Some(Rules { table, kinds }))
+}
+
+/// The members of `[suites.ticket]` by `rules` among the tests of the check copy `copy`, less those
+/// whose libtest name holds an entry of `excluded`. The list file of the check is written in the git
+/// dir of `root`.
+pub(crate) fn ticket_members(
+    copy: &Path,
+    root: &Path,
+    key: &str,
+    excluded: &[String],
+    rules: &Rules,
+) -> Result<Chosen, Fail> {
+    let (kinds, table) = (&rules.kinds, &rules.table);
     let (found, _) = crate::index::compiled_tests(copy, true)?;
-    let members: Vec<Member> = select(&found, &kinds, &table)
+    let members: Vec<Member> = select(&found, kinds, table)
         .into_iter()
         .filter(|(t, _, _)| !excluded.iter().any(|e| t.libtest.contains(e.as_str())))
         .collect();
@@ -298,11 +311,11 @@ pub(crate) fn ticket_members(
             names.push(t.libtest.clone());
         }
     }
-    Ok(Some(Chosen {
+    Ok(Chosen {
         names,
         count: members.len(),
         list,
-    }))
+    })
 }
 
 /// The text of an annotation on one line: `%` first, then CR and LF.

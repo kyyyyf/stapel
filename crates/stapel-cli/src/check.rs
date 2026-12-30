@@ -573,6 +573,23 @@ fn run_turn(
     if let Err(e) = status_refusal(&ticket) {
         return refuse(e);
     }
+    // A kind line that is not allowed is refused at every level (STP-83 AC-2).
+    let mut refactor_kind = false;
+    if let Ok(text) = stapel_core::ticket::read(&ticket.dir.join("ticket.md")) {
+        let sections = stapel_core::ticket::parse(&text);
+        if let Some(fact) = stapel_core::refactor::broken_fact(&config, &sections) {
+            return refuse(fact);
+        }
+        // The kind of the ticket goes into the record as `ticket_kind` (AC-20).
+        if let Some(def) = config.section("description") {
+            if let stapel_core::ticket::Lookup::Found(description) =
+                stapel_core::ticket::find(&sections, &def.title)
+            {
+                refactor_kind = stapel_core::refactor::kind_of(description)
+                    == stapel_core::refactor::KindLine::Refactor;
+            }
+        }
+    }
     let head = match read_head(&root) {
         Ok(h) => h,
         Err(e) => return refuse(e),
@@ -835,6 +852,7 @@ fn run_turn(
         times: std::cell::RefCell::new(BTreeMap::new()),
         suite_times: std::cell::RefCell::new((None, None)),
         slowest: std::cell::RefCell::new(Vec::new()),
+        run_names: std::cell::RefCell::new((Vec::new(), false)),
     };
     if !junit {
         say!("copy: {copy_secs} s");
@@ -979,12 +997,52 @@ fn run_turn(
     for line in history_lines(&history) {
         say!("{line}");
     }
+    // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
+    let mut old_held: Option<stapel_core::refactor::OldTests> = None;
+    let mut old_tests_json: Option<serde_json::Value> = None;
+    let mut lost_json: Option<Vec<String>> = None;
+    match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
+        Ok(Some(old)) => {
+            old_tests_json = Some(serde_json::json!({
+                "changed": old.changes.len(),
+                "unexplained": old.changes.iter().filter(|c| c.reason.is_none()).count(),
+            }));
+            for line in old.lines() {
+                say!("{line}");
+            }
+            ok &= old.unexplained().is_empty();
+            old_held = Some(old);
+        }
+        Ok(None) => {}
+        Err(e) => return refuse(e),
+    }
     // The entries left out of the local suite; at `full` nothing is left out (AC-12).
     let excluded: Vec<String> = if level_now == "full" {
         Vec::new()
     } else {
         check.suite_exclude.clone().unwrap_or_default()
     };
+    // The before run of a Refactor ticket comes first (STP-83 AC-13, AC-14).
+    let before = if crate::before::wanted(&steps) {
+        match crate::before::start(&root, &ticket.key, &at, bounds) {
+            Ok(start) => Some(crate::before::run(start.as_deref(), &level_now, |commit| {
+                runner.before_suite(commit, &at, &ticket.key, &level_now, &excluded, &toolchain_now)
+            })),
+            Err(e) => return refuse(e),
+        }
+    } else {
+        None
+    };
+    if let Some(before) = &before {
+        say!("{}", before.line());
+        if let Some(line) = before.warning() {
+            say!("{line}");
+        }
+        if let Some(line) = before.not_compared() {
+            say!("{line}");
+        }
+        ok &= before.passed();
+    }
     let mut ticket_suite_members: Option<usize> = None;
     let suite = if level_now == "steps" {
         Suite {
@@ -999,7 +1057,7 @@ fn run_turn(
         let mut chosen = None;
         let mut unreadable: Option<String> = None;
         if level_now == "head" {
-            match runner.ticket_members(&ticket.key, &excluded) {
+            match runner.ticket_members(&at, &at, &ticket.key, &excluded) {
                 Ok(c) => chosen = c,
                 Err(e) => unreadable = Some(e),
             }
@@ -1028,7 +1086,7 @@ fn run_turn(
                 failing_more: 0,
             }
         } else {
-            runner.suite(&excluded, chosen.as_ref().map(|c| c.names.as_slice()))
+            runner.suite(&at, &excluded, chosen.as_ref().map(|c| c.names.as_slice()))
         }
     };
     ok &= suite.outcome == "pass" || suite.outcome == "skipped";
@@ -1054,6 +1112,24 @@ fn run_turn(
             String::new()
         };
         say!("failing: {}{more}", suite.failing.join(", "));
+    }
+    // The Lost tests of a passing before run and the after run (STP-83 AC-15, AC-16).
+    if let Some(before) = before.as_ref().filter(|b| b.compares()) {
+        let (after, cut) = runner.run_names.borrow().clone();
+        if suite.outcome != "pass" || cut {
+            say!("lost tests: not compared");
+            ok = false;
+        } else {
+            let explained = match (&old_held, before.start_sha()) {
+                (Some(old), Some(start)) => old.explained(&root, start, &at),
+                _ => Vec::new(),
+            };
+            let names = crate::before::lost(before.passing(), &after, &explained);
+            let (line, fine) = crate::before::lost_line(&names);
+            lost_json = Some(names);
+            say!("{line}");
+            ok &= fine;
+        }
     }
     let slowest: Vec<(String, String)> = runner.slowest.borrow().clone();
     if !slowest.is_empty() {
@@ -1200,6 +1276,19 @@ fn run_turn(
     }
     if let Some(json) = pyramid_json {
         record["pyramid"] = json;
+    }
+    // The fields of a Refactor ticket (STP-83 AC-20).
+    if refactor_kind {
+        record["ticket_kind"] = serde_json::json!("refactor");
+    }
+    if let Some(before) = &before {
+        record["before"] = before.json();
+    }
+    if let Some(lost) = &lost_json {
+        record["lost"] = serde_json::json!(lost);
+    }
+    if let Some(old) = old_tests_json {
+        record["old_tests"] = old;
     }
     record["target"] = serde_json::json!({"outcome": target_outcome});
     if !history.is_empty() {
@@ -1748,6 +1837,9 @@ struct Runner<'a> {
     suite_times: std::cell::RefCell<(Option<Duration>, Option<Duration>)>,
     /// The slowest targets of the suite run, `(target, time as printed)` (STP-45 AC-8).
     slowest: std::cell::RefCell<Vec<(String, String)>>,
+    /// The Run names of the passing results of the last suite run, and whether its output was cut
+    /// (STP-83 AC-15).
+    run_names: std::cell::RefCell<(Vec<String>, bool)>,
 }
 
 /// The `times:` line of a step and its record object, `None` when the step ran no cargo.
@@ -2065,7 +2157,7 @@ impl Runner<'_> {
 
     /// The whole suite at HEAD under junit (STP-28 AC-26, AC-34): the old report removed, `command`
     /// run once with only the word `{file}` left out, every test suite of the report summed.
-    fn suite_junit(&self, junit: &JunitRun) -> Suite {
+    fn suite_junit(&self, commit: &str, junit: &JunitRun) -> Suite {
         let unverified = |reason: String| Suite {
             outcome: "unverified".into(),
             detail: reason,
@@ -2073,7 +2165,7 @@ impl Runner<'_> {
             failing: Vec::new(),
             failing_more: 0,
         };
-        if let Err(e) = self.wt.checkout(self.head) {
+        if let Err(e) = self.wt.checkout(commit) {
             return unverified(e);
         }
         if let Err(e) = self.link_modules() {
@@ -2122,6 +2214,15 @@ impl Runner<'_> {
             Ok(s) => s,
             Err(e) => return unverified(format!("report of the suite: {e}")),
         };
+        *self.run_names.borrow_mut() = (
+            suites
+                .iter()
+                .flat_map(|s| s.cases.iter())
+                .filter(|c| c.outcome == CaseOutcome::Passed)
+                .map(|c| c.name.trim().to_string())
+                .collect(),
+            false,
+        );
         let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
         for case in suites.iter().flat_map(|s| s.cases.iter()) {
             match case.outcome {
@@ -2811,6 +2912,8 @@ impl Runner<'_> {
     /// ticket suite cannot be read (a table bad at the commit, a copy that does not check out).
     fn ticket_members(
         &self,
+        commit: &str,
+        rules_at: &str,
         key: &str,
         excluded: &[String],
     ) -> Result<Option<crate::suites::Chosen>, String> {
@@ -2821,17 +2924,109 @@ impl Runner<'_> {
         if !crate::suites::has_ticket_table(self.root).map_err(|e| e.message)? {
             return Ok(None);
         }
-        self.wt.checkout(self.head)?;
-        crate::suites::ticket_members(&self.wt.path, self.root, key, excluded)
+        // The table and the kinds are those of `rules_at`; the tests to choose from are those of
+        // `commit` (STP-83 AC-13).
+        self.wt.checkout(rules_at)?;
+        let Some(rules) = crate::suites::ticket_rules(&self.wt.path).map_err(|e| e.message)? else {
+            return Ok(None);
+        };
+        if rules_at != commit {
+            self.wt.checkout(commit)?;
+        }
+        crate::suites::ticket_members(&self.wt.path, self.root, key, excluded, &rules)
+            .map(Some)
             .map_err(|e| e.message)
+    }
+
+    /// The before run of a Refactor ticket (STP-83 AC-13): the suite at `commit` with the selection
+    /// rules and the exclusions of the after run. Its times and slowest targets are not kept.
+    fn before_suite(
+        &self,
+        commit: &str,
+        rules_at: &str,
+        key: &str,
+        level: &str,
+        excluded: &[String],
+        toolchain: &str,
+    ) -> crate::before::Ran {
+        let said = |outcome: &str, detail: String| crate::before::Ran {
+            outcome: outcome.into(),
+            detail,
+            passing: Vec::new(),
+            counts: (0, 0, 0),
+            cut: false,
+            cached: false,
+            warning: None,
+        };
+        *self.run_names.borrow_mut() = (Vec::new(), false);
+        let mut chosen = None;
+        if level == "head" {
+            match self.ticket_members(commit, rules_at, key, excluded) {
+                Ok(c) => chosen = c,
+                Err(e) => return said("unverified", format!("the ticket suite cannot be read: {e}")),
+            }
+        }
+        if chosen.as_ref().is_some_and(|c| c.count == 0) {
+            return said("unverified", "the ticket suite selects no test".into());
+        }
+        // The kept result of an earlier before run: same Start commit, command, selection,
+        // exclusions, toolchain and version of stapel; never at `full`.
+        let skip_text = excluded.join("\u{1}");
+        let names_text = chosen.as_ref().map(|c| c.names.join("\u{1}")).unwrap_or_default();
+        let command_text = match &self.junit {
+            Some(j) => format!("{} {}", j.command, j.report),
+            None => self.cargo.display().to_string(),
+        };
+        let kept_key = [
+            "stapel",
+            env!("CARGO_PKG_VERSION"),
+            toolchain,
+            &command_text,
+            level,
+            &skip_text,
+            &names_text,
+        ];
+        if level != "full"
+            && let Some((passing, ignored)) = crate::before::read_kept(self.root, commit, &kept_key)
+        {
+            return crate::before::Ran {
+                outcome: "pass".into(),
+                detail: String::new(),
+                counts: (passing.len() as u64, 0, ignored),
+                passing,
+                cut: false,
+                cached: true,
+                warning: None,
+            };
+        }
+        let suite = self.suite(commit, excluded, chosen.as_ref().map(|c| c.names.as_slice()));
+        *self.suite_times.borrow_mut() = (None, None);
+        self.slowest.borrow_mut().clear();
+        let (passing, cut) = std::mem::take(&mut *self.run_names.borrow_mut());
+        let mut warning = None;
+        if level != "full" && suite.outcome == "pass" && !cut {
+            if let Err(e) = crate::before::write_kept(self.root, commit, &kept_key, &passing, suite.counts.2) {
+                warning = Some(format!("warning: the before result is not kept: {e}"));
+            }
+        }
+        crate::before::Ran {
+            outcome: suite.outcome,
+            detail: suite.detail,
+            counts: suite.counts,
+            passing,
+            cut,
+            cached: false,
+            warning,
+        }
     }
 
     /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
     /// `--skip`; `skip` then only says what was left out.
-    fn suite(&self, skip: &[String], chosen: Option<&[String]>) -> Suite {
+    fn suite(&self, commit: &str, skip: &[String], chosen: Option<&[String]>) -> Suite {
         if let Some(junit) = &self.junit {
-            return self.suite_junit(junit);
+            return self.suite_junit(commit, junit);
         }
+        *self.run_names.borrow_mut() = (Vec::new(), false);
         let unverified = |reason: String| Suite {
             outcome: "unverified".into(),
             detail: reason,
@@ -2842,7 +3037,7 @@ impl Runner<'_> {
         if let Some(why) = self.outside.borrow().clone() {
             return unverified(why);
         }
-        if let Err(e) = self.wt.checkout(self.head) {
+        if let Err(e) = self.wt.checkout(commit) {
             return unverified(e);
         }
         let mut args: Vec<String> = ["test", "--workspace", "--locked"]
@@ -3026,6 +3221,7 @@ impl Runner<'_> {
             _ => (outcome, detail),
         };
         *self.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
+        *self.run_names.borrow_mut() = (crate::before::passing_names(&run.stdout), run.stdout_cut);
         let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
         let failing_more = failing.len().saturating_sub(MAX_FAILING);
         failing.truncate(MAX_FAILING);
@@ -3039,7 +3235,7 @@ impl Runner<'_> {
     }
 }
 
-fn short(sha: &str) -> &str {
+pub(crate) fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
@@ -3143,6 +3339,8 @@ pub(crate) struct HistoryReport {
     pub steps: Vec<HistoryStep>,
     /// STP-37 AC-13: the history commits of the range as (full id, reason), oldest first.
     pub history: Vec<(String, String)>,
+    /// STP-83 AC-7, AC-8: the Changed old tests of a Refactor ticket; `None` for any other ticket.
+    pub old_tests: Option<stapel_core::refactor::OldTests>,
 }
 
 pub(crate) fn history_report(
@@ -3196,10 +3394,12 @@ pub(crate) fn history_report(
         })
         .collect();
     let history = build_inputs::history_commits(root, key, at, bounds)?;
+    let old_tests = stapel_core::refactor::old_tests_of(root, key, at, bounds)?;
     Ok(HistoryReport {
         inputs,
         steps,
         history,
+        old_tests,
     })
 }
 
@@ -3238,6 +3438,12 @@ fn print_history(
     }
     for line in history_lines(&report.history) {
         say!("{line}");
+    }
+    if let Some(old) = &report.old_tests {
+        for line in old.lines() {
+            say!("{line}");
+        }
+        ok &= old.unexplained().is_empty();
     }
     if ok {
         say!("result: no history faults");
@@ -3326,7 +3532,11 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
                             a.fault.clone(),
                             matches!(
                                 fixed.as_str(),
-                                "no-tests" | "red-changes-code" | "tests-changed"
+                                "no-tests"
+                                    | "red-changes-code"
+                                    | "tests-changed"
+                                    | "mixed"
+                                    | "not-refactor"
                             ),
                         ),
                         (None, Some(changed)) => (Some(changed.clone()), true),
@@ -3346,6 +3556,29 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
                 f.2 &= amend;
             }
             None => faults.push((sha, vec![a.label.clone()], amend)),
+        }
+    }
+    // STP-83 AC-12: a commit of a Refactor ticket that changes old tests and gives no Reason. An amend
+    // fixes it at `HEAD`; below `HEAD` it counts while `HEAD` is a commit of the same step.
+    if let Some(old) = &report.old_tests {
+        for u in old.unexplained() {
+            let label = u.label.clone().unwrap_or_else(|| "old tests".to_string());
+            let in_step = steps
+                .iter()
+                .any(|s| s.label == label && s.commits.iter().any(|c| c.sha == head));
+            if u.sha != head && !in_step {
+                continue;
+            }
+            lines.push(format!(
+                "old tests: fail: {} {}",
+                short(&u.sha),
+                stapel_core::refactor::OldTests::fail_text(&u)
+            ));
+            seen = true;
+            match faults.iter_mut().find(|f| f.0 == u.sha) {
+                Some(f) => f.1.push(label),
+                None => faults.push((u.sha.clone(), vec![label], true)),
+            }
         }
     }
     // Faults below `HEAD` of steps without a commit at `HEAD` were reported before (AC-20).

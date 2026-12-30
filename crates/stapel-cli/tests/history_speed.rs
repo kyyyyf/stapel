@@ -1194,3 +1194,93 @@ fn order_file_starts_few() {
         "more than 2 processes for a commit; no order file: {plain:?}; with diff.orderFile: {ordered:?}"
     );
 }
+
+// AC-10
+#[test]
+fn old_tests_start_few() {
+    /// A refactor ticket ABC-1 (cargo workspace, `files` test files each with one test, all in the
+    /// first commit, the base of the ticket), then `commits` Refactor commits; the first one
+    /// changes the test of each of the `files` files, the others change one test file each. Every
+    /// commit gives a reason. Returns the `git` processes of `check --history`.
+    fn scenario(files: usize, commits: usize) -> usize {
+        let repo = common::repo_with_ticket();
+        let dir = repo.path();
+        let toml = dir.join(".stapel/stapel.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        let entry = "[[sections]]\nid = \"spec\"";
+        assert!(text.contains(entry), "no spec section in: {text}");
+        let mut text = text.replacen(
+            entry,
+            &format!(
+                "[[sections]]\nid = \"description\"\ntitle = \"Description\"\nowner = \"product\"\n\n{entry}"
+            ),
+            1,
+        );
+        text = text.replacen("[\"spec\", \"design\"", "[\"description\", \"spec\", \"design\"", 1);
+        text.push_str("\n[process]\ndialogs = \"spec\"\n");
+        std::fs::write(&toml, text).unwrap();
+        common::set_section(
+            dir,
+            "ABC-1",
+            "Description",
+            "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n**Kind:** refactor\n\n\
+             **Risk tags:** `guard`.\n\n**Non-goals.** None.\n\n**Promise (closed list).** One item.\n\n\
+             **Size.** Small.",
+        );
+        common::set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |",
+        );
+        common::set_section(dir, "ABC-1", "Plan", "Route: full, auto.\n\n1. Refactor: tidy it (AC-1).");
+        for s in ["description", "spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        write(dir, "Cargo.toml", "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n");
+        write(
+            dir,
+            "crates/tiny/Cargo.toml",
+            "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        );
+        write(dir, "crates/tiny/src/lib.rs", "// base\n");
+        write(dir, ".gitignore", "/target\n");
+        let body = |n: usize, v: usize| {
+            format!("#[test]\nfn f{n}() {{\n    assert_eq!(1 * {}, 1);\n}}\n", v + 1)
+        };
+        for n in 1..=files.max(commits) {
+            write(dir, &format!("crates/tiny/tests/f{n}.rs"), &body(n, 0));
+        }
+        commit(dir, "initial");
+        let base = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        let mut state = common::state_json(dir, "ABC-1");
+        state["base"] = serde_json::json!(base);
+        write(
+            dir,
+            ".stapel/tickets/ABC-1/state.json",
+            &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+        );
+        commit(dir, "ABC-1: base");
+        for c in 1..=commits {
+            let touched = if c == 1 { files } else { 1 };
+            for n in 1..=touched {
+                let n = if c == 1 { n } else { c };
+                write(dir, &format!("crates/tiny/tests/f{n}.rs"), &body(n, c));
+            }
+            commit(dir, &format!("ABC-1 step 1 refactor: change {c}\n\nhistory: the test reads another way"));
+        }
+        let (code, out, count) = traced_run(dir, &["check", "ABC-1", "--history"]);
+        assert_eq!(code, Some(0), "check --history: {out}");
+        assert!(out.contains("old tests: "), "no old tests line: {out}");
+        assert!(!out.contains("old tests: fail"), "old tests failed: {out}");
+        count
+    }
+    // 39 more changed files in one commit cost at most 8 processes.
+    let (one, forty) = (scenario(1, 1), scenario(40, 1));
+    assert!(one > 0, "no git calls traced");
+    assert!(forty <= one + 8, "1 file: {one} processes, 40 files: {forty}");
+    // 18 more commits cost at most 2 processes each.
+    let (two, twenty) = (scenario(1, 2), scenario(1, 20));
+    assert!(twenty <= two + 18 * 2, "2 commits: {two} processes, 20 commits: {twenty}");
+}

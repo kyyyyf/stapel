@@ -138,15 +138,20 @@ pub fn text_of(
     sections: &[Section],
     state: &State,
     records: &[Map<String, Value>],
+    old_tests: Option<&str>,
 ) -> String {
     let description = match config.section("description").map(|d| find(sections, &d.title)) {
         Some(Lookup::Found(body)) => body,
         _ => "",
     };
-    format!(
+    let mut out = format!(
         "# Report {key}\n\n## Decisions\n\n{}\n\n## Spec changes\n\n{}\n\n## Deferred findings\n\n{}\n",
         part(agent_bullets(description)),
         spec_diff(config, sections, state),
         part(deferred(records)),
-    )
+    );
+    if let Some(old_tests) = old_tests {
+        out.push_str(&format!("\n## Changed old tests\n\n{}\n", old_tests.trim_end()));
+    }
+    out
 }
