@@ -1003,6 +1003,49 @@ fn junit_before_and_after() {
     assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: c"), "{text}");
 }
 
+// AC-20
+#[test]
+fn kept_ignored_count() {
+    let slow = block(&[("slow", "ignored"), ("fast", "ok")]);
+    let f = lost_fixture(&[("out/slow.txt", &slow)]);
+    let dir = f.repo.path();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["before"]["cached"], false, "{record}");
+    assert_eq!(record["before"]["ignored"], 1, "{record}");
+
+    // The kept result gives the same number.
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let record = newest_record(dir);
+    assert_eq!(record["before"]["cached"], true, "{record}");
+    assert_eq!(record["before"]["ignored"], 1, "{record}");
+    assert_eq!(record["before"]["passed"], 1, "{record}");
+
+    // The second line of the kept file is the number of ignored tests.
+    let kept = kept_file(dir, &start);
+    let whole = std::fs::read_to_string(&kept).unwrap();
+    let lines: Vec<&str> = whole.lines().collect();
+    assert_eq!(lines.get(1), Some(&"1"), "{whole}");
+
+    // The old form (no number) and a number changed by hand: not used; the suite runs anew and
+    // the file is written again.
+    let old_form = format!("{}\n{}\n", lines[0], lines[2..].join("\n"));
+    let by_hand = whole.replacen("\n1\n", "\n0\n", 1);
+    for (what, text_of) in [("old form", old_form), ("by hand", by_hand)] {
+        std::fs::write(&kept, text_of).unwrap();
+        let (code, text) = check(&f, &["--level", "head"]);
+        assert_eq!(code, 0, "{what}: {text}");
+        let record = newest_record(dir);
+        assert_eq!(record["before"]["cached"], false, "{what}: {record}");
+        assert_eq!(record["before"]["ignored"], 1, "{what}: {record}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), whole, "{what}: kept again");
+    }
+}
+
 /// The newest record of `runs.jsonl` of ABC-1.
 fn newest_record(dir: &Path) -> serde_json::Value {
     let text = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
