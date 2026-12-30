@@ -263,11 +263,12 @@ impl Before {
         self.warning.as_deref()
     }
 
-    /// The Run names of the passing results of the before run.
+    /// The Start commit of the before run, when there is one.
     pub(crate) fn start_sha(&self) -> Option<&str> {
         self.sha.as_deref()
     }
 
+    /// The Run names of the passing results of the before run.
     pub(crate) fn passing(&self) -> &[String] {
         &self.passing
     }
