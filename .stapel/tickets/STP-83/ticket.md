@@ -171,6 +171,8 @@ system crates/stapel-cli/tests/guard_programs.rs
   sources. Rejected: a list of exceptions for each explained test; two reviews found a new hole in it each time. Not covered: a removed
   test that the ticket suite did not select can still hide the loss of another one with its name, and a test that is switched off by its
   `describe` or its module is called lost.
+- 2026-12-30: Decision (person, CR17): the rule by count stays. A test that is removed with no reason beside an explained one of its name is
+  not in the line `lost tests:`, but AC-7 fails the check and names it.
 - 2026-12-30: Decision (person, CR9): an after run that does not pass has a criterion of its own, AC-30.
 - 2026-12-29: Decision (agent, CX1-3): the label is the whole word `Kind`, so a line `**Kinds:**` or `**Kind of change:**` of another
   project is no kind line.
@@ -431,6 +433,8 @@ plan, the Proof and the Plan.
 - `crates/stapel-cli/src/check.rs`: `Runner::suite` takes the commit and gives the passing names back; the before run comes
   after the steps and before the after run. The history report carries the Changed old tests for `next.rs` and the hook. An after run that fails, or whose output is cut, gives
   `lost tests: not compared`, and the check fails.
+- `crates/stapel-core/src/refactor.rs` gives the Explained number (`OldTests::explained`) from one difference of the Start commit and the
+  checked commit; `check.rs` asks for it only when both runs passed.
 - `crates/stapel-core/src/records.rs`: `pyramid_only` also asks for a passing `before`, no `lost` and no failing `old_tests`.
   The record has `old_tests` as `changed` and `unexplained`, and no `lost` when nothing was compared.
 - `crates/stapel-core/src/review.rs` and `crates/stapel-core/src/report.rs` get the lines as an argument. `brief.rs` asks
@@ -603,6 +607,7 @@ Findings:
 | code-review | 3 | drift, external, reviewer | 0 | 3 | 12 | 0 | no-change 8, patch 7 |
 | criteria-review | c-1820076ebfda | external | 0 | 0 | 2 | 0 | no-change 2 |
 | criteria-review | c-40152921dad9 | external | 0 | 0 | 1 | 0 | no-change 1 |
+| criteria-review | c-7044d9aadc6b | external | 0 | 1 | 3 | 0 | no-change 4 |
 | criteria-review | c-a03787527038 | external | 0 | 1 | 4 | 0 | no-change 4, patch 1 |
 | criteria-review | c-b752aede8d39 | external | 0 | 2 | 3 | 0 | no-change 2, patch 3 |
 | criteria-review | c-c6e7bbddcecc | external | 0 | 0 | 3 | 0 | no-change 3 |
