@@ -4,10 +4,11 @@
 pub mod cargo;
 pub mod junit;
 
+use crate::build_inputs::{Bounds, BuildInputs, Change as InputChange};
 use crate::config::Check;
 use crate::includes::Includes;
-use crate::outcomes::{Files, Unit};
-use crate::steps::{Change, TestId};
+use crate::outcomes::{Analysis, Files, Unit};
+use crate::steps::{Change, Step, TestId};
 use std::path::Path;
 
 /// What a runner knows about a project: its keys, its files and its names.
@@ -99,6 +100,59 @@ pub trait ProjectRunner {
 
     /// The names a file goes by at the start of a test name of a ticket.
     fn file_names(&self, path: &str) -> Vec<String>;
+
+    /// What the range of a ticket says about build inputs.
+    fn build_inputs(
+        &self,
+        root: &Path,
+        key: &str,
+        at: &str,
+        steps: &[Step],
+        bounds: Bounds,
+    ) -> Result<BuildInputs, String>;
+
+    /// The Walk of the range that the blocked steps are placed in; empty for a runner that judges
+    /// the range as a whole.
+    fn walk(&self, root: &Path, key: &str, at: &str, bounds: Bounds) -> Result<Vec<String>, String>;
+
+    /// The change of a build input that blocks the step `a`.
+    fn blocking_change<'a>(
+        &self,
+        a: &Analysis,
+        inputs: &'a BuildInputs,
+        walk: &[String],
+    ) -> Option<&'a InputChange>;
+
+    /// The lock files of the project at `commit`, sorted.
+    fn lock_files(&self, root: &Path, commit: &str) -> Vec<String>;
+
+    /// Whether the file `path` at `commit` makes the step that holds it unverified before any run
+    /// (a `.only` call).
+    fn file_refused(&self, root: &Path, commit: &str, path: &str) -> bool;
+
+    /// The text of `base` whose tests `names` come from the text `newer`.
+    fn with_tests_from(&self, base: &str, newer: &str, names: &[String]) -> String;
+
+    /// Whether the file holds tests that are read for the old tests of a Refactor ticket.
+    fn reads_tests(&self, path: &str) -> bool;
+
+    /// Whether the file is test support (the tests in it apart).
+    fn is_test_support(&self, path: &str) -> bool;
+
+    /// The tests of a file with their words, and the words of the rest.
+    fn split_tests(&self, text: &str) -> (Vec<(String, String)>, String);
+
+    /// The name of a test in a run.
+    fn run_name(&self, name: &str) -> String;
+
+    /// A test as the judgment of the old tests compares it.
+    fn test_key(&self, test: &(String, String)) -> (String, String);
+
+    /// Whether the words of a test leave it live.
+    fn is_live(&self, words: &str) -> bool;
+
+    /// Whether a test is switched off by a `cfg` alone and counted apart.
+    fn is_cfg_only(&self, words: &str) -> bool;
 }
 
 /// The two runners, to ask for a path or a test whose runner is not known at the place.
@@ -148,6 +202,37 @@ pub fn for_check(check: &Check) -> Result<Box<dyn ProjectRunner>, String> {
         other => Err(format!(
             "check.runner \"{other}\" is not supported: use cargo or junit"
         )),
+    }
+}
+
+/// The runner of the `[check]` of a repository, cargo when it has none.
+pub fn for_config(check: Option<&Check>) -> Result<Box<dyn ProjectRunner>, String> {
+    match check {
+        Some(check) => for_check(check),
+        None => Ok(for_name(cargo::NAME)),
+    }
+}
+
+/// The runner for the old tests of the project at `root`: a `[check]` that fails to load, or has
+/// another runner than junit, gives cargo; a junit `[check]` with no test globs takes the default
+/// ones.
+pub fn for_root(root: &Path) -> Box<dyn ProjectRunner> {
+    let check = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
+        .ok()
+        .and_then(|text| crate::config::Config::parse_at(&text, root).ok())
+        .and_then(|config| config.check)
+        .filter(|check| check.runner == junit::NAME);
+    match check {
+        Some(check) => Box::new(junit::Junit::of_globs(
+            check.tests.unwrap_or_else(|| {
+                crate::config::DEFAULT_TEST_GLOBS
+                    .iter()
+                    .map(|g| g.to_string())
+                    .collect()
+            }),
+            check.inputs.unwrap_or_default(),
+        )),
+        None => for_name(cargo::NAME),
     }
 }
 

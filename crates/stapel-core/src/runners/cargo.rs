@@ -2,11 +2,11 @@
 
 use super::ProjectRunner;
 use crate::config::Check;
-use crate::build_inputs::dev_redirect;
+use crate::build_inputs::{Bounds, BuildInputs, Change as InputChange, dev_redirect};
 use crate::includes::Includes;
-use crate::outcomes::{Files, Unit};
+use crate::outcomes::{Analysis, Files, Unit};
 use crate::rust_tests::{helper_text, test_functions};
-use crate::steps::{Change, TestId, changes, parent, show};
+use crate::steps::{Change, Step, TestId, changes, parent, show};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -219,6 +219,82 @@ impl ProjectRunner for Cargo {
         }
         names.extend(self.test_file_forms(path).into_iter().flatten());
         names
+    }
+
+    fn build_inputs(
+        &self,
+        root: &Path,
+        key: &str,
+        at: &str,
+        steps: &[Step],
+        bounds: Bounds,
+    ) -> Result<BuildInputs, String> {
+        crate::build_inputs::analyse(root, key, at, steps, bounds)
+    }
+
+    fn walk(&self, _root: &Path, _key: &str, _at: &str, _bounds: Bounds) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
+    fn blocking_change<'a>(
+        &self,
+        _a: &Analysis,
+        inputs: &'a BuildInputs,
+        _walk: &[String],
+    ) -> Option<&'a InputChange> {
+        inputs.changed.as_ref()
+    }
+
+    fn lock_files(&self, _root: &Path, _commit: &str) -> Vec<String> {
+        vec!["Cargo.lock".to_string()]
+    }
+
+    fn file_refused(&self, _root: &Path, _commit: &str, _path: &str) -> bool {
+        false
+    }
+
+    fn with_tests_from(&self, base: &str, newer: &str, names: &[String]) -> String {
+        crate::rust_tests::with_tests_from(base, newer, names)
+    }
+
+    fn reads_tests(&self, path: &str) -> bool {
+        path.ends_with(".rs")
+    }
+
+    fn is_test_support(&self, path: &str) -> bool {
+        under_tests(path)
+    }
+
+    fn split_tests(&self, text: &str) -> (Vec<(String, String)>, String) {
+        crate::rust_tests::tests_and_rest(text)
+    }
+
+    /// The part after the last `::`.
+    fn run_name(&self, name: &str) -> String {
+        name.rsplit("::").next().unwrap_or(name).to_string()
+    }
+
+    /// The last part of its name, so that a move into a module or another file keeps it, and its
+    /// words.
+    fn test_key(&self, test: &(String, String)) -> (String, String) {
+        (test.0.rsplit("::").next().unwrap_or("").to_string(), test.1.clone())
+    }
+
+    /// No attribute `ignore` or `cfg` (these names exactly) before its `fn`.
+    fn is_live(&self, words: &str) -> bool {
+        let head = words.split(" fn ").next().unwrap_or(words);
+        let parts: Vec<&str> = head.split(' ').collect();
+        !parts
+            .windows(3)
+            .any(|w| w[0] == "#" && w[1] == "[" && (w[2] == "ignore" || w[2] == "cfg"))
+    }
+
+    /// An attribute `cfg` and no `ignore`.
+    fn is_cfg_only(&self, words: &str) -> bool {
+        let head = words.split(" fn ").next().unwrap_or(words);
+        let parts: Vec<&str> = head.split(' ').collect();
+        let has = |name: &str| parts.windows(3).any(|w| w[0] == "#" && w[1] == "[" && w[2] == name);
+        has("cfg") && !has("ignore")
     }
 }
 

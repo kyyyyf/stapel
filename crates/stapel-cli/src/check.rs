@@ -18,12 +18,13 @@ use stapel_core::runner::{
 };
 use stapel_core::rust_tests::test_functions;
 use stapel_core::runner::CHECK_LOCK_MARK;
+use stapel_core::runners::ProjectRunner;
 use stapel_core::steps::{
     Marker, Step, TestId, git_text, package_name, show, step_commits, steps,
 };
 use stapel_core::tickets::{Status, Ticket, resolve};
 use stapel_core::time::now_rfc3339;
-use stapel_core::ts_tests::{has_only_call, test_calls};
+use stapel_core::ts_tests::test_calls;
 use stapel_core::worktree::{
     Lock, LockError, Worktree, build_input_outside, dirty_paths, holder_line, holder_pid,
     resolve_tmpdir, stapel_dir,
@@ -45,51 +46,6 @@ pub(crate) fn junit_globs_at(root: &Path) -> Result<Option<Vec<String>>, String>
     Ok(config.check.and_then(|c| junit_globs_of(&c)))
 }
 
-/// The Walk of a junit check read for build inputs (STP-28 AC-24, AC-25): input globs, the
-/// configuration, and the first word of `command` when it is a repository path.
-fn junit_inputs(
-    root: &Path,
-    key: &str,
-    at: &str,
-    bounds: Bounds,
-    check: &Check,
-) -> Result<BuildInputs, String> {
-    let mut fixed = vec![".stapel/stapel.toml".to_string()];
-    let first = check
-        .command
-        .as_deref()
-        .and_then(|c| c.split(' ').find(|w| !w.is_empty()));
-    if let Some(word) = first {
-        if Path::new(word).is_absolute() {
-            if let Some(rel) = input_under(root, word) {
-                fixed.push(rel);
-            }
-        } else if word.contains('/') {
-            fixed.push(word.trim_start_matches("./").to_string());
-        }
-    }
-    let inputs = check.inputs.clone().unwrap_or_default();
-    build_inputs::analyse_junit(root, key, at, bounds, &inputs, &fixed)
-}
-
-/// The repository path of the absolute `word` under `root`, with `.` and empty parts dropped and
-/// `..` parts resolved: a fixed build input whatever its spelling (STP-28 AC-25, STP-30 CR1-E4).
-fn input_under(root: &Path, word: &str) -> Option<String> {
-    let rel = Path::new(word).strip_prefix(root).ok()?;
-    let mut parts: Vec<&str> = Vec::new();
-    for c in rel.components() {
-        match c {
-            std::path::Component::Normal(p) => parts.push(p.to_str()?),
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                parts.pop()?;
-            }
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
 /// The part of the absolute `word` below `root`, when it has no `.`, `..` or empty part (STP-30 AC-6).
 fn script_under<'a>(root: &Path, word: &'a str) -> Option<&'a str> {
     let rel = word
@@ -98,31 +54,6 @@ fn script_under<'a>(root: &Path, word: &'a str) -> Option<&'a str> {
     rel.split('/')
         .all(|p| !p.is_empty() && p != "." && p != "..")
         .then_some(rel)
-}
-
-/// The change that blocks a step under junit (AC-24, AC-25, AC-39), the first one in the Walk:
-/// an input change at or before the step's GREEN commit; a change of `.stapel/stapel.toml` after
-/// the step's RED commit, wherever it falls (a configuration in place at or before the ticket's
-/// first RED blocks no step, as that RED is not after it); a change of the command's script after
-/// the step's RED up to its GREEN commit.
-fn junit_block<'a>(a: &Analysis, inputs: &'a BuildInputs, walk: &[String]) -> Option<&'a Change> {
-    let place = |c: Option<&stapel_core::steps::StepCommit>| {
-        c.and_then(|c| walk.iter().position(|s| *s == c.sha))
-    };
-    let (red, green) = (place(a.red.as_ref()), place(a.green.as_ref()));
-    inputs.walk_changes.iter().find_map(|(change, fixed)| {
-        let at = walk.iter().position(|s| *s == change.sha)?;
-        let after_green = green.is_some_and(|g| g < at);
-        let after_red = red.is_some_and(|r| r < at);
-        let blocks = if !*fixed {
-            !after_green
-        } else if change.path == ".stapel/stapel.toml" {
-            after_red
-        } else {
-            after_red && !after_green
-        };
-        blocks.then_some(change)
-    })
 }
 
 /// The mode that judges steps for the globs of `junit_globs_at`.
@@ -390,20 +321,8 @@ fn step_key(root: &Path, a: &Analysis) -> String {
 
 /// The lock hash at `commit`: SHA-256 of `Cargo.lock` under cargo, of every `package-lock.json`,
 /// `yarn.lock` and `pnpm-lock.yaml` under junit; the word `none` when there is none.
-fn lock_hash(root: &Path, commit: &str, junit: bool) -> String {
-    let mut paths: Vec<String> = Vec::new();
-    if junit {
-        let listing = git_text(root, &["ls-tree", "-r", "--name-only", commit]).unwrap_or_default();
-        for path in listing.lines() {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            if matches!(name, "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml") {
-                paths.push(path.to_string());
-            }
-        }
-        paths.sort();
-    } else {
-        paths.push("Cargo.lock".to_string());
-    }
+fn lock_hash(root: &Path, commit: &str, rules: &dyn ProjectRunner) -> String {
+    let paths = rules.lock_files(root, commit);
     let mut parts: Vec<String> = Vec::new();
     for path in &paths {
         if let Ok(text) = git_text(root, &["show", &format!("{commit}:{path}")]) {
@@ -714,23 +633,18 @@ fn run_turn(
         Ok(a) => a,
         Err(e) => return refuse(e),
     };
-    let inputs = if junit {
-        junit_inputs(&root, &ticket.key, &at, bounds, &check)
-    } else {
-        build_inputs::analyse(&root, &ticket.key, &at, &steps, bounds)
+    let rules = match stapel_core::runners::for_check(&check) {
+        Ok(r) => r,
+        Err(e) => return refuse(e),
     };
-    let inputs = match inputs {
+    let inputs = match rules.build_inputs(&root, &ticket.key, &at, &steps, bounds) {
         Ok(i) => i,
         Err(e) => return refuse(e),
     };
     // Under junit a change blocks the steps whose GREEN is at or after it (AC-24).
-    let walk = if junit {
-        match build_inputs::range(&root, &ticket.key, &at, bounds) {
-            Ok(w) => w,
-            Err(e) => return refuse(e),
-        }
-    } else {
-        Vec::new()
+    let walk = match rules.walk(&root, &ticket.key, &at, bounds) {
+        Ok(w) => w,
+        Err(e) => return refuse(e),
     };
     let tmp = match resolve_tmpdir(&root) {
         Ok(t) => t,
@@ -836,6 +750,7 @@ fn run_turn(
         bounds,
         outside: std::cell::RefCell::new(blocked),
         junit: junit_run,
+        rules,
         prepared: std::cell::Cell::new(false),
         jobs: check.jobs,
         test_threads: check.test_threads,
@@ -913,7 +828,7 @@ fn run_turn(
     if !inputs.unchanged.is_empty() {
         say!("build inputs: {}", named(&inputs.unchanged));
     }
-    let lock_now = lock_hash(&root, &at, junit);
+    let lock_now = lock_hash(&root, &at, runner.rules.as_ref());
     let toolchain_now = if junit {
         check.command.clone().unwrap_or_default()
     } else {
@@ -925,7 +840,7 @@ fn run_turn(
     for a in &analyses {
         // A build input found above the worktree after a cargo run blocks every later step (AC-7).
         let blocked = if junit {
-            junit_block(a, &inputs, &walk).map(changed_reason)
+            runner.rules.blocking_change(a, &inputs, &walk).map(changed_reason)
         } else {
             runner.outside.borrow().clone()
         };
@@ -1816,6 +1731,8 @@ struct Runner<'a> {
     outside: std::cell::RefCell<Option<String>>,
     /// Set under the junit runner: the command and the report path of `[check]`.
     junit: Option<JunitRun<'a>>,
+    /// The rules of the runner of `[check]`.
+    rules: Box<dyn ProjectRunner>,
     /// Set when the check copy was cleaned and set to HEAD for the project commands.
     prepared: std::cell::Cell<bool>,
     /// `[check] jobs` and `test_threads` (STP-45 AC-11).
@@ -2069,11 +1986,7 @@ impl Runner<'_> {
                 .filter(|t| t.path() == *path)
                 .map(|t| t.name.clone())
                 .collect();
-            let text = if self.junit.is_some() {
-                stapel_core::ts_tests::with_calls_from(&base, &newer, &names)
-            } else {
-                stapel_core::rust_tests::with_tests_from(&base, &newer, &names)
-            };
+            let text = self.rules.with_tests_from(&base, &newer, &names);
             std::fs::write(self.wt.path.join(path), text).map_err(|e| format!("{path}: {e}"))?;
         }
         if let Some(junit) = &self.junit {
@@ -2398,7 +2311,7 @@ impl Runner<'_> {
                 let mut files: Vec<String> = tests.iter().map(|t| t.path()).collect();
                 files.dedup();
                 for path in files {
-                    if show(self.root, commit, &path).is_some_and(|s| has_only_call(&s)) {
+                    if self.rules.file_refused(self.root, commit, &path) {
                         return (
                             "unverified".into(),
                             format!(
@@ -3365,25 +3278,13 @@ pub(crate) fn history_report(
         bounds.base_branch,
         mode_of(&globs),
     )?;
-    let junit_check = repo::load(root)?.check.filter(|c| c.runner == "junit");
-    let (inputs, walk) = match &junit_check {
-        Some(check) => (
-            junit_inputs(root, key, at, bounds, check)?,
-            build_inputs::range(root, key, at, bounds)?,
-        ),
-        None => (
-            build_inputs::analyse(root, key, at, steps, bounds)?,
-            Vec::new(),
-        ),
-    };
+    let rules = stapel_core::runners::for_config(repo::load(root)?.check.as_ref())?;
+    let inputs = rules.build_inputs(root, key, at, steps, bounds)?;
+    let walk = rules.walk(root, key, at, bounds)?;
     let steps = analyses
         .into_iter()
         .map(|analysis| {
-            let changed = if junit_check.is_some() {
-                junit_block(&analysis, &inputs, &walk)
-            } else {
-                inputs.changed.as_ref()
-            };
+            let changed = rules.blocking_change(&analysis, &inputs, &walk);
             let blocked = changed.map(changed_reason);
             HistoryStep {
                 outcome: history_outcome(&analysis, blocked.as_deref()),

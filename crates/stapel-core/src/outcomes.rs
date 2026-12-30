@@ -288,7 +288,7 @@ pub fn analyse_in(
     let mut files = Files::new(root);
     let mut includes = Includes::new(root);
     let runner = mode.runner();
-    let marks =crate::refactor::marks_of(root, key).unwrap_or_default();
+    let marks = crate::refactor::marks_of(root, key).unwrap_or_default();
     // Every step commit of the ticket by sha: its label and marker.
     let mut by_sha: BTreeMap<String, (String, Marker)> = BTreeMap::new();
     let mut position: BTreeMap<String, usize> = BTreeMap::new();

@@ -116,8 +116,6 @@ pub struct Unexplained {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OldTests {
     pub changes: Vec<OldChange>,
-    /// The runner is junit: the Run name of a test is its whole name.
-    pub junit: bool,
 }
 
 fn short(sha: &str) -> &str {
@@ -160,9 +158,8 @@ impl OldTests {
     /// blob once.
     pub fn explained(&self, root: &Path, start: &str, at: &str) -> Vec<String> {
         use std::collections::{HashMap, HashSet};
-        let run_name = |name: &str| -> String {
-            if self.junit { name.trim() } else { name.rsplit("::").next().unwrap_or(name) }.to_string()
-        };
+        let lang = crate::runners::for_root(root);
+        let run_name = |name: &str| -> String { lang.run_name(name) };
         let mut given: HashMap<String, usize> = HashMap::new();
         let mut seen: HashSet<&str> = HashSet::new();
         for c in self.changes.iter().filter(|c| c.reason.is_some()) {
@@ -183,23 +180,22 @@ impl OldTests {
             Ok(raw) => raw,
             Err(_) => return Vec::new(),
         };
-        let lang = Lang::of(root);
         let mut before: HashMap<String, usize> = HashMap::new();
         let mut after: HashMap<String, usize> = HashMap::new();
         let mut cfg_before: HashMap<String, usize> = HashMap::new();
         let mut cfg_after: HashMap<String, usize> = HashMap::new();
         let count = |id: &str, into: &mut HashMap<String, usize>, cfg: &mut HashMap<String, usize>| {
             let text = String::from_utf8(blob(root, id)).unwrap_or_default();
-            for (name, words) in lang.split(&text).0 {
-                if is_live(&words, self.junit) {
+            for (name, words) in lang.split_tests(&text).0 {
+                if lang.is_live(&words) {
                     *into.entry(run_name(&name)).or_insert(0) += 1;
-                } else if is_cfg_only(&words, self.junit) {
+                } else if lang.is_cfg_only(&words) {
                     *cfg.entry(run_name(&name)).or_insert(0) += 1;
                 }
             }
         };
         for r in raw_changes(&raw) {
-            if !lang.parses(&r.path) {
+            if !lang.reads_tests(&r.path) {
                 continue;
             }
             if r.status != 'A' {
@@ -343,103 +339,10 @@ fn raw_changes(bytes: &[u8]) -> Vec<Raw> {
     out
 }
 
-/// Whether `path` is under `crates/<package>/tests/`: Test support when it is no test.
-fn under_crate_tests(path: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').collect();
-    parts.len() >= 4 && parts[0] == "crates" && parts[2] == "tests"
-}
-
 fn blob(root: &Path, id: &str) -> Vec<u8> {
     match crate::git_read::blob(root, None, id) {
         Some(found) => found.unwrap_or_default(),
         None => crate::steps::git(root, &["cat-file", "blob", id]).unwrap_or_default(),
-    }
-}
-
-/// Whether the words of a test leave it live: no attribute `ignore` or `cfg` (these names exactly)
-/// before its `fn`, under junit no call with `.skip`.
-fn is_live(words: &str, junit: bool) -> bool {
-    if junit {
-        let mut it = words.split(' ');
-        let skipped = it.next().is_some_and(|w| w == "test" || w == "it")
-            && it.next() == Some(".")
-            && it.next() == Some("skip");
-        return !skipped;
-    }
-    let head = words.split(" fn ").next().unwrap_or(words);
-    let parts: Vec<&str> = head.split(' ').collect();
-    !parts
-        .windows(3)
-        .any(|w| w[0] == "#" && w[1] == "[" && (w[2] == "ignore" || w[2] == "cfg"))
-}
-
-/// Whether a test has an attribute `cfg` and no `ignore` (Rust only): it is counted apart.
-fn is_cfg_only(words: &str, junit: bool) -> bool {
-    if junit {
-        return false;
-    }
-    let head = words.split(" fn ").next().unwrap_or(words);
-    let parts: Vec<&str> = head.split(' ').collect();
-    let has = |name: &str| parts.windows(3).any(|w| w[0] == "#" && w[1] == "[" && w[2] == name);
-    has("cfg") && !has("ignore")
-}
-
-/// The language of the tests of a project: what a test and Test support are.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Lang {
-    /// Test functions of `.rs` files; Test support under `crates/*/tests/`.
-    Cargo,
-    /// Test calls of test files; Test support is each file that matches one of the test globs.
-    Junit(Vec<String>),
-}
-
-impl Lang {
-    /// The language of the `[check]` of the project at `root`.
-    pub fn of(root: &Path) -> Lang {
-        let check = std::fs::read_to_string(root.join(".stapel/stapel.toml"))
-            .ok()
-            .and_then(|text| Config::parse_at(&text, root).ok())
-            .and_then(|config| config.check)
-            .filter(|check| check.runner == "junit");
-        match check {
-            Some(check) => Lang::Junit(check.tests.unwrap_or_else(|| {
-                crate::config::DEFAULT_TEST_GLOBS.iter().map(|g| g.to_string()).collect()
-            })),
-            None => Lang::Cargo,
-        }
-    }
-
-    /// Whether the file holds tests that are read.
-    fn parses(&self, path: &str) -> bool {
-        match self {
-            Lang::Cargo => path.ends_with(".rs"),
-            Lang::Junit(globs) => crate::steps::is_test_file(path, globs),
-        }
-    }
-
-    /// Whether the file is Test support (the tests in it apart).
-    fn support(&self, path: &str) -> bool {
-        match self {
-            Lang::Cargo => under_crate_tests(path),
-            Lang::Junit(globs) => globs.iter().any(|g| crate::config::glob_matches(g, path)),
-        }
-    }
-
-    /// The tests of a file and the words of the rest.
-    fn split(&self, text: &str) -> (Vec<(String, String)>, String) {
-        match self {
-            Lang::Cargo => crate::rust_tests::tests_and_rest(text),
-            Lang::Junit(_) => crate::ts_tests::tests_and_rest(text),
-        }
-    }
-
-    /// A test as the judgment compares it: under cargo the last part of its name, so that a move into a
-    /// module or another file keeps it, and its words.
-    fn key_of(&self, test: &(String, String)) -> TestKey {
-        match self {
-            Lang::Cargo => (test.0.rsplit("::").next().unwrap_or("").to_string(), test.1.clone()),
-            Lang::Junit(_) => test.clone(),
-        }
     }
 }
 
@@ -462,15 +365,15 @@ struct Judged {
 }
 
 /// The change `raw` of one commit: each file is compared with itself first.
-fn judge_file(root: &Path, lang: &Lang, raw: &Raw) -> Judged {
-    let support = lang.support(&raw.path);
-    let rust = lang.parses(&raw.path);
+fn judge_file(root: &Path, lang: &dyn crate::runners::ProjectRunner, raw: &Raw) -> Judged {
+    let support = lang.is_test_support(&raw.path);
+    let rust = lang.reads_tests(&raw.path);
     let mut out = Judged { path: raw.path.clone(), ..Judged::default() };
     let mode_changed = raw.old_mode != raw.new_mode;
     if raw.status == 'A' {
         if rust && let Ok(text) = String::from_utf8(blob(root, &raw.new)) {
-            let (tests, rest) = lang.split(&text);
-            out.gained = tests.iter().map(|t| lang.key_of(t)).collect();
+            let (tests, rest) = lang.split_tests(&text);
+            out.gained = tests.iter().map(|t| lang.test_key(t)).collect();
             out.added_rest = Some(rest);
         }
         return out;
@@ -486,8 +389,8 @@ fn judge_file(root: &Path, lang: &Lang, raw: &Raw) -> Judged {
         out.support_changed = support && (old_bytes != new_bytes || mode_changed);
         return out;
     };
-    let (old_tests, old_rest) = lang.split(&old_text);
-    let (new_tests, new_rest) = lang.split(&new_text);
+    let (old_tests, old_rest) = lang.split_tests(&old_text);
+    let (new_tests, new_rest) = lang.split_tests(&new_text);
     if support {
         if raw.status == 'D' {
             if old_rest != new_rest {
@@ -497,9 +400,9 @@ fn judge_file(root: &Path, lang: &Lang, raw: &Raw) -> Judged {
             out.support_changed = true;
         }
     }
-    let mut new_keys: Vec<TestKey> = new_tests.iter().map(|t| lang.key_of(t)).collect();
+    let mut new_keys: Vec<TestKey> = new_tests.iter().map(|t| lang.test_key(t)).collect();
     for test in &old_tests {
-        let key = lang.key_of(test);
+        let key = lang.test_key(test);
         match new_keys.iter().position(|t| *t == key) {
             Some(at) => {
                 new_keys.remove(at);
@@ -513,7 +416,7 @@ fn judge_file(root: &Path, lang: &Lang, raw: &Raw) -> Judged {
 
 /// The Changed old tests of one commit, as names, from its changes against its first parent. The commit is
 /// compared as a whole: a test or a file that comes back with the same text in another changed file is moved.
-fn changed_in(root: &Path, lang: &Lang, raws: &[Raw]) -> Vec<String> {
+fn changed_in(root: &Path, lang: &dyn crate::runners::ProjectRunner, raws: &[Raw]) -> Vec<String> {
     // A removed file whose content an added file has again is a rename.
     let mut skip = vec![false; raws.len()];
     for i in 0..raws.len() {
@@ -595,7 +498,7 @@ pub fn old_tests_of(
     if marks_of(root, key).is_none() {
         return Ok(None);
     }
-    let lang = Lang::of(root);
+    let lang = crate::runners::for_root(root);
     let mut changes = Vec::new();
     for sha in crate::build_inputs::range(root, key, at, bounds)? {
         let (parent, message) = match crate::git_read::parent_and_changes(root, &sha) {
@@ -624,7 +527,7 @@ pub fn old_tests_of(
         let reason = reason_of(key, message);
         let subject = message.lines().next().unwrap_or("");
         let label = crate::steps::parse_subject_of(key, subject, true).map(|(label, _)| label);
-        for what in changed_in(root, &lang, &raw_changes(&raw)) {
+        for what in changed_in(root, lang.as_ref(), &raw_changes(&raw)) {
             changes.push(OldChange {
                 sha: sha.clone(),
                 label: label.clone(),
@@ -633,8 +536,5 @@ pub fn old_tests_of(
             });
         }
     }
-    Ok(Some(OldTests {
-        changes,
-        junit: matches!(lang, Lang::Junit(_)),
-    }))
+    Ok(Some(OldTests { changes }))
 }

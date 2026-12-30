@@ -2,10 +2,11 @@
 //! and build inputs.
 
 use super::ProjectRunner;
+use crate::build_inputs::{Bounds, BuildInputs, Change as InputChange};
 use crate::config::{Check, glob_matches};
 use crate::includes::Includes;
-use crate::outcomes::{Files, Unit};
-use crate::steps::{Change, TestId, changes, parent, show};
+use crate::outcomes::{Analysis, Files, Unit};
+use crate::steps::{Change, Step, TestId, changes, parent, show};
 use crate::ts_tests::{rest_text, test_calls};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -36,18 +37,27 @@ pub const DEFAULT_INPUT_GLOBS: [&str; 10] = [
 pub struct Junit {
     tests: Vec<String>,
     inputs: Vec<String>,
+    /// The `command` of the `[check]`, whose script is a build input.
+    command: Option<String>,
 }
 
 impl Junit {
     pub fn of_check(check: &Check) -> Junit {
-        Junit::of_globs(
-            check.tests.clone().unwrap_or_default(),
-            check.inputs.clone().unwrap_or_default(),
-        )
+        Junit {
+            command: check.command.clone(),
+            ..Junit::of_globs(
+                check.tests.clone().unwrap_or_default(),
+                check.inputs.clone().unwrap_or_default(),
+            )
+        }
     }
 
     pub fn of_globs(tests: Vec<String>, inputs: Vec<String>) -> Junit {
-        Junit { tests, inputs }
+        Junit {
+            tests,
+            inputs,
+            command: None,
+        }
     }
 }
 
@@ -230,6 +240,144 @@ impl ProjectRunner for Junit {
             Vec::new()
         }
     }
+
+    /// The Walk of the input globs, the configuration, and the first word of `command` when it is
+    /// a repository path (STP-28 AC-24, AC-25).
+    fn build_inputs(
+        &self,
+        root: &Path,
+        key: &str,
+        at: &str,
+        _steps: &[Step],
+        bounds: Bounds,
+    ) -> Result<BuildInputs, String> {
+        let mut fixed = vec![".stapel/stapel.toml".to_string()];
+        let first = self
+            .command
+            .as_deref()
+            .and_then(|c| c.split(' ').find(|w| !w.is_empty()));
+        if let Some(word) = first {
+            if Path::new(word).is_absolute() {
+                if let Some(rel) = input_under(root, word) {
+                    fixed.push(rel);
+                }
+            } else if word.contains('/') {
+                fixed.push(word.trim_start_matches("./").to_string());
+            }
+        }
+        crate::build_inputs::analyse_junit(root, key, at, bounds, &self.inputs, &fixed)
+    }
+
+    fn walk(&self, root: &Path, key: &str, at: &str, bounds: Bounds) -> Result<Vec<String>, String> {
+        crate::build_inputs::range(root, key, at, bounds)
+    }
+
+    /// The change that blocks a step (AC-24, AC-25, AC-39), the first one in the Walk:
+    /// an input change at or before the step's GREEN commit; a change of `.stapel/stapel.toml` after
+    /// the step's RED commit, wherever it falls (a configuration in place at or before the ticket's
+    /// first RED blocks no step, as that RED is not after it); a change of the command's script after
+    /// the step's RED up to its GREEN commit.
+    fn blocking_change<'a>(
+        &self,
+        a: &Analysis,
+        inputs: &'a BuildInputs,
+        walk: &[String],
+    ) -> Option<&'a InputChange> {
+        let place = |c: Option<&crate::steps::StepCommit>| {
+            c.and_then(|c| walk.iter().position(|s| *s == c.sha))
+        };
+        let (red, green) = (place(a.red.as_ref()), place(a.green.as_ref()));
+        inputs.walk_changes.iter().find_map(|(change, fixed)| {
+            let at = walk.iter().position(|s| *s == change.sha)?;
+            let after_green = green.is_some_and(|g| g < at);
+            let after_red = red.is_some_and(|r| r < at);
+            let blocks = if !*fixed {
+                !after_green
+            } else if change.path == ".stapel/stapel.toml" {
+                after_red
+            } else {
+                after_red && !after_green
+            };
+            blocks.then_some(change)
+        })
+    }
+
+    /// Every `package-lock.json`, `yarn.lock` and `pnpm-lock.yaml` of the commit.
+    fn lock_files(&self, root: &Path, commit: &str) -> Vec<String> {
+        let listing =
+            crate::steps::git_text(root, &["ls-tree", "-r", "--name-only", commit]).unwrap_or_default();
+        let mut paths: Vec<String> = Vec::new();
+        for path in listing.lines() {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            if matches!(name, "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml") {
+                paths.push(path.to_string());
+            }
+        }
+        paths.sort();
+        paths
+    }
+
+    /// A `.only` call in a test file.
+    fn file_refused(&self, root: &Path, commit: &str, path: &str) -> bool {
+        show(root, commit, path).is_some_and(|s| crate::ts_tests::has_only_call(&s))
+    }
+
+    fn with_tests_from(&self, base: &str, newer: &str, names: &[String]) -> String {
+        crate::ts_tests::with_calls_from(base, newer, names)
+    }
+
+    fn reads_tests(&self, path: &str) -> bool {
+        is_test_file(path, &self.tests)
+    }
+
+    /// Each file that matches one of the test globs.
+    fn is_test_support(&self, path: &str) -> bool {
+        self.tests.iter().any(|g| glob_matches(g, path))
+    }
+
+    fn split_tests(&self, text: &str) -> (Vec<(String, String)>, String) {
+        crate::ts_tests::tests_and_rest(text)
+    }
+
+    /// The whole name.
+    fn run_name(&self, name: &str) -> String {
+        name.trim().to_string()
+    }
+
+    fn test_key(&self, test: &(String, String)) -> (String, String) {
+        test.clone()
+    }
+
+    /// No call with `.skip`.
+    fn is_live(&self, words: &str) -> bool {
+        let mut it = words.split(' ');
+        let skipped = it.next().is_some_and(|w| w == "test" || w == "it")
+            && it.next() == Some(".")
+            && it.next() == Some("skip");
+        !skipped
+    }
+
+    fn is_cfg_only(&self, _words: &str) -> bool {
+        false
+    }
+}
+
+/// The repository path of the absolute `word` under `root`, with `.` and empty parts dropped and
+/// `..` parts resolved: a fixed build input whatever its spelling (STP-28 AC-25, STP-30 CR1-E4).
+fn input_under(root: &Path, word: &str) -> Option<String> {
+    let rel = Path::new(word).strip_prefix(root).ok()?;
+    let mut parts: Vec<&str> = Vec::new();
+    for c in rel.components() {
+        match c {
+            std::path::Component::Normal(p) => parts.push(p.to_str()?),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                parts.pop()?;
+            }
+            _ => return None,
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// Whether a path is a script file: `*.ts`, `*.tsx`, `*.js`, `*.jsx`, `*.mts`, `*.cts`, `*.mjs` or
