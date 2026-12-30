@@ -9,8 +9,8 @@ STP-83 adds, and both change the same files.
 
 ### Frame
 
-**Problem.** What stapel knows about a runner is spread over its source: the word junit stands in the code of 16 files, and the path
-`crates/<dir>/tests/<file>.rs` in four. A third language would add a branch at each place, and one that is forgotten judges its
+**Problem.** What stapel knows about a runner is spread over its source: the word junit stands in the code of 17 files, and the path
+`crates/<dir>/tests/<file>.rs` in five. A third language would add a branch at each place, and one that is forgotten judges its
 tests by the rules of cargo. The output of libtest has two readers with different rules: one drops the results of a second
 failing run, so `stapel check` names only a part of the failing tests.
 
@@ -36,7 +36,7 @@ key of `stapel.toml`.
 
 **Not promised.** The same names and signatures inside the crates; a captured closing list with the names and counts of its own test file
 and no `running` line before it; a lost result line and wrong counts at once; the captured text of a failing test
-whose result line is broken, in `stapel check`; a faster check.
+whose result line is broken, in `stapel check`.
 
 **Prior art.** STP-28 (the junit runner), STP-54 (the junit pyramid), STP-63 (the runs of 500 names), STP-78 (the reader of
 Messages, three review rounds), STP-81 (the old binary as the oracle), STP-83 (the kind). The adapters of `crates/stapel-index`
@@ -46,7 +46,7 @@ have the same form for languages: one table, and callers that name no language.
 added before the code review, steps 11 and 12 go into a ticket of their own by a new decision of the person. Route: full, auto (risk tags).
 
 <!-- stapel:places:begin -->
-- places: 21 indexed, 0 unknown, 9 new, 0 not indexed
+- places: 23 indexed, 0 unknown, 7 new, 0 not indexed
 - new: crates/stapel-core/src/runners/mod.rs
 - new: crates/stapel-core/src/runners/cargo.rs
 - new: crates/stapel-core/src/runners/junit.rs
@@ -58,12 +58,12 @@ added before the code review, steps 11 and 12 go into a ticket of their own by a
 - place: crates/stapel-core/src/outcomes.rs
 - place: crates/stapel-core/src/build_inputs.rs
 - place: crates/stapel-core/src/runner.rs
-- new: crates/stapel-core/src/refactor.rs
+- place: crates/stapel-core/src/refactor.rs
 - new: crates/stapel-cli/src/check_run/mod.rs
 - new: crates/stapel-cli/src/check_run/cargo.rs
 - new: crates/stapel-cli/src/check_run/junit.rs
 - place: crates/stapel-cli/src/check.rs
-- new: crates/stapel-cli/src/before.rs
+- place: crates/stapel-cli/src/before.rs
 - place: crates/stapel-cli/src/test_kinds.rs
 - place: crates/stapel-cli/src/plan_kinds.rs
 - place: crates/stapel-cli/src/upkeep.rs
@@ -77,7 +77,7 @@ added before the code review, steps 11 and 12 go into a ticket of their own by a
 - place: crates/stapel-cli/src/next.rs
 - place: crates/stapel-cli/src/main.rs
 - place: crates/stapel-cli/src/libtest_output.rs
-- radius: 49 dependent, 1 unit, 18 test, 102 system
+- radius: 49 dependent, 1 unit, 18 test, 104 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -121,7 +121,7 @@ system crates/stapel-cli/tests/grammar_build.rs
 system crates/stapel-cli/tests/guard_forms.rs
 system crates/stapel-cli/tests/guard_programs.rs
 ```
-- left out: 130 of 170 lines
+- left out: 132 of 172 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -174,8 +174,8 @@ Terms:
 | AC-3 | WHEN the step tests of a RED commit are read THE commands `stapel check --list` and `stapel lint` find, name and sort them as today, under both runners. | `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit` |
 | AC-4 | WHEN a step is judged from the history THE outcome, the reason and the notes stay as today, under both runners. | `check::outcome_order_and_static_outcomes`, `check::outcome_tests_changed_after_red`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit` |
 | AC-5 | WHEN a commit of the ticket changes a build input or an old test THE blocked steps, the listed tests and the reasons stay as today, under both runners. | `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests` |
-| AC-6 | WHEN the runner is `cargo` THE steps, the suite, the project commands and the guards run with the arguments, the environment, the log and the time limit of today. | `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock` |
-| AC-7 | WHEN the runner is `junit` THE steps, the suite, the project commands and the guards run and are judged as today. | `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands` |
+| AC-6 | WHEN the runner is `cargo` THE steps, the suite, the before run, the project commands and the guards run with the arguments, the environment, the log and the time limit of today. | `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock`, `refactor_suite::lost_test` |
+| AC-7 | WHEN the runner is `junit` THE steps, the suite, the before run, the project commands and the guards run and are judged as today. | `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `refactor_suite::junit_before_and_after` |
 | AC-8 | WHEN `stapel pyramid` counts the tests, or runs them with `--time`, THE numbers and the lines stay as today, under both runners. | `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `pyramid_junit::report_text` |
 | AC-9 | IF a line of `crates/*/src` outside the runner modules and the test helpers `crates/stapel-testkit` holds the word junit or the text `"cargo"` in its code and is not on the list of allowed lines THEN a test fails and prints the file and the line; an allowed line that the source no longer has fails it too. | `runner_names::only_runner_modules_name_junit` |
 | AC-10 | IF the rule file of cargo is there but is not UTF-8 THEN `stapel init` writes no suite workflow and warns with the name of the file. | `init_suites::unreadable_rule_file` |
@@ -224,8 +224,8 @@ No old test changes. An old test that must change is a sign of changed behaviour
 | Order | folders `a` and `a-b`, where the order by path differs from the order by folder | `check::list_order_of_folders` |
 | History | each outcome in its order; protected files under both runners | `check::outcome_order_and_static_outcomes`, `check::outcome_tests_changed_after_red`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit` |
 | Build inputs | a changed helper, an input glob, the changed old tests | `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests` |
-| Runs under cargo | the log of each run, the exclusions, the target folder, the time limit | `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock` |
-| Runs under junit | the command with and without a file; bad reports; the project commands | `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands` |
+| Runs under cargo | the log of each run, the exclusions, the target folder, the time limit, the lost tests | `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock`, `refactor_suite::lost_test` |
+| Runs under junit | the command with and without a file; bad reports; the project commands; the before run | `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `refactor_suite::junit_before_and_after` |
 | Pyramid | the runs for each kind and target; the cases of the report | `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `pyramid_junit::report_text` |
 | Names of a runner | the source of this repository; made-up files: junit in code, in a string, in an identifier with another case, in a comment (allowed); a branch on `"cargo"`; an allowed line, a second line in the same file, an allowed line that is gone | `runner_names::only_runner_modules_name_junit` |
 | Rule file | bytes that are not UTF-8 | `init_suites::unreadable_rule_file` |
@@ -233,7 +233,7 @@ No old test changes. An old test that must change is a sign of changed behaviour
 | Captured list | a nested File output with the same name and counts and text after it, at RED and at GREEN; the text of an old lock file | `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge` |
 | Nested runs | two with the own name and counts, one after the other and one in the other; a closing list with no `running` line, then a nested run (CX3-1); a nested heading of the own name | `suites::two_nested_runs_with_the_own_name` |
 | Lost line | a text before `test` and one before `FAILED`; the later test with and without output; a passing file between | `suites::shared_name_without_output` |
-| End of a Message | each row of the table; ignored and measured tests; one and two lost lines; a name too many; more result lines than `<n>`; a run with no end, then a file with its count; a `harness = false` text between like files | `suites::end_of_a_message` |
+| End of a Message | each row of the table; ignored and measured tests; one and two lost lines; a name too many; more results than `<n>`; an open run, then a file with its count; `harness = false` text between like files | `suites::end_of_a_message` |
 | Several runs | 501 members: a failing test in each run, in the second only, and with the same name in both; the slowest files | `check_failing::failures_of_two_runs` |
 | Nested summary | a nested summary with passed and one with failed tests; a summary on the standard error of a passing suite | `check_failing::nested_summary_is_not_counted` |
 | Should panic | a failing test with `#[should_panic]` beside another failing test | `check_failing::should_panic_name_stays` |
@@ -242,7 +242,7 @@ No old test changes. An old test that must change is a sign of changed behaviour
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `pyramid_junit::rule_file_by_runner`, `spec_links::runner_data`, `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit`, `check::outcome_order_and_static_outcomes`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit`, `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests`, `trust::runs_wait_for_trust`, `check::outcome_unverified_on_timeout_and_stale_lock`, `check_failing::should_panic_name_stays`, `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `init_suites::unreadable_rule_file`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge`, `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`, `suites::end_of_a_message`, `check_failing::failures_of_two_runs`, `check_failing::nested_summary_is_not_counted` |
+| system | example | `pyramid_junit::rule_file_by_runner`, `spec_links::runner_data`, `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit`, `check::outcome_order_and_static_outcomes`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit`, `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests`, `refactor_suite::lost_test`, `refactor_suite::junit_before_and_after`, `trust::runs_wait_for_trust`, `check::outcome_unverified_on_timeout_and_stale_lock`, `check_failing::should_panic_name_stays`, `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `init_suites::unreadable_rule_file`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge`, `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`, `suites::end_of_a_message`, `check_failing::failures_of_two_runs`, `check_failing::nested_summary_is_not_counted` |
 | system | golden | `check::outcome_tests_changed_after_red`, `init_workflow::junit_setup_step`, `init_workflow::check_install_changes_junit`, `pyramid_junit::report_text` |
 | library-api | example | `config::messages_of_the_runner_keys`, `config::check_section_is_validated`, `config::junit_check_keys`, `config::rejects_bad_junit_keys`, `runner_names::only_runner_modules_name_junit` |
 
@@ -294,7 +294,7 @@ counts of its own file (`check::captured_list_of_the_same_name`); a lost result 
 runner name (`config::rejects_bad_junit_keys`).
 
 **Author self-check.** Done on 2026-12-29: each promise item maps to criteria in Guarantees, each criterion to a test in the Test
-plan, the Proof and the Plan; again after spec review rounds 1 and 2. The table of ends was tried as a prototype on 15 outputs: a real one,
+plan, the Proof and the Plan; again after spec review rounds 1 and 2, and against the code of STP-83 on 2026-12-30. The table of ends was tried as a prototype on 15 outputs: a real one,
 those of the review and those of the old tests (Design, F-10).
 
 ## Design
@@ -303,9 +303,10 @@ those of the review and those of the old tests (Design, F-10).
 
 Read in the code at `00b8f195`; "tried" means a run on 2026-12-29 with rustc 1.93.1:
 
-- F-1: the word junit stands in the code of 16 files. The largest are `check.rs` (73 lines), `pyramid.rs` (40), `outcomes.rs` (19)
-  and `test_kinds.rs` (12). STP-83 adds `refactor.rs` and `before.rs`; the count is taken again after its merge.
-- F-2: `under_tests` and `test_file` hold the path of a cargo test; `cargo_file` in `lint.rs` is a second copy.
+- F-1: the word junit stands in the code of 17 files, counted again at `dd9643f4` after the merge of STP-83. The largest are
+  `check.rs` (74 lines), `pyramid.rs` (40), `outcomes.rs` (19), `refactor.rs` (16) and `test_kinds.rs` (12).
+- F-2: `under_tests` and `test_file` hold the path of a cargo test; `cargo_file` in `lint.rs` is a second copy,
+  and `under_crate_tests` in `refactor.rs` a third one of the folder.
 - F-3: `TestId` sorts by folder, file and name. The folder `a` comes before `a-b`, but the path `crates/a-b/` comes before `crates/a/`.
 - F-4, tried: `own_lines` in `runner.rs` leaves out everything from the first heading to the last `failures:` of the whole text. With
   two failing outputs one after the other, the line `test beta ... FAILED` of the second one is lost.
@@ -326,6 +327,8 @@ Read in the code at `00b8f195`; "tried" means a run on 2026-12-29 with rustc 1.9
   nested run, for both cases of SR1-1, two nested runs with equal counts, a run in a nested run,
   a killed nested run before a file with its count, CX3-1, CX3-2, a nested run with no end, and for outputs made after
   `nested_list_with_the_own_name`, `broken_result_line`, `failing_messages` and `time_of_each_kind`.
+- F-11, read at `dd9643f4`: `refactor.rs` has its own branch on the runner (`Lang`, and the flag `junit` of `OldTests`) for the old tests, the test
+  support and the live tests. `passing_names` in `before.rs` reads the names of the before run and the after run through `own_lines`.
 
 ### Shape
 
@@ -341,10 +344,12 @@ loaded `[check]`, one for a raw name. What the rules give:
 | the names of a test in a ticket | stem, folder and stem | the path | `lint.rs`, `unnamed.rs` |
 | code in a RED; protected files | manifests, includes, tests folder | everything outside the globs | `outcomes.rs` |
 | build inputs, the blocked steps, lock files | the range | the Walk | `build_inputs.rs`, `check.rs` |
+| an old test, its test support, its name in a run, a live test | `Lang::Cargo`, `#[ignore]`, `#[cfg]` | `Lang::Junit`, `.skip` | `refactor.rs`, `before.rs` |
 | a file that refuses its step (`.only`); the test texts of a history commit | none; `with_tests_from` | `has_only_call`; `with_calls_from` | `check.rs` |
 
 `crates/stapel-cli/src/check_run/mod.rs` (new) has the trait `CheckRun`: prepare the copy, run step tests at a commit, run the suite at
-a commit, the environment of project commands and guards, the header lines, the toolchain part of the step cache key, the Node pin, and the counted and timed tests of the pyramid. Its
+a commit, the environment of project commands and guards, the header lines, the toolchain part of the step cache key, the command in the key of a kept
+before run, the names of the passing tests of a suite, the Node pin, and the counted and timed tests of the pyramid. Its
 `cargo.rs` and `junit.rs` get the bodies from `check.rs` and `pyramid.rs`. What both share stays in `check.rs`: the deadline, the log, the
 judgment of a step from its states. 5.15c splits that file later.
 
@@ -375,8 +380,8 @@ of libtest, because it is not stable.
 | AC-3 | `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit` |
 | AC-4 | `check::outcome_order_and_static_outcomes`, `check::outcome_tests_changed_after_red`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit` |
 | AC-5 | `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests` |
-| AC-6 | `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock` |
-| AC-7 | `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands` |
+| AC-6 | `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock`, `refactor_suite::lost_test` |
+| AC-7 | `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `refactor_suite::junit_before_and_after` |
 | AC-8 | `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `pyramid_junit::report_text` |
 | AC-9 | `runner_names::only_runner_modules_name_junit` |
 | AC-10 | `init_suites::unreadable_rule_file` |
@@ -426,11 +431,12 @@ Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is 
    `crates/stapel-core/src/refactor.rs`, `crates/stapel-cli/src/check.rs` and the files under `runners`.
 7. Refactor: the runs of cargo (AC-6, AC-19; tests `check_times::log_holds_every_run`, `check_levels::suite_exclude`,
    `check_project::cargo_commands_share_the_target`, `check::outcome_unverified_on_timeout_and_stale_lock`,
-   `check_failing::should_panic_name_stays`): `crates/stapel-cli/src/check_run/mod.rs`,
+   `check_failing::should_panic_name_stays`, `refactor_suite::lost_test`): `crates/stapel-cli/src/check_run/mod.rs`,
    `crates/stapel-cli/src/check_run/cargo.rs`, `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/before.rs` and
    `crates/stapel-cli/src/main.rs`. Step 1 wrote the last test.
 8. Refactor: the runs of junit (AC-7; tests `check_junit::suite_runs_the_whole_command`,
-   `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`):
+   `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`,
+   `refactor_suite::junit_before_and_after`):
    `crates/stapel-cli/src/check_run/junit.rs`, `crates/stapel-cli/src/check_run/mod.rs`, `crates/stapel-cli/src/check.rs` and
    `crates/stapel-cli/src/before.rs`.
 9. Refactor: the pyramid (AC-8; tests `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`,
@@ -446,8 +452,8 @@ Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is 
     `crates/stapel-cli/src/main.rs`; `crates/stapel-cli/src/libtest_output.rs` goes.
 12. The reader in the check (AC-17, AC-18; tests `check_failing::failures_of_two_runs`,
     `check_failing::nested_summary_is_not_counted`): RED in `crates/stapel-cli/tests/check_failing.rs`; GREEN in
-    `crates/stapel-core/src/runner.rs`, `crates/stapel-cli/src/check_run/cargo.rs`, `crates/stapel-cli/src/check.rs` and
-    `crates/stapel-cli/src/pyramid.rs`; `own_lines` goes.
+    `crates/stapel-core/src/runner.rs`, `crates/stapel-cli/src/check_run/cargo.rs`, `crates/stapel-cli/src/check.rs`,
+    `crates/stapel-cli/src/before.rs` and `crates/stapel-cli/src/pyramid.rs`; `own_lines` goes.
 
 ## Review
 
