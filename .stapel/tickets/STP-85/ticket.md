@@ -170,7 +170,7 @@ Terms:
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN a `stapel.toml` with `[check]` is read THE runner module checks its keys and gives its defaults, with the messages of today; an unknown runner is refused as today. | `core::config::check_section_is_validated`, `core::config::junit_check_keys`, `core::config::rejects_bad_junit_keys`, `core::config::messages_of_the_runner_keys` |
-| AC-2 | WHEN a command needs the rule file, the mark file, the trusted key or the check workflow of the runner THE runner module names it, and the output stays as today. | `pyramid_junit::rule_file_by_runner`, `init_workflow::junit_setup_step`, `spec_links::runner_data`, `trust::runs_wait_for_trust` |
+| AC-2 | WHEN a command needs the rule file, the mark file, the trusted key or the check workflow of the runner THE runner module names it, and the output stays as today. | `pyramid_junit::rule_file_by_runner`, `init_workflow::junit_setup_step`, `spec_links::runner_data`, `trust::runs_wait_for_trust`, `pyramid_propose::unknown_runner_detects_as_cargo` |
 | AC-3 | WHEN the step tests of a RED commit are read THE commands `stapel check --list` and `stapel lint` find, name and sort them as today, under both runners. | `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit` |
 | AC-4 | WHEN a step is judged from the history THE outcome, the reason and the notes stay as today, under both runners. | `check::outcome_order_and_static_outcomes`, `check::outcome_tests_changed_after_red`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit` |
 | AC-5 | WHEN a commit of the ticket changes a build input or an old test THE blocked steps, the listed tests and the reasons stay as today, under both runners. | `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests` |
@@ -219,7 +219,7 @@ No old test changes. An old test that must change is a sign of changed behaviour
 | Category | Cases | Tests |
 |---|---|---|
 | Keys | the old tables of good and bad keys for both runners, no `[check]`, an unknown runner; the whole text of each message | `core::config::check_section_is_validated`, `core::config::junit_check_keys`, `core::config::rejects_bad_junit_keys`, `core::config::messages_of_the_runner_keys` |
-| Files of a runner | the rule file, the mark file, the trusted key and the workflow for each runner | `pyramid_junit::rule_file_by_runner`, `init_workflow::junit_setup_step`, `spec_links::runner_data`, `trust::runs_wait_for_trust` |
+| Files of a runner | the rule file, the mark file, the trusted key and the workflow for each runner; an unknown name in `stapel pyramid propose` | `pyramid_junit::rule_file_by_runner`, `init_workflow::junit_setup_step`, `spec_links::runner_data`, `trust::runs_wait_for_trust`, `pyramid_propose::unknown_runner_detects_as_cargo` |
 | Step tests | added, changed, renamed and moved tests; the names in the lint | `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit` |
 | Order | folders `a` and `a-b`, where the order by path differs from the order by folder | `check::list_order_of_folders` |
 | History | each outcome in its order; protected files under both runners | `check::outcome_order_and_static_outcomes`, `check::outcome_tests_changed_after_red`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit` |
@@ -242,7 +242,7 @@ No old test changes. An old test that must change is a sign of changed behaviour
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `pyramid_junit::rule_file_by_runner`, `spec_links::runner_data`, `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit`, `check::outcome_order_and_static_outcomes`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit`, `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests`, `refactor_suite::lost_test`, `refactor_suite::junit_before_and_after`, `trust::runs_wait_for_trust`, `check::outcome_unverified_on_timeout_and_stale_lock`, `check_failing::should_panic_name_stays`, `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `init_suites::unreadable_rule_file`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge`, `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`, `suites::end_of_a_message`, `check_failing::failures_of_two_runs`, `check_failing::nested_summary_is_not_counted` |
+| system | example | `pyramid_junit::rule_file_by_runner`, `spec_links::runner_data`, `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit`, `check::outcome_order_and_static_outcomes`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit`, `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests`, `refactor_suite::lost_test`, `refactor_suite::junit_before_and_after`, `trust::runs_wait_for_trust`, `pyramid_propose::unknown_runner_detects_as_cargo`, `check::outcome_unverified_on_timeout_and_stale_lock`, `check_failing::should_panic_name_stays`, `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `init_suites::unreadable_rule_file`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge`, `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`, `suites::end_of_a_message`, `check_failing::failures_of_two_runs`, `check_failing::nested_summary_is_not_counted` |
 | system | golden | `check::outcome_tests_changed_after_red`, `init_workflow::junit_setup_step`, `init_workflow::check_install_changes_junit`, `pyramid_junit::report_text` |
 | library-api | example | `core::config::messages_of_the_runner_keys`, `core::config::check_section_is_validated`, `core::config::junit_check_keys`, `core::config::rejects_bad_junit_keys`, `runner_names::only_runner_modules_name_junit` |
 
@@ -376,7 +376,7 @@ of libtest, because it is not stable.
 | Criterion | Tests |
 |---|---|
 | AC-1 | `core::config::check_section_is_validated`, `core::config::junit_check_keys`, `core::config::rejects_bad_junit_keys`, `core::config::messages_of_the_runner_keys` |
-| AC-2 | `pyramid_junit::rule_file_by_runner`, `init_workflow::junit_setup_step`, `spec_links::runner_data`, `trust::runs_wait_for_trust` |
+| AC-2 | `pyramid_junit::rule_file_by_runner`, `init_workflow::junit_setup_step`, `spec_links::runner_data`, `trust::runs_wait_for_trust`, `pyramid_propose::unknown_runner_detects_as_cargo` |
 | AC-3 | `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit` |
 | AC-4 | `check::outcome_order_and_static_outcomes`, `check::outcome_tests_changed_after_red`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit` |
 | AC-5 | `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests` |
@@ -405,10 +405,10 @@ two test files goes through `stapel suite` too.
 
 Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is closed and merged into this branch.
 
-1. The missing guards (AC-10, AC-11, AC-12, AC-13; tests `init_suites::unreadable_rule_file`,
+1. The missing guards (AC-2, AC-10, AC-11, AC-12, AC-13; tests `init_suites::unreadable_rule_file`,
    `init_workflow::check_install_changes_junit`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`,
-   `core::config::messages_of_the_runner_keys`, `check_failing::should_panic_name_stays`): one commit `STP-85 step 1 coverage:` in
-   `init_suites.rs`, `init_workflow.rs`, `check.rs` and `check_failing.rs` of `crates/stapel-cli/tests` and in
+   `core::config::messages_of_the_runner_keys`, `check_failing::should_panic_name_stays`, `pyramid_propose::unknown_runner_detects_as_cargo`): commits `STP-85 step 1 coverage:` in
+   `init_suites.rs`, `init_workflow.rs`, `check.rs`, `check_failing.rs` and `pyramid_propose.rs` of `crates/stapel-cli/tests` and in
    `crates/stapel-core/tests/config.rs`; only new test functions, no code.
 2. Refactor: the runner and its keys (AC-1; tests `core::config::check_section_is_validated`, `core::config::junit_check_keys`,
    `core::config::rejects_bad_junit_keys`, `core::config::messages_of_the_runner_keys`): `crates/stapel-core/src/runners/mod.rs`, `crates/stapel-core/src/runners/cargo.rs`,
