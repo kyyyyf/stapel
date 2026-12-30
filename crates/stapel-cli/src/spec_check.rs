@@ -351,7 +351,7 @@ pub fn findings_at(
         crate::lint::exists(root, head, &tree_files, n)
     });
     // The runner data of the commit: `<runner>.toml` of the `[check]` runner at that commit.
-    let data_path = format!(".stapel/config/test-marks/{runner}.toml");
+    let data_path = stapel_core::runners::mark_file(&runner);
     let data_text = git(root, &["show", &format!("{head}:{data_path}")])
         .ok()
         .map(|b| String::from_utf8(b).map_err(|e| e.to_string()));

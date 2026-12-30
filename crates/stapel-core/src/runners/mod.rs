@@ -30,6 +30,40 @@ pub fn takes_cargo_keys(check: &Check) -> bool {
     check.runner != junit::NAME
 }
 
+/// Whether the runner of this name reads a report and has no `cargo` keys and no suites; an unknown
+/// name counts as cargo, as the readers of the raw TOML do.
+pub fn reads_report(runner: &str) -> bool {
+    runner == junit::NAME
+}
+
+/// The rule file of the test kinds of the runner, relative to the top folder of the repository.
+pub fn rule_file(runner: &str) -> &'static str {
+    if reads_report(runner) {
+        junit::RULE_FILE
+    } else {
+        cargo::RULE_FILE
+    }
+}
+
+/// The data file of the test marks of the runner, relative to the top folder of the repository.
+pub fn mark_file(runner: &str) -> String {
+    format!(".stapel/config/test-marks/{runner}.toml")
+}
+
+/// The key of `[check]` that a run of the runner must have trusted.
+pub fn trusted_key(runner: &str) -> &'static str {
+    if reads_report(runner) {
+        junit::TRUSTED_KEY
+    } else {
+        cargo::TRUSTED_KEY
+    }
+}
+
+/// Whether the check workflow of the runner has the setup step of its own and no suite workflows.
+pub fn has_setup_step(runner: &str) -> bool {
+    reads_report(runner)
+}
+
 /// The globs of the test files and build inputs that name a path under the runner, as the
 /// config holds them; none for a runner that has no globs.
 pub fn globs(check: &Check) -> Vec<&String> {

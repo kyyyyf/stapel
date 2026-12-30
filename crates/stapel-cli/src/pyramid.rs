@@ -988,26 +988,24 @@ pub fn refuse_bad_target(top: &std::path::Path) -> Result<(), Fail> {
     if !test_kinds::project_table(top)?.is_some_and(|t| t.contains_key("pyramid")) {
         return Ok(());
     }
-    let junit = runner_of(top)? == "junit";
-    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" })?;
+    let kinds = test_kinds::load(top, &runner_of(top)?)?;
     read_target(top, &kinds).map(|_| ())
 }
 
 /// The known level and technique names of the project's runner, with the project's additions; `None`
 /// when the rule file cannot be read.
 pub fn known_names(top: &std::path::Path) -> Option<(Vec<String>, Vec<String>)> {
-    let junit = runner_of(top).ok()? == "junit";
-    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" }).ok()?;
+    let kinds = test_kinds::load(top, &runner_of(top).ok()?).ok()?;
     Some((kinds.levels, kinds.techniques))
 }
 
 /// Whether the project names a target, so that `stapel check` has a pyramid guard; false for a project with
 /// no valid target (the refusals come before).
 pub fn has_target(top: &std::path::Path) -> bool {
-    let Ok(junit) = runner_of(top).map(|r| r == "junit") else {
+    let Ok(runner) = runner_of(top) else {
         return false;
     };
-    test_kinds::load(top, if junit { "junit" } else { "cargo" })
+    test_kinds::load(top, &runner)
         .ok()
         .and_then(|kinds| read_target(top, &kinds).ok())
         .is_some_and(|target| target.is_some())
@@ -1034,8 +1032,7 @@ pub fn target_or_refusal(top: &std::path::Path) -> Result<bool, Fail> {
         return Ok(false);
     }
     // With a target, a runner or a rule file that cannot be read is the refusal of `stapel check`.
-    let junit = runner_of(top)? == "junit";
-    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" })?;
+    let kinds = test_kinds::load(top, &runner_of(top)?)?;
     read_target(top, &kinds).map(|target| target.is_some())
 }
 
@@ -1148,11 +1145,12 @@ pub fn guard(
         say!("pyramid: fail: {why}");
         (false, serde_json::json!({"outcome": "error", "worse": []}))
     };
-    let junit = match runner_of(copy) {
-        Ok(r) => r == "junit",
+    let runner = match runner_of(copy) {
+        Ok(r) => r,
         Err(e) => return error(e.message),
     };
-    let kinds = match test_kinds::load(copy, if junit { "junit" } else { "cargo" }) {
+    let junit = stapel_core::runners::reads_report(&runner);
+    let kinds = match test_kinds::load(copy, &runner) {
         Ok(k) => k,
         Err(e) => return error(e.message),
     };
@@ -1346,11 +1344,12 @@ pub fn guard_run_warned(top: &std::path::Path) {
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
-    let junit = runner_of(&top)? == "junit";
+    let runner = runner_of(&top)?;
+    let junit = stapel_core::runners::reads_report(&runner);
     if time {
-        require_trust(&top, &[if junit { "check.command" } else { "check.cargo" }])?;
+        require_trust(&top, &[stapel_core::runners::trusted_key(&runner)])?;
     }
-    let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
+    let kinds = test_kinds::load(&top, &runner)?;
     // After the refusals of the `[pyramid]` tables, before the index is read.
     let target = read_target(&top, &kinds)?;
     validate_config(&top)?;

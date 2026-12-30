@@ -5,6 +5,12 @@ use crate::config::Check;
 
 pub const NAME: &str = "junit";
 
+/// The rule file of the test kinds, relative to the top folder of the repository.
+pub const RULE_FILE: &str = ".stapel/config/test-kinds/junit.toml";
+
+/// The key of `[check]` a run must have trusted.
+pub const TRUSTED_KEY: &str = "check.command";
+
 pub const DEFAULT_TEST_GLOBS: [&str; 3] = ["**/*.test.*", "**/*.spec.*", "**/__tests__/**"];
 pub const DEFAULT_INPUT_GLOBS: [&str; 10] = [
     "**/package.json",

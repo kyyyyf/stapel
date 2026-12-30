@@ -366,7 +366,10 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
             return false;
         }
     };
-    let junit = config.check.as_ref().is_some_and(|c| c.runner == "junit");
+    let junit = config
+        .check
+        .as_ref()
+        .is_some_and(|c| stapel_core::runners::has_setup_step(&c.runner));
     let template = if junit {
         include_str!("../assets/stapel-check-junit.yml")
     } else {
@@ -442,7 +445,11 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
     let shipped = include_str!("../assets/config/test-kinds/cargo.toml");
     if let Err(e) = crate::suites::refuse_bad_with(root, Some(shipped)) {
         // The junit runner has no suite workflows and no warning; a bad table has a warning.
-        if config.check.as_ref().is_none_or(|c| c.runner != "junit") {
+        if !config
+            .check
+            .as_ref()
+            .is_some_and(|c| stapel_core::runners::has_setup_step(&c.runner))
+        {
             warn!("warning: no suite workflow was written: {}", e.message);
         }
         return;

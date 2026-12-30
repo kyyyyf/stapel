@@ -5,7 +5,7 @@ use crate::fail::Fail;
 use std::path::Path;
 
 /// The rule file, relative to the top folder of the repository.
-pub const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+pub const RULE_FILE: &str = stapel_core::runners::cargo::RULE_FILE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
@@ -105,9 +105,6 @@ fn refuse(reason: impl std::fmt::Display) -> Fail {
     Fail::refused(format!("{head} {reason}"))
 }
 
-/// The rule file of the junit runner, relative to the top folder of the repository.
-pub const JUNIT_RULE_FILE: &str = ".stapel/config/test-kinds/junit.toml";
-
 /// The raw TOML table of the project's `stapel.toml`; `None` when the repository has none, a refusal
 /// when the file cannot be read or is not TOML.
 pub fn project_table(top: &Path) -> Result<Option<toml::Table>, Fail> {
@@ -131,11 +128,7 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
 /// Like `load`, but `shipped` is the text of the rule file when the file is not on disk yet: `stapel init`
 /// passes the text it is about to write. A file on disk wins.
 pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kinds, Fail> {
-    let file = if runner == "junit" {
-        JUNIT_RULE_FILE
-    } else {
-        RULE_FILE
-    };
+    let file = stapel_core::runners::rule_file(runner);
     // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
     let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
     let text = match (std::fs::read_to_string(top.join(file)), shipped) {
@@ -148,7 +141,7 @@ pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kind
             text.to_string()
         }
     };
-    let junit = runner == "junit";
+    let junit = stapel_core::runners::reads_report(runner);
     let mut kinds = parse(&text, junit).map_err(named)?;
     let project = match project_table(top)?.and_then(|mut table| table.remove("pyramid")) {
         Some(toml::Value::Table(pyramid)) => Some(pyramid),

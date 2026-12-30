@@ -163,8 +163,9 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
     if !pyramid::target_or_refusal(top).map_err(|e| MovesFault::Count(e.message))? {
         return Ok(None);
     }
-    let junit = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))? == "junit";
-    let kinds = crate::test_kinds::load(top, if junit { "junit" } else { "cargo" })
+    let runner = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))?;
+    let junit = stapel_core::runners::reads_report(&runner);
+    let kinds = crate::test_kinds::load(top, &runner)
         .map_err(|e| MovesFault::Count(e.message))?;
     let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| MovesFault::Count(e.message))?
     else {

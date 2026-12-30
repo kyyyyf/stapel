@@ -52,7 +52,7 @@ fn holds(top: &Path, files: &[String], runner: &str, signal: &toml::Table) -> bo
         .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
         .unwrap_or_default();
     let flag = |key: &str| signal.get(key).and_then(|v| v.as_bool()) == Some(true);
-    if runner == "junit" {
+    if stapel_core::runners::reads_report(runner) {
         let Ok(text) = std::fs::read_to_string(top.join("package.json")) else {
             return false;
         };
@@ -200,10 +200,9 @@ pub fn dialog_proposal(
     root: &Path,
     kind_option: Option<&str>,
 ) -> Result<stapel_core::dialog::SetProposal, String> {
-    let junit = pyramid::runner_of(root).map_err(|f| f.message)? == "junit";
-    let runner = if junit { "junit" } else { "cargo" };
-    let kinds = test_kinds::load(root, runner).map_err(|f| f.message)?;
-    let found = proposal(root, kind_option, &kinds.levels, runner).map_err(|f| f.message)?;
+    let runner = pyramid::runner_of(root).map_err(|f| f.message)?;
+    let kinds = test_kinds::load(root, &runner).map_err(|f| f.message)?;
+    let found = proposal(root, kind_option, &kinds.levels, &runner).map_err(|f| f.message)?;
     Ok((found.kind, found.tolerance, found.ranges))
 }
 
@@ -214,10 +213,9 @@ pub fn set(kind_option: Option<&str>, reason: &str, grant: Option<&str>) -> Resu
         return Err(Fail::failed(crate::fail::AGENT_SHELL_SET));
     }
     let (root, _config) = crate::repo::open().map_err(Fail::failed)?;
-    let junit = pyramid::runner_of(&root)? == "junit";
-    let runner = if junit { "junit" } else { "cargo" };
-    let kinds = test_kinds::load(&root, runner)?;
-    let found = proposal(&root, kind_option, &kinds.levels, runner)?;
+    let runner = pyramid::runner_of(&root)?;
+    let kinds = test_kinds::load(&root, &runner)?;
+    let found = proposal(&root, kind_option, &kinds.levels, &runner)?;
     let plan = stapel_core::records::plan_set(&root, reason, found.tolerance, &found.ranges)
         .map_err(Fail::refused)?;
     // Every check runs before the grant is used, so a refusal leaves the grant to expire.
@@ -489,14 +487,10 @@ fn flag_lines_at(top: &Path, kinds: &test_kinds::Kinds, closed: &[String]) -> Re
 /// `stapel pyramid propose [--kind K]`: prints the proposal and the command that writes it.
 pub fn propose(kind_option: Option<&str>) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
-    let junit = pyramid::runner_of(&top)? == "junit";
-    let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
-    let found = proposal(
-        &top,
-        kind_option,
-        &kinds.levels,
-        if junit { "junit" } else { "cargo" },
-    )?;
+    let runner = pyramid::runner_of(&top)?;
+    let junit = stapel_core::runners::reads_report(&runner);
+    let kinds = test_kinds::load(&top, &runner)?;
+    let found = proposal(&top, kind_option, &kinds.levels, &runner)?;
     let tests = pyramid::counted_tests(&top, junit, false)?;
     let counts = pyramid::counts_of(&kinds, &tests);
     let sum: i128 = counts.iter().sum();
