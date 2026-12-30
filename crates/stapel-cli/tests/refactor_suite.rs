@@ -1825,6 +1825,163 @@ fn after_must_pass() {
     assert_not_compared(&f, &start);
 }
 
+// AC-17
+#[test]
+fn kept_key_parts() {
+    // At one Start commit: another selection of the ticket suite, and under junit another command,
+    // each starts the before run anew and keeps its own result.
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
+    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    let rules = std::fs::read_to_string(&rules).unwrap_or_else(|e| panic!("{}: {e}", rules.display()));
+    let lib = format!("{LIB}#[test]\nfn u() {{}}\n");
+    let f = scaffold(
+        ONE_STEP,
+        "",
+        &[
+            ("crates/tiny/src/lib.rs", &lib),
+            (".stapel/config/test-kinds/cargo.toml", &rules),
+        ],
+    );
+    let dir = f.repo.path();
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let script_path = f._scripts.path().join("cargo");
+    let script = std::fs::read_to_string(&script_path).unwrap();
+    let named = "case \" $* \" in\n\
+                 *\" --no-run \"*) ;;\n\
+                 *\" --exact \"*)\n\
+                 S=0; N=0\n\
+                 for a in \"$@\"; do\n\
+                 if [ \"$S\" = 1 ]; then echo \"test $a ... ok\"; N=$((N+1)); fi\n\
+                 if [ \"$a\" = --exact ]; then S=1; fi\n\
+                 done\n\
+                 echo \"test result: ok. $N passed; 0 failed; 0 ignored; 0 measured\"\n\
+                 exit 0 ;;\n\
+                 *\" --workspace \"*)\n\
+                 echo \"test u ... ok\"; echo \"test starts ... ok\"\n\
+                 echo \"test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured\"\n\
+                 exit 0 ;;\n\
+                 esac\n\
+                 exec ";
+    assert!(script.contains("exec "), "{script}");
+    std::fs::write(&script_path, script.replacen("exec ", named, 1)).unwrap();
+    commit(dir, "initial");
+    let start = sha_of(dir, "HEAD");
+    let toml = dir.join(".stapel/stapel.toml");
+    let base = std::fs::read_to_string(&toml).unwrap();
+    let unit = "\n[suites.ticket]\nlevels = [\"unit\"]\n";
+    let api = "\n[suites.ticket]\nlevels = [\"library-api\"]\n";
+    let run_check = || -> String {
+        std::fs::write(&f.log, "").unwrap();
+        let out = stapel(dir)
+            .args(["check", "ABC-1", "--level", "head"])
+            .env("CARGO_BUILD_JOBS", "2")
+            .env("HOME", &home)
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.code(), Some(0), "{text}");
+        text
+    };
+
+    // The table `unit`: the before run has the member `u`; the second check uses it again.
+    change(
+        dir,
+        REFACTOR_COMMIT,
+        &[
+            (".stapel/stapel.toml", &format!("{base}{unit}")),
+            ("crates/tiny/src/lib.rs", &format!("{lib}// changed\n")),
+        ],
+    );
+    let text = run_check();
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    let runs = suite_runs(&f);
+    assert_eq!(runs.len(), 2, "{text}");
+    assert!(runs[0].1.ends_with("--exact u"), "{}", runs[0].1);
+    let text = run_check();
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 1 passed"), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // Another selection at the same Start commit: the before run starts anew, with the new member.
+    change(dir, "ABC-1: another table", &[(".stapel/stapel.toml", &format!("{base}{api}"))]);
+    let text = run_check();
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 1 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    let runs = suite_runs(&f);
+    assert_eq!(runs.len(), 2, "{text}");
+    assert!(runs[0].1.ends_with("--exact starts"), "{}", runs[0].1);
+    let text = run_check();
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 1 passed"), "{text}");
+    assert_eq!(suite_runs(&f).len(), 1, "{text}");
+
+    // Under junit: another command at the same Start commit starts the before run anew.
+    let all = cases(&["a", "b"]);
+    let repo = junit_fixture(&[("out/all.xml", &all)]);
+    let dir = repo.dir();
+    let start = sha_of(dir, "HEAD");
+    change(dir, REFACTOR_COMMIT, &[("src/index.ts", "export const one = 2;\n")]);
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    assert_eq!(junit_runs(&repo), 2, "{text}");
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 2 passed"), "{text}");
+    assert_eq!(junit_runs(&repo), 3, "{text}");
+    let first = repo.tools.path().join("report.sh");
+    let second = repo.tools.path().join("report2.sh");
+    std::fs::write(&second, std::fs::read_to_string(&first).unwrap()).unwrap();
+    let toml = dir.join(".stapel/stapel.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    assert!(text.contains(&first.display().to_string()), "no command in: {text}");
+    change(
+        dir,
+        "ABC-1: another command",
+        &[(
+            ".stapel/stapel.toml",
+            &text.replace(&first.display().to_string(), &second.display().to_string()),
+        )],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(
+        head_of_line(line, &start),
+        Some("suite before: pass: 2 passed, 0 failed, 0 ignored"),
+        "{text}"
+    );
+    assert_eq!(junit_runs(&repo), 5, "{text}");
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    let line = line_with(&text, "suite before: ").unwrap_or_else(|| panic!("no before line: {text}"));
+    assert_eq!(head_of_line(line, &start), Some("suite before: cached: 2 passed"), "{text}");
+    assert_eq!(junit_runs(&repo), 6, "{text}");
+}
+
 // AC-16
 #[test]
 fn edited_test_hides_nothing() {

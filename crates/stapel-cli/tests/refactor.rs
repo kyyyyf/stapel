@@ -1222,3 +1222,63 @@ fn junit_old_tests() {
     assert_eq!(code, 0, "{text}");
     assert_eq!(entries(&text, "old tests: 1 changed"), vec![line.as_str()], "{text}");
 }
+
+// AC-3
+#[test]
+fn refactor_step_starts_no_run() {
+    // The `[check] cargo` is a stand-in that logs each call, then runs the fake cargo. A Marked step
+    // with its commit starts no call at the level `steps`; a step with a RED and a GREEN does.
+    let tools = tempfile::tempdir().unwrap();
+    let log = tools.path().join("log");
+    std::fs::create_dir_all(tools.path().join("real")).unwrap();
+    let real = common::fake_cargo(&tools.path().join("real"));
+    let wrapper = tools.path().join("cargo");
+    std::fs::write(
+        &wrapper,
+        format!("#!/bin/sh\necho \"$*\" >> {}\nexec {real} \"$@\"\n", log.display()),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // The check asks for the version of cargo; that is no run.
+    let calls = || {
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| *l != "--version")
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let with_stand_in = |plan: &str| -> TempDir {
+        let repo = refactor_repo(plan);
+        let dir = repo.path();
+        let toml = dir.join(".stapel/stapel.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        let old = "timeout_secs = 3600\n";
+        assert!(text.contains(old), "no check table in: {text}");
+        std::fs::write(
+            &toml,
+            text.replacen(old, &format!("{old}cargo = \"{}\"\n", wrapper.display()), 1),
+        )
+        .unwrap();
+        commit(dir, "the stand-in");
+        repo
+    };
+
+    // Only a Marked step.
+    let repo = with_stand_in("Route: full, auto.\n\n1. Refactor: split it (AC-1).");
+    let dir = repo.path();
+    refactor_commit(dir, "ABC-1 step 1 refactor: split the add function");
+    std::fs::write(&log, "").unwrap();
+    let (code, text) = run(dir, &["check", "ABC-1", "--level", "steps"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(has_line(&text, "step 1: refactor"), "{text}");
+    assert_eq!(calls(), "", "no call for a Marked step: {text}");
+
+    // The same ticket at the level `head` does run the suite: the log sees the calls.
+    std::fs::write(&log, "").unwrap();
+    let (_, text) = run(dir, &["check", "ABC-1", "--level", "head"]);
+    assert!(!calls().is_empty(), "the stand-in is called at head: {text}");
+}
