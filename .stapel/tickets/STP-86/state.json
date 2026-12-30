@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-86",
+  "title": "The check by its stages, one check record, the config by its sections, each command in its module",
+  "base": "dd9643f4eafaa54015dabd5b44c17e762cac9ba4",
+  "base_branch": "main",
+  "confirmations": []
+}
