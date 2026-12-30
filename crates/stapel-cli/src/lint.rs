@@ -3,6 +3,7 @@
 
 use crate::check::{base_of, junit_globs_at, read_head, shallow_refusal, status_refusal};
 use crate::repo;
+use stapel_core::runners::junit::is_script;
 use stapel_core::rust_tests::test_functions;
 use stapel_core::steps::{TestId, git, show, step_commits, steps};
 use stapel_core::tickets::{Status, list, match_branch, resolve};
@@ -136,15 +137,6 @@ pub(crate) fn plan_names(text: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<St
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-pub(crate) fn is_script(path: &str) -> bool {
-    path.rsplit('/')
-        .next()
-        .and_then(|n| n.rsplit_once('.'))
-        .is_some_and(|(_, ext)| {
-            ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].contains(&ext)
-        })
 }
 
 /// Whether the test a ticket names exists at `head`; `None` when the text names no test, as a

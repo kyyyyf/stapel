@@ -2,17 +2,11 @@
 //! `unpaired`, `duplicate`, `no-tests`, `red-changes-code`, `tests-changed`; and the notes
 //! `superseded by <label>` and `retired by <label>`.
 
-use crate::build_inputs::{
-    base_merge_parent, dev_redirect, merge_base_had, same_as_parent, target_files,
-};
-use crate::config::glob_matches;
+use crate::build_inputs::{base_merge_parent, merge_base_had, same_as_parent, target_files};
 use crate::includes::Includes;
-use crate::rust_tests::{helper_text, test_functions};
 use crate::steps::{
-    Change, Marker, Step, StepCommit, TestId, changes, git, git_text, is_test_file,
-    parent, show,
+    Change, Marker, Step, StepCommit, TestId, changes, git, git_text, parent, show,
 };
-use crate::ts_tests::{rest_text, test_calls};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -34,15 +28,6 @@ impl Mode<'_> {
             )),
         }
     }
-}
-
-/// Whether a path a junit RED changes is code (STP-28 AC-13): it matches no test glob, is not under
-/// `docs/` or `.stapel/` and is not a `.md` file.
-fn is_junit_code(path: &str, globs: &[String]) -> bool {
-    !(globs.iter().any(|g| glob_matches(g, path))
-        || path.starts_with("docs/")
-        || path.starts_with(".stapel/")
-        || path.ends_with(".md"))
 }
 
 /// At most this many paths or names are named in one reason.
@@ -100,7 +85,8 @@ fn judge_red(
     mode: Mode,
 ) -> Result<RedVerdict, String> {
     let root = files.root;
-    let tests = mode.runner().step_tests(root, red)?;
+    let runner = mode.runner();
+    let tests = runner.step_tests(root, red)?;
     if tests.is_empty() {
         return Ok(RedVerdict {
             tests,
@@ -114,38 +100,7 @@ fn judge_red(
     }
     let base = parent(root, red);
     let changed = changes(root, red)?;
-    if let Mode::Junit(globs) = mode {
-        let mut code: Vec<String> = changed
-            .iter()
-            .flat_map(|c| [c.old.clone(), c.new.clone()])
-            .flatten()
-            .filter(|p| is_junit_code(p, globs))
-            .collect();
-        code.sort();
-        code.dedup();
-        let fixed = (!code.is_empty()).then(|| ("red-changes-code".to_string(), named(&code)));
-        return Ok(RedVerdict {
-            tests,
-            base,
-            changed,
-            fixed,
-        });
-    }
-    let mut code: Vec<String> = changed
-        .iter()
-        .filter(|c| is_code(files, red, &base, c))
-        .map(|c| c.new.clone().or(c.old.clone()).unwrap_or_default())
-        .collect();
-    let mut seen: Vec<String> = vec![red.to_string(), base.clone(), head.to_string()];
-    seen.extend(later_greens);
-    let included = includes.included(&seen, |f| !under_tests(f))?;
-    for c in &changed {
-        for p in [c.old.as_ref(), c.new.as_ref()].into_iter().flatten() {
-            if included.contains(p) && !code.contains(p) {
-                code.push(p.clone());
-            }
-        }
-    }
+    let code = runner.red_code(files, includes, red, &base, head, later_greens, &changed)?;
     let fixed = (!code.is_empty()).then(|| ("red-changes-code".to_string(), named(&code)));
     Ok(RedVerdict {
         tests,
@@ -163,25 +118,29 @@ pub fn open_red(
     head: &str,
     mode: Mode,
 ) -> Result<Option<(String, String)>, String> {
-    let mut files = Files {
-        root,
-        cache: HashMap::new(),
-        named: HashMap::new(),
-    };
+    let mut files = Files::new(root);
     let mut includes = Includes::new(root);
     Ok(judge_red(&mut files, &mut includes, red, head, Vec::new(), mode)?.fixed)
 }
 
 /// Contents of files at commits, read once.
-struct Files<'a> {
-    root: &'a Path,
+pub struct Files<'a> {
+    pub(crate) root: &'a Path,
     cache: HashMap<(String, String), Option<String>>,
     /// The files that the manifests of a commit name, per commit (STP-13 AC-8).
     named: HashMap<String, Option<HashSet<String>>>,
 }
 
-impl Files<'_> {
-    fn get(&mut self, commit: &str, path: &str) -> Option<String> {
+impl<'a> Files<'a> {
+    pub(crate) fn new(root: &'a Path) -> Files<'a> {
+        Files {
+            root,
+            cache: HashMap::new(),
+            named: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn get(&mut self, commit: &str, path: &str) -> Option<String> {
         let key = (commit.to_string(), path.to_string());
         if let Some(v) = self.cache.get(&key) {
             return v.clone();
@@ -193,7 +152,7 @@ impl Files<'_> {
 
     /// The files named by `build` and target `path` keys of every manifest at a commit; `None` when
     /// the listing or a manifest cannot be read: the caller counts the commit as code (D4-1).
-    fn named_files(&mut self, commit: &str) -> Option<&HashSet<String>> {
+    pub(crate) fn named_files(&mut self, commit: &str) -> Option<&HashSet<String>> {
         if !self.named.contains_key(commit) {
             let set = self.read_named(commit);
             self.named.insert(commit.to_string(), set);
@@ -227,132 +186,17 @@ pub fn named(items: &[String]) -> String {
     text
 }
 
-/// A manifest without its `dev-dependencies` tables, for comparison.
-fn manifest_without_dev(text: &str) -> Option<toml::Table> {
-    let mut t: toml::Table = toml::from_str(text).ok()?;
-    t.remove("dev-dependencies");
-    t.remove("dev_dependencies");
-    if let Some(toml::Value::Table(targets)) = t.get_mut("target") {
-        for (_, v) in targets.iter_mut() {
-            if let toml::Value::Table(target) = v {
-                target.remove("dev-dependencies");
-                target.remove("dev_dependencies");
-            }
-        }
-        // A target table that held only dev-dependencies is gone with them.
-        targets.retain(|_, v| !matches!(v, toml::Value::Table(t) if t.is_empty()));
-        if targets.is_empty() {
-            t.remove("target");
-        }
-    }
-    Some(t)
-}
-
 pub fn under_tests(path: &str) -> bool {
     crate::runners::cargo::under_tests(path)
 }
 
-/// Whether a path a RED commit changes is code: a `.rs` file outside `crates/*/tests/`, a
-/// `build.rs`, a manifest change outside `dev-dependencies`, or any path outside the test, docs,
-/// ticket and markdown paths.
-fn is_code_stp4(
-    files: &mut Files,
-    red: &str,
-    base: &str,
-    old: Option<&str>,
-    new: Option<&str>,
-) -> bool {
-    let path = new.or(old).unwrap_or("");
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if name == "build.rs" {
-        return true;
-    }
-    if path.ends_with(".rs") {
-        return !under_tests(path);
-    }
-    if under_tests(path) || name == "Cargo.lock" || path.ends_with(".md") {
-        return false;
-    }
-    if path.starts_with(".stapel/") || path.starts_with("docs/") {
-        return false;
-    }
-    if name == "Cargo.toml" {
-        let before = old.and_then(|o| files.get(base, o));
-        let after = new.and_then(|n| files.get(red, n));
-        return match (before, after) {
-            (Some(b), Some(a)) => {
-                let (b, a) = (manifest_without_dev(&b), manifest_without_dev(&a));
-                b.is_none() || a.is_none() || b != a
-            }
-            _ => true,
-        };
-    }
-    true
-}
-
-/// `is_code_stp4` and the STP-13 rules (AC-6, AC-7, AC-8): a dev-dependency redirect in a manifest, a
-/// symbolic link, manifest, `.cargo` path or toolchain file under `crates/*/tests/`, and a file that a
-/// manifest at the RED or its parent names by `build` or a target `path`.
-fn is_code(files: &mut Files, red: &str, base: &str, c: &Change) -> bool {
-    let (old, new) = (c.old.as_deref(), c.new.as_deref());
-    if is_code_stp4(files, red, base, old, new) {
-        return true;
-    }
-    let paths: Vec<&str> = [old, new].into_iter().flatten().collect();
-    let link = c.old_mode == "120000" || c.new_mode == "120000";
-    for path in &paths {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if under_tests(path)
-            && (link
-                || name == "Cargo.toml"
-                || name == "rust-toolchain"
-                || name == "rust-toolchain.toml"
-                || path.split('/').any(|p| p == ".cargo"))
-        {
-            return true;
-        }
-        // A commit whose manifests cannot be listed counts as code (D4-1).
-        let at_red = files.named_files(red).map(|s| s.contains(*path));
-        let at_base = files.named_files(base).map(|s| s.contains(*path));
-        if at_red != Some(false) || at_base != Some(false) {
-            return true;
-        }
-    }
-    let manifest = paths
-        .iter()
-        .any(|p| p.rsplit('/').next() == Some("Cargo.toml"));
-    if manifest && let (Some(o), Some(n)) = (old, new) {
-        let before = files.get(base, o);
-        let after = files.get(red, n);
-        if let (Some(b), Some(a)) = (before, after) {
-            let roots = (files.get(base, "Cargo.toml"), files.get(red, "Cargo.toml"));
-            return dev_redirect(&b, &a, n, (roots.0.as_deref(), roots.1.as_deref()));
-        }
-    }
-    false
-}
-
-/// Whether a RED commit changes code (STP-4 AC-2); such a commit is no RED for the build-input
-/// outcome.
-pub fn red_changes_code(root: &Path, red: &str) -> Result<bool, String> {
-    let mut files = Files {
-        root,
-        cache: HashMap::new(),
-        named: HashMap::new(),
-    };
-    let base = parent(root, red);
-    Ok(changes(root, red)?
-        .iter()
-        .any(|c| is_code(&mut files, red, &base, c)))
-}
+pub use crate::runners::cargo::red_changes_code;
 
 /// A part of a step's protected content.
 #[derive(Debug, Clone)]
-enum Unit {
+pub enum Unit {
     Test(TestId),
-    /// A `.rs` file's text without its test functions.
-    Helpers(String),
-    /// A junit test file's text without its test calls.
+    /// A test file's text without its tests.
     Rest(String),
     /// Any other file, byte for byte.
     File(String),
@@ -362,49 +206,27 @@ impl Unit {
     fn path(&self) -> String {
         match self {
             Unit::Test(t) => t.path(),
-            Unit::Helpers(p) | Unit::Rest(p) | Unit::File(p) => p.clone(),
+            Unit::Rest(p) | Unit::File(p) => p.clone(),
         }
     }
     fn name(&self) -> String {
         match self {
             Unit::Test(t) => t.to_string(),
-            Unit::Helpers(p) | Unit::Rest(p) | Unit::File(p) => p.clone(),
+            Unit::Rest(p) | Unit::File(p) => p.clone(),
         }
     }
-    fn value(&self, files: &mut Files, commit: &str, junit: bool) -> Option<String> {
+    fn value(
+        &self,
+        files: &mut Files,
+        commit: &str,
+        runner: &dyn crate::runners::ProjectRunner,
+    ) -> Option<String> {
         let src = files.get(commit, &self.path())?;
         match self {
-            Unit::Test(t) if junit => test_calls(&src)
-                .into_iter()
-                .find(|(n, _)| *n == t.name)
-                .map(|(_, text)| text),
-            Unit::Test(t) => test_functions(&src)
-                .into_iter()
-                .find(|(n, _)| *n == t.name)
-                .map(|(_, text)| text),
-            Unit::Rest(_) => Some(rest_text(&src)),
-            Unit::Helpers(_) => Some(helper_text(&src)),
+            Unit::Test(t) => runner.test_text(&src, &t.name),
+            Unit::Rest(_) => Some(runner.rest_text(&src)),
             Unit::File(_) => Some(src),
         }
-    }
-}
-
-/// Whether the commit changes a test file outside its test functions or calls (a helper, an
-/// import). A file that is no test file (a test inside a source file) is judged as before.
-fn changes_file_outside_tests(files: &mut Files, sha: &str, path: &str, mode: &Mode) -> bool {
-    let parent = format!("{sha}^");
-    let text = |files: &mut Files, rev: &str| files.get(rev, path);
-    match mode {
-        Mode::Junit(globs) if is_test_file(path, globs) => {
-            let bare = |s: String| {
-                rest_text(&s).replace(|c: char| c.is_whitespace() || c == ';', "")
-            };
-            text(files, sha).map(bare) != text(files, &parent).map(bare)
-        }
-        Mode::Cargo if under_tests(path) && path.ends_with(".rs") => {
-            text(files, sha).map(|s| helper_text(&s)) != text(files, &parent).map(|s| helper_text(&s))
-        }
-        _ => false,
     }
 }
 
@@ -463,13 +285,10 @@ pub fn analyse_in(
     base_branch: Option<&str>,
     mode: Mode,
 ) -> Result<Vec<Analysis>, String> {
-    let mut files = Files {
-        root,
-        cache: HashMap::new(),
-        named: HashMap::new(),
-    };
+    let mut files = Files::new(root);
     let mut includes = Includes::new(root);
-    let marks = crate::refactor::marks_of(root, key).unwrap_or_default();
+    let runner = mode.runner();
+    let marks =crate::refactor::marks_of(root, key).unwrap_or_default();
     // Every step commit of the ticket by sha: its label and marker.
     let mut by_sha: BTreeMap<String, (String, Marker)> = BTreeMap::new();
     let mut position: BTreeMap<String, usize> = BTreeMap::new();
@@ -608,126 +427,17 @@ pub fn analyse_in(
 
         // Protected content: the step tests and the other test files the RED changed.
         let mut units: Vec<Unit> = a.tests.iter().cloned().map(Unit::Test).collect();
-        let junit = !matches!(mode, Mode::Cargo);
-        for c in &changed {
-            let Some(new) = c.new.as_deref() else {
-                continue;
-            };
-            if let Mode::Junit(globs) = mode {
-                // STP-28 AC-27: the rest of a test file the RED changed, and any other file of
-                // it that matches a test glob.
-                if is_test_file(new, globs) {
-                    let rest = |s: String| rest_text(&s);
-                    let now = files.get(&red, new).map(rest).unwrap_or_default();
-                    let before = c
-                        .old
-                        .as_deref()
-                        .and_then(|o| files.get(&base, o))
-                        .map(rest)
-                        .unwrap_or_default();
-                    // Blank space and the `;` after a test call are no helper text.
-                    let bare = |s: &str| s.replace(|c: char| c.is_whitespace() || c == ';', "");
-                    if bare(&now) != bare(&before) {
-                        units.push(Unit::Rest(new.to_string()));
-                    }
-                } else if globs.iter().any(|g| glob_matches(g, new)) {
-                    units.push(Unit::File(new.to_string()));
-                }
-                continue;
-            }
-            if !under_tests(new) {
-                continue;
-            }
-            if new.ends_with(".rs") {
-                let now = files
-                    .get(&red, new)
-                    .map(|s| helper_text(&s))
-                    .unwrap_or_default();
-                let before = c
-                    .old
-                    .as_deref()
-                    .and_then(|o| files.get(&base, o))
-                    .map(|s| helper_text(&s))
-                    .unwrap_or_default();
-                if now != before {
-                    units.push(Unit::Helpers(new.to_string()));
-                }
-            } else {
-                units.push(Unit::File(new.to_string()));
-            }
-        }
-        // Every other file under the tests folder of a crate that holds a step test, as at the RED.
-        let mut dirs: Vec<&str> = a.tests.iter().map(|t| t.dir.as_str()).collect();
-        dirs.sort();
-        dirs.dedup();
-        for dir in dirs.into_iter().filter(|d| !d.is_empty()) {
-            let listed =
-                crate::git_read::tree_names_under(root, &red, &format!("crates/{dir}/tests"))?;
-            for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-                let path = String::from_utf8_lossy(path).into_owned();
-                let known = units
-                    .iter()
-                    .any(|u| matches!(u, Unit::File(p) if *p == path));
-                if !path.ends_with(".rs") && !known {
-                    units.push(Unit::File(path));
-                }
-            }
-        }
-        // STP-28 AC-42: under junit, each non-test file matching a test glob in the folder of a
-        // step test's file, as at the RED.
-        if let Mode::Junit(globs) = mode {
-            let mut folders: Vec<String> = a
-                .tests
-                .iter()
-                .map(|t| {
-                    let p = t.path();
-                    p.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default()
-                })
-                .collect();
-            folders.sort();
-            folders.dedup();
-            for folder in folders {
-                let prefix = if folder.is_empty() {
-                    String::new()
-                } else {
-                    format!("{folder}/")
-                };
-                let mut listed = crate::git_read::tree_children(root, &red, &folder)?;
-                // A file a later commit adds or deletes in the folder is protected as well.
-                let touched = crate::git_read::touched_names(root, &red, head)?;
-                for path in touched.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-                    let direct = std::str::from_utf8(path)
-                        .ok()
-                        .and_then(|p| p.strip_prefix(prefix.as_str()))
-                        .is_some_and(|rest| !rest.contains('/'));
-                    if direct {
-                        listed.push(0);
-                        listed.extend_from_slice(path);
-                    }
-                }
-                for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-                    let path = String::from_utf8_lossy(path).into_owned();
-                    let known = units
-                        .iter()
-                        .any(|u| matches!(u, Unit::File(p) | Unit::Rest(p) if *p == path));
-                    if !known
-                        && !is_test_file(&path, globs)
-                        && globs.iter().any(|g| glob_matches(g, &path))
-                    {
-                        units.push(Unit::File(path));
-                    }
-                }
-            }
-        }
+        let by_value = runner.files_by_value();
+        runner.protected_units(&mut files, &red, head, &base, &changed, &a.tests, &mut units)?;
         let mut changed_units = Vec::new();
         // The commits where the walk of a changed unit stopped.
         let mut stops: Vec<String> = Vec::new();
         let mut retired = Vec::new();
         for unit in &units {
-            let mut current = unit.value(&mut files, &red, junit);
-            let at_head = unit.value(&mut files, head, junit);
+            let mut current = unit.value(&mut files, &red, &*runner);
+            let at_head = unit.value(&mut files, head, &*runner);
             for (sha, message) in touching(root, &red, head, &unit.path())? {
-                let value = unit.value(&mut files, &sha, junit);
+                let value = unit.value(&mut files, &sha, &*runner);
                 if value == current {
                     continue;
                 }
@@ -741,11 +451,11 @@ pub fn analyse_in(
                     && let Some(second) = base_merge_parent(root, &sha, base_branch)
                     && match unit {
                         Unit::File(_) if value.is_none() => {
-                            unit.value(&mut files, &second, junit).is_none()
+                            unit.value(&mut files, &second, &*runner).is_none()
                                 && merge_base_had(root, &sha, &second, &unit.path())
                         }
-                        Unit::File(p) if !junit => same_as_parent(root, &sha, &second, p),
-                        _ => value == unit.value(&mut files, &second, junit),
+                        Unit::File(p) if !by_value => same_as_parent(root, &sha, &second, p),
+                        _ => value == unit.value(&mut files, &second, &*runner),
                     }
                 {
                     current = value;
@@ -776,7 +486,7 @@ pub fn analyse_in(
                     }
                     if at_head.is_none() {
                         // STP-28 AC-42: under junit a protected file that is gone is changed.
-                        if junit && matches!(unit, Unit::File(_)) && current.is_some() {
+                        if by_value && matches!(unit, Unit::File(_)) && current.is_some() {
                             changed_units.push(unit.name());
                             stops.push(sha.clone());
                         }
@@ -799,7 +509,7 @@ pub fn analyse_in(
                     // import) excuses nothing in that file.
                     _ if matches!(unit, Unit::Test(_))
                         && crate::steps::history_reason(&message).is_some()
-                        && !changes_file_outside_tests(&mut files, &sha, &unit.path(), &mode) =>
+                        && !runner.changes_outside_tests(&mut files, &sha, &unit.path()) =>
                     {
                         let note = Note {
                             kind: "history by",

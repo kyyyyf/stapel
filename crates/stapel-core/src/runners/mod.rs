@@ -5,7 +5,9 @@ pub mod cargo;
 pub mod junit;
 
 use crate::config::Check;
-use crate::steps::TestId;
+use crate::includes::Includes;
+use crate::outcomes::{Files, Unit};
+use crate::steps::{Change, TestId};
 use std::path::Path;
 
 /// What a runner knows about a project: its keys, its files and its names.
@@ -49,6 +51,46 @@ pub trait ProjectRunner {
 
     /// The names a step test goes by in a ticket, when it is a test of this runner.
     fn test_forms(&self, test: &TestId) -> Option<Vec<String>>;
+
+    /// The text of the test `name` in the source `src`; `None` when the source has no such test.
+    fn test_text(&self, src: &str, name: &str) -> Option<String>;
+
+    /// The text of a test file without its tests: helpers, imports and the like.
+    fn rest_text(&self, src: &str) -> String;
+
+    /// Whether a protected file is compared by its text only (junit) or by its content and mode.
+    fn files_by_value(&self) -> bool;
+
+    /// The paths a RED commit changes that are code: the files that no test or the docs cover.
+    /// The paths go in the order of the rule, with no repeat the rule does not remove.
+    #[allow(clippy::too_many_arguments)]
+    fn red_code(
+        &self,
+        files: &mut Files,
+        includes: &mut Includes,
+        red: &str,
+        base: &str,
+        head: &str,
+        later_greens: Vec<String>,
+        changed: &[Change],
+    ) -> Result<Vec<String>, String>;
+
+    /// Adds to `units` the protected parts of a step beyond its tests: the rest of each test
+    /// file and the other files of the tests folders that the RED changed or holds.
+    #[allow(clippy::too_many_arguments)]
+    fn protected_units(
+        &self,
+        files: &mut Files,
+        red: &str,
+        head: &str,
+        base: &str,
+        changed: &[Change],
+        tests: &[TestId],
+        units: &mut Vec<Unit>,
+    ) -> Result<(), String>;
+
+    /// Whether the commit `sha` changes the file `path` outside its tests (a helper, an import).
+    fn changes_outside_tests(&self, files: &mut Files, sha: &str, path: &str) -> bool;
 
     /// The names a test file goes by in a ticket, when it is a test file of this runner.
     fn test_file_forms(&self, _path: &str) -> Option<Vec<String>> {

@@ -2,8 +2,11 @@
 
 use super::ProjectRunner;
 use crate::config::Check;
-use crate::rust_tests::test_functions;
-use crate::steps::{TestId, changes, parent, show};
+use crate::build_inputs::dev_redirect;
+use crate::includes::Includes;
+use crate::outcomes::{Files, Unit};
+use crate::rust_tests::{helper_text, test_functions};
+use crate::steps::{Change, TestId, changes, parent, show};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -75,6 +78,116 @@ impl ProjectRunner for Cargo {
             file: file.to_string(),
             name: name.to_string(),
         })
+    }
+
+    fn test_text(&self, src: &str, name: &str) -> Option<String> {
+        test_functions(src)
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, text)| text)
+    }
+
+    fn rest_text(&self, src: &str) -> String {
+        helper_text(src)
+    }
+
+    fn files_by_value(&self) -> bool {
+        false
+    }
+
+    fn red_code(
+        &self,
+        files: &mut Files,
+        includes: &mut Includes,
+        red: &str,
+        base: &str,
+        head: &str,
+        later_greens: Vec<String>,
+        changed: &[Change],
+    ) -> Result<Vec<String>, String> {
+        let mut code: Vec<String> = changed
+            .iter()
+            .filter(|c| is_code(files, red, base, c))
+            .map(|c| c.new.clone().or(c.old.clone()).unwrap_or_default())
+            .collect();
+        let mut seen: Vec<String> = vec![red.to_string(), base.to_string(), head.to_string()];
+        seen.extend(later_greens);
+        let included = includes.included(&seen, |f| !under_tests(f))?;
+        for c in changed {
+            for p in [c.old.as_ref(), c.new.as_ref()].into_iter().flatten() {
+                if included.contains(p) && !code.contains(p) {
+                    code.push(p.clone());
+                }
+            }
+        }
+        Ok(code)
+    }
+
+    fn protected_units(
+        &self,
+        files: &mut Files,
+        red: &str,
+        _head: &str,
+        base: &str,
+        changed: &[Change],
+        tests: &[TestId],
+        units: &mut Vec<Unit>,
+    ) -> Result<(), String> {
+        for c in changed {
+            let Some(new) = c.new.as_deref() else {
+                continue;
+            };
+            if !under_tests(new) {
+                continue;
+            }
+            if new.ends_with(".rs") {
+                let now = files
+                    .get(red, new)
+                    .map(|s| helper_text(&s))
+                    .unwrap_or_default();
+                let before = c
+                    .old
+                    .as_deref()
+                    .and_then(|o| files.get(base, o))
+                    .map(|s| helper_text(&s))
+                    .unwrap_or_default();
+                if now != before {
+                    units.push(Unit::Rest(new.to_string()));
+                }
+            } else {
+                units.push(Unit::File(new.to_string()));
+            }
+        }
+        // Every other file under the tests folder of a crate that holds a step test, as at the RED.
+        let mut dirs: Vec<&str> = tests.iter().map(|t| t.dir.as_str()).collect();
+        dirs.sort();
+        dirs.dedup();
+        for dir in dirs.into_iter().filter(|d| !d.is_empty()) {
+            let listed = crate::git_read::tree_names_under(
+                files.root,
+                red,
+                &format!("crates/{dir}/tests"),
+            )?;
+            for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+                let path = String::from_utf8_lossy(path).into_owned();
+                let known = units
+                    .iter()
+                    .any(|u| matches!(u, Unit::File(p) if *p == path));
+                if !path.ends_with(".rs") && !known {
+                    units.push(Unit::File(path));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn changes_outside_tests(&self, files: &mut Files, sha: &str, path: &str) -> bool {
+        if !(under_tests(path) && path.ends_with(".rs")) {
+            return false;
+        }
+        let parent = format!("{sha}^");
+        files.get(sha, path).map(|s| helper_text(&s))
+            != files.get(&parent, path).map(|s| helper_text(&s))
     }
 
     fn test_forms(&self, test: &TestId) -> Option<Vec<String>> {
@@ -168,6 +281,117 @@ pub fn step_tests(root: &Path, red: &str) -> Result<Vec<TestId>, String> {
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// A manifest without its `dev-dependencies` tables, for comparison.
+fn manifest_without_dev(text: &str) -> Option<toml::Table> {
+    let mut t: toml::Table = toml::from_str(text).ok()?;
+    t.remove("dev-dependencies");
+    t.remove("dev_dependencies");
+    if let Some(toml::Value::Table(targets)) = t.get_mut("target") {
+        for (_, v) in targets.iter_mut() {
+            if let toml::Value::Table(target) = v {
+                target.remove("dev-dependencies");
+                target.remove("dev_dependencies");
+            }
+        }
+        // A target table that held only dev-dependencies is gone with them.
+        targets.retain(|_, v| !matches!(v, toml::Value::Table(t) if t.is_empty()));
+        if targets.is_empty() {
+            t.remove("target");
+        }
+    }
+    Some(t)
+}
+
+/// Whether a path a RED commit changes is code: a `.rs` file outside `crates/*/tests/`, a
+/// `build.rs`, a manifest change outside `dev-dependencies`, or any path outside the test, docs,
+/// ticket and markdown paths.
+fn is_code_stp4(
+    files: &mut Files,
+    red: &str,
+    base: &str,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> bool {
+    let path = new.or(old).unwrap_or("");
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name == "build.rs" {
+        return true;
+    }
+    if path.ends_with(".rs") {
+        return !under_tests(path);
+    }
+    if under_tests(path) || name == "Cargo.lock" || path.ends_with(".md") {
+        return false;
+    }
+    if path.starts_with(".stapel/") || path.starts_with("docs/") {
+        return false;
+    }
+    if name == "Cargo.toml" {
+        let before = old.and_then(|o| files.get(base, o));
+        let after = new.and_then(|n| files.get(red, n));
+        return match (before, after) {
+            (Some(b), Some(a)) => {
+                let (b, a) = (manifest_without_dev(&b), manifest_without_dev(&a));
+                b.is_none() || a.is_none() || b != a
+            }
+            _ => true,
+        };
+    }
+    true
+}
+
+/// `is_code_stp4` and the STP-13 rules (AC-6, AC-7, AC-8): a dev-dependency redirect in a manifest, a
+/// symbolic link, manifest, `.cargo` path or toolchain file under `crates/*/tests/`, and a file that a
+/// manifest at the RED or its parent names by `build` or a target `path`.
+fn is_code(files: &mut Files, red: &str, base: &str, c: &Change) -> bool {
+    let (old, new) = (c.old.as_deref(), c.new.as_deref());
+    if is_code_stp4(files, red, base, old, new) {
+        return true;
+    }
+    let paths: Vec<&str> = [old, new].into_iter().flatten().collect();
+    let link = c.old_mode == "120000" || c.new_mode == "120000";
+    for path in &paths {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if under_tests(path)
+            && (link
+                || name == "Cargo.toml"
+                || name == "rust-toolchain"
+                || name == "rust-toolchain.toml"
+                || path.split('/').any(|p| p == ".cargo"))
+        {
+            return true;
+        }
+        // A commit whose manifests cannot be listed counts as code (D4-1).
+        let at_red = files.named_files(red).map(|s| s.contains(*path));
+        let at_base = files.named_files(base).map(|s| s.contains(*path));
+        if at_red != Some(false) || at_base != Some(false) {
+            return true;
+        }
+    }
+    let manifest = paths
+        .iter()
+        .any(|p| p.rsplit('/').next() == Some("Cargo.toml"));
+    if manifest && let (Some(o), Some(n)) = (old, new) {
+        let before = files.get(base, o);
+        let after = files.get(red, n);
+        if let (Some(b), Some(a)) = (before, after) {
+            let roots = (files.get(base, "Cargo.toml"), files.get(red, "Cargo.toml"));
+            return dev_redirect(&b, &a, n, (roots.0.as_deref(), roots.1.as_deref()));
+        }
+    }
+    false
+}
+
+/// Whether a RED commit changes code (STP-4 AC-2); such a commit is no RED for the build-input
+/// outcome.
+pub fn red_changes_code(root: &Path, red: &str) -> Result<bool, String> {
+    let mut files = Files::new(root);
+    let base = parent(root, red);
+    Ok(changes(root, red)?
+        .iter()
+        .any(|c| is_code(&mut files, red, &base, c)))
 }
 
 /// Checks the keys of a `[check]` of this runner.

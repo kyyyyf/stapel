@@ -3,8 +3,10 @@
 
 use super::ProjectRunner;
 use crate::config::{Check, glob_matches};
-use crate::steps::{TestId, changes, parent, show};
-use crate::ts_tests::test_calls;
+use crate::includes::Includes;
+use crate::outcomes::{Files, Unit};
+use crate::steps::{Change, TestId, changes, parent, show};
+use crate::ts_tests::{rest_text, test_calls};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -90,6 +92,133 @@ impl ProjectRunner for Junit {
         step_tests(root, red, &self.tests)
     }
 
+    fn test_text(&self, src: &str, name: &str) -> Option<String> {
+        test_calls(src)
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, text)| text)
+    }
+
+    fn rest_text(&self, src: &str) -> String {
+        rest_text(src)
+    }
+
+    fn files_by_value(&self) -> bool {
+        true
+    }
+
+    fn red_code(
+        &self,
+        _files: &mut Files,
+        _includes: &mut Includes,
+        _red: &str,
+        _base: &str,
+        _head: &str,
+        _later_greens: Vec<String>,
+        changed: &[Change],
+    ) -> Result<Vec<String>, String> {
+        let mut code: Vec<String> = changed
+            .iter()
+            .flat_map(|c| [c.old.clone(), c.new.clone()])
+            .flatten()
+            .filter(|p| is_code(p, &self.tests))
+            .collect();
+        code.sort();
+        code.dedup();
+        Ok(code)
+    }
+
+    fn protected_units(
+        &self,
+        files: &mut Files,
+        red: &str,
+        head: &str,
+        base: &str,
+        changed: &[Change],
+        tests: &[TestId],
+        units: &mut Vec<Unit>,
+    ) -> Result<(), String> {
+        let globs = &self.tests;
+        let root = files.root;
+        for c in changed {
+            let Some(new) = c.new.as_deref() else {
+                continue;
+            };
+            // STP-28 AC-27: the rest of a test file the RED changed, and any other file of
+            // it that matches a test glob.
+            if is_test_file(new, globs) {
+                let rest = |s: String| rest_text(&s);
+                let now = files.get(red, new).map(rest).unwrap_or_default();
+                let before = c
+                    .old
+                    .as_deref()
+                    .and_then(|o| files.get(base, o))
+                    .map(rest)
+                    .unwrap_or_default();
+                // Blank space and the `;` after a test call are no helper text.
+                let bare = |s: &str| s.replace(|c: char| c.is_whitespace() || c == ';', "");
+                if bare(&now) != bare(&before) {
+                    units.push(Unit::Rest(new.to_string()));
+                }
+            } else if globs.iter().any(|g| glob_matches(g, new)) {
+                units.push(Unit::File(new.to_string()));
+            }
+        }
+        // STP-28 AC-42: each non-test file matching a test glob in the folder of a step test's
+        // file, as at the RED.
+        let mut folders: Vec<String> = tests
+            .iter()
+            .map(|t| {
+                let p = t.path();
+                p.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default()
+            })
+            .collect();
+        folders.sort();
+        folders.dedup();
+        for folder in folders {
+            let prefix = if folder.is_empty() {
+                String::new()
+            } else {
+                format!("{folder}/")
+            };
+            let mut listed = crate::git_read::tree_children(root, red, &folder)?;
+            // A file a later commit adds or deletes in the folder is protected as well.
+            let touched = crate::git_read::touched_names(root, red, head)?;
+            for path in touched.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+                let direct = std::str::from_utf8(path)
+                    .ok()
+                    .and_then(|p| p.strip_prefix(prefix.as_str()))
+                    .is_some_and(|rest| !rest.contains('/'));
+                if direct {
+                    listed.push(0);
+                    listed.extend_from_slice(path);
+                }
+            }
+            for path in listed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+                let path = String::from_utf8_lossy(path).into_owned();
+                let known = units
+                    .iter()
+                    .any(|u| matches!(u, Unit::File(p) | Unit::Rest(p) if *p == path));
+                if !known
+                    && !is_test_file(&path, globs)
+                    && globs.iter().any(|g| glob_matches(g, &path))
+                {
+                    units.push(Unit::File(path));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn changes_outside_tests(&self, files: &mut Files, sha: &str, path: &str) -> bool {
+        if !is_test_file(path, &self.tests) {
+            return false;
+        }
+        let parent = format!("{sha}^");
+        let bare = |s: String| rest_text(&s).replace(|c: char| c.is_whitespace() || c == ';', "");
+        files.get(sha, path).map(bare) != files.get(&parent, path).map(bare)
+    }
+
     fn test_forms(&self, test: &TestId) -> Option<Vec<String>> {
         test.dir.is_empty().then(|| vec![test.to_string()])
     }
@@ -112,6 +241,15 @@ pub fn is_script(path: &str) -> bool {
         .is_some_and(|(_, ext)| {
             ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].contains(&ext)
         })
+}
+
+/// Whether a path a junit RED changes is code (STP-28 AC-13): it matches no test glob, is not under
+/// `docs/` or `.stapel/` and is not a `.md` file.
+fn is_code(path: &str, globs: &[String]) -> bool {
+    !(globs.iter().any(|g| glob_matches(g, path))
+        || path.starts_with("docs/")
+        || path.starts_with(".stapel/")
+        || path.ends_with(".md"))
 }
 
 /// Whether a path is a junit test file (STP-28): it matches a test glob and is a script file.
