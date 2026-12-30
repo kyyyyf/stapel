@@ -1174,6 +1174,69 @@ fn pack_shows_the_kind() {
 
 // AC-2 (STP-83)
 #[test]
+fn kind_ends_at_its_line() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    // (name, the lines after `**Plan item:** 1.1.`, the fact that stands, none for a kind that is allowed)
+    let cases: Vec<(&str, &str, Option<&str>)> = vec![
+        (
+            "plain text after a blank line",
+            "**Kind:** refactor\n\nSome words of the problem.\n\n",
+            None,
+        ),
+        (
+            "an unknown label on the next line",
+            "**Kind:** refactor\n**Reviewers:** none\n\n",
+            None,
+        ),
+        (
+            "an unknown label after a blank line",
+            "**Kind:** refactor\n\n**Reviewers:** none\n\n",
+            None,
+        ),
+        (
+            "more words on the next line",
+            "**Kind:** refactor\nand more\n\n",
+            Some("contract: kind unknown: refactor and more"),
+        ),
+        ("star after the word", "**Kind**: bug\n\n", Some("contract: kind unknown: bug")),
+        ("no colon", "**Kind** bug\n\n", Some("contract: kind unknown: bug")),
+        (
+            "two lines with text between",
+            "**Kind:** refactor\n\nSome words.\n\n**Kind:** refactor\n\n",
+            Some("contract: kind stands twice"),
+        ),
+    ];
+    for (name, lines, fact) in cases {
+        let frame = FRAME.replace("**Plan item:** 1.1.\n\n", &format!("**Plan item:** 1.1.\n\n{lines}"));
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", &frame);
+        let text = next_text(dir);
+        let out = stapel(dir).arg("check").output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        match fact {
+            Some(fact) => {
+                assert!(
+                    text.lines().any(|l| l.trim_end() == format!("blocked: {fact}")),
+                    "{name}: no fact in: {text}"
+                );
+                assert_eq!(out.status.code(), Some(2), "{name}: {stderr}");
+                assert!(stderr.contains(fact), "{name}: {stderr}");
+            }
+            None => {
+                // A kind that is added after `stapel ok` is a change of the Contract; that is no refusal of
+                // its value.
+                for stream in [&text, &stderr] {
+                    assert!(!stream.contains("contract: kind unknown"), "{name}: {stream}");
+                    assert!(!stream.contains("contract: kind stands twice"), "{name}: {stream}");
+                }
+            }
+        }
+    }
+}
+
+// AC-2 (STP-83)
+#[test]
 fn other_words_are_no_kind() {
     let plan = "Route: full, auto.\n\n1. One (AC-1).";
     // Lines that only start with the letters `**Kind`: no kind line, so no kind fact, and the
