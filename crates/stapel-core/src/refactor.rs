@@ -171,6 +171,40 @@ impl OldTests {
         names
     }
 
+    /// The entries of `explained_names` that count against the before run: at the commit `at` the file of
+    /// the test has no test of that name (or is gone), or the test there is switched off (an attribute
+    /// `#[ignore…]` or `#[cfg…]`, under junit a call with `.skip`). A test that was only edited and still
+    /// runs counts for nothing. Each file is read once.
+    pub fn explained_standing(&self, root: &Path, at: &str) -> Vec<String> {
+        let lang = if self.junit { Lang::Junit(Vec::new()) } else { Lang::Cargo };
+        let mut files: std::collections::HashMap<&str, Vec<(String, String)>> = std::collections::HashMap::new();
+        let mut names: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for c in self.changes.iter().filter(|c| c.reason.is_some()) {
+            if !seen.insert(c.what.as_str()) {
+                continue;
+            }
+            let Some((path, name)) = c.what.split_once("::") else {
+                continue;
+            };
+            let tests = files.entry(path).or_insert_with(|| {
+                let bytes = at_commit(root, at, path);
+                let text = String::from_utf8(bytes).unwrap_or_default();
+                lang.split(&text).0
+            });
+            let name = if self.junit { name.trim() } else { name };
+            let switched_off = match tests.iter().find(|t| t.0.trim() == name) {
+                None => true,
+                Some((_, words)) => off_words(words, self.junit),
+            };
+            if switched_off {
+                let run = if self.junit { name } else { name.rsplit("::").next().unwrap_or(name) };
+                names.push(run.to_string());
+            }
+        }
+        names
+    }
+
     /// The body of the section `## Changed old tests` of the review pack and the report: the count and
     /// every entry of `lines`, with no cut after 20 entries, else `none`.
     pub fn section(&self) -> String {
@@ -302,6 +336,31 @@ fn blob(root: &Path, id: &str) -> Vec<u8> {
         Some(found) => found.unwrap_or_default(),
         None => crate::steps::git(root, &["cat-file", "blob", id]).unwrap_or_default(),
     }
+}
+
+/// The bytes of `path` at the commit `at`; empty when the file is not there.
+fn at_commit(root: &Path, at: &str, path: &str) -> Vec<u8> {
+    let spec = format!("{at}:{path}");
+    match crate::git_read::blob(root, Some(at), &spec) {
+        Some(found) => found.unwrap_or_default(),
+        None => crate::steps::git(root, &["cat-file", "blob", &spec]).unwrap_or_default(),
+    }
+}
+
+/// Whether the words of a test switch it off: an attribute `ignore…` or `cfg…` before its `fn`, under
+/// junit a call with `.skip`.
+fn off_words(words: &str, junit: bool) -> bool {
+    if junit {
+        let mut it = words.split(' ');
+        return it.next().is_some_and(|w| w == "test" || w == "it")
+            && it.next() == Some(".")
+            && it.next() == Some("skip");
+    }
+    let head = words.split(" fn ").next().unwrap_or(words);
+    let parts: Vec<&str> = head.split(' ').collect();
+    parts
+        .windows(3)
+        .any(|w| w[0] == "#" && w[1] == "[" && (w[2].starts_with("ignore") || w[2].starts_with("cfg")))
 }
 
 /// The language of the tests of a project: what a test and Test support are.

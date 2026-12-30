@@ -1011,7 +1011,7 @@ fn run_turn(
                 say!("{line}");
             }
             ok &= old.unexplained().is_empty();
-            explained = old.explained_names();
+            explained = old.explained_standing(&root, &at);
         }
         Ok(None) => {}
         Err(e) => return refuse(e),
