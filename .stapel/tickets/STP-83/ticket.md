@@ -168,7 +168,8 @@ system crates/stapel-cli/tests/guard_programs.rs
   result is true. Rejected: a fixed 0.
 - 2026-12-30: Decision (person, CR4): AC-2 has the exact rule of the kind line, as the term.
 - 2026-12-30: Decision (agent, R2-1): a reason excuses a test only when the test is gone from its file or switched off there. Not covered:
-  a test that the ticket itself adds and later removes with a reason can still hide the loss of another one with its name.
+  a test that the ticket itself adds and later removes with a reason, or that it edits and moves to another file, can still hide the
+  loss of another one with its name, because the runner gives no file with a name.
 - 2026-12-30: Decision (person, CR9): an after run that does not pass has a criterion of its own, AC-30.
 - 2026-12-29: Decision (agent, CX1-3): the label is the whole word `Kind`, so a line `**Kinds:**` or `**Kind of change:**` of another
   project is no kind line.
@@ -587,6 +588,7 @@ Findings:
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 15 | 0 | defer 1, no-change 5, patch 12 |
 | code-review | 2 | drift, external, reviewer | 0 | 3 | 13 | 0 | no-change 9, patch 7 |
 | criteria-review | c-1820076ebfda | external | 0 | 0 | 2 | 0 | no-change 2 |
+| criteria-review | c-40152921dad9 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-a03787527038 | external | 0 | 1 | 4 | 0 | no-change 4, patch 1 |
 | criteria-review | c-b752aede8d39 | external | 0 | 2 | 3 | 0 | no-change 2, patch 3 |
 | criteria-review | c-c6e7bbddcecc | external | 0 | 0 | 3 | 0 | no-change 3 |
