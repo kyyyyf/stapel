@@ -1149,7 +1149,7 @@ pub fn guard(
         Ok(r) => r,
         Err(e) => return error(e.message),
     };
-    let junit = stapel_core::runners::reads_report(&runner);
+    let junit = stapel_core::runners::for_name(&runner).reads_report();
     let kinds = match test_kinds::load(copy, &runner) {
         Ok(k) => k,
         Err(e) => return error(e.message),
@@ -1345,9 +1345,9 @@ pub fn guard_run_warned(top: &std::path::Path) {
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let runner = runner_of(&top)?;
-    let junit = stapel_core::runners::reads_report(&runner);
+    let junit = stapel_core::runners::for_name(&runner).reads_report();
     if time {
-        require_trust(&top, &[stapel_core::runners::trusted_key(&runner)])?;
+        require_trust(&top, &[stapel_core::runners::for_name(&runner).trusted_key()])?;
     }
     let kinds = test_kinds::load(&top, &runner)?;
     // After the refusals of the `[pyramid]` tables, before the index is read.

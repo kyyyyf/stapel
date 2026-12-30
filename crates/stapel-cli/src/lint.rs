@@ -724,7 +724,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
             .as_ref()
             .map_or(stapel_core::runners::cargo::NAME, |c| c.runner.as_str())
             .to_string();
-        let data_path = stapel_core::runners::mark_file(&runner);
+        let data_path = stapel_core::runners::for_name(&runner).mark_file();
         let data_text = match std::fs::read_to_string(root.join(&data_path)) {
             _ if !linking => None,
             Ok(t) => Some(Ok(t)),

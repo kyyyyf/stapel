@@ -52,7 +52,7 @@ fn holds(top: &Path, files: &[String], runner: &str, signal: &toml::Table) -> bo
         .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
         .unwrap_or_default();
     let flag = |key: &str| signal.get(key).and_then(|v| v.as_bool()) == Some(true);
-    if stapel_core::runners::reads_report(runner) {
+    if stapel_core::runners::for_name(runner).reads_report() {
         let Ok(text) = std::fs::read_to_string(top.join("package.json")) else {
             return false;
         };
@@ -145,7 +145,7 @@ pub fn proposal(
                 .cloned()
                 .unwrap_or_default();
             let found = signals.iter().filter_map(|s| s.as_table()).find(|s| {
-                s.get("runner").and_then(|r| r.as_str()) == Some(stapel_core::runners::known_name(runner))
+                s.get("runner").and_then(|r| r.as_str()) == Some(stapel_core::runners::for_name(runner).name())
                     && holds(top, &files, runner, s)
             });
             let Some(kind) = found.and_then(|s| s.get("kind")?.as_str()) else {
@@ -488,7 +488,7 @@ fn flag_lines_at(top: &Path, kinds: &test_kinds::Kinds, closed: &[String]) -> Re
 pub fn propose(kind_option: Option<&str>) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
     let runner = pyramid::runner_of(&top)?;
-    let junit = stapel_core::runners::reads_report(&runner);
+    let junit = stapel_core::runners::for_name(&runner).reads_report();
     let kinds = test_kinds::load(&top, &runner)?;
     let found = proposal(&top, kind_option, &kinds.levels, &runner)?;
     let tests = pyramid::counted_tests(&top, junit, false)?;

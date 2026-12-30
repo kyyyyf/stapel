@@ -117,7 +117,7 @@ fn read_tables(top: &Path, name: &str) -> Result<toml::Table, Fail> {
     let Some(suites) = suites.filter(|s| s.contains_key(name)) else {
         return Err(Fail::refused(format!("suite {name}: no [suites.{name}] table")));
     };
-    if stapel_core::runners::reads_report(&crate::pyramid::runner_of(top)?) {
+    if stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?).reads_report() {
         return Err(Fail::refused(format!(
             "suite {name}: the junit runner is not supported"
         )));
@@ -166,7 +166,7 @@ pub(crate) fn refuse_bad_with(top: &Path, rules: Option<&str>) -> Result<(), Fai
     let Some(first) = table.keys().next() else {
         return Ok(());
     };
-    if stapel_core::runners::reads_report(&crate::pyramid::runner_of(top)?) {
+    if stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?).reads_report() {
         let named = table.keys().find(|k| NAMES.contains(&k.as_str())).unwrap_or(first);
         return Err(Fail::refused(format!(
             "suite {named}: the junit runner is not supported"

@@ -519,7 +519,9 @@ impl Config {
         }
         config.validate()?;
         if let Some(check) = config.check.as_mut() {
-            crate::runners::fill_defaults(check);
+            if let Ok(runner) = crate::runners::for_check(check) {
+                runner.fill_defaults(check);
+            }
         }
         Ok(config)
     }
@@ -704,7 +706,7 @@ impl Config {
             }
         }
         if let Some(check) = &self.check {
-            crate::runners::validate_keys(check)?;
+            crate::runners::for_check(check)?.validate_keys(check)?;
             if let Some(level) = &check.level {
                 if !matches!(level.as_str(), "steps" | "head" | "full") {
                     return Err(format!("check.level must be steps, head or full: {level}"));
@@ -719,7 +721,7 @@ impl Config {
                 }
             }
             if let Some(exclude) = &check.suite_exclude {
-                if !crate::runners::takes_cargo_keys(check) && !exclude.is_empty() {
+                if crate::runners::for_name(&check.runner).reads_report() && !exclude.is_empty() {
                     return Err("check.suite_exclude needs the cargo runner".into());
                 }
                 if exclude.iter().any(|e| e.trim().is_empty()) {
@@ -732,7 +734,7 @@ impl Config {
                 ("progress_secs", check.progress_secs, 86_400),
             ] {
                 if let Some(n) = value {
-                    if !crate::runners::takes_cargo_keys(check) {
+                    if crate::runners::for_name(&check.runner).reads_report() {
                         return Err(format!("check.{key} needs the cargo runner"));
                     }
                     if !(1..=max).contains(&n) {

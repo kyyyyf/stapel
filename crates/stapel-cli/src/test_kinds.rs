@@ -128,7 +128,7 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
 /// Like `load`, but `shipped` is the text of the rule file when the file is not on disk yet: `stapel init`
 /// passes the text it is about to write. A file on disk wins.
 pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kinds, Fail> {
-    let file = stapel_core::runners::rule_file(runner);
+    let file = stapel_core::runners::for_name(runner).rule_file();
     // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
     let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
     let text = match (std::fs::read_to_string(top.join(file)), shipped) {
@@ -141,7 +141,7 @@ pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kind
             text.to_string()
         }
     };
-    let junit = stapel_core::runners::reads_report(runner);
+    let junit = stapel_core::runners::for_name(runner).reads_report();
     let mut kinds = parse(&text, junit).map_err(named)?;
     let project = match project_table(top)?.and_then(|mut table| table.remove("pyramid")) {
         Some(toml::Value::Table(pyramid)) => Some(pyramid),

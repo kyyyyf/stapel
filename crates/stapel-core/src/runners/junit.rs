@@ -1,6 +1,7 @@
 //! The junit runner: its keys of `[check]`, their defaults and the globs that name its test files
 //! and build inputs.
 
+use super::ProjectRunner;
 use crate::config::Check;
 
 pub const NAME: &str = "junit";
@@ -24,6 +25,63 @@ pub const DEFAULT_INPUT_GLOBS: [&str; 10] = [
     "**/.swcrc",
     "**/jest.setup.*",
 ];
+
+/// The junit rules with the test and input globs of a `[check]`.
+pub struct Junit {
+    tests: Vec<String>,
+    inputs: Vec<String>,
+}
+
+impl Junit {
+    pub fn of_check(check: &Check) -> Junit {
+        Junit::of_globs(
+            check.tests.clone().unwrap_or_default(),
+            check.inputs.clone().unwrap_or_default(),
+        )
+    }
+
+    pub fn of_globs(tests: Vec<String>, inputs: Vec<String>) -> Junit {
+        Junit { tests, inputs }
+    }
+}
+
+impl ProjectRunner for Junit {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn rule_file(&self) -> &'static str {
+        RULE_FILE
+    }
+
+    fn mark_file(&self) -> String {
+        format!(".stapel/config/test-marks/{NAME}.toml")
+    }
+
+    fn trusted_key(&self) -> &'static str {
+        TRUSTED_KEY
+    }
+
+    fn reads_report(&self) -> bool {
+        true
+    }
+
+    fn has_setup_step(&self) -> bool {
+        true
+    }
+
+    fn validate_keys(&self, check: &Check) -> Result<(), String> {
+        validate_keys(check)
+    }
+
+    fn fill_defaults(&self, check: &mut Check) {
+        fill_defaults(check);
+    }
+
+    fn globs(&self) -> Vec<String> {
+        self.tests.iter().chain(self.inputs.iter()).cloned().collect()
+    }
+}
 
 /// Fills the globs the file leaves out.
 pub fn fill_defaults(check: &mut Check) {

@@ -369,7 +369,7 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
     let junit = config
         .check
         .as_ref()
-        .is_some_and(|c| stapel_core::runners::has_setup_step(&c.runner));
+        .is_some_and(|c| stapel_core::runners::for_name(&c.runner).has_setup_step());
     let template = if junit {
         include_str!("../assets/stapel-check-junit.yml")
     } else {
@@ -448,7 +448,7 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
         if !config
             .check
             .as_ref()
-            .is_some_and(|c| stapel_core::runners::has_setup_step(&c.runner))
+            .is_some_and(|c| stapel_core::runners::for_name(&c.runner).has_setup_step())
         {
             warn!("warning: no suite workflow was written: {}", e.message);
         }

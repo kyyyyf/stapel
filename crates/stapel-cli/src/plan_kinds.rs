@@ -164,7 +164,7 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
         return Ok(None);
     }
     let runner = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))?;
-    let junit = stapel_core::runners::reads_report(&runner);
+    let junit = stapel_core::runners::for_name(&runner).reads_report();
     let kinds = crate::test_kinds::load(top, &runner)
         .map_err(|e| MovesFault::Count(e.message))?;
     let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| MovesFault::Count(e.message))?

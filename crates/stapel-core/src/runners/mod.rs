@@ -1,84 +1,59 @@
-//! The runners of `stapel check`: one module for each, and the functions that ask them by the
-//! runner word of `[check]`. Other files name no runner.
+//! The runners of `stapel check`: one module for each, behind the trait `ProjectRunner`. This
+//! file holds the only `match` on the runner name; other files name no runner.
 
 pub mod cargo;
 pub mod junit;
 
 use crate::config::Check;
 
-/// Checks the keys of a `[check]` against its runner; an unknown runner is refused.
-pub fn validate_keys(check: &Check) -> Result<(), String> {
+/// What a runner knows about a project: its keys, its files and its names.
+pub trait ProjectRunner {
+    /// The name of the rules: `cargo` or `junit`; an unknown raw name has the rules of cargo.
+    fn name(&self) -> &'static str;
+
+    /// The rule file of the test kinds, relative to the top folder of the repository.
+    fn rule_file(&self) -> &'static str;
+
+    /// The data file of the test marks, relative to the top folder of the repository.
+    fn mark_file(&self) -> String;
+
+    /// The key of `[check]` that a run of the runner must have trusted.
+    fn trusted_key(&self) -> &'static str;
+
+    /// Whether the runner reads a report and has no `cargo` keys and no suites.
+    fn reads_report(&self) -> bool;
+
+    /// Whether the check workflow of the runner has the setup step of its own and no suite
+    /// workflows.
+    fn has_setup_step(&self) -> bool;
+
+    /// Checks the keys of a `[check]` against the runner.
+    fn validate_keys(&self, check: &Check) -> Result<(), String>;
+
+    /// Fills the defaults the runner of a loaded `[check]` has.
+    fn fill_defaults(&self, check: &mut Check);
+
+    /// The globs of the test files and build inputs that name a path under the runner; none for a
+    /// runner that has no globs.
+    fn globs(&self) -> Vec<String>;
+}
+
+/// The runner of a loaded `[check]`; an unknown runner is refused with the message of the key check.
+pub fn for_check(check: &Check) -> Result<Box<dyn ProjectRunner>, String> {
     match check.runner.as_str() {
-        cargo::NAME => cargo::validate_keys(check),
-        junit::NAME => junit::validate_keys(check),
+        cargo::NAME => Ok(Box::new(cargo::Cargo::new(&check.runner))),
+        junit::NAME => Ok(Box::new(junit::Junit::of_check(check))),
         other => Err(format!(
             "check.runner \"{other}\" is not supported: use cargo or junit"
         )),
     }
 }
 
-/// Fills the defaults the runner of a loaded `[check]` has.
-pub fn fill_defaults(check: &mut Check) {
-    if check.runner == junit::NAME {
-        junit::fill_defaults(check);
-    }
-}
-
-/// Whether the runner takes the keys of the cargo runner (`suite_exclude`, `jobs`, `test_threads`,
-/// `progress_secs`).
-pub fn takes_cargo_keys(check: &Check) -> bool {
-    check.runner != junit::NAME
-}
-
-/// Whether the runner of this name reads a report and has no `cargo` keys and no suites; an unknown
-/// name counts as cargo, as the readers of the raw TOML do.
-pub fn reads_report(runner: &str) -> bool {
-    runner == junit::NAME
-}
-
-/// The runner whose rules a name of the raw TOML takes: an unknown name counts as cargo.
-pub fn known_name(runner: &str) -> &'static str {
-    if reads_report(runner) {
-        junit::NAME
-    } else {
-        cargo::NAME
-    }
-}
-
-/// The rule file of the test kinds of the runner, relative to the top folder of the repository.
-pub fn rule_file(runner: &str) -> &'static str {
-    if reads_report(runner) {
-        junit::RULE_FILE
-    } else {
-        cargo::RULE_FILE
-    }
-}
-
-/// The data file of the test marks of the runner, relative to the top folder of the repository.
-pub fn mark_file(runner: &str) -> String {
-    format!(".stapel/config/test-marks/{runner}.toml")
-}
-
-/// The key of `[check]` that a run of the runner must have trusted.
-pub fn trusted_key(runner: &str) -> &'static str {
-    if reads_report(runner) {
-        junit::TRUSTED_KEY
-    } else {
-        cargo::TRUSTED_KEY
-    }
-}
-
-/// Whether the check workflow of the runner has the setup step of its own and no suite workflows.
-pub fn has_setup_step(runner: &str) -> bool {
-    reads_report(runner)
-}
-
-/// The globs of the test files and build inputs that name a path under the runner, as the
-/// config holds them; none for a runner that has no globs.
-pub fn globs(check: &Check) -> Vec<&String> {
-    if check.runner == junit::NAME {
-        check.tests.iter().chain(check.inputs.iter()).flatten().collect()
-    } else {
-        Vec::new()
+/// The runner of a name of the raw TOML: an unknown name takes the rules of cargo, and keeps the
+/// name for its mark file.
+pub fn for_name(runner: &str) -> Box<dyn ProjectRunner> {
+    match runner {
+        junit::NAME => Box::new(junit::Junit::of_globs(Vec::new(), Vec::new())),
+        other => Box::new(cargo::Cargo::new(other)),
     }
 }

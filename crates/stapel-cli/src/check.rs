@@ -1357,7 +1357,7 @@ fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'
     let Ok(runner) = crate::pyramid::runner_of(root) else {
         return "same";
     };
-    let Ok(kinds) = crate::test_kinds::load(root, stapel_core::runners::known_name(&runner)) else {
+    let Ok(kinds) = crate::test_kinds::load(root, stapel_core::runners::for_name(&runner).name()) else {
         return "same";
     };
     let (was, now) = (
