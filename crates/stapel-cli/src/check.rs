@@ -36,7 +36,7 @@ use std::time::Duration;
 
 /// The test globs of a junit `[check]`; `None` under cargo.
 fn junit_globs_of(check: &Check) -> Option<Vec<String>> {
-    (check.runner == "junit").then(|| check.tests.clone().unwrap_or_default())
+    (check.runner == stapel_core::runners::junit::NAME).then(|| check.tests.clone().unwrap_or_default())
 }
 
 /// The test globs of the repository's `[check]` when its runner is junit; a `stapel.toml` that
@@ -1354,10 +1354,10 @@ fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'
     let Some(reference) = reference else {
         return "no-base";
     };
-    let Ok(junit) = crate::pyramid::runner_of(root).map(|r| r == "junit") else {
+    let Ok(runner) = crate::pyramid::runner_of(root) else {
         return "same";
     };
-    let Ok(kinds) = crate::test_kinds::load(root, if junit { "junit" } else { "cargo" }) else {
+    let Ok(kinds) = crate::test_kinds::load(root, stapel_core::runners::known_name(&runner)) else {
         return "same";
     };
     let (was, now) = (

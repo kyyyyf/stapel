@@ -239,8 +239,7 @@ fn manifest_without_dev(text: &str) -> Option<toml::Table> {
 }
 
 pub fn under_tests(path: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').collect();
-    parts.len() >= 4 && parts[0] == "crates" && parts[2] == "tests"
+    crate::runners::cargo::under_tests(path)
 }
 
 /// Whether a path a RED commit changes is code: a `.rs` file outside `crates/*/tests/`, a

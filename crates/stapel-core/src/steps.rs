@@ -73,7 +73,7 @@ impl TestId {
         if self.dir.is_empty() {
             return self.file.clone();
         }
-        format!("crates/{}/tests/{}.rs", self.dir, self.file)
+        crate::runners::cargo::test_path(&self.dir, &self.file)
     }
 }
 
@@ -199,14 +199,8 @@ pub fn steps(commits: Vec<StepCommit>) -> Vec<Step> {
 
 /// `crates/<dir>/tests/<file>.rs` as (dir, file).
 fn test_file(path: &str) -> Option<(String, String)> {
-    let parts: Vec<&str> = path.split('/').collect();
-    match parts.as_slice() {
-        ["crates", dir, "tests", file] => {
-            let file = file.strip_suffix(".rs")?;
-            Some((dir.to_string(), file.to_string()))
-        }
-        _ => None,
-    }
+    let (dir, file) = crate::runners::cargo::test_file(path)?;
+    Some((dir.to_string(), file.to_string()))
 }
 
 /// The first parent of a commit, or the empty tree for a root commit.

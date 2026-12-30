@@ -159,11 +159,7 @@ pub(crate) fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
 
 /// `(dir, stem)` of `crates/<dir>/tests/<stem>.rs`.
 pub(crate) fn cargo_file(path: &str) -> Option<(&str, &str)> {
-    let parts: Vec<&str> = path.split('/').collect();
-    match parts.as_slice() {
-        ["crates", dir, "tests", file] => Some((dir, file.strip_suffix(".rs")?)),
-        _ => None,
-    }
+    stapel_core::runners::cargo::test_file(path)
 }
 
 /// Whether the test a ticket names exists at `head`; `None` when the text names no test, as a
@@ -726,7 +722,7 @@ pub fn run(key: Option<&str>) -> ExitCode {
         let runner = config
             .check
             .as_ref()
-            .map_or("cargo", |c| c.runner.as_str())
+            .map_or(stapel_core::runners::cargo::NAME, |c| c.runner.as_str())
             .to_string();
         let data_path = stapel_core::runners::mark_file(&runner);
         let data_text = match std::fs::read_to_string(root.join(&data_path)) {
