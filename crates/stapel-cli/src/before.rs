@@ -47,7 +47,7 @@ fn kept_path(root: &Path, start: &str) -> Option<std::path::PathBuf> {
 }
 
 /// The hash of the first line of a kept file: the key and the names.
-fn kept_hash(key: &[&str], names: &[String]) -> String {
+fn kept_hash(key: &[&str], ignored: u64, names: &[String]) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     for part in key {
@@ -55,6 +55,8 @@ fn kept_hash(key: &[&str], names: &[String]) -> String {
         h.update([0u8]);
     }
     h.update([1u8]);
+    h.update(ignored.to_string().as_bytes());
+    h.update([2u8]);
     for name in names {
         h.update(name.as_bytes());
         h.update([b'\n']);
@@ -62,28 +64,35 @@ fn kept_hash(key: &[&str], names: &[String]) -> String {
     crate::grammar::hex(&h.finalize())
 }
 
-/// The names of a kept before run at `start` for `key`; `None` when the file is missing, cut,
-/// changed, or made under another key.
-pub(crate) fn read_kept(root: &Path, start: &str, key: &[&str]) -> Option<Vec<String>> {
+/// The names and the number of ignored tests of a kept before run at `start` for `key`; `None`
+/// when the file is missing, cut, changed, of the old form (no number), or made under another key.
+pub(crate) fn read_kept(root: &Path, start: &str, key: &[&str]) -> Option<(Vec<String>, u64)> {
     let text = std::fs::read_to_string(kept_path(root, start)?).ok()?;
     if !text.ends_with('\n') {
         return None;
     }
     let mut lines = text.lines();
     let hash = lines.next()?;
+    let ignored: u64 = lines.next()?.parse().ok()?;
     let names: Vec<String> = lines.map(str::to_string).collect();
-    (hash == kept_hash(key, &names)).then_some(names)
+    (hash == kept_hash(key, ignored, &names)).then_some((names, ignored))
 }
 
-/// Keeps the passing names of a before run at `start` under `key`.
-pub(crate) fn write_kept(root: &Path, start: &str, key: &[&str], names: &[String]) -> Result<(), String> {
+/// Keeps the passing names and the number of ignored tests of a before run at `start` under `key`.
+pub(crate) fn write_kept(
+    root: &Path,
+    start: &str,
+    key: &[&str],
+    names: &[String],
+    ignored: u64,
+) -> Result<(), String> {
     if names.iter().any(|n| n.contains('\n')) {
         return Ok(());
     }
     let path = kept_path(root, start).ok_or("no git directory")?;
     let folder = path.parent().ok_or("no folder")?;
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let mut text = format!("{}\n", kept_hash(key, names));
+    let mut text = format!("{}\n{ignored}\n", kept_hash(key, ignored, names));
     for name in names {
         text.push_str(name);
         text.push('\n');
@@ -187,7 +196,7 @@ pub(crate) fn run(
             let ran = suite(sha);
             // A cut output does not hold every name: the run is not verified.
             let counts = if ran.cached {
-                (ran.passing.len() as u64, 0, 0)
+                (ran.passing.len() as u64, 0, ran.counts.2)
             } else {
                 ran.counts
             };

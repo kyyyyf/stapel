@@ -2983,12 +2983,12 @@ impl Runner<'_> {
             &names_text,
         ];
         if level != "full"
-            && let Some(passing) = crate::before::read_kept(self.root, commit, &kept_key)
+            && let Some((passing, ignored)) = crate::before::read_kept(self.root, commit, &kept_key)
         {
             return crate::before::Ran {
                 outcome: "pass".into(),
                 detail: String::new(),
-                counts: (passing.len() as u64, 0, 0),
+                counts: (passing.len() as u64, 0, ignored),
                 passing,
                 cut: false,
                 cached: true,
@@ -3001,7 +3001,7 @@ impl Runner<'_> {
         let (passing, cut) = std::mem::take(&mut *self.run_names.borrow_mut());
         let mut warning = None;
         if level != "full" && suite.outcome == "pass" && !cut {
-            if let Err(e) = crate::before::write_kept(self.root, commit, &kept_key, &passing) {
+            if let Err(e) = crate::before::write_kept(self.root, commit, &kept_key, &passing, suite.counts.2) {
                 warning = Some(format!("warning: the before result is not kept: {e}"));
             }
         }
