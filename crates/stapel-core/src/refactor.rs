@@ -152,29 +152,9 @@ impl OldTests {
     /// The Run names of the tests whose change or removal has a Reason: the part of `<path>::<name>`
     /// after its last `::`, under junit the whole `<name>`; one entry for each distinct
     /// `<path>::<name>`, so a name can come more than once. Test support has no name and gives none.
-    pub fn explained_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for c in self.changes.iter().filter(|c| c.reason.is_some()) {
-            if !seen.insert(c.what.as_str()) {
-                continue;
-            }
-            if let Some((_, name)) = c.what.split_once("::") {
-                let run = if self.junit {
-                    name.trim().to_string()
-                } else {
-                    name.rsplit("::").next().unwrap_or(name).to_string()
-                };
-                names.push(run);
-            }
-        }
-        names
-    }
-
-    /// The entries of `explained_names` that count against the before run: at the commit `at` the file of
-    /// the test has no test of that name (or is gone), or the test there is switched off (an attribute
-    /// `#[ignore…]` or `#[cfg…]`, under junit a call with `.skip`). A test that was only edited and still
-    /// runs counts for nothing. Each file is read once.
+    /// An entry counts only when at the commit `at` the file of the test has no test of that name (or is
+    /// gone), or the test there is switched off (an attribute `#[ignore…]` or `#[cfg…]`, under junit a call
+    /// with `.skip`). A test that was only edited and still runs counts for nothing. Each file is read once.
     pub fn explained_standing(&self, root: &Path, at: &str) -> Vec<String> {
         let lang = if self.junit { Lang::Junit(Vec::new()) } else { Lang::Cargo };
         let mut files: std::collections::HashMap<&str, Vec<(String, String)>> = std::collections::HashMap::new();
