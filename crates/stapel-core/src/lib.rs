@@ -31,6 +31,7 @@ pub mod report;
 pub mod review;
 pub mod review_block;
 pub mod runner;
+pub mod runners;
 pub mod rust_tests;
 pub mod safe_write;
 pub mod seen;

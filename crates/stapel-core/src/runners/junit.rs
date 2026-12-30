@@ -1,0 +1,108 @@
+//! The junit runner: its keys of `[check]`, their defaults and the globs that name its test files
+//! and build inputs.
+
+use crate::config::Check;
+
+pub const NAME: &str = "junit";
+
+pub const DEFAULT_TEST_GLOBS: [&str; 3] = ["**/*.test.*", "**/*.spec.*", "**/__tests__/**"];
+pub const DEFAULT_INPUT_GLOBS: [&str; 10] = [
+    "**/package.json",
+    "**/package-lock.json",
+    "**/yarn.lock",
+    "**/pnpm-lock.yaml",
+    "**/jest.config.*",
+    "**/tsconfig*.json",
+    "**/babel.config.*",
+    "**/.babelrc",
+    "**/.swcrc",
+    "**/jest.setup.*",
+];
+
+/// Fills the globs the file leaves out.
+pub fn fill_defaults(check: &mut Check) {
+    let own = |globs: &[&str]| globs.iter().map(|g| g.to_string()).collect();
+    check.tests.get_or_insert_with(|| own(&DEFAULT_TEST_GLOBS));
+    check
+        .inputs
+        .get_or_insert_with(|| own(&DEFAULT_INPUT_GLOBS));
+}
+
+/// Checks the keys of a `[check]` of this runner.
+pub fn validate_keys(check: &Check) -> Result<(), String> {
+    if check.cargo.is_some() {
+        return Err("check.cargo belongs to the cargo runner: remove it for junit".into());
+    }
+    let Some(command) = &check.command else {
+        return Err("check.command is needed for the junit runner".into());
+    };
+    validate_command(command)?;
+    let Some(report) = &check.report else {
+        return Err("check.report is needed for the junit runner".into());
+    };
+    validate_report(report)?;
+    if check.tests.as_ref().is_some_and(|t| t.is_empty()) {
+        return Err("check.tests is empty: name at least one glob".into());
+    }
+    for (key, globs) in [("tests", &check.tests), ("inputs", &check.inputs)] {
+        for glob in globs.iter().flatten() {
+            validate_glob(key, glob)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_glob(key: &str, glob: &str) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("check.{key} \"{glob}\" {why}"));
+    if glob.is_empty() {
+        return bad("is empty");
+    }
+    if glob.starts_with('/') {
+        return bad("is absolute: use a path relative to the repository");
+    }
+    if glob.split('/').any(|part| part == "..") {
+        return bad("holds ..");
+    }
+    if glob.contains(['{', '}', '[', ']', '!', '\\']) {
+        return bad("holds one of { } [ ] ! \\, which are not supported: use * ? **");
+    }
+    Ok(())
+}
+
+fn validate_report(report: &str) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("check.report \"{report}\" {why}"));
+    if report.is_empty() {
+        return bad("is empty");
+    }
+    if report.starts_with('/') {
+        return bad("is absolute: use a path relative to the check copy");
+    }
+    if report.split('/').any(|part| part == "..") {
+        return bad("holds ..");
+    }
+    Ok(())
+}
+
+fn validate_command(command: &str) -> Result<(), String> {
+    let bad = |why: &str| Err(format!("check.command \"{command}\" {why}"));
+    let words: Vec<&str> = command.split(' ').filter(|w| !w.is_empty()).collect();
+    let marks = command.matches("{file}").count();
+    if marks == 0 {
+        return bad("has no word {file}");
+    }
+    if marks > 1 {
+        return bad("holds {file} twice");
+    }
+    let Some(at) = words.iter().position(|w| *w == "{file}") else {
+        return bad("holds {file} inside a longer word: make it a word of its own");
+    };
+    if at == 0 {
+        return bad("has no program before {file}");
+    }
+    if at > 1 && words[at - 1].starts_with('-') {
+        return bad(
+            "puts {file} after a word that starts with -: put {file} right after the program",
+        );
+    }
+    Ok(())
+}
