@@ -2,6 +2,10 @@
 
 use super::ProjectRunner;
 use crate::config::Check;
+use crate::rust_tests::test_functions;
+use crate::steps::{TestId, changes, parent, show};
+use std::collections::BTreeMap;
+use std::path::Path;
 
 pub const NAME: &str = "cargo";
 
@@ -60,6 +64,59 @@ impl ProjectRunner for Cargo {
         Vec::new()
     }
 
+    fn step_tests(&self, root: &Path, red: &str) -> Result<Vec<TestId>, String> {
+        step_tests(root, red)
+    }
+
+    fn test_id(&self, path: &str, name: &str) -> Option<TestId> {
+        let (dir, file) = test_file(path)?;
+        Some(TestId {
+            dir: dir.to_string(),
+            file: file.to_string(),
+            name: name.to_string(),
+        })
+    }
+
+    fn test_forms(&self, test: &TestId) -> Option<Vec<String>> {
+        if test.dir.is_empty() {
+            return None;
+        }
+        Some(
+            file_forms(&test.dir, &test.file)
+                .into_iter()
+                .map(|f| format!("{f}::{}", test.name))
+                .collect(),
+        )
+    }
+
+    fn test_file_forms(&self, path: &str) -> Option<Vec<String>> {
+        let (dir, stem) = test_file(path)?;
+        Some(file_forms(dir, stem))
+    }
+
+    fn file_names(&self, path: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        if !super::junit::is_script(path) {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            names.push(
+                name.rsplit_once('.')
+                    .map_or(name, |(stem, _)| stem)
+                    .to_string(),
+            );
+        }
+        names.extend(self.test_file_forms(path).into_iter().flatten());
+        names
+    }
+}
+
+/// The names a test file `crates/<dir>/tests/<stem>.rs` goes by in a ticket: `<stem>`,
+/// `<dir>/<stem>`, and `<suffix>::<stem>` with the crate suffix after any `-` of the folder name.
+pub fn file_forms(dir: &str, stem: &str) -> Vec<String> {
+    let mut forms = vec![stem.to_string(), format!("{dir}/{stem}")];
+    for (i, _) in dir.match_indices('-') {
+        forms.push(format!("{}::{stem}", &dir[i + 1..]));
+    }
+    forms
 }
 
 /// `(dir, stem)` of `crates/<dir>/tests/<stem>.rs`.
@@ -80,6 +137,37 @@ pub fn test_path(dir: &str, file: &str) -> String {
 pub fn under_tests(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     parts.len() >= 4 && parts[0] == "crates" && parts[2] == "tests"
+}
+
+/// The step tests of a RED commit: test functions whose text it adds or changes.
+pub fn step_tests(root: &Path, red: &str) -> Result<Vec<TestId>, String> {
+    let base = parent(root, red);
+    let mut out = Vec::new();
+    for change in changes(root, red)? {
+        let Some(new) = &change.new else { continue };
+        let Some((dir, file)) = test_file(new) else {
+            continue;
+        };
+        let now = show(root, red, new).unwrap_or_default();
+        let before: BTreeMap<String, String> = change
+            .old
+            .as_deref()
+            .and_then(|old| show(root, &base, old))
+            .map(|src| test_functions(&src).into_iter().collect())
+            .unwrap_or_default();
+        for (name, text) in test_functions(&now) {
+            if before.get(&name) != Some(&text) {
+                out.push(TestId {
+                    dir: dir.to_string(),
+                    file: file.to_string(),
+                    name,
+                });
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
 }
 
 /// Checks the keys of a `[check]` of this runner.

@@ -4,7 +4,7 @@
 use crate::check::{base_of, junit_globs_at, read_head, shallow_refusal, status_refusal};
 use crate::repo;
 use stapel_core::rust_tests::test_functions;
-use stapel_core::steps::{TestId, git, junit_step_tests, show, step_commits, step_tests, steps};
+use stapel_core::steps::{TestId, git, show, step_commits, steps};
 use stapel_core::tickets::{Status, list, match_branch, resolve};
 use stapel_core::ts_tests::test_calls;
 use std::collections::BTreeSet;
@@ -147,21 +147,6 @@ pub(crate) fn is_script(path: &str) -> bool {
         })
 }
 
-/// The names a cargo test file `crates/<dir>/tests/<stem>.rs` goes by in a ticket: `<stem>`,
-/// `<dir>/<stem>`, and `<suffix>::<stem>` with the crate suffix after any `-` of the folder name.
-pub(crate) fn cargo_forms(dir: &str, stem: &str) -> Vec<String> {
-    let mut forms = vec![stem.to_string(), format!("{dir}/{stem}")];
-    for (i, _) in dir.match_indices('-') {
-        forms.push(format!("{}::{stem}", &dir[i + 1..]));
-    }
-    forms
-}
-
-/// `(dir, stem)` of `crates/<dir>/tests/<stem>.rs`.
-pub(crate) fn cargo_file(path: &str) -> Option<(&str, &str)> {
-    stapel_core::runners::cargo::test_file(path)
-}
-
 /// Whether the test a ticket names exists at `head`; `None` when the text names no test, as a
 /// name whose segments are no identifiers. A missing file is a missing test.
 pub(crate) fn exists(
@@ -184,7 +169,7 @@ pub(crate) fn exists(
     // The file part is a known cargo form with `::` (`core::config`), else the first segment.
     let cargo: Vec<(&str, Vec<String>)> = files
         .iter()
-        .filter_map(|p| cargo_file(p).map(|(d, s)| (p.as_str(), cargo_forms(d, s))))
+        .filter_map(|p| stapel_core::runners::test_file_forms(p).map(|forms| (p.as_str(), forms)))
         .collect();
     let known = cargo
         .iter()
@@ -290,13 +275,7 @@ pub(crate) fn tree_files(root: &Path, head: &str) -> Result<BTreeSet<String>, St
 
 /// The names under which a step test may stand in a table row of a ticket.
 pub(crate) fn forms_of(test: &TestId) -> Vec<String> {
-    if test.dir.is_empty() {
-        return vec![test.to_string()];
-    }
-    cargo_forms(&test.dir, &test.file)
-        .into_iter()
-        .map(|f| format!("{f}::{}", test.name))
-        .collect()
+    stapel_core::runners::test_forms(test)
 }
 
 /// The warnings of the test lines of the radius of `base..HEAD` that no Plan step names (STP-59), cut at
@@ -541,13 +520,10 @@ pub fn run(key: Option<&str>) -> ExitCode {
         Ok(g) => g,
         Err(e) => return refuse(e),
     };
+    let runner = crate::check::mode_of(&globs).runner();
     let mut step_tests_of = BTreeSet::new();
     for red in commits.iter().flat_map(|s| s.reds()) {
-        let found = match &globs {
-            Some(g) => junit_step_tests(&root, &red.sha, g),
-            None => step_tests(&root, &red.sha),
-        };
-        match found {
+        match runner.step_tests(&root, &red.sha) {
             Ok(t) => step_tests_of.extend(t),
             Err(e) => return refuse(e),
         }

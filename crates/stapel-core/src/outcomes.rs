@@ -10,7 +10,7 @@ use crate::includes::Includes;
 use crate::rust_tests::{helper_text, test_functions};
 use crate::steps::{
     Change, Marker, Step, StepCommit, TestId, changes, git, git_text, is_test_file,
-    junit_step_tests, parent, show, step_tests,
+    parent, show,
 };
 use crate::ts_tests::{rest_text, test_calls};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -21,6 +21,19 @@ use std::path::Path;
 pub enum Mode<'a> {
     Cargo,
     Junit(&'a [String]),
+}
+
+impl Mode<'_> {
+    /// The runner of this mode: the thin cover of `ProjectRunner` until `Mode` goes.
+    pub fn runner(&self) -> Box<dyn crate::runners::ProjectRunner> {
+        match self {
+            Mode::Cargo => Box::new(crate::runners::cargo::Cargo::new(crate::runners::cargo::NAME)),
+            Mode::Junit(globs) => Box::new(crate::runners::junit::Junit::of_globs(
+                globs.to_vec(),
+                Vec::new(),
+            )),
+        }
+    }
 }
 
 /// Whether a path a junit RED changes is code (STP-28 AC-13): it matches no test glob, is not under
@@ -87,10 +100,7 @@ fn judge_red(
     mode: Mode,
 ) -> Result<RedVerdict, String> {
     let root = files.root;
-    let tests = match mode {
-        Mode::Cargo => step_tests(root, red)?,
-        Mode::Junit(globs) => junit_step_tests(root, red, globs)?,
-    };
+    let tests = mode.runner().step_tests(root, red)?;
     if tests.is_empty() {
         return Ok(RedVerdict {
             tests,

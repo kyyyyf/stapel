@@ -19,8 +19,7 @@ use stapel_core::runner::{
 use stapel_core::rust_tests::test_functions;
 use stapel_core::runner::CHECK_LOCK_MARK;
 use stapel_core::steps::{
-    Marker, Step, TestId, git_text, junit_step_tests, package_name, show, step_commits, step_tests,
-    steps,
+    Marker, Step, TestId, git_text, package_name, show, step_commits, steps,
 };
 use stapel_core::tickets::{Status, Ticket, resolve};
 use stapel_core::time::now_rfc3339;
@@ -3623,10 +3622,7 @@ fn print_list(root: &std::path::Path, key: &str, steps: &[Step], mode: Mode) -> 
             }
         }
         let tests = match reds.first() {
-            Some(red) => match mode {
-                Mode::Cargo => step_tests(root, &red.sha)?,
-                Mode::Junit(globs) => junit_step_tests(root, &red.sha, globs)?,
-            },
+            Some(red) => mode.runner().step_tests(root, &red.sha)?,
             None => Vec::new(),
         };
         say!("  tests: {}", tests.len());

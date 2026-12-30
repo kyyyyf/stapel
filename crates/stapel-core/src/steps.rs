@@ -1,9 +1,5 @@
 //! A ticket's steps from git history (STP-4 AC-1): step commits, labels and step tests.
 
-use crate::config::glob_matches;
-use crate::rust_tests::test_functions;
-use crate::ts_tests::test_calls;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The empty tree of the repository's hash (SHA-1 or SHA-256), the parent of a root commit.
@@ -197,12 +193,6 @@ pub fn steps(commits: Vec<StepCommit>) -> Vec<Step> {
     steps
 }
 
-/// `crates/<dir>/tests/<file>.rs` as (dir, file).
-fn test_file(path: &str) -> Option<(String, String)> {
-    let (dir, file) = crate::runners::cargo::test_file(path)?;
-    Some((dir.to_string(), file.to_string()))
-}
-
 /// The first parent of a commit, or the empty tree for a root commit.
 pub fn parent(root: &Path, sha: &str) -> String {
     if let Some((parent, _, _)) = crate::git_read::parent_and_changes(root, sha) {
@@ -292,75 +282,19 @@ pub fn parse_changes(raw: &[u8]) -> Result<Vec<Change>, String> {
 
 /// The step tests of a RED commit: test functions whose text it adds or changes.
 pub fn step_tests(root: &Path, red: &str) -> Result<Vec<TestId>, String> {
-    let base = parent(root, red);
-    let mut out = Vec::new();
-    for change in changes(root, red)? {
-        let Some(new) = &change.new else { continue };
-        let Some((dir, file)) = test_file(new) else {
-            continue;
-        };
-        let now = show(root, red, new).unwrap_or_default();
-        let before: BTreeMap<String, String> = change
-            .old
-            .as_deref()
-            .and_then(|old| show(root, &base, old))
-            .map(|src| test_functions(&src).into_iter().collect())
-            .unwrap_or_default();
-        for (name, text) in test_functions(&now) {
-            if before.get(&name) != Some(&text) {
-                out.push(TestId {
-                    dir: dir.clone(),
-                    file: file.clone(),
-                    name,
-                });
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    Ok(out)
+    crate::runners::cargo::step_tests(root, red)
 }
 
 /// Whether a path is a junit test file (STP-28): it matches a test glob and is named `*.ts`,
 /// `*.tsx`, `*.js`, `*.jsx`, `*.mts`, `*.cts`, `*.mjs` or `*.cjs`.
 pub fn is_test_file(path: &str, globs: &[String]) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let script = name.rsplit_once('.').is_some_and(|(_, ext)| {
-        ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].contains(&ext)
-    });
-    script && globs.iter().any(|g| glob_matches(g, path))
+    crate::runners::junit::is_test_file(path, globs)
 }
 
 /// The step tests of a RED commit under the junit runner: test calls of test files whose text it
 /// adds or changes; identity `<file>::<name>`.
 pub fn junit_step_tests(root: &Path, red: &str, globs: &[String]) -> Result<Vec<TestId>, String> {
-    let base = parent(root, red);
-    let mut out = Vec::new();
-    for change in changes(root, red)? {
-        let Some(new) = &change.new else { continue };
-        if !is_test_file(new, globs) {
-            continue;
-        }
-        let now = show(root, red, new).unwrap_or_default();
-        let before: BTreeMap<String, String> = change
-            .old
-            .as_deref()
-            .and_then(|old| show(root, &base, old))
-            .map(|src| test_calls(&src).into_iter().collect())
-            .unwrap_or_default();
-        for (name, text) in test_calls(&now) {
-            if before.get(&name) != Some(&text) {
-                out.push(TestId {
-                    dir: String::new(),
-                    file: new.clone(),
-                    name,
-                });
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    Ok(out)
+    crate::runners::junit::step_tests(root, red, globs)
 }
 
 /// The package name in `crates/<dir>/Cargo.toml` at a commit.

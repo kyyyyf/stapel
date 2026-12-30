@@ -198,18 +198,7 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
     // The names under which a counted test stands in a ticket.
     let mut forms: Vec<String> = Vec::new();
     for test in &tests {
-        let id = match crate::lint::cargo_file(&test.path) {
-            Some((dir, file)) => stapel_core::steps::TestId {
-                dir: dir.to_string(),
-                file: file.to_string(),
-                name: test.name.clone(),
-            },
-            None => stapel_core::steps::TestId {
-                dir: String::new(),
-                file: test.path.clone(),
-                name: test.name.clone(),
-            },
-        };
+        let id = stapel_core::runners::test_id(&test.path, &test.name);
         forms.extend(crate::lint::forms_of(&id));
     }
     let mut after = counted.clone();

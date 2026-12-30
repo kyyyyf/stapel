@@ -5,6 +5,8 @@ pub mod cargo;
 pub mod junit;
 
 use crate::config::Check;
+use crate::steps::TestId;
+use std::path::Path;
 
 /// What a runner knows about a project: its keys, its files and its names.
 pub trait ProjectRunner {
@@ -36,6 +38,64 @@ pub trait ProjectRunner {
     /// The globs of the test files and build inputs that name a path under the runner; none for a
     /// runner that has no globs.
     fn globs(&self) -> Vec<String>;
+
+    /// The step tests of a RED commit: the tests whose text it adds or changes, sorted.
+    fn step_tests(&self, root: &Path, red: &str) -> Result<Vec<TestId>, String>;
+
+    /// The test of a path and a name when the path is a test file of this runner.
+    fn test_id(&self, _path: &str, _name: &str) -> Option<TestId> {
+        None
+    }
+
+    /// The names a step test goes by in a ticket, when it is a test of this runner.
+    fn test_forms(&self, test: &TestId) -> Option<Vec<String>>;
+
+    /// The names a test file goes by in a ticket, when it is a test file of this runner.
+    fn test_file_forms(&self, _path: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The names a file goes by at the start of a test name of a ticket.
+    fn file_names(&self, path: &str) -> Vec<String>;
+}
+
+/// The two runners, to ask for a path or a test whose runner is not known at the place.
+fn known() -> [Box<dyn ProjectRunner>; 2] {
+    [
+        Box::new(cargo::Cargo::new(cargo::NAME)),
+        Box::new(junit::Junit::of_globs(Vec::new(), Vec::new())),
+    ]
+}
+
+/// The test of a path and a name: that of the runner whose test file the path is, else the
+/// test of the path itself, with no folder.
+pub fn test_id(path: &str, name: &str) -> TestId {
+    known()
+        .iter()
+        .find_map(|r| r.test_id(path, name))
+        .unwrap_or_else(|| TestId {
+            dir: String::new(),
+            file: path.to_string(),
+            name: name.to_string(),
+        })
+}
+
+/// The names under which a step test may stand in a table row of a ticket.
+pub fn test_forms(test: &TestId) -> Vec<String> {
+    known()
+        .iter()
+        .find_map(|r| r.test_forms(test))
+        .unwrap_or_default()
+}
+
+/// The names of a test file that a runner knows by its path, none for a path that is no test file.
+pub fn test_file_forms(path: &str) -> Option<Vec<String>> {
+    known().iter().find_map(|r| r.test_file_forms(path))
+}
+
+/// The names a file goes by at the start of a test name of a ticket.
+pub fn file_names(path: &str) -> Vec<String> {
+    known().iter().flat_map(|r| r.file_names(path)).collect()
 }
 
 /// The runner of a loaded `[check]`; an unknown runner is refused with the message of the key check.

@@ -6,7 +6,7 @@ use crate::includes::Includes;
 use crate::outcomes::{red_changes_code, under_tests};
 use crate::rust_tests::{helper_text, test_functions};
 use crate::steps::{
-    Marker, Step, git, history_reason, parent, parse_subject, show, step_tests,
+    Marker, Step, git, history_reason, parent, parse_subject, show,
 };
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -510,7 +510,7 @@ pub fn analyse(
             continue;
         }
         if let Some(at) = commits.iter().position(|s| *s == c.sha) {
-            for t in step_tests(root, &c.sha)? {
+            for t in crate::runners::cargo::step_tests(root, &c.sha)? {
                 let from = step_crates.entry(t.dir.clone()).or_insert(at);
                 *from = (*from).min(at);
                 step_names

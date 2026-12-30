@@ -2,7 +2,11 @@
 //! and build inputs.
 
 use super::ProjectRunner;
-use crate::config::Check;
+use crate::config::{Check, glob_matches};
+use crate::steps::{TestId, changes, parent, show};
+use crate::ts_tests::test_calls;
+use std::collections::BTreeMap;
+use std::path::Path;
 
 pub const NAME: &str = "junit";
 
@@ -81,6 +85,70 @@ impl ProjectRunner for Junit {
     fn globs(&self) -> Vec<String> {
         self.tests.iter().chain(self.inputs.iter()).cloned().collect()
     }
+
+    fn step_tests(&self, root: &Path, red: &str) -> Result<Vec<TestId>, String> {
+        step_tests(root, red, &self.tests)
+    }
+
+    fn test_forms(&self, test: &TestId) -> Option<Vec<String>> {
+        test.dir.is_empty().then(|| vec![test.to_string()])
+    }
+
+    fn file_names(&self, path: &str) -> Vec<String> {
+        if is_script(path) {
+            vec![path.to_string()]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+/// Whether a path is a script file: `*.ts`, `*.tsx`, `*.js`, `*.jsx`, `*.mts`, `*.cts`, `*.mjs` or
+/// `*.cjs`.
+pub fn is_script(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(_, ext)| {
+            ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs"].contains(&ext)
+        })
+}
+
+/// Whether a path is a junit test file (STP-28): it matches a test glob and is a script file.
+pub fn is_test_file(path: &str, globs: &[String]) -> bool {
+    is_script(path) && globs.iter().any(|g| glob_matches(g, path))
+}
+
+/// The step tests of a RED commit under the junit runner: test calls of test files whose text it
+/// adds or changes; identity `<file>::<name>`.
+pub fn step_tests(root: &Path, red: &str, globs: &[String]) -> Result<Vec<TestId>, String> {
+    let base = parent(root, red);
+    let mut out = Vec::new();
+    for change in changes(root, red)? {
+        let Some(new) = &change.new else { continue };
+        if !is_test_file(new, globs) {
+            continue;
+        }
+        let now = show(root, red, new).unwrap_or_default();
+        let before: BTreeMap<String, String> = change
+            .old
+            .as_deref()
+            .and_then(|old| show(root, &base, old))
+            .map(|src| test_calls(&src).into_iter().collect())
+            .unwrap_or_default();
+        for (name, text) in test_calls(&now) {
+            if before.get(&name) != Some(&text) {
+                out.push(TestId {
+                    dir: String::new(),
+                    file: new.clone(),
+                    name,
+                });
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
 }
 
 /// Fills the globs the file leaves out.

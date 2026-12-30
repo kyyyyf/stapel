@@ -21,16 +21,7 @@ fn stem(path: &str) -> &str {
 /// Whether a Plan name starts with a form of `path` and `::`: the path of a script test, the stem, or
 /// a cargo form of `crates/<dir>/tests/<stem>.rs`.
 fn names_file(name: &str, path: &str) -> bool {
-    let mut forms = Vec::new();
-    if crate::lint::is_script(path) {
-        forms.push(path.to_string());
-    } else {
-        forms.push(stem(path).to_string());
-    }
-    if let Some((dir, file)) = crate::lint::cargo_file(path) {
-        forms.extend(crate::lint::cargo_forms(dir, file));
-    }
-    forms.iter().any(|form| {
+    stapel_core::runners::file_names(path).iter().any(|form| {
         name.strip_prefix(form.as_str())
             .is_some_and(|rest| rest.starts_with("::"))
     })
