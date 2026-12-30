@@ -621,6 +621,7 @@ Findings:
 | criteria-review | c-a03787527038 | external | 0 | 1 | 4 | 0 | no-change 4, patch 1 |
 | criteria-review | c-b752aede8d39 | external | 0 | 2 | 3 | 0 | no-change 2, patch 3 |
 | criteria-review | c-c6e7bbddcecc | external | 0 | 0 | 3 | 0 | no-change 3 |
+| criteria-review | c-dd9ac087d3b7 | external | 0 | 0 | 5 | 0 | no-change 5 |
 | dependency | STP-82:f1dcee9d:dcd3c94e | depends | 0 | 0 | 1 | 0 | open 1 |
 
 Check runs:
