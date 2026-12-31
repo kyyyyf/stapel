@@ -784,3 +784,73 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
     assert_eq!(record["suite"]["failed"], 0, "{record}");
     assert_eq!(record["suite"]["ignored"], 0, "{record}");
 }
+
+// STP-85 AC-18, X2-1: one failing file in a cargo run of the suite, whose first Message holds a nested run
+// with two failing names of the file, its list and its summary, then `running 1 test` and `test zz ... FAILED`.
+// The lines `failing:` and `slowest:`, the counts and the record come from the Own lines only.
+#[test]
+fn nested_failures_in_the_suite() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let cargo = canned_cargo(scripts.path());
+    configure(dir, &cargo);
+    let output = "\
+     Running tests/one.rs (target/debug/deps/one-0123abcd)
+
+running 1 test
+test fine ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/two.rs (target/debug/deps/two-0123abcd)
+
+running 2 tests
+test a ... FAILED
+test b ... FAILED
+
+failures:
+
+---- a stdout ----
+running 2 tests
+test a ... FAILED
+test b ... FAILED
+
+failures:
+
+---- b stdout ----
+inner boom
+
+failures:
+    a
+    b
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.00s
+
+running 1 test
+test zz ... FAILED
+
+---- b stdout ----
+boom
+
+
+failures:
+    a
+    b
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.00s
+";
+    let (lines, record) = check_with(dir, scripts.path(), output, 101);
+    assert_eq!(after_suite(&lines), Some("failing: two a, two b"), "{lines:?}");
+    let slowest = lines.iter().find(|l| l.starts_with("slowest: "));
+    assert_eq!(slowest.map(String::as_str), Some("slowest: two 2.00 s, one 0.10 s"), "{lines:?}");
+    assert_eq!(record["suite"]["failing"], serde_json::json!(["two a", "two b"]), "{record}");
+    assert_eq!(record["suite"]["passed"], 1, "{record}");
+    assert_eq!(record["suite"]["failed"], 2, "{record}");
+    assert_eq!(record["suite"]["ignored"], 0, "{record}");
+    let targets: Vec<&str> = record["slowest"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|o| o["target"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(targets, ["two", "one"], "{record}");
+}
