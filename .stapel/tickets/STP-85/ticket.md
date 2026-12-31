@@ -153,7 +153,11 @@ system crates/stapel-cli/tests/guard_programs.rs
   commit 74781913 changed get their old text back.
 - 2026-12-31: Decision (agent, X2-1): each cargo run of the suite of `stapel check` is read by the rule of today too. Cargo stops at the first
   failing test file there, so the rule is exact for one run; the fault of today came from the joined runs, and they stay apart (AC-17).
-  A run in which this rule loses a test file, as in `check_failing::failures_of_two_runs`, is read by the table of ends.
+  A run in which this rule loses a failing output, as in `check_failing::failures_of_two_runs`, is read by the table of ends.
+- 2026-12-31: Decision (agent, X3-1, X3-2): the names of the last Closing list tell such a run, not the number of lines `running`. A real run
+  of cargo 1.100.1 showed two failing outputs for one `Doc-tests` line, and a target with `harness = false` prints no line `running`.
+- 2026-12-31: Decision (agent, X3-3): the limit of 12 Plan steps in the Frame is for the time before the code review. The steps 13 to 17 fix
+  findings of the review and stay in this ticket.
 
 ## Spec
 
@@ -194,7 +198,7 @@ Terms:
 | AC-15 | WHEN a result line of a file is lost, and in a later file a test with the name of the open Message fails with no output, THE command `stapel suite` ends the Message at the Closing list of its own file and counts the files between. | `suites::shared_name_without_output` |
 | AC-16 | WHEN several Closing lists follow a heading THE reader takes the one that the table of ends gives. | `suites::end_of_a_message`, `check::many_captured_lists`, `suites::names_grow_after_a_message` |
 | AC-17 | WHEN tests fail in more than one cargo run of the suite THE command `stapel check` names the failing tests of each run in `failing:` and in the record, and `slowest:` has the files of each run. | `check_failing::failures_of_two_runs` |
-| AC-18 | WHEN a Message or the standard error holds a line `test result:` THE counts of the suite in `stapel check` leave it out. | `check_failing::nested_summary_is_not_counted`, `check_failing::nested_failures_in_the_suite` |
+| AC-18 | WHEN a Message or the standard error holds a line `test result:` THE counts of the suite in `stapel check` leave it out. | `check_failing::nested_summary_is_not_counted`, `check_failing::nested_failures_in_the_suite`, `check_failing::two_outputs_of_the_doc_tests`, `check_failing::target_without_a_running_line` |
 | AC-19 | WHEN a test with `#[should_panic]` fails in the suite THE line `failing:` of `stapel check` shows its name with ` - should panic`, as today. | `check_failing::should_panic_name_stays` |
 
 The end of an open Message (AC-16) is the first row that fits. A heading of a name that failed later in the same file ends the
@@ -208,8 +212,9 @@ Message before that, as today.
 
 The table is for an output that can hold several test files. A step run and a run of `stapel pyramid --time` have one test file, and the
 caller says so: there the lines from the first heading to the last line `failures:` are no Own lines, as today. Each cargo run of the suite
-of `stapel check` is read in the same way, because cargo stops there at the first failing test file. Only when that reading has fewer lines
-`running` than the standard error names test files, the failures of several files are in the run, and the table is for it.
+of `stapel check` is read in the same way, because cargo stops there at the first failing test file. Only when the last
+Closing list has a name with no line `FAILED` in that reading, the run has the failures of several outputs, and the table is for it. Rustdoc
+prints two outputs for one crate of edition 2024, and both can fail.
 
 ### Guarantees
 
@@ -227,7 +232,8 @@ change their code also `check_cache`, `check_history`, `check_history_reason`, `
 `trust`, `refactor_suite` and, in `crates/stapel-core/tests/`, `config`, `red_fails_closed`, `rust_tests` and `ts_tests`. The full suite runs
 in `stapel check`. Before each GREEN and each commit `refactor:` also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
-No old test changes. An old test that must change is a sign of changed behaviour: the builder stops and reports it.
+No old test changes. An old test that must change is a sign of changed behaviour: the builder stops and reports it. The four old tests that step 12
+changed have their old text again since the steps 13 and 14.
 
 | Category | Cases | Tests |
 |---|---|---|
@@ -252,6 +258,8 @@ No old test changes. An old test that must change is a sign of changed behaviour
 | Several runs | 501 members: a failing test in each run, in the second only, and with the same name in both; the slowest files | `check_failing::failures_of_two_runs` |
 | Nested summary | a nested summary with passed and one with failed tests; a summary on the standard error of a passing suite | `check_failing::nested_summary_is_not_counted` |
 | Nested failures in the suite | one failing file whose first Message holds a nested run with two failing names of the file, its list and its summary, then `running 1 test` and `test zz ... FAILED`; the lines `failing:` and `slowest:`, the counts and the record | `check_failing::nested_failures_in_the_suite` |
+| Doc tests | the real output of rustdoc for one crate: a merged run and a standalone run, a failing test in both, one marked `compile_fail`; the counts and `failing:` | `check_failing::two_outputs_of_the_doc_tests` |
+| No line `running` | a target with `harness = false`, then the file of the row above with nested failures; `failing:`, `slowest:` and the counts | `check_failing::target_without_a_running_line` |
 | Names that grow | a Message, then a glued `running` line, so that the next file adds failed names to the same File output; a captured list with the old names in the next Message | `suites::names_grow_after_a_message` |
 | Should panic | a failing test with `#[should_panic]` beside another failing test | `check_failing::should_panic_name_stays` |
 
@@ -259,7 +267,7 @@ No old test changes. An old test that must change is a sign of changed behaviour
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | example | `pyramid_junit::rule_file_by_runner`, `spec_links::runner_data`, `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit`, `check::outcome_order_and_static_outcomes`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit`, `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests`, `refactor_suite::lost_test`, `refactor_suite::junit_before_and_after`, `trust::runs_wait_for_trust`, `pyramid_propose::unknown_runner_detects_as_cargo`, `check::outcome_unverified_on_timeout_and_stale_lock`, `check_failing::should_panic_name_stays`, `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `init_suites::unreadable_rule_file`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge`, `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`, `suites::end_of_a_message`, `check_failing::failures_of_two_runs`, `check_failing::nested_summary_is_not_counted`, `check::nested_failures_in_a_step_run`, `pyramid_time::broken_result_line`, `check_failing::nested_failures_in_the_suite`, `suites::names_grow_after_a_message` |
+| system | example | `pyramid_junit::rule_file_by_runner`, `spec_links::runner_data`, `check::list_finds_added_and_changed_tests`, `check_junit::step_tests_from_the_red_commit`, `lint::lint_under_junit`, `check::outcome_order_and_static_outcomes`, `check_junit::tests_changed_under_junit`, `check_junit::history_outcomes_under_junit`, `check::helper_change_is_unverified`, `check_junit::build_input_change_is_unverified`, `refactor::changed_old_test_needs_a_reason`, `refactor::junit_old_tests`, `refactor_suite::lost_test`, `refactor_suite::junit_before_and_after`, `trust::runs_wait_for_trust`, `pyramid_propose::unknown_runner_detects_as_cargo`, `check::outcome_unverified_on_timeout_and_stale_lock`, `check_failing::should_panic_name_stays`, `check_times::log_holds_every_run`, `check_levels::suite_exclude`, `check_project::cargo_commands_share_the_target`, `check_junit::suite_runs_the_whole_command`, `check_junit::report_shape_is_unverified`, `check_project::junit_and_full_run_the_commands`, `pyramid_time::runs_per_pair_and_target`, `pyramid_time::junit_times`, `init_suites::unreadable_rule_file`, `check::list_order_of_folders`, `check::captured_list_of_the_same_name`, `check::captured_output_and_stderr_do_not_judge`, `suites::two_nested_runs_with_the_own_name`, `suites::shared_name_without_output`, `suites::end_of_a_message`, `check_failing::failures_of_two_runs`, `check_failing::nested_summary_is_not_counted`, `check::nested_failures_in_a_step_run`, `pyramid_time::broken_result_line`, `check_failing::nested_failures_in_the_suite`, `check_failing::two_outputs_of_the_doc_tests`, `check_failing::target_without_a_running_line`, `suites::names_grow_after_a_message` |
 | system | golden | `check::outcome_tests_changed_after_red`, `init_workflow::junit_setup_step`, `init_workflow::check_install_changes_junit`, `pyramid_junit::report_text` |
 | library-api | example | `core::config::messages_of_the_runner_keys`, `core::config::check_section_is_validated`, `core::config::junit_check_keys`, `core::config::rejects_bad_junit_keys`, `runner_names::only_runner_modules_name_junit`, `check::many_captured_lists` |
 
@@ -403,9 +411,10 @@ As built:
 - `libtest::read_one_file` is the reading for an output with the failures of one test file at most: a step run (`parse_run_streams`), each
   run of `stapel pyramid --time`, and each cargo run of the suite of `stapel check`, which has no `--no-fail-fast`. It has the rule of the
   old `own_lines`. `libtest::read` is for `stapel suite`, which runs with `--no-fail-fast`.
-- `reading_of_run` in `check.rs` chooses for a cargo run of the suite of `stapel check`: `read_one_file`, but `read` when the first has fewer
-  lines `running` than the standard error has lines `Running` and `Doc-tests`. A target that prints no line `running` (`harness = false`)
-  leads to `read` too.
+- `reading_of_run` in `check.rs` chooses for a cargo run of the suite of `stapel check`: `read_one_file`, but `read` when the last Closing
+  list names a test that has no line `FAILED` in the first reading; the marks ` - should panic`, ` - compile fail` and ` - compile` of a
+  result line are no part of the name. With two failing outputs of the doc tests of one crate, `failing:` now names the tests of the
+  second one too; before the ticket it left them out.
 - Limits of `libtest::read`, as in `stapel suite` before the ticket: a nested heading of a name that failed later in the same file ends the Message, and
   the result line of that nested run is then counted; a killed nested run with the count of its file can hide the list of the file.
 
@@ -430,7 +439,7 @@ As built:
 | AC-15 | `suites::shared_name_without_output` |
 | AC-16 | `suites::end_of_a_message`, `check::many_captured_lists`, `suites::names_grow_after_a_message` |
 | AC-17 | `check_failing::failures_of_two_runs` |
-| AC-18 | `check_failing::nested_summary_is_not_counted`, `check_failing::nested_failures_in_the_suite` |
+| AC-18 | `check_failing::nested_summary_is_not_counted`, `check_failing::nested_failures_in_the_suite`, `check_failing::two_outputs_of_the_doc_tests`, `check_failing::target_without_a_running_line` |
 | AC-19 | `check_failing::should_panic_name_stays` |
 
 Before code review the orchestrator compares the binary of the base with the one of the branch: `stapel check --list`, `--history` and
@@ -503,6 +512,8 @@ Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is 
     `crates/stapel-cli/src/check_run/cargo.rs`.
 16. Facts that follow the names (AC-16; X2-2; test `suites::names_grow_after_a_message`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN
     in `crates/stapel-core/src/libtest.rs`.
+17. The names tell the reader (AC-18; X3-1, X3-2; tests `check_failing::two_outputs_of_the_doc_tests`,
+    `check_failing::target_without_a_running_line`): RED in `crates/stapel-cli/tests/check_failing.rs`; GREEN in `crates/stapel-cli/src/check.rs`.
 
 ## Review
 
@@ -535,6 +546,7 @@ Findings:
 | spec-review | 2 | external | 0 | 2 | 2 | 0 | patch 4 |
 | code-review | 1 | drift, external, reviewer | 0 | 3 | 10 | 0 | defer 3, open 1, patch 9 |
 | code-review | 2 | drift, external, reviewer | 0 | 1 | 4 | 0 | open 2, patch 3 |
+| code-review | 3 | drift, external, reviewer | 0 | 1 | 6 | 0 | no-change 2, open 1, patch 4 |
 | criteria-review | c-743e041d33c4 | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-ba57c008c70f | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-ea17f5033df5 | external | 0 | 0 | 1 | 0 | no-change 1 |
@@ -543,7 +555,7 @@ Check runs:
 
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
-| steps | pass | 0f529f1 | 2026-12-31T02:09:51Z | cached 3, pass 2, refactor 8 |
+| steps | pass | 1e6382a | 2026-12-31T03:01:13Z | cached 5, pass 2, refactor 8 |
 <!-- stapel:review:end -->
 
 ## Summary
