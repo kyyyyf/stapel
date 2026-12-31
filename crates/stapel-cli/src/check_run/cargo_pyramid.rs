@@ -123,7 +123,7 @@ pub(super) fn run_targets(
             stderr: Vec::new(),
         };
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let reading = stapel_core::libtest::read(&stdout);
+        let reading = stapel_core::libtest::read_one_file(&stdout);
         let seconds = finished_in(&reading).unwrap_or(wall);
         times.push((level, technique, seconds));
         // The tests with a `FAILED` line failed; in a run that exits non-zero so did each test with no

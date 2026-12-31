@@ -309,6 +309,37 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Reads the standard output of one test file: a step run, or one run of `stapel pyramid --time`. The rule
+/// is that of the old `own_lines`: from the first heading `---- <name> stdout ----`, also of a name with no
+/// line `FAILED`, up to the last line `failures:` of the output no line is an Own line. The result is one
+/// File output with no Messages; its `tests` is the `<n>` of the first line `running <n> tests`.
+pub fn read_one_file(stdout: &str) -> Reading {
+    let last = stdout.lines().enumerate().filter(|(_, l)| *l == "failures:").map(|(i, _)| i).last();
+    let mut file = FileOutput::default();
+    let mut skipping = false;
+    for (i, line) in stdout.lines().enumerate() {
+        if line.starts_with("---- ") && line.ends_with(" stdout ----") {
+            skipping = true;
+            continue;
+        }
+        if skipping && Some(i) == last {
+            skipping = false;
+        }
+        if skipping {
+            continue;
+        }
+        if let Some(n) = running_tests(line) {
+            file.tests.get_or_insert(n);
+        } else if let Some((name, result)) = result_line(line) {
+            file.results.push((name.to_string(), result.to_string()));
+        } else if let Some(c) = counts(line) {
+            file.summaries.push(c);
+        }
+        file.own.push(line.to_string());
+    }
+    Reading { files: vec![file] }
+}
+
 /// Reads the standard output `stdout` of a run of libtest.
 ///
 /// A line `running <n> tests` that is no part of a Message opens a File output. In the part `failures:`

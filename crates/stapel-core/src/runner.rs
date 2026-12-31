@@ -102,7 +102,7 @@ pub fn parse_run_streams(
     at_red: bool,
 ) -> Parsed {
     let locked = |l: &str| l.contains("because --locked was passed");
-    let reading = crate::libtest::read(stdout);
+    let reading = crate::libtest::read_one_file(stdout);
     let own = || reading.own_lines();
     if stderr.lines().any(locked) || own().any(locked) {
         return Parsed::Unverified("Cargo.lock is out of date".into());
