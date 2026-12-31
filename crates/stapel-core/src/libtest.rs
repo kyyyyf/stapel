@@ -163,6 +163,10 @@ struct Current {
     /// For each list (by the index of its line `failures:`): whether it is an Agreeing list by its
     /// numbers, and whether it holds exactly the failed names.
     facts: HashMap<usize, (bool, bool)>,
+    /// The last search for an exact list: the list index it started from, and the first exact list found
+    /// from there on. It answers every later search that starts at or after the same place, so the lists
+    /// are searched once for a file.
+    exact_from: Option<(usize, Option<usize>)>,
 }
 
 struct Reader<'a> {
@@ -289,14 +293,16 @@ impl<'a> Reader<'a> {
     /// line `running <n> tests`: that heading belongs to a later test file in which a test with the name failed.
     fn exact_follows(&self, index: usize, name: &str, file: &mut Current) -> bool {
         let after = self.lists[index].at;
-        let mut exact = None;
-        for later in index + 1..self.lists.len() {
-            if self.facts(later, file).1 {
-                exact = Some(self.lists[later].at);
-                break;
+        let start = index + 1;
+        let found = match file.exact_from {
+            Some((from, found)) if from <= start && found.is_none_or(|f| f >= start) => found,
+            _ => {
+                let found = (start..self.lists.len()).find(|later| self.facts(*later, file).1);
+                file.exact_from = Some((start, found));
+                found
             }
-        }
-        let Some(exact) = exact else {
+        };
+        let Some(exact) = found.map(|f| self.lists[f].at) else {
             return false;
         };
         let run = self.runs.partition_point(|r| *r <= after);
