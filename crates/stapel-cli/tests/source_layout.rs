@@ -1,0 +1,444 @@
+//! STP-86 AC-10: the shared files stay small, and the name of the check record file stands in one place.
+//!
+//! The rules read the code of a line, that is, the line without its line comment (`//` inside a string
+//! starts none). The test is a pure function from files to problems, tried on made-up files first and
+//! then on this repository. Each problem names the file, the line and the rule.
+
+use std::path::{Path, PathBuf};
+
+const MAIN: &str = "crates/stapel-cli/src/main.rs";
+const CONFIG: &str = "crates/stapel-core/src/config.rs";
+const CHECK: &str = "crates/stapel-cli/src/check.rs";
+const CHECK_RECORD: &str = "crates/stapel-core/src/check_record.rs";
+
+/// The most lines of `check.rs`.
+const CHECK_LINES: usize = 600;
+/// The `struct` and `enum` names that `main.rs` may hold.
+const MAIN_TYPES: &[&str] = &["Cli", "Command"];
+/// The `struct` and `enum` names that `config.rs` may hold.
+const CONFIG_TYPES: &[&str] = &["Config"];
+/// The `const` names of `config.rs`: the two of the starter file.
+const CONFIG_CONSTS: &[&str] = &["TEMPLATE", "PREFIX_PLACEHOLDER"];
+/// The `fn` names of `config.rs`.
+const CONFIG_FNS: &[&str] = &[
+    "parse",
+    "parse_at",
+    "validate",
+    "section",
+    "to_toml",
+    "default_toml",
+    "starter_toml",
+];
+/// The text that only the file of the check record names.
+const RECORD_FILE: &str = "runs.jsonl";
+
+/// An allowed line: the file, a text that the line holds, and the reason. Each entry allows exactly one
+/// line; a second line with the same text in the same file is not allowed, and an entry that matches no
+/// line fails the test.
+struct Allowed {
+    file: &'static str,
+    text: &'static str,
+    reason: &'static str,
+}
+
+const ALLOWED: &[Allowed] = &[
+    Allowed {
+        file: "crates/stapel-core/src/guard.rs",
+        text: "\"runs.jsonl\",",
+        reason: "the list of machine files that the guard lets an agent write",
+    },
+    Allowed {
+        file: "crates/stapel-core/src/worktree.rs",
+        text: "\"runs.jsonl\",",
+        reason: "the list of machine files that a worktree does not carry",
+    },
+    Allowed {
+        file: "crates/stapel-core/src/next.rs",
+        text: "\".stapel/tickets/{}/runs.jsonl\",",
+        reason: "the advice of `stapel next` that names the file",
+    },
+];
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The text of the line outside a line comment: `//` inside a string does not start a comment. With
+/// `keep_strings` false the text inside a string and inside a character literal is left out.
+fn code_of(line: &str, keep_strings: bool) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::new();
+    let mut in_string = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            if c == '\\' && i + 1 < chars.len() {
+                if keep_strings {
+                    out.push(c);
+                    out.push(chars[i + 1]);
+                }
+                i += 1;
+            } else if c == '"' {
+                in_string = false;
+                out.push(c);
+            } else if keep_strings {
+                out.push(c);
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if c == '\'' && chars.get(i + 2) == Some(&'\'') {
+            // A character literal such as '"' or '{'.
+            if keep_strings {
+                out.extend(&chars[i..i + 3]);
+            } else {
+                out.push_str("' '");
+            }
+            i += 2;
+        } else if c == '\'' && chars.get(i + 1) == Some(&'\\') && chars.get(i + 3) == Some(&'\'') {
+            // An escaped character literal such as '\n' or '\"'.
+            if keep_strings {
+                out.extend(&chars[i..i + 4]);
+            } else {
+                out.push_str("' '");
+            }
+            i += 3;
+        } else if c == '/' && chars.get(i + 1) == Some(&'/') {
+            break;
+        } else {
+            out.push(c);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The words of a code line, each with the last character before it that is no space.
+fn words(code: &str) -> Vec<(String, char)> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut before = ' ';
+    let mut last = ' ';
+    for c in code.chars().chain(std::iter::once(' ')) {
+        if c.is_alphanumeric() || c == '_' {
+            if word.is_empty() {
+                before = last;
+            }
+            word.push(c);
+        } else {
+            if !word.is_empty() {
+                out.push((std::mem::take(&mut word), before));
+            }
+            if !c.is_whitespace() {
+                last = c;
+            }
+        }
+    }
+    out
+}
+
+/// The kind (`struct`, `enum`, `const` or `fn`) and the name of each item that a code line declares, with
+/// any `pub`, `pub(crate)`, `async`, `unsafe` or indent in front. A `const fn` is a `fn`.
+fn items(code: &str) -> Vec<(&'static str, String)> {
+    let w = words(code);
+    let mut out = Vec::new();
+    for (i, (word, before)) in w.iter().enumerate() {
+        let Some((name, _)) = w.get(i + 1) else { continue };
+        let kind = match word.as_str() {
+            "struct" => "struct",
+            "enum" => "enum",
+            "fn" => "fn",
+            "const" => "const",
+            _ => continue,
+        };
+        if kind == "const" && (*before == '*' || ["fn", "unsafe", "async", "extern"].contains(&name.as_str())) {
+            continue;
+        }
+        out.push((kind, name.clone()));
+    }
+    out
+}
+
+/// The brackets of a code line open and close each other on the line.
+fn balanced(code: &str) -> bool {
+    let mut depth = 0i32;
+    for c in code.chars() {
+        match c {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    depth == 0
+}
+
+/// The indexes of the lines inside the first block whose opening line `start` accepts, the lines of its
+/// braces left out.
+fn block(lines: &[String], start: impl Fn(&str) -> bool) -> Vec<usize> {
+    let Some(open) = lines.iter().position(|l| start(l.trim()) && l.trim_end().ends_with('{')) else {
+        return Vec::new();
+    };
+    let mut depth = 1i32;
+    let mut out = Vec::new();
+    for (j, line) in lines.iter().enumerate().skip(open + 1) {
+        depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+        if depth <= 0 {
+            break;
+        }
+        out.push(j);
+    }
+    out
+}
+
+/// The problems of one file by its path: the rules of the table Layout for `main.rs`, `config.rs` and
+/// `check.rs`. `lines` hold the code of each line with the strings left out.
+fn shared_file_problems(file: &str, text: &str, lines: &[String], out: &mut Vec<String>) {
+    let mut report = |n: usize, rule: &str| {
+        out.push(format!("{file}:{}: {rule}: {}", n + 1, text.lines().nth(n).unwrap_or("").trim()));
+    };
+    if file == CHECK && text.lines().count() > CHECK_LINES {
+        report(CHECK_LINES, &format!("check.rs has more than {CHECK_LINES} lines"));
+    }
+    if file != MAIN && file != CONFIG {
+        return;
+    }
+    for (n, code) in lines.iter().enumerate() {
+        for (kind, name) in items(code) {
+            let (types, consts, fns): (&[&str], &[&str], &[&str]) = if file == MAIN {
+                (MAIN_TYPES, &[], &["main"])
+            } else {
+                (CONFIG_TYPES, CONFIG_CONSTS, CONFIG_FNS)
+            };
+            let allowed = match kind {
+                "struct" | "enum" => types,
+                "const" => consts,
+                _ => fns,
+            };
+            if !allowed.contains(&name.as_str()) {
+                report(n, &format!("no `{kind}` `{name}` in {}", file.rsplit('/').next().unwrap_or(file)));
+            }
+        }
+        if file == MAIN && code.contains("#[arg") {
+            report(n, "no `#[arg` in main.rs");
+        }
+    }
+    if file == MAIN {
+        let command = block(lines, |l| items(l).iter().any(|(k, n)| *k == "enum" && n == "Command"));
+        for n in command {
+            let code = lines[n].trim();
+            if !code.is_empty() && !(balanced(code) && code.ends_with(',')) {
+                report(n, "each command is one line in `Command`");
+            }
+        }
+        let dispatch = block(lines, |l| l.contains("match ") && l.ends_with(".command {"));
+        for n in dispatch {
+            let code = lines[n].trim();
+            if !code.is_empty() && !(code.starts_with("Command::") && balanced(code) && code.ends_with(',')) {
+                report(n, "each command is one line in the dispatch");
+            }
+        }
+    }
+}
+
+/// The files and lines that break a rule of the table Layout, and the allowed lines the files lack.
+fn problems(files: &[(String, String)], allowed: &[Allowed]) -> Vec<String> {
+    let mut used = vec![false; allowed.len()];
+    let mut out = Vec::new();
+    for (file, text) in files {
+        let lines: Vec<String> = text.lines().map(|l| code_of(l, false)).collect();
+        shared_file_problems(file, text, &lines, &mut out);
+        if file == CHECK_RECORD {
+            continue;
+        }
+        for (n, line) in text.lines().enumerate() {
+            let code = code_of(line, true);
+            if !code.contains(RECORD_FILE) {
+                continue;
+            }
+            let hit = allowed
+                .iter()
+                .enumerate()
+                .find(|(i, a)| !used[*i] && a.file == file && code.contains(a.text));
+            match hit {
+                Some((i, _)) => used[i] = true,
+                None => out.push(format!(
+                    "{file}:{}: the text `{RECORD_FILE}` stands only in check_record.rs: {}",
+                    n + 1,
+                    line.trim()
+                )),
+            }
+        }
+    }
+    for (i, a) in allowed.iter().enumerate() {
+        if !used[i] {
+            out.push(format!("{}: the allowed line `{}` ({}) is gone", a.file, a.text, a.reason));
+        }
+    }
+    out
+}
+
+/// The files of `crates/*/src`, by path from the top. A file that is not UTF-8 text fails the test.
+fn source(top: &Path) -> Vec<(String, String)> {
+    fn walk(dir: &Path, top: &Path, out: &mut Vec<(String, String)>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().collect();
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, top, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let rel = path
+                    .strip_prefix(top)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let text = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("{rel}: the file is not UTF-8 text: {e}"));
+                out.push((rel, text));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut crates: Vec<_> = std::fs::read_dir(top.join("crates")).unwrap().flatten().collect();
+    crates.sort_by_key(|e| e.path());
+    for krate in crates {
+        let src = krate.path().join("src");
+        if src.is_dir() {
+            walk(&src, top, &mut out);
+        }
+    }
+    out
+}
+
+#[test]
+fn shared_files_stay_small() {
+    let one = |file: &str, text: &str| vec![(file.to_string(), text.to_string())];
+    let main = |text: &str| one(MAIN, text);
+    let config = |text: &str| one(CONFIG, text);
+    let none: &[Allowed] = &[];
+
+    // main.rs: a clean file, with one line for each command in both lists.
+    let clean_main = "mod init;\n\
+        #[derive(Parser)]\n\
+        struct Cli {\n    #[command(subcommand)]\n    command: Command,\n}\n\
+        #[derive(Subcommand)]\n\
+        enum Command {\n    Init(init::Args),\n    New(new::Args),\n    Suite(suites::Args),\n}\n\
+        fn main() -> ExitCode {\n    let cli = Cli::parse();\n    match cli.command {\n\
+        \x20       Command::Init(args) => init::command(args),\n\
+        \x20       Command::New(args) => new::command(args),\n\
+        \x20       Command::Suite(args) => suites::command(args),\n    }\n}\n";
+    assert!(problems(&main(clean_main), none).is_empty(), "{:?}", problems(&main(clean_main), none));
+    assert!(problems(&main(""), none).is_empty());
+
+    // main.rs: each rule broken once.
+    for text in [
+        "#[arg(long)]\n",
+        "    #[arg(long)]\n",
+        "struct Other {}\n",
+        "pub struct Other;\n",
+        "pub(crate) enum Other {}\n",
+        "    enum Other {}\n",
+        "fn helper() {}\n",
+        "pub fn helper() {}\n",
+        "pub(crate) fn helper() {}\n",
+        "pub(super) fn helper() {}\n",
+        "const fn helper() {}\n",
+        "async fn helper() {}\n",
+        "unsafe fn helper() {}\n",
+        "    fn helper() {}\n",
+    ] {
+        assert_eq!(problems(&main(text), none).len(), 1, "{text}");
+    }
+    // main.rs: `fn main`, the two types and text in a string or a line comment are fine.
+    for text in [
+        "fn main() {}\n",
+        "pub fn main() {}\n",
+        "struct Cli {}\nenum Command {}\n",
+        "// #[arg(long)] struct Other; fn helper() {}\n",
+        "/// fn helper() {}\nlet a = 1; // enum Other\n",
+        "let a = \"#[arg struct Other fn helper\";\n",
+        "let a = \"//\"; // fn helper\n",
+    ] {
+        assert!(problems(&main(text), none).is_empty(), "{text}");
+    }
+    // A command that takes two lines in `Command`, and one that takes several lines in the dispatch.
+    let two = clean_main.replace("Init(init::Args),", "Init(\n        init::Args,\n    ),");
+    let found = problems(&main(&two), none);
+    assert!(!found.is_empty());
+    assert!(found.iter().all(|f| f.contains("one line in `Command`")), "{found:?}");
+    let several = clean_main.replace(
+        "Command::New(args) => new::command(args),",
+        "Command::New(args) => {\n            new::command(args)\n        }",
+    );
+    let found = problems(&main(&several), none);
+    assert!(!found.is_empty());
+    assert!(found.iter().all(|f| f.contains("one line in the dispatch")), "{found:?}");
+    // The message names the file, the line and the rule.
+    let named = problems(&main("fn main() {}\nfn helper() {}\n"), none);
+    assert_eq!(
+        named,
+        vec![format!("{MAIN}:2: no `fn` `helper` in main.rs: fn helper() {{}}")]
+    );
+
+    // config.rs: a clean file, then each rule broken once.
+    let clean_config = "const TEMPLATE: &str = \"\";\nconst PREFIX_PLACEHOLDER: &str = \"@\";\n\
+        pub struct Config {}\nimpl Config {\n    pub fn parse() {}\n    pub fn parse_at() {}\n    fn validate() {}\n\
+        \x20   pub fn section() {}\n    pub fn to_toml() {}\n}\npub fn default_toml() {}\npub fn starter_toml() {}\n";
+    assert!(problems(&config(clean_config), none).is_empty());
+    for text in [
+        "struct Other;\n",
+        "pub enum Other {}\n",
+        "const OTHER: u8 = 1;\n",
+        "pub const OTHER: u8 = 1;\n",
+        "    const OTHER: u8 = 1;\n",
+        "fn other() {}\n",
+        "    pub(crate) fn other() {}\n",
+        "const fn other() {}\n",
+        "pub async fn other() {}\n",
+        "unsafe fn other() {}\n",
+    ] {
+        assert_eq!(problems(&config(text), none).len(), 1, "{text}");
+    }
+    assert!(problems(&config("// const OTHER: u8 = 1; fn other() {}\n"), none).is_empty());
+    // The same text in another file is not a rule of `config.rs`.
+    assert!(problems(&one("crates/x/src/a.rs", "struct Other;\nfn other() {}\nconst A: u8 = 1;\n"), none).is_empty());
+
+    // check.rs: 600 lines pass, 601 do not.
+    let lines = |n: usize| "let a = 1;\n".repeat(n);
+    assert!(problems(&one(CHECK, &lines(600)), none).is_empty());
+    assert!(problems(&one(CHECK, ""), none).is_empty());
+    let long = problems(&one(CHECK, &lines(601)), none);
+    assert_eq!(long.len(), 1, "{long:?}");
+    assert!(long[0].starts_with(&format!("{CHECK}:601: ")), "{long:?}");
+    assert!(problems(&one("crates/x/src/check.rs", &lines(601)), none).is_empty());
+
+    // The text `runs.jsonl`: in code it is a problem, in a line comment it is not, in check_record.rs it is not.
+    let file = |text: &str| one("crates/x/src/a.rs", text);
+    assert!(problems(&file("fn a() {}\nlet s = \"x\";\n"), none).is_empty());
+    assert_eq!(problems(&file("let a = \"runs.jsonl\";\n"), none).len(), 1);
+    assert!(problems(&file("// runs.jsonl\n/// runs.jsonl\nlet a = 1; // runs.jsonl\n"), none).is_empty());
+    assert!(problems(&one(CHECK_RECORD, "pub const FILE: &str = \"runs.jsonl\";\n"), none).is_empty());
+    let named = problems(&file("fn a() {}\nlet a = \"runs.jsonl\";\n"), none);
+    assert_eq!(named.len(), 1);
+    assert!(named[0].starts_with("crates/x/src/a.rs:2: "), "{named:?}");
+    // An allowed line passes; a second line of the same file does not; a gone line fails.
+    let allowed = [Allowed { file: "crates/x/src/a.rs", text: "\"runs.jsonl\",", reason: "a list" }];
+    assert!(problems(&file("    \"runs.jsonl\",\n"), &allowed).is_empty());
+    assert_eq!(problems(&file("    \"runs.jsonl\",\n    \"runs.jsonl\",\n"), &allowed).len(), 1);
+    assert_eq!(problems(&file("let a = 1;\n"), &allowed).len(), 1);
+    let other = one("crates/x/src/b.rs", "    \"runs.jsonl\",\n");
+    assert_eq!(problems(&other, &allowed).len(), 2);
+
+    // The source of this repository.
+    let found = problems(&source(&root()), ALLOWED);
+    assert!(
+        found.is_empty(),
+        "{} lines break a rule of the layout:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
