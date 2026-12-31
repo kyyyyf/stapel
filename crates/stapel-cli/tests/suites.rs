@@ -2792,3 +2792,51 @@ fn end_of_a_message() {
         assert_eq!(tail_of(&output), want, "{label}");
     }
 }
+
+// STP-85, AC-16, X2-2: a Message, then a `running` line glued to other text, so that the next file adds
+// a failed name to the same File output; the Message of `t` in the next file holds a captured list with
+// the old names only. That list is no exact list of the grown file, so the Message is whole.
+#[test]
+fn names_grow_after_a_message() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(dir, "src/lib.rs", "#[test]\nfn t() {}\n#[test]\nfn u() {}\n");
+    write(
+        scratch.path(),
+        "libtest.txt",
+        "test t ... FAILED\n\nfailures:\n\n---- t stdout ----\nfirst t broke\n\n\
+         failures:\n\x20   t\n\n\
+         test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\
+         child textrunning 2 tests\ntest t ... FAILED\ntest u ... FAILED\n\nfailures:\n\n\
+         ---- t stdout ----\nsecond t starts\nfailures:\n\x20   t\n\n\
+         test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
+         second t ends\n\n\
+         ---- u stdout ----\nu broke\n\n\
+         failures:\n\x20   t\n\x20   u\n\n\
+         test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+    );
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    let tail: Vec<&str> = stdout.lines().skip_while(|l| !l.starts_with("list: ")).skip(1).collect();
+    let want = [
+        "failed: src/lib.rs:2 t",
+        "| first t broke",
+        "failed: src/lib.rs:2 t",
+        "| second t starts",
+        "| failures:",
+        "|     t",
+        "| ",
+        "| test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "| second t ends",
+        "failed: src/lib.rs:4 u",
+        "| u broke",
+    ];
+    assert_eq!(&tail[..want.len().min(tail.len())], &want[..], "{stdout}");
+}
