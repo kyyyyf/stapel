@@ -153,6 +153,7 @@ system crates/stapel-cli/tests/guard_programs.rs
   commit 74781913 changed get their old text back.
 - 2026-12-31: Decision (agent, X2-1): each cargo run of the suite of `stapel check` is read by the rule of today too. Cargo stops at the first
   failing test file there, so the rule is exact for one run; the fault of today came from the joined runs, and they stay apart (AC-17).
+  A run in which this rule loses a test file, as in `check_failing::failures_of_two_runs`, is read by the table of ends.
 
 ## Spec
 
@@ -207,7 +208,8 @@ Message before that, as today.
 
 The table is for an output that can hold several test files. A step run and a run of `stapel pyramid --time` have one test file, and the
 caller says so: there the lines from the first heading to the last line `failures:` are no Own lines, as today. Each cargo run of the suite
-of `stapel check` is read in the same way: cargo stops at the first failing test file, so one run has the failures of one file at most.
+of `stapel check` is read in the same way, because cargo stops there at the first failing test file. Only when that reading has fewer lines
+`running` than the standard error names test files, the failures of several files are in the run, and the table is for it.
 
 ### Guarantees
 
@@ -395,12 +397,15 @@ As built:
 - An unknown raw runner name leads `stapel pyramid propose` to the rules of cargo, as before (F-8). The old tests did not
   guard it; `pyramid_propose::unknown_runner_detects_as_cargo` does.
 - `libtest::read` also gives the Own lines of each File output, so that each command keeps its rule for a line (F-9). A heading of a name with no
-  line `FAILED` is an Own line for `libtest::read`, which only `stapel suite` calls; `read_one_file` leaves it and the text after it out.
+  line `FAILED` is an Own line for `libtest::read`, which `stapel suite` calls; `read_one_file` leaves it and the text after it out.
 - The suite run of `stapel check` keeps the two outputs of each cargo run. Each standard output is read on its own, and its File outputs go
   with the `Running` and `Doc-tests` lines of the same run. Compile error, old lock file and log read the joined text, as before.
 - `libtest::read_one_file` is the reading for an output with the failures of one test file at most: a step run (`parse_run_streams`), each
   run of `stapel pyramid --time`, and each cargo run of the suite of `stapel check`, which has no `--no-fail-fast`. It has the rule of the
   old `own_lines`. `libtest::read` is for `stapel suite`, which runs with `--no-fail-fast`.
+- `reading_of_run` in `check.rs` chooses for a cargo run of the suite of `stapel check`: `read_one_file`, but `read` when the first has fewer
+  lines `running` than the standard error has lines `Running` and `Doc-tests`. A target that prints no line `running` (`harness = false`)
+  leads to `read` too.
 - Limits of `libtest::read`, as in `stapel suite` before the ticket: a nested heading of a name that failed later in the same file ends the Message, and
   the result line of that nested run is then counted; a killed nested run with the count of its file can hide the list of the file.
 
