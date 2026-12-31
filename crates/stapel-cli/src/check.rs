@@ -1184,14 +1184,23 @@ pub(crate) struct Suite {
 pub(crate) const MAX_FAILING: usize = 20;
 
 /// The distinct failing names of a cargo run, in output order: `<target> <name>` for each
-/// `test <name> ... FAILED` line of `stdout`, `doc <crate> <name>` for a doc test. The k-th block of
-/// `stdout` that starts with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of
-/// `stderr`; a block without such a line gives a bare name.
-pub(crate) fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
-    let targets = cargo_targets(stderr);
+/// `test <name> ... FAILED` line of each run, `doc <crate> <name>` for a doc test. Each run is a pair
+/// (standard output, standard error) read on its own: the k-th block of its standard output that starts
+/// with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of its standard error; a
+/// block without such a line gives a bare name.
+pub(crate) fn cargo_failing_names(runs: &[(String, String)]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
+    for (stdout, stderr) in runs {
+        failing_of_run(stdout, stderr, &mut names);
+    }
+    names
+}
+
+fn failing_of_run(stdout: &str, stderr: &str, names: &mut Vec<String>) {
+    let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
-    for line in stapel_core::runner::own_lines(stdout) {
+    let reading = stapel_core::libtest::read(stdout);
+    for line in reading.own_lines() {
         if stapel_core::runner::running_count(line).is_some() {
             block = Some(block.map_or(0, |b| b + 1));
         } else if let Some(name) = line
@@ -1207,19 +1216,28 @@ pub(crate) fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
             }
         }
     }
-    names
 }
 
 /// The five slowest targets of a cargo run (STP-45 AC-8): `(target, time as printed)`, largest
 /// first, equal ones in output order. A target time is the `finished in <x>s` of the `test result:`
 /// line of a block that ran one or more tests; a block without a target name or with a time that is
 /// not a number is left out.
-pub(crate) fn cargo_slowest(stdout: &str, stderr: &str) -> Vec<(String, String)> {
-    let targets = cargo_targets(stderr);
+pub(crate) fn cargo_slowest(runs: &[(String, String)]) -> Vec<(String, String)> {
     let mut found: Vec<(String, String, f64)> = Vec::new();
+    for (stdout, stderr) in runs {
+        slowest_of_run(stdout, stderr, &mut found);
+    }
+    found.sort_by(|a, b| b.2.total_cmp(&a.2));
+    found.truncate(5);
+    found.into_iter().map(|(t, x, _)| (t, x)).collect()
+}
+
+fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f64)>) {
+    let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
     let mut ran = false;
-    for line in stapel_core::runner::own_lines(stdout) {
+    let reading = stapel_core::libtest::read(stdout);
+    for line in reading.own_lines() {
         if let Some(n) = stapel_core::runner::running_count(line) {
             block = Some(block.map_or(0, |b| b + 1));
             ran = n > 0;
@@ -1244,9 +1262,6 @@ pub(crate) fn cargo_slowest(stdout: &str, stderr: &str) -> Vec<(String, String)>
             }
         }
     }
-    found.sort_by(|a, b| b.2.total_cmp(&a.2));
-    found.truncate(5);
-    found.into_iter().map(|(t, x, _)| (t, x)).collect()
 }
 
 /// The targets of a cargo run in output order, from the `Running` and `Doc-tests` lines of

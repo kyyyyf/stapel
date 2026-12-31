@@ -48,6 +48,8 @@ pub struct FileOutput {
     pub messages: Vec<(String, Vec<String>)>,
     /// The lines `test result:` that are Own lines.
     pub summaries: Vec<Counts>,
+    /// Every Own line of the File output, in order: its line `running`, and every line that is in no Message.
+    pub own: Vec<String>,
 }
 
 /// The File outputs of a standard output, in order. The first one holds the lines before the first line
@@ -61,6 +63,11 @@ impl Reading {
     /// Every Own result line of every File output, in the order of the output.
     pub fn results(&self) -> impl Iterator<Item = &(String, String)> {
         self.files.iter().flat_map(|f| f.results.iter())
+    }
+
+    /// Every Own line of the output, in order: no line of a Message.
+    pub fn own_lines(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().flat_map(|f| f.own.iter().map(String::as_str))
     }
 
     /// Every Message of every File output, in the order of the output.
@@ -328,6 +335,7 @@ pub fn read(stdout: &str) -> Reading {
             }
         } else if line == "failures:" {
             failures = true;
+            out.own.push(line.to_string());
             i += 1;
             continue;
         }
@@ -353,6 +361,7 @@ pub fn read(stdout: &str) -> Reading {
         } else if let Some(c) = counts(line) {
             out.summaries.push(c);
         }
+        reading.files.last_mut().expect("a File output").own.push(line.to_string());
         i += 1;
     }
     reading

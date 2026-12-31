@@ -66,32 +66,6 @@ pub fn summary_counts(line: &str) -> Option<(u64, u64, u64)> {
     Some((get("passed")?, get("failed")?, get("ignored")?))
 }
 
-/// The lines of libtest's own output: the captured output of a failing test, from its heading
-/// `---- <name> stdout ----` up to the last `failures:` line of the output, is left out.
-pub fn own_lines(output: &str) -> impl Iterator<Item = &str> {
-    let last_failures = output
-        .lines()
-        .enumerate()
-        .filter(|(_, l)| *l == "failures:")
-        .map(|(i, _)| i)
-        .last();
-    let mut skipping = false;
-    output.lines().enumerate().filter_map(move |(i, l)| {
-        if l.starts_with("---- ") && l.ends_with(" stdout ----") {
-            skipping = true;
-            return None;
-        }
-        if skipping && Some(i) == last_failures {
-            skipping = false;
-        }
-        if skipping {
-            None
-        } else {
-            Some(l)
-        }
-    })
-}
-
 
 fn first_error(output: &str) -> String {
     output
@@ -128,12 +102,14 @@ pub fn parse_run_streams(
     at_red: bool,
 ) -> Parsed {
     let locked = |l: &str| l.contains("because --locked was passed");
-    if stderr.lines().any(locked) || own_lines(stdout).any(locked) {
+    let reading = crate::libtest::read(stdout);
+    let own = || reading.own_lines();
+    if stderr.lines().any(locked) || own().any(locked) {
         return Parsed::Unverified("Cargo.lock is out of date".into());
     }
     let both = format!("{stdout}{stderr}");
     let output = both.as_str();
-    let running: Vec<usize> = own_lines(stdout).filter_map(running_count).collect();
+    let running: Vec<usize> = own().filter_map(running_count).collect();
     if running.is_empty() {
         let compile: Vec<&str> = output
             .lines()
@@ -159,7 +135,7 @@ pub fn parse_run_streams(
                 .collect(),
         );
     }
-    let summaries: Vec<(u64, u64, u64)> = own_lines(stdout).filter_map(summary_counts).collect();
+    let summaries: Vec<(u64, u64, u64)> = own().filter_map(summary_counts).collect();
     if running.len() != 1 || summaries.len() != 1 {
         return Parsed::Unverified(format!(
             "the output has {} running lines and {} result summaries",
@@ -175,7 +151,7 @@ pub fn parse_run_streams(
         ));
     }
     let mut states: BTreeMap<String, Vec<TestState>> = BTreeMap::new();
-    for (name, state) in own_lines(stdout).filter_map(result_line) {
+    for (name, state) in own().filter_map(result_line) {
         if names.iter().any(|n| n == name) {
             states.entry(name.to_string()).or_default().push(state);
         }

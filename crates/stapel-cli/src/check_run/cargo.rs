@@ -308,7 +308,10 @@ impl CheckRun for CargoRun {
                 .output
                 .lines()
                 .any(|l| l.starts_with("error: could not compile"));
+        // The standard output and the standard error of each run, read on its own (STP-85 AC-17).
+        let mut pairs: Vec<(String, String)> = Vec::new();
         let run = if build_failed {
+            pairs.push((built.stdout.clone(), built.stderr.clone()));
             built
         } else {
             let left = match r.left() {
@@ -339,6 +342,7 @@ impl CheckRun for CargoRun {
                     r.report_limit("suite run", None, &run);
                     return unverified(r.limit_reason());
                 }
+                pairs.push((run.stdout.clone(), run.stderr.clone()));
                 all = Some(match all {
                     None => run,
                     Some(mut sum) => {
@@ -360,10 +364,14 @@ impl CheckRun for CargoRun {
             return unverified("Cargo.lock is out of date".into());
         }
         let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
-        for (a, b, c) in run.output.lines().filter_map(summary_counts) {
-            p = p.saturating_add(a);
-            f = f.saturating_add(b);
-            i = i.saturating_add(c);
+        // Only the Own lines of each standard output count: no summary in a Message or on the standard error.
+        for (stdout, _) in &pairs {
+            let reading = stapel_core::libtest::read(stdout);
+            for (a, b, c) in reading.own_lines().filter_map(summary_counts) {
+                p = p.saturating_add(a);
+                f = f.saturating_add(b);
+                i = i.saturating_add(c);
+            }
         }
         let mut detail = format!("{p} passed, {f} failed, {i} ignored");
         let compiles = !run
@@ -409,9 +417,9 @@ impl CheckRun for CargoRun {
             }
             _ => (outcome, detail),
         };
-        *r.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
-        *r.run_names.borrow_mut() = (passing_names(&run.stdout), run.stdout_cut);
-        let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
+        *r.slowest.borrow_mut() = cargo_slowest(&pairs);
+        *r.run_names.borrow_mut() = (passing_names(&pairs), run.stdout_cut);
+        let mut failing = cargo_failing_names(&pairs);
         let failing_more = failing.len().saturating_sub(MAX_FAILING);
         failing.truncate(MAX_FAILING);
         Suite {
@@ -488,11 +496,18 @@ impl CheckRun for CargoRun {
     }
 }
 
-/// The Run name of each passing result of the libtest output `stdout`.
-fn passing_names(stdout: &str) -> Vec<String> {
-    stapel_core::runner::own_lines(stdout)
-        .filter_map(crate::suites::result_line)
-        .filter(|(_, result)| *result == "ok")
-        .map(|(name, _)| crate::before::run_name(name))
-        .collect()
+/// The Run name of each passing result of the libtest outputs of the runs `pairs`, each read on its own.
+fn passing_names(pairs: &[(String, String)]) -> Vec<String> {
+    let mut names = Vec::new();
+    for (stdout, _) in pairs {
+        let reading = stapel_core::libtest::read(stdout);
+        names.extend(
+            reading
+                .own_lines()
+                .filter_map(crate::suites::result_line)
+                .filter(|(_, result)| *result == "ok")
+                .map(|(name, _)| crate::before::run_name(name)),
+        );
+    }
+    names
 }

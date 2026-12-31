@@ -123,12 +123,13 @@ pub(super) fn run_targets(
             stderr: Vec::new(),
         };
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let seconds = finished_in(&stdout).unwrap_or(wall);
+        let reading = stapel_core::libtest::read(&stdout);
+        let seconds = finished_in(&reading).unwrap_or(wall);
         times.push((level, technique, seconds));
         // The tests with a `FAILED` line failed; in a run that exits non-zero so did each test with no
         // line at all.
         let exited_ok = output.status.success();
-        let (reported, failed_names, ignored_names) = test_lines(&stdout);
+        let (reported, failed_names, ignored_names) = test_lines(&reading);
         for test in &members {
             let name = test.libtest.as_str();
             if failed_names.contains(name) || (!exited_ok && !reported.contains(name)) {
@@ -164,7 +165,7 @@ pub(super) fn run_targets(
 /// whose status is `FAILED`. Any other line, whatever words it holds, is no such line, and the captured
 /// output of failing tests is left out.
 fn test_lines(
-    output: &str,
+    reading: &stapel_core::libtest::Reading,
 ) -> (
     std::collections::BTreeSet<&str>,
     std::collections::BTreeSet<&str>,
@@ -173,7 +174,7 @@ fn test_lines(
     let mut reported = std::collections::BTreeSet::new();
     let mut failed = std::collections::BTreeSet::new();
     let mut ignored = std::collections::BTreeSet::new();
-    for line in stapel_core::runner::own_lines(output) {
+    for line in reading.own_lines() {
         let Some(rest) = line.strip_prefix("test ") else {
             continue;
         };
@@ -197,8 +198,9 @@ fn test_lines(
 
 /// The seconds of the last libtest line `test result: … finished in <x>s` of `output`, with the captured
 /// output of failing tests left out; none when it has no such line.
-fn finished_in(output: &str) -> Option<f64> {
-    stapel_core::runner::own_lines(output)
+fn finished_in(reading: &stapel_core::libtest::Reading) -> Option<f64> {
+    reading
+        .own_lines()
         .filter(|l| l.starts_with("test result:"))
         .filter_map(|line| {
             let (_, tail) = line.rsplit_once("finished in ")?;
