@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-87",
+  "title": "One Markdown reader, one git wrapper, one process wrapper, one list of machine files, shared test helpers",
+  "base": "d050680aa2fc4d21ede9bfa5775eab31f07f3285",
+  "base_branch": "main",
+  "confirmations": []
+}

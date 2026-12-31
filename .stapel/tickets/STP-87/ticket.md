@@ -1,0 +1,431 @@
+# STP-87 — One Markdown reader, one git wrapper, one process wrapper, one list of machine files, shared test helpers
+
+## Description
+
+Source: `docs/PLAN.md`, phase 5, item 5.15d (ledger 2026-12-22, widened on 2026-12-31). It comes after 5.15c (STP-86). Lane C: this spec was
+written while STP-86 waited for its build. The build waits for the close of STP-86, because both change the files of the check, `next.rs` and `lint.rs`.
+
+### Frame
+
+**Problem.** The same rule stands in several places. Three rules split a table row, and headings and code fences have several readers each, so
+`stapel brief` cuts a cell at a `|` in backticks and `stapel lint` does not, and the check of the spec tree and the merge of a delta can disagree
+on where a requirement ends. 44 starts of git in 26 files each build their own command. 25 test helpers have three or more equal copies.
+
+**Plan item:** 5.15d.
+
+**Kind:** refactor
+
+**Risk tags:** `guard` (the list of files that an agent may not write, the reader of the Contract), `data` (the merge of a spec delta), `interface` (the text of `stapel brief` and of the lint).
+
+**Non-goals.** One text for all git errors; another time limit or another way to stop a process; a finding for a line of the spec delta that
+no block takes (6.4a); a common rule for list items; the names of single ticket files as constants; test helpers with two copies.
+
+**Promise (closed list).**
+
+1. One Markdown rule. Headings, code fences, HTML comments and tables of `ticket.md`, of the spec delta and of the files of the spec tree are found by one
+   module of `stapel-core`. The behaviour changes only as the table Changes says.
+2. One wrapper for git and one for child processes. Each start of a program goes through them, with the arguments, the folder, the
+   variables, the streams and the error text of today.
+3. One list of the machine files, for the guard and for the dirty tree.
+4. Shared test helpers. A helper with three or more equal copies in `crates/stapel-cli/tests` stands once in `tests/common`.
+5. Leftovers. The crate `stapel-mcp` and the function `steps::step_tests` are gone; the suite of a check reads each output of cargo once.
+6. A test keeps items 1 to 3 so: it fails when a source file starts a program, splits a table row or lists the machine files by itself.
+
+**Not promised.** Markdown beyond this rule: setext headings, indented code, fences in a quote or a list item, a table with no separator line; other files with `#` or `|`
+(TOML, front matter, the output of cargo, shell commands); a lone carriage return in the places block.
+
+**Prior art.** STP-73 (the Row rule and `ticket::scan`; its findings XRP-1, XRP-2, CRP-1 to CRP-3, CRN-1, CRN-4, XRN-5 are taken here), STP-71 (XR5-4, XR5-5),
+STP-81 (the settings of git in `git_read.rs`), STP-85 (D4-1, X4-3, X1-5, R4-2), STP-86 (the test on the source, the comparison of two binaries).
+
+**Size.** About 900 source lines change, 900 test lines go away, 700 test lines are new; 12 Plan steps, the limit. When a step must be added before
+the code review, step 1 (the helpers) goes into a ticket of its own by a new decision of the person. Route: full, auto (risk tags).
+
+<!-- stapel:places:begin -->
+- places: 49 indexed, 0 unknown, 4 new, 1 not indexed
+- place: crates/stapel-cli/src/cargo.rs
+- place: crates/stapel-cli/src/check_run/cargo_pyramid.rs
+- place: crates/stapel-cli/src/check_run/cargo.rs
+- place: crates/stapel-cli/src/check_run/junit_pyramid.rs
+- place: crates/stapel-cli/src/check.rs
+- place: crates/stapel-cli/src/close.rs
+- place: crates/stapel-cli/src/depends.rs
+- place: crates/stapel-cli/src/export.rs
+- place: crates/stapel-cli/src/grammar.rs
+- place: crates/stapel-cli/src/index.rs
+- place: crates/stapel-cli/src/init.rs
+- place: crates/stapel-cli/src/lint.rs
+- place: crates/stapel-cli/src/new.rs
+- place: crates/stapel-cli/src/next.rs
+- place: crates/stapel-cli/src/page.rs
+- place: crates/stapel-cli/src/places_block.rs
+- place: crates/stapel-cli/src/plan_kinds.rs
+- place: crates/stapel-cli/src/precise.rs
+- place: crates/stapel-cli/src/pyramid.rs
+- place: crates/stapel-cli/src/review.rs
+- place: crates/stapel-cli/src/spec_check.rs
+- place: crates/stapel-cli/src/suites.rs
+- place: crates/stapel-cli/src/tokens.rs
+- place: crates/stapel-cli/src/upkeep.rs
+- place: crates/stapel-core/src/brief.rs
+- new: crates/stapel-core/src/child.rs
+- place: crates/stapel-core/src/contract.rs
+- place: crates/stapel-core/src/dialog.rs
+- place: crates/stapel-core/src/git_read.rs
+- new: crates/stapel-core/src/git.rs
+- place: crates/stapel-core/src/grant.rs
+- place: crates/stapel-core/src/guard.rs
+- place: crates/stapel-core/src/identity.rs
+- place: crates/stapel-core/src/inbox.rs
+- place: crates/stapel-core/src/lib.rs
+- place: crates/stapel-core/src/libtest.rs
+- new: crates/stapel-core/src/machine_files.rs
+- new: crates/stapel-core/src/markdown.rs
+- place: crates/stapel-core/src/next.rs
+- place: crates/stapel-core/src/page.rs
+- place: crates/stapel-core/src/parallel.rs
+- place: crates/stapel-core/src/review.rs
+- place: crates/stapel-core/src/runner.rs
+- place: crates/stapel-core/src/seen.rs
+- place: crates/stapel-core/src/spec_delta.rs
+- place: crates/stapel-core/src/spec_tree.rs
+- place: crates/stapel-core/src/steps.rs
+- place: crates/stapel-core/src/ticket.rs
+- place: crates/stapel-core/src/tickets.rs
+- place: crates/stapel-core/src/trust.rs
+- place: crates/stapel-core/src/worktree.rs
+- place: crates/stapel-lsp/src/lib.rs
+- place: crates/stapel-mcp/Cargo.toml
+- place: crates/stapel-mcp/src/lib.rs
+- radius: 37 dependent, 1 unit, 20 test, 104 system
+
+```
+unit crates/stapel-cli/src/table_props.rs
+system crates/stapel-cli/tests/answer.rs
+system crates/stapel-cli/tests/answer_permit.rs
+system crates/stapel-cli/tests/attention.rs
+system crates/stapel-cli/tests/brief.rs
+system crates/stapel-cli/tests/brief_places.rs
+system crates/stapel-cli/tests/build_permit.rs
+system crates/stapel-cli/tests/cargo_lock.rs
+test crates/stapel-cli/tests/check.rs
+system crates/stapel-cli/tests/check_cache.rs
+system crates/stapel-cli/tests/check_failing.rs
+system crates/stapel-cli/tests/check_guards.rs
+system crates/stapel-cli/tests/check_history.rs
+system crates/stapel-cli/tests/check_history_reason.rs
+system crates/stapel-cli/tests/check_junit.rs
+system crates/stapel-cli/tests/check_levels.rs
+system crates/stapel-cli/tests/check_node.rs
+system crates/stapel-cli/tests/check_project.rs
+system crates/stapel-cli/tests/check_queue.rs
+system crates/stapel-cli/tests/check_spec.rs
+system crates/stapel-cli/tests/check_target_change.rs
+test crates/stapel-cli/tests/check_times.rs
+system crates/stapel-cli/tests/cli.rs
+system crates/stapel-cli/tests/cli_config.rs
+system crates/stapel-cli/tests/close.rs
+system crates/stapel-cli/tests/close_agent.rs
+test crates/stapel-cli/tests/close_delta.rs
+system crates/stapel-cli/tests/close_ledger.rs
+system crates/stapel-cli/tests/close_report.rs
+system crates/stapel-cli/tests/closed_pipe.rs
+system crates/stapel-cli/tests/contract.rs
+test crates/stapel-cli/tests/criteria_review.rs
+system crates/stapel-cli/tests/decisions.rs
+system crates/stapel-cli/tests/depends.rs
+system crates/stapel-cli/tests/e2e_cargo.rs
+system crates/stapel-cli/tests/export.rs
+system crates/stapel-cli/tests/flow.rs
+system crates/stapel-cli/tests/grammar_build.rs
+system crates/stapel-cli/tests/guard_forms.rs
+system crates/stapel-cli/tests/guard_programs.rs
+```
+- left out: 122 of 162 lines
+<!-- stapel:places:end -->
+
+### Decisions
+
+- 2026-12-31: Decision (the person): the differences between the Markdown readers go away in this ticket: one rule for all commands now. `docs/PLAN.md` says so, and 6.4a is narrowed.
+- 2026-12-31: Decision (the person): only the test helpers with three or more equal copies move.
+- 2026-12-31: Decision (the person): a test on the source keeps the result.
+- 2026-12-31: Decision (agent): the rule is that of `ticket::scan` and `ticket::table_cells`, because the hashes of the confirmed sections and the Contract use it already.
+- 2026-12-31: Decision (agent): one point of that rule changes: the closing `#` of a heading count only after a blank, as in CommonMark. Without this a requirement `C#` would lose its last character.
+- 2026-12-31: Decision (agent): a line with one blank before `### Spec delta` is a heading, and it gets the fault `bad spec delta heading`. The Contract counts such a Delta today and the reader of the Delta does not see it.
+- 2026-12-31: Decision (agent): an HTML comment that no line closes gives the finding `comment not closed` in a tree file. Without it the new rule would hide the rest of the file with no message.
+- 2026-12-31: Decision (agent): each call of git keeps its error text, its streams and its variables. Some calls drop `GIT_DIR` and others do not; one behaviour here would be a change that nobody asked for.
+- 2026-12-31: Assumption (agent): a changed output for a closed ticket is accepted when the table Changes explains it; the comparison before code review lists each one.
+- 2026-12-31: Assumption (agent): a criterion of a step marked `Refactor:` names old tests that guard the behaviour, as STP-83 says.
+
+## Spec
+
+Terms:
+
+- **Block line**: a line that opens, closes or stands in a Fence or a Comment.
+- **Heading**: a line that is no Block line, with at most three blanks, one to six `#`, a blank or a tab, and a title that is not empty. A run of `#` at the end is no part of the title when a blank or a tab stands before it.
+- **Fence**: it opens with three or more backticks or tildes after at most three blanks; a line of backticks with another backtick after the run opens none. It closes with a run of the same character, at least as long, and only white space after it.
+- **Comment**: it opens with `<!--` after at most three blanks and ends with the first line that holds `-->`.
+- **Table**: consecutive lines that are no Block lines and start with `|` after at most three blanks; the second line is a separator. A `|` in backticks or after `\` splits no cell. A separator has only cells of `-` and `:`, each with a `-`.
+- **Source test**: `crates/stapel-cli/tests/source_layout.rs`, which STP-86 makes.
+
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | WHEN a section of `ticket.md` is read THE headings, fences and comments follow the Terms: `## C#` has the title `C#`, `## Spec ##` the title `Spec`. | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants` |
+| AC-2 | WHEN `stapel brief` reads the criteria, the terms and the tables of the Test plan THE rows, the cells and the end of a table follow the Terms. | `brief::tables_by_the_one_rule`, `brief::prints_the_brief` |
+| AC-3 | WHEN `stapel brief` prints the Frame THE Frame starts and ends at a Heading; a `#` line in a Fence or a Comment does not end it. | `brief::frame_by_the_one_rule` |
+| AC-4 | WHEN `stapel lint` collects the tests that a ticket names THE tables and the bounds of the section Plan follow the Terms. | `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule` |
+| AC-5 | WHEN the Test plan, the table Kinds or a pyramid Decision is read THE section, the table and the Block lines follow the Terms; a table with no separator is no table. | `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing` |
+| AC-6 | WHEN `stapel places` or the lint looks for the Frame and the markers THE Frame has the bounds that `stapel brief` prints, and a marker in a Fence or in a Comment of several lines is no marker. | `places::frame_by_the_one_rule`, `places::fenced_markers` |
+| AC-7 | WHEN `stapel next`, `stapel inbox` or a review looks for `### Frame` or its risk tags THE Heading of level 3 with the title `Frame` counts, as in the Contract. | `next::frame_by_the_one_rule` |
+| AC-8 | WHEN the lint reads a tree file THE headings, Fences and Comments follow the Terms; a line of a Comment is no text, no mark and no line of `## Removed`. | `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks` |
+| AC-9 | IF a Comment of a tree file is not closed THEN the lint prints `spec: <file>:<line>: comment not closed` with the line that opens it. | `spec_tree::comment_not_closed` |
+| AC-10 | WHEN a spec delta is read THE Headings follow the Terms; IF `### Spec delta` has another form THEN the fault is `bad spec delta heading`, as today. | `spec_delta_read::indented_headings`, `spec_delta::delta_placement` |
+| AC-11 | WHEN a requirement is read, hashed, replaced or removed THE tree check, the hash and the merge take the same lines. | `spec_delta_read::one_end_for_all`, `spec_delta_read::reads_and_merges` |
+| AC-12 | WHEN a command calls git THE number, the order, the arguments, the folder and the `GIT_` variables of the calls stay as today. | `git_calls::calls_match_the_golden` |
+| AC-13 | IF git is missing or fails THEN the text, the stream and the exit code of the command stay as today. | `git_calls::failure_texts` |
+| AC-14 | WHEN a run reaches its time limit THE processes are stopped as today: a run of the check with all it started, a run of `stapel pyramid` and `stapel suite` with its group. | `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit` |
+| AC-15 | WHEN the suite of a check ends THE counts, the failing names and the slowest targets stay as today, also when a failing file was lost and a Message holds a nested run. | `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite` |
+| AC-16 | WHEN the helpers have moved THE tests of the workspace are the same and pass. | `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `check_history::prints_the_full_check_form` |
+| AC-17 | WHEN an agent writes a machine file, or a machine file alone is changed, THE guard denies it and the tree is not dirty, as today, for each of the seven files. | `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current` |
+| AC-18 | IF a source file breaks a rule of the table Layout THEN a test fails and prints the file, the line and the rule. | `source_layout::one_place_for_each_rule` |
+| AC-19 | WHEN the members of the workspace are listed THE crate `stapel-mcp` is not there. | `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+
+**Changes.** Every change of behaviour of this ticket. What is not here stays byte by byte.
+
+| Reader | Today | After |
+|---|---|---|
+| `stapel brief`: criteria, cases, Inputs, External states | a row starts in the first column; each bar splits a cell; a row in a Fence counts; the separator may have blanks between its `-` | the Table of the Terms |
+| `stapel brief`: headings of the Test plan and the end of the terms | `#` or a bar in the first column, also in a Fence | a Heading; the first line that starts a row and is no Block line |
+| `stapel brief`, `stapel places`: the Frame | a heading in a Fence or a Comment starts or ends it | it does not |
+| `stapel places`: a marker in a Comment of several lines | a marker | no marker |
+| the lint: tests in tables | a table in a Fence or a Comment names tests | it names none |
+| the lint: the section Plan | only the line `## Plan`, also in a Fence; it ends at `## ` in the first column | the Heading of level 2 `Plan`, up to the next Heading of level 2 |
+| the lint: the line number of a delta finding | from the first line that reads as the section title, also in a Fence | from the Heading |
+| Kinds and the planned tests | the first column; each bar splits; a line with three backticks or tildes switches a Fence on or off; no separator needed | the Terms |
+| the pyramid Decision | the same simple Fence rule | the Terms: a line in a longer Fence or in a Comment is no Decision |
+| `stapel next`, `stapel inbox`, risk tags | exactly `### Frame` in the first column, also in a Fence | the Heading of level 3 `Frame` |
+| the criterion rows of the Contract and of the page | any number of blanks before the row | at most three |
+| a tree file | a heading needs the first column and a blank; a line with backticks after the opening run opens a Fence; a Fence closes only with blanks or tabs after it; a Comment is text | the Terms; a Comment is skipped; a Comment not closed is a finding |
+| the merge and the hash of a requirement | as a tree file, but `#` alone and a tab after `#` also make a heading | the Terms |
+| the spec delta | a heading needs the first column; `#` alone is a heading | the Terms; `### Spec delta` with a blank before it is a fault |
+| every reader that uses `ticket::scan` | `#` at the end of a title goes away also with no blank before it | it stays |
+
+**Layout.** The Source test gets these rules. It reads the code of a line without its line comment; an allowed line is named with its file, its text and a
+reason, and an allowed line that is gone fails the test, as in STP-86.
+
+| Text in `crates/*/src` | Only in | Allowed lines |
+|---|---|---|
+| `Command::new(` | `crates/stapel-core/src/child.rs` | none |
+| `"git"` as the program of a start | `crates/stapel-core/src/git.rs` | none |
+| `split('\|')`, `starts_with('\|')`, `strip_prefix('\|')` | `crates/stapel-core/src/markdown.rs` | none |
+| `starts_with(` or `strip_prefix(` with a text that begins with `#`, three backticks or three tildes | `crates/stapel-core/src/markdown.rs` | the lines that read TOML, front matter, junit references, Rust attributes and the text that stapel writes itself |
+| `"merge-request.md"` and `"decisions.jsonl"` in one file | `crates/stapel-core/src/machine_files.rs` | none |
+
+### Guarantees
+
+- **Promised:** item 1 by AC-1 to AC-11; item 2 by AC-12 to AC-14; item 3 by AC-17; item 4 by AC-16; item 5 by AC-15 and AC-19; item 6 by AC-18.
+- **Not promised:** the Frame's list.
+- **After the merge:** nothing to run in a project. A ticket with a bar in backticks can get another brief; a tree file can get the finding `comment not closed`.
+
+## Test plan
+
+New tests go into the files that hold the old ones, and into two new files: `crates/stapel-core/tests/markdown_read.rs` and `crates/stapel-cli/tests/git_calls.rs`.
+The tests of the calls put a script `git` first on `PATH`; it writes its arguments, its folder and its `GIT_` variables to a file and then starts the real git.
+Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targets that the criteria name. In steps 3 to 7 also `attention`, `brief_places`, `close_delta`,
+`contract`, `criteria_review`, `inbox`, `lsp`, `ok_page`, `page`, `review`, `review_block`, `spec_links`, `spec_pack` and `check_spec`; in steps 8 to 10 also `cargo_lock`, `depends`, `export`,
+`grammar_build`, `guard_programs`, `history_speed`, `hook_failures`, `init`, `init_local`, `new`, `new_branch`, `parallel`, `precise`, `pyramid_junit`, `runner_names`, `suites` and `trust`.
+Step 1 runs each changed target. The full suite runs in `stapel check`. Before each GREEN and each commit `refactor:` also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
+
+Old tests that change, each with a line `history:`: `cli::workspace_has_seven_members` (the list of the members), the old test of the empty crates in `cli.rs` (it reads only
+the removed crate and goes away), and the allowed lines of `runner_names::only_runner_modules_name_junit` that start cargo. In step 1 the helpers leave their files, and no test function changes. Another
+old test that must change is a sign of a change that the table Changes does not name: the builder stops and reports it.
+
+| Category | Cases | Tests |
+|---|---|---|
+| Headings | `## C#`; `## Spec ##`; `## ##`; `#` alone; a tab after `#`; seven `#`; three and four blanks | `markdown_read::closing_run` |
+| Fences | each kind; a longer run; backticks after the opening run; U+00A0 after the closing run; a Fence in a Comment and a Comment in a Fence; CRLF; a lone CR; text after `-->` | `markdown_read::fences_and_comments`, `parse::fence_variants` |
+| Brief tables | a bar in backticks and an escaped bar in the last cell; three and four blanks; a table in a Fence before the real one; a separator with blanks in a cell; no separator | `brief::tables_by_the_one_rule` |
+| Brief Frame | `# x` in a Fence and in a Comment; a Heading with two blanks; a Frame heading in a Fence before the real one | `brief::frame_by_the_one_rule` |
+| Lint | a table and a line `## Plan` in a Fence and in a Comment; `## Plan ##`; a delta finding below a fenced `## Description` | `lint::block_lines_name_no_test` |
+| Kinds | a bar in backticks; three blanks; a Fence of four backticks with a line of three; no separator; a Decision in a Comment | `plan_kinds::kinds_by_the_one_rule` |
+| Places | the cases of the Brief Frame; a marker in a Comment of several lines; the second run changes nothing | `places::frame_by_the_one_rule` |
+| Frame of the other readers | `### Frame` after one blank, with `###` at the end, in a Fence; `#### Frame`; the risk tags of each | `next::frame_by_the_one_rule` |
+| Tree | each change of the row "a tree file"; a requirement whose only text is a Comment; a mark in a Comment | `spec_tree::lines_by_the_one_rule` |
+| Tree, open Comment | in a requirement, after `## Out of scope`, in the last line; a Comment that opens in a Fence (no finding) | `spec_tree::comment_not_closed` |
+| Delta | one blank before `### Spec delta`, before `### Decisions` after the Delta and before `#### ADDED`; `#` alone in a block; a tab after `####` | `spec_delta_read::indented_headings` |
+| Merge | for each line that the old readers judged in two ways: the tree check, `requirement_text`, MODIFIED, REMOVED and ADDED after it | `spec_delta_read::one_end_for_all` |
+| Git calls | `init`, `new`, `ok`, `status`, `next`, `brief`, `places`, `lint`, `depends`, `review start`, `export`, `check --list`, `check`, `suite`, `pyramid`, `q symbol`, `inbox`, `page`, `close`, with `GIT_DIR` and `GIT_INDEX_FILE` set and not set | `git_calls::calls_match_the_golden` |
+| Git failures | git missing; git that exits 128 with two lines; a folder outside a repository; for each of these commands | `git_calls::failure_texts` |
+| Processes | the nested group of a check; a project command; a slow run of the pyramid | `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit` |
+| Suite output | two failing files and a nested run in the first Message | `check_failing::lost_file_with_a_nested_run` |
+| Source | this repository; made-up files: each rule broken once, the same text in a line comment (allowed), an allowed line, an allowed line that is gone | `source_layout::one_place_for_each_rule` |
+| Workspace | the folder and the member are gone | `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+
+### Kinds
+
+| Level | Technique | Tests |
+|---|---|---|
+| system | golden | `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `brief::prints_the_brief`, `check_history::prints_the_full_check_form` |
+| system | example | `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`, `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule`, `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing`, `places::frame_by_the_one_rule`, `places::fenced_markers`, `next::frame_by_the_one_rule`, `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks`, `spec_tree::comment_not_closed`, `spec_delta::delta_placement`, `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`, `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`, `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current`, `refactor::changed_old_test_needs_a_reason`, `precise::indexer_failures` |
+| library-api | example | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`, `spec_delta_read::reads_and_merges`, `source_layout::one_place_for_each_rule`, `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+
+### Inputs
+
+| Input | Type | Smallest / largest | Empty | Invalid | Precision | Test |
+|---|---|---|---|---|---|---|
+| `ticket.md` | UTF-8 text | 0 / not bounded | no section, as today | not UTF-8: refused as today | lines; CRLF and a lone CR end a line | `markdown_read::fences_and_comments` |
+| A table row | text of a line | one bar / not bounded | no cell | no separator: no Table | by the Terms | `brief::tables_by_the_one_rule` |
+| A tree file | UTF-8 text with LF | 0 / not bounded | the findings of today | a carriage return or no UTF-8: refused as today | lines | `spec_tree::lines_by_the_one_rule` |
+| The output of git | bytes | 0 / not bounded | as today for each call | as today for each call | bytes; each caller decodes as today | `git_calls::failure_texts` |
+| A standard output of cargo | text | 0 / 16 MiB, as today | no test, as today | as today | Own lines | `check_failing::lost_file_with_a_nested_run` |
+| A source line | Rust text | 0 / not bounded | clean | not UTF-8: the test fails | exact text outside line comments | `source_layout::one_place_for_each_rule` |
+
+### External states
+
+| System | Dimension | Handling | Test |
+|---|---|---|---|
+| git | history shape; shallow clone; object format; submodules; commit messages with control bytes; renames | the arguments and the readers of the answers do not change | `git_calls::calls_match_the_golden` |
+| git | detached HEAD; linked worktrees | as today | not promised |
+| git | paths with spaces, newlines, glob characters or non-UTF-8 bytes | each caller decodes as today | not promised |
+| git | dirty tree | a machine file does not make it dirty, as today | `check::machine_files_keep_a_check_current` |
+| git | configuration and hooks | as today | not promised |
+| git | `GIT_*` environment | the calls that drop `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` today drop them, the others pass them on | `git_calls::calls_match_the_golden` |
+| cargo | workspace members | one crate less; the lock file changes in the same commit | `cli::workspace_has_seven_members` |
+| cargo | custom targets; `.cargo/config.toml`; environment; offline; build scripts | as today: the wrapper sets the same variables | not promised |
+| cargo | output format of libtest: child output | read once for each run | `check_failing::lost_file_with_a_nested_run` |
+| claude-code | the hook before a tool call | the guard denies the same files | `hook::denies_machine_file_writes_even_with_build` |
+| claude-code | permission mode; transcripts; settings | not read by the changed code | not promised |
+| scip-indexer | not found; exits non-zero; output on its streams | started through the wrapper, as today | `precise::indexer_failures` |
+| scip-indexer | hangs; reads stdin; other states | as today | not promised |
+| os | processes: signals, process groups, children that leave the group | the two ways of today stay | `check::time_limit_kills_nested_groups` |
+| os | case-insensitive names; symlinks; permissions; clock; WSL | as today | not promised |
+
+### Abuse
+
+| Attempt of a careless agent | Outcome | Test |
+|---|---|---|
+| gives all calls of git one error text or drops `GIT_DIR` everywhere | the golden files differ | `git_calls::failure_texts` |
+| starts git or cargo directly in a new command | the test names the file, the line and the rule | `source_layout::one_place_for_each_rule` |
+| changes an old Markdown test so that a change passes that the table Changes does not name | the check asks for a reason, and the reviewer sees it | `refactor::changed_old_test_needs_a_reason` |
+| hides a requirement or a mark in a Comment of the tree | the requirement has no text or its Comment is not closed: a finding | `spec_tree::lines_by_the_one_rule` |
+| puts a second `### Frame` or a promise in a Fence | the readers of the Frame and the Contract see the same Frame | `next::frame_by_the_one_rule` |
+| leaves a machine file out of the one list | the test of the seven files fails | `hook::denies_machine_file_writes_even_with_build` |
+
+**Review Focus:** a line that two readers judge in two ways (`spec_delta_read::one_end_for_all`); a Comment that swallows the rest of a file
+(`spec_tree::comment_not_closed`); a bar in backticks in the last cell of a criterion (`brief::tables_by_the_one_rule`); a git call that loses its variables
+(`git_calls::calls_match_the_golden`); a nested process that outlives the limit (`check::time_limit_kills_nested_groups`).
+
+**Author self-check.** Done on 2026-12-31: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the
+Plan; each row of the table Changes was read in the code of `d050680a` (Design, Facts).
+
+## Design
+
+### Facts
+
+Read in the code at `d050680a`, before STP-86:
+
+- F-1: the readers of tables are `ticket::table_cells` (the lint, the links), `brief::cells` with its own separator rule, and `plan_kinds::cells`. The readers of headings are
+  `ticket::scan`, `spec_delta::heading_level`, `is_heading` of `spec_tree.rs`, and one equal `is_heading` in both `brief.rs` and `places_block.rs`. The readers of fences
+  are `ticket::scan`, `spec_tree::Fence`, the simple switch of `plan_kinds.rs` (twice), and one equal rule in both `brief.rs` and `places_block.rs`.
+- F-2: `inbox.rs`, `next.rs` and `review.rs` of `stapel-core` compare a line with `### Frame` as text; `lint.rs` searches `## Plan` as text.
+- F-3: XR5-4 and XR5-5 of STP-71 are done since STP-73: the None lines use `ticket::scan`, the lint uses `table_cells`.
+- F-4: in the tickets of this repository 28 table rows hold a bar in backticks and 19 an escaped bar; three closed tickets have table lines with blanks before them;
+  no table and no heading stands in a fence. There is no spec tree here yet (6.2), so no confirmed requirement changes its hash.
+- F-5: 44 starts of git stand in 26 files, and 16 starts of other programs in 11 files of `stapel-cli`, `stapel-core` and `stapel-lsp`. `depends.rs` and `parallel.rs` drop three `GIT_` variables; `review.rs` and `export.rs` set
+  `GIT_INDEX_FILE`; `page.rs` lets git write to the terminal; three readers keep a `git cat-file --batch` open.
+- F-6: two loops wait for a child: `runner.rs` stops the whole tree of processes and looks each 50 ms, `wait_or_kill` of `pyramid.rs` stops only the group and looks each 20 ms.
+- F-7: equal lists of the seven machine files stand in `guard.rs` and `worktree.rs`; `records.rs` reads the second one.
+- F-8: counted by the text of the function: 75 groups of equal helpers, 25 of them with three or more copies (936 lines can go), all in `crates/stapel-cli/tests`. `write` has 44 copies.
+- F-9: `reading_of_run` reads the output of one cargo run four times: for the failing names, for the slowest targets, for the counts and for the passing names.
+- F-10: the workspace takes its members from `crates/*`, so removing the folder removes the member; `Cargo.lock` and `CLAUDE.md` name the crate too. `docs/PLAN.md` names it as well and changes only on `main`.
+
+### The parts
+
+**Markdown.** `crates/stapel-core/src/markdown.rs` (new) takes `scan`, `table_cells`, `is_table_line`, `is_table_separator` and `ends_open` from `ticket.rs`, which exports them again. Its core is a
+state `Blocks` with one method that takes the next line and says whether it opens, closes or stands in a Fence or a Comment; `scan` uses it, and so do the readers that need byte offsets
+(`places_block.rs`). `tables` gives the tables of scanned lines: the header, the rows and the line numbers. `open_block` gives the kind and the line of a block that no line closes.
+Each reader still decides which level and which title it wants. `Fence` of `spec_tree.rs`, `heading_level`, the three `is_heading`, both `cells` and the fence switches go away. The merge compares
+the title of a Heading and not the text of the line, so the tree check and the merge take the same lines.
+
+**Git.** `crates/stapel-core/src/git.rs` (new) has a type `Git`: `Git::at(folder)` or `Git::here()`, then `args`, `env`, `without_git_variables`, `quiet` and `input`, then one of `output`, `status`,
+`bytes`, `text`, `succeeds` and `batch`. It gives the raw result or an error with its parts, and the caller writes its own text. `steps::git` and `steps::git_text` keep
+their names and use it. No caller gets another argument, stream or variable.
+
+**Child processes.** `crates/stapel-core/src/child.rs` (new) has the one start of a program, the own process group, `kill_group`, `kill_tree` and one waiting loop with the pause and the way
+to stop as parameters. `Git` uses it. `runner.rs` and `pyramid.rs` keep their functions and call it. The mark of the held cargo lock is set by one function.
+
+**The rest.** `crates/stapel-core/src/machine_files.rs` (new) has the list and `is_machine_file`. The suite reads each output once and keeps the reading beside the standard error of the run, in place of a copy of
+both streams; the failing names, the slowest targets, the counts and the passing names take the reading. The two comments of `libtest.rs` and of `reading_of_run` say what the two outputs of the doc tests proved.
+
+Rejected: a crate for Markdown, because the rule is about 200 lines and no other project needs a part of CommonMark; one error text for git, because the texts are a part of the
+interface; a test that forbids equal test helpers, because the person chose the test only for the source.
+
+## Proof
+
+| Criterion | Tests |
+|---|---|
+| AC-1 | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants` |
+| AC-2 | `brief::tables_by_the_one_rule`, `brief::prints_the_brief` |
+| AC-3 | `brief::frame_by_the_one_rule` |
+| AC-4 | `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule` |
+| AC-5 | `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing` |
+| AC-6 | `places::frame_by_the_one_rule`, `places::fenced_markers` |
+| AC-7 | `next::frame_by_the_one_rule` |
+| AC-8 | `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks` |
+| AC-9 | `spec_tree::comment_not_closed` |
+| AC-10 | `spec_delta_read::indented_headings`, `spec_delta::delta_placement` |
+| AC-11 | `spec_delta_read::one_end_for_all`, `spec_delta_read::reads_and_merges` |
+| AC-12 | `git_calls::calls_match_the_golden` |
+| AC-13 | `git_calls::failure_texts` |
+| AC-14 | `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit` |
+| AC-15 | `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite` |
+| AC-16 | `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `check_history::prints_the_full_check_form` |
+| AC-17 | `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current` |
+| AC-18 | `source_layout::one_place_for_each_rule` |
+| AC-19 | `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+
+Before code review the orchestrator compares the binary of the base with the one of the branch, as in STP-85 and STP-86: `stapel lint` and `stapel status` for every ticket of this repository, `stapel brief` for every
+step of every ticket, `stapel check --list` and `--history`, `stapel inbox`, and `stapel check` on a small cargo and a small junit repository. Every difference is listed in the Review with its row of the table Changes; a
+difference with no row is a defect. It reads one output first, so that two equal errors prove nothing.
+
+## Plan
+
+Route: full (tags `guard`, `data`, `interface`), auto. The build starts after STP-86 is closed and merged into this branch; then the Facts, the files and the steps are compared with its code.
+
+1. Refactor: the shared test helpers (AC-16; tests `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `check_history::prints_the_full_check_form`):
+   `crates/stapel-cli/tests/common/mod.rs` and the test files of `crates/stapel-cli/tests` with a copy; with a line `history:`; no test function changes.
+2. The missing guards (AC-12, AC-13, AC-15; tests `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `check_failing::lost_file_with_a_nested_run`): one commit
+   `STP-87 step 2 coverage:` in `crates/stapel-cli/tests/git_calls.rs` and `crates/stapel-cli/tests/check_failing.rs`; only new tests and golden files, no code.
+3. Refactor: the module of the Markdown rule (AC-1, AC-6; tests `parse::fence_variants`, `places::fenced_markers`): `crates/stapel-core/src/markdown.rs`, `crates/stapel-core/src/ticket.rs` and
+   `crates/stapel-core/src/lib.rs`; `scan` and the table functions move with no change, and no reader changes yet.
+4. The brief by the one rule (AC-1, AC-2, AC-3; tests `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`): RED in
+   `crates/stapel-core/tests/markdown_read.rs` and `crates/stapel-cli/tests/brief.rs`; GREEN in `crates/stapel-core/src/markdown.rs` and `crates/stapel-core/src/brief.rs`.
+5. The lint and the Kinds by the one rule (AC-4, AC-5; tests `lint::block_lines_name_no_test`, `plan_kinds::kinds_by_the_one_rule`): RED in `crates/stapel-cli/tests/lint.rs` and
+   `crates/stapel-cli/tests/plan_kinds.rs`; GREEN in `crates/stapel-cli/src/lint.rs` and `crates/stapel-cli/src/plan_kinds.rs`.
+6. The Frame by the one rule (AC-6, AC-7; tests `places::frame_by_the_one_rule`, `next::frame_by_the_one_rule`): RED in `crates/stapel-cli/tests/places.rs` and `crates/stapel-cli/tests/next.rs`; GREEN in
+   `crates/stapel-cli/src/places_block.rs`, `crates/stapel-core/src/next.rs`, `crates/stapel-core/src/inbox.rs`, `crates/stapel-core/src/review.rs`, `crates/stapel-core/src/contract.rs` and `crates/stapel-core/src/page.rs`.
+7. The tree and the delta by the one rule (AC-8 to AC-11; tests `spec_tree::lines_by_the_one_rule`, `spec_tree::comment_not_closed`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`): RED in
+   `crates/stapel-cli/tests/spec_tree.rs` and `crates/stapel-core/tests/spec_delta_read.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs` and `crates/stapel-core/src/spec_delta.rs`.
+8. Refactor: the one start of a program and the wrapper for git in `stapel-core` (AC-12, AC-13, AC-14; tests `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `check::time_limit_kills_nested_groups`):
+   `crates/stapel-core/src/child.rs`, `crates/stapel-core/src/git.rs`, `crates/stapel-core/src/lib.rs`, `crates/stapel-core/src/runner.rs`, `crates/stapel-core/src/steps.rs`, `crates/stapel-core/src/git_read.rs`,
+   `crates/stapel-core/src/tickets.rs`, `crates/stapel-core/src/dialog.rs`, `crates/stapel-core/src/identity.rs`, `crates/stapel-core/src/parallel.rs`, `crates/stapel-core/src/guard.rs`,
+   `crates/stapel-core/src/grant.rs`, `crates/stapel-core/src/seen.rs` and `crates/stapel-core/src/trust.rs`.
+9. Refactor: git in `stapel-cli` (AC-12, AC-13; tests `git_calls::calls_match_the_golden`, `git_calls::failure_texts`): `crates/stapel-cli/src/page.rs`, `crates/stapel-cli/src/grammar.rs`,
+   `crates/stapel-cli/src/depends.rs`, `crates/stapel-cli/src/export.rs`, `crates/stapel-cli/src/tokens.rs`, `crates/stapel-cli/src/cargo.rs`, `crates/stapel-cli/src/index.rs`, `crates/stapel-cli/src/close.rs`,
+   `crates/stapel-cli/src/review.rs`, `crates/stapel-cli/src/spec_check.rs`, `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/init.rs`, `crates/stapel-cli/src/precise.rs`, `crates/stapel-cli/src/suites.rs`,
+   `crates/stapel-cli/src/upkeep.rs` and `crates/stapel-cli/src/next.rs`.
+10. Refactor: the other child processes (AC-14; tests `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`): `crates/stapel-cli/src/pyramid.rs`,
+    `crates/stapel-cli/src/check_run/cargo_pyramid.rs`, `crates/stapel-cli/src/check_run/junit_pyramid.rs`, `crates/stapel-cli/src/suites.rs`, `crates/stapel-cli/src/cargo.rs`, `crates/stapel-cli/src/grammar.rs`,
+    `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/page.rs`, `crates/stapel-cli/src/precise.rs`, `crates/stapel-lsp/src/lib.rs` and, with a line `history:`, `crates/stapel-cli/tests/runner_names.rs`.
+11. Refactor: one reading for each run (AC-15; tests `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`): `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/check_run/cargo.rs`,
+    the comments of `crates/stapel-core/src/libtest.rs`, and `crates/stapel-core/src/steps.rs` without `step_tests`.
+12. The source keeps it so (AC-17, AC-18, AC-19; tests `source_layout::one_place_for_each_rule`, `cli::no_empty_crates`, `cli::workspace_has_seven_members`): RED in `crates/stapel-cli/tests/source_layout.rs` and
+    `crates/stapel-cli/tests/cli.rs`; it fails, because the list of the machine files stands twice and the crate is there. GREEN in `crates/stapel-core/src/machine_files.rs`, `crates/stapel-core/src/lib.rs`,
+    `crates/stapel-core/src/guard.rs`, `crates/stapel-core/src/worktree.rs`, `Cargo.lock` and `CLAUDE.md`, and without `crates/stapel-mcp/Cargo.toml` and `crates/stapel-mcp/src/lib.rs`.
+
+## Review
+
+TODO
+
+## Summary
+
+TODO
