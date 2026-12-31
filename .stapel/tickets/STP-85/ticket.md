@@ -585,7 +585,7 @@ Deferred, inside the promise, all LOW:
 - X1-5: the reader holds more of the output in memory and reads it several times.
 - X4-3: two code comments, at `read_one_file` and `reading_of_run`, do not name the doc tests of one crate as the exception.
 - R4-1, R4-2: two missing tests for the choice of the reader; the output is read four times for each cargo run.
-- D4-1: `step_tests` in `crates\/stapel-core\/src\/steps.rs` has no caller any more.
+- D4-1: `step_tests` in `crates/stapel-core/src/steps.rs` has no caller any more.
 
 Changes that a person can see beside the promised ones: when both doc-test outputs of one crate fail, `failing:` also names the tests of the
 second one, and `slowest:` has the time of the first one.
