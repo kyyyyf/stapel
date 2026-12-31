@@ -536,7 +536,7 @@ Comparison (2026-12-31), the binary of `dd9643f4` against the one of `aa77b82b` 
 Coverage of the drift review: in round 1 it did not verify AC-4, AC-7 and AC-8. In round 2 it compared the code of these three with the
 code of `dd9643f4`, function by function, and found no difference that the ticket does not name. Round 3 did the same for
 AC-1, AC-2, AC-5, AC-10, AC-11, AC-14 to AC-19, and round 4 for AC-3, AC-6, AC-9, AC-12 and AC-13. All of it is reading, no run; the code of
-the before run (`refactor_suite::lost_test`) was not compared line by line.
+the before run was compared line by line in the merge round, with no difference.
 
 The four old tests that commit `74781913` changed have their old text again since steps 13 and 14; they and the new tests
 `check::nested_failures_in_a_step_run` and `pyramid_time::broken_result_line` pass on the code of `dd9643f4` too. So does `suites::names_grow_after_a_message`. `check_failing::nested_failures_in_the_suite` gives
@@ -557,6 +557,7 @@ Findings:
 | code-review | 2 | drift, external, reviewer | 0 | 1 | 4 | 0 | open 2, patch 3 |
 | code-review | 3 | drift, external, reviewer | 0 | 1 | 6 | 0 | no-change 2, open 1, patch 4 |
 | code-review | 4 | drift, external, reviewer | 0 | 0 | 7 | 0 | defer 4, patch 3 |
+| code-review | merge:870309cc | drift, external, reviewer | 0 | 0 | 3 | 0 | defer 1, open 2 |
 | criteria-review | c-743e041d33c4 | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-ba57c008c70f | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-cde8d4271b42 | external | 0 | 0 | 1 | 0 | no-change 1 |
@@ -587,6 +588,7 @@ Deferred, inside the promise, all LOW:
 - X4-3: two code comments, at `read_one_file` and `reading_of_run`, do not name the doc tests of one crate as the exception.
 - R4-1, R4-2: two missing tests for the choice of the reader; the output is read four times for each cargo run.
 - D4-1: `step_tests` in `crates/stapel-core/src/steps.rs` has no caller any more.
+- XM-1: no test loses a test in the second cargo run of a Refactor ticket suite with more than 500 members.
 
 Changes that a person can see beside the promised ones: when both doc-test outputs of one crate fail, `failing:` also names the tests of the
 second one, and `slowest:` has the time of the first one.
