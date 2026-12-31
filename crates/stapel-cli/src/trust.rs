@@ -14,6 +14,20 @@ const MISMATCH_TRUST: &str = "the grant does not match: the commands of .stapel/
      stapel build changed since the dialog, or the grant was used already; ask the agent to run \
      stapel trust again";
 
+/// Trust the commands of `.stapel/stapel.toml` for this clone; an agent needs the permission dialog.
+#[derive(clap::Args)]
+pub struct Args {
+    /// One-time grant from the permission dialog; set by the guard, never by hand.
+    #[arg(long, hide = true)]
+    grant: Option<String>,
+}
+
+/// Runs `stapel trust`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { grant } = args;
+    crate::fail::finish(run(grant.as_deref()))
+}
+
 pub fn run(grant: Option<&str>) -> Result<(), Fail> {
     let agent = stapel_core::identity::in_agent_shell();
     if agent && grant.is_none() {

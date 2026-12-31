@@ -10,6 +10,135 @@ use std::path::Path;
 
 use stapel_core::records::MAX_COUNT;
 
+/// The token journal: record model calls and show totals by role.
+#[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Option<Action>,
+    /// The ticket key for the report; without it, every ticket.
+    key: Option<String>,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Record one model call: measured counts, or an estimate.
+    Add {
+        /// The ticket key; without it, the only open ticket.
+        key: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        role: String,
+        /// The model; defaults to the role's model in stapel.toml.
+        #[arg(long, allow_hyphen_values = true)]
+        model: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        input: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        output: Option<String>,
+        #[arg(long = "cache-read", allow_hyphen_values = true)]
+        cache_read: Option<String>,
+        #[arg(long = "cache-write", allow_hyphen_values = true)]
+        cache_write: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        estimate: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        step: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        note: Option<String>,
+    },
+    /// Append every record of a JSON lines file to the ticket's tokens.jsonl, all or nothing.
+    #[command(name = "import-records")]
+    ImportRecords {
+        /// A regular UTF-8 file of JSON lines.
+        file: String,
+        /// The ticket key; without it, the only open ticket.
+        key: Option<String>,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long, hide = true)]
+        grant: Option<String>,
+    },
+    /// Record the session totals of a Claude Code transcript's last cost-state line.
+    Session { transcript: std::path::PathBuf },
+    /// Print the tokens and the attention numbers of a main transcript; writes nothing.
+    Measure {
+        /// A main transcript of Claude Code.
+        file: std::path::PathBuf,
+    },
+    /// Record the measured usage of a Claude Code transcript (main or subagent file).
+    Import {
+        transcript: std::path::PathBuf,
+        /// The ticket key; without it, the only open ticket.
+        key: Option<String>,
+        #[arg(long, allow_hyphen_values = true)]
+        role: String,
+        /// Count messages from this time (YYYY-MM-DDTHH:MM:SSZ).
+        #[arg(long)]
+        since: Option<String>,
+        /// Count messages before this time (YYYY-MM-DDTHH:MM:SSZ).
+        #[arg(long)]
+        until: Option<String>,
+    },
+}
+
+/// Runs `stapel tokens`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { action, key } = args;
+    let result = match action {
+        Some(Action::Add {
+            key,
+            role,
+            model,
+            input,
+            output,
+            cache_read,
+            cache_write,
+            estimate,
+            step,
+            note,
+        }) => add(Add {
+            key,
+            role,
+            model,
+            input,
+            output,
+            cache_read,
+            cache_write,
+            estimate,
+            step,
+            note,
+        }),
+        Some(Action::Import {
+            transcript,
+            key,
+            role,
+            since,
+            until,
+        }) => import(Import {
+            transcript,
+            key,
+            role,
+            since,
+            until,
+        }),
+        Some(Action::ImportRecords { file, key, grant }) => {
+            return crate::fail::finish(crate::token_records::import(
+                &file,
+                key.as_deref(),
+                grant.as_deref(),
+            ));
+        }
+        Some(Action::Session { transcript }) => session(&transcript),
+        Some(Action::Measure { file }) => {
+            return crate::fail::finish(measure(&file));
+        }
+        None => match report(key.as_deref()) {
+            Ok(code) => return code,
+            Err(message) => Err(message),
+        },
+    };
+    crate::fail::finish(result.map_err(crate::fail::Fail::from))
+}
+
 /// The options of `stapel tokens add`, as typed.
 pub struct Add {
     pub key: Option<String>,

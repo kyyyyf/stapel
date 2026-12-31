@@ -330,6 +330,19 @@ fn escape_property(text: &str) -> String {
     escape_data(text).replace(':', "%3A").replace(',', "%2C")
 }
 
+/// Run the member tests of a named suite of `.stapel/stapel.toml` (`[suites.<name>]`).
+#[derive(clap::Args)]
+pub struct Args {
+    /// One of `ticket`, `push`, `release`, `schedule`.
+    name: String,
+}
+
+/// Runs `stapel suite`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { name } = args;
+    crate::fail::finish(run(&name))
+}
+
 /// Runs the suite `name`.
 pub fn run(name: &str) -> Result<(), Fail> {
     let top = crate::index::toplevel().map_err(|e| Fail::refused(format!("suite: {}", e.message)))?;

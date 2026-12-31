@@ -656,3 +656,401 @@ fn nested_check_is_refused() {
     assert_eq!(run.finish(), Some(0), "{}", run.text());
     assert!(run.waiting_lines().is_empty(), "{}", run.text());
 }
+
+// STP-86 AC-11: a check that ends frees all it holds, also when it is refused after the check copy was
+// made (no cargo, a target folder that cannot be emptied, a bad or another Node pin) and when a step
+// fails: the copy is gone from `git worktree list` and from TMPDIR, the lock of the check and the
+// cargo slots are free, and the next check takes the lock and a slot at once. No real build starts:
+// the cargo is the fake one and the tests are the stand-in of the junit fixture. The checks run with a
+// `HOME` and a `TMPDIR` of their own, so the test holds in an agent shell and in CI.
+#[test]
+fn late_refusal_frees_all() {
+    use std::os::unix::fs::PermissionsExt;
+
+    struct Outcome {
+        code: Option<i32>,
+        out: String,
+        err: String,
+    }
+
+    /// Puts the permissions of a folder back when the value is dropped.
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    /// One `stapel check ABC-1 --level head` in `dir` that is no agent shell and has no input; it is
+    /// killed after 60 seconds, which fails the test.
+    fn go(dir: &Path, home: &Path, tmp: &Path, path: Option<&str>) -> Outcome {
+        let mut cmd = Command::new(assert_cmd::cargo::cargo_bin("stapel"));
+        cmd.args(["check", "ABC-1", "--level", "head"])
+            .current_dir(dir)
+            .env("HOME", home)
+            .env("TMPDIR", tmp)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "GIT_CEILING_DIRECTORIES",
+                std::env::temp_dir().canonicalize().unwrap(),
+            )
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .env_remove(STALE_MARK)
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            .env_remove("CLAUDE_CODE_EXECPATH")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(path) = path {
+            cmd.env("PATH", path);
+        }
+        let mut child = cmd.spawn().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let out = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut stdout, &mut text);
+            text
+        });
+        let err = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut stderr, &mut text);
+            text
+        });
+        let end = Instant::now() + LIMIT;
+        let code = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status.code();
+            }
+            if Instant::now() > end {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the check did not end in 60 seconds");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        Outcome {
+            code,
+            out: out.join().unwrap(),
+            err: err.join().unwrap(),
+        }
+    }
+
+    /// No check copy is left in git or in TMPDIR, the lock of the check is free and empty, and every
+    /// cargo lock file of this `HOME` is free and empty. The cargo lock folder is there when
+    /// `slots` says so.
+    fn freed(dir: &Path, home: &Path, tmp: &Path, slots: bool, what: &str) {
+        assert_lock_free(dir);
+        let listing = common::git_in(dir, &["worktree", "list"]);
+        assert_eq!(listing.lines().count(), 1, "{what}: {listing}");
+        let left: Vec<_> = std::fs::read_dir(tmp)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert!(left.is_empty(), "{what}: left in TMPDIR: {left:?}");
+        let folder = home.join(".cache/stapel");
+        assert_eq!(folder.exists(), slots, "{what}: the cargo lock folder");
+        if let Ok(entries) = std::fs::read_dir(&folder) {
+            let mut seen = 0;
+            for entry in entries.flatten() {
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
+                    .unwrap();
+                assert!(file.try_lock().is_ok(), "{what}: {:?} is held", entry.path());
+                assert_eq!(std::fs::read_to_string(entry.path()).unwrap(), "", "{what}");
+                seen += 1;
+            }
+            assert!(seen >= 2, "{what}: the worktree lock and a slot, {seen} files");
+        }
+    }
+
+    /// The next check: it passes, it never waits for the lock or for a slot, and it frees all too.
+    fn next(dir: &Path, home: &Path, tmp: &Path, path: Option<&str>, what: &str) {
+        let run = go(dir, home, tmp, path);
+        assert_eq!(run.code, Some(0), "{what}: {}{}", run.out, run.err);
+        assert!(run.out.lines().any(|l| l.starts_with("result: pass")), "{what}: {}", run.out);
+        assert!(!run.err.contains("waiting for"), "{what}: {}", run.err);
+        freed(dir, home, tmp, true, what);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path();
+    let homes = tempfile::tempdir().unwrap();
+    let home_of = |name: &str| {
+        let home = homes.path().join(name);
+        std::fs::create_dir_all(&home).unwrap();
+        home
+    };
+    let only_system = Some("/usr/bin:/bin");
+
+    // A pass, then a refusal 21 (no cargo), then the next check with a cargo on `PATH`.
+    let fx = fixture();
+    let dir = fx.dir();
+    let home = home_of("pass");
+    let run = go(dir, &home, tmp, None);
+    assert_eq!(run.code, Some(0), "{}{}", run.out, run.err);
+    assert!(run.out.lines().any(|l| l.starts_with("result: pass")), "{}", run.out);
+    freed(dir, &home, tmp, true, "a pass");
+    next(dir, &home, tmp, None, "a pass after a pass");
+
+    let text: String = common::read(dir, ".stapel/stapel.toml")
+        .lines()
+        .filter(|l| !l.starts_with("cargo = "))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    write(dir, ".stapel/stapel.toml", &text);
+    commit(dir, "ABC-1: no cargo key");
+    let home = home_of("no-cargo");
+    let run = go(dir, &home, tmp, only_system);
+    assert_eq!(run.code, Some(2), "{}{}", run.out, run.err);
+    assert!(
+        run.err.lines().any(|l| l == "stapel: no cargo found in an absolute PATH entry"),
+        "{}",
+        run.err
+    );
+    assert!(!run.out.contains("ticket:"), "the copy was made, the header was not: {}", run.out);
+    freed(dir, &home, tmp, false, "no cargo");
+    let with_fake = format!("{}:/usr/bin:/bin", fx.scripts.path().join("real").display());
+    next(dir, &home, tmp, Some(&with_fake), "after no cargo");
+
+    // A refusal 21 again: a target folder that cannot be emptied (not for a user that may write
+    // into any folder).
+    let fx = fixture();
+    let dir = fx.dir();
+    let home = home_of("target");
+    let target = dir.join(".git/stapel/check-target");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("file"), "x").unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let restore = Restore(target.clone());
+    if std::fs::write(target.join("probe"), "").is_err() {
+        let run = go(dir, &home, tmp, None);
+        assert_eq!(run.code, Some(2), "{}{}", run.out, run.err);
+        assert!(
+            run.err.contains("stapel: check target folder not removed: "),
+            "{}",
+            run.err
+        );
+        freed(dir, &home, tmp, false, "a target folder that is not removed");
+        drop(restore);
+        next(dir, &home, tmp, None, "after a target folder that is not removed");
+    }
+
+    // A step that fails: the check ends with 1, frees all, and the next one does not wait.
+    let fx = fixture();
+    let dir = fx.dir();
+    let home = home_of("fail");
+    write(
+        dir,
+        "crates/tiny/tests/second.rs",
+        "#[test]\nfn needs_three() {\n    // fake: needs pub fn three\n}\n",
+    );
+    commit(dir, "ABC-1 step 2 RED: three is missing");
+    commit(dir, "ABC-1 step 2 GREEN: three is still missing");
+    for what in ["a failed step", "a failed step after a failed step"] {
+        let run = go(dir, &home, tmp, None);
+        assert_ne!(run.code, Some(0), "{}{}", run.out, run.err);
+        assert!(run.out.lines().any(|l| l.starts_with("result: fail")), "{}", run.out);
+        assert!(!run.err.contains("waiting for"), "{}", run.err);
+        freed(dir, &home, tmp, true, what);
+    }
+
+    // A refusal 23: a pin that is not a version, and a pin of another version than the `node` on `PATH`.
+    let bin = tempfile::tempdir().unwrap();
+    let node = bin.path().join("node");
+    std::fs::write(&node, "#!/bin/sh\necho v20.11.1\n").unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let with_node = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    for (pin, line) in [
+        ("lts/*", "stapel: .nvmrc: not a version: lts/*"),
+        ("18", "stapel: node v20.11.1 does not match the pin 18 in .nvmrc"),
+    ] {
+        let repo = common::junit_repo();
+        let dir = repo.dir();
+        let home = home_of(&format!("pin-{}", pin.len()));
+        write(dir, ".nvmrc", &format!("{pin}\n"));
+        commit(dir, "setup: the pin");
+        write(
+            dir,
+            "__tests__/x.test.ts",
+            "it(\"one\", () => { /* needs src/ok.ts */ });\n",
+        );
+        commit(dir, "ABC-1 step 1 RED: one");
+        write(dir, "src/ok.ts", "export const ok = 1;\n");
+        commit(dir, "ABC-1 step 1 GREEN: one");
+        let run = go(dir, &home, tmp, Some(&with_node));
+        assert_eq!(run.code, Some(2), "{pin}: {}{}", run.out, run.err);
+        assert!(run.err.lines().any(|l| l == line), "{pin}: {}", run.err);
+        let lines: Vec<&str> = run.out.lines().collect();
+        let ticket = lines.iter().position(|l| l.starts_with("ticket: ABC-1 at "));
+        let level = lines.iter().position(|l| *l == "level: head");
+        assert!(ticket.is_some() && level > ticket, "{pin}: {}", run.out);
+        assert!(!run.out.contains("step 1:"), "no test ran: {}", run.out);
+        freed(dir, &home, tmp, true, &format!("the pin {pin}"));
+        std::fs::remove_file(dir.join(".nvmrc")).unwrap();
+        commit(dir, "ABC-1: no pin");
+        next(dir, &home, tmp, Some(&with_node), &format!("after the pin {pin}"));
+    }
+}
+
+// AC-11 (X1-4): at the moment when git removes the check copy, the lock of the check is still held and
+// the cargo slot is free; afterwards all is free and the copy is gone. A wrapper named `git` is first
+// on `PATH` of the check. At `worktree remove` it starts this test binary again, which tests the
+// two locks with `try_lock` and notes the answer, and then it runs the real git. Nothing waits for a time.
+// Git removes three copies: the old fixed-name one twice when the new copy is made (the slot is not
+// taken yet) and the check copy at the end.
+#[test]
+fn copy_goes_before_the_lock() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // The probe: the test binary started by the wrapper. It writes `<removed path> lock=<held|free>
+    // slot=<held|free>` to the note file and ends.
+    if let Ok(note) = std::env::var("STP86_PROBE_NOTE") {
+        let lock = PathBuf::from(std::env::var("STP86_PROBE_LOCK").unwrap());
+        let slots = PathBuf::from(std::env::var("STP86_PROBE_SLOTS").unwrap());
+        let removed = std::env::var("STP86_PROBE_REMOVED").unwrap();
+        let file = std::fs::OpenOptions::new().read(true).write(true).open(&lock).unwrap();
+        let lock_free = file.try_lock().is_ok();
+        let mut slot_free = true;
+        if let Ok(entries) = std::fs::read_dir(&slots) {
+            for entry in entries.flatten() {
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
+                    .unwrap();
+                slot_free &= file.try_lock().is_ok();
+            }
+        }
+        let mut notes = std::fs::OpenOptions::new().create(true).append(true).open(note).unwrap();
+        writeln!(
+            notes,
+            "{removed} lock={} slot={}",
+            if lock_free { "free" } else { "held" },
+            if slot_free { "free" } else { "held" }
+        )
+        .unwrap();
+        std::process::exit(0);
+    }
+
+    let fx = fixture();
+    let dir = fx.dir();
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let wrapper = tempfile::tempdir().unwrap();
+    let note = wrapper.path().join("notes");
+
+    // The real git: the first `git` in the `PATH` of the test.
+    let path = std::env::var("PATH").unwrap_or_default();
+    let real = path
+        .split(':')
+        .map(|p| Path::new(p).join("git"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .expect("a git on PATH");
+    let exe = stapel_testkit::test_binary_path();
+    let script = wrapper.path().join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = worktree ] && [ \"$2\" = remove ]; then\n\
+             \tfor last; do :; done\n\
+             \tSTP86_PROBE_REMOVED=\"$last\" '{exe}' --exact copy_goes_before_the_lock --test-threads=1 >/dev/null 2>&1 \
+             || echo \"probe failed\" >> '{note}'\n\
+             fi\n\
+             exec '{real}' \"$@\"\n",
+            exe = exe.display(),
+            note = note.display(),
+            real = real.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let out = Command::new(assert_cmd::cargo::cargo_bin("stapel"))
+        .args(["check", "ABC-1", "--level", "head"])
+        .current_dir(dir)
+        .env("HOME", home.path())
+        .env("TMPDIR", tmp.path())
+        .env("PATH", format!("{}:{path}", wrapper.path().display()))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            std::env::temp_dir().canonicalize().unwrap(),
+        )
+        .env("STP86_PROBE_NOTE", &note)
+        .env("STP86_PROBE_LOCK", lock_path(dir))
+        .env("STP86_PROBE_SLOTS", home.path().join(".cache/stapel"))
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .env_remove(STALE_MARK)
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .env_remove("CLAUDE_CODE_EXECPATH")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.lines().any(|l| l.starts_with("result: pass")), "{text}");
+
+    // The wrapper was called for exactly three removals; at each the check lock was held, the slot free.
+    let notes = std::fs::read_to_string(&note).unwrap_or_default();
+    let lines: Vec<&str> = notes.lines().collect();
+    assert_eq!(lines.len(), 3, "the removals seen by the wrapper: {notes:?}");
+    // The binary resolves links, so the expected path is built from the resolved folder.
+    let old = dir.canonicalize().unwrap().join(".git/stapel/check-worktree");
+    for line in &lines[..2] {
+        assert_eq!(*line, format!("{} lock=held slot=free", old.display()), "{notes}");
+    }
+    let (copy, state) = lines[2].split_once(' ').unwrap();
+    assert_eq!(state, "lock=held slot=free", "the check copy is removed: {notes}");
+    let tmp_canon = tmp.path().canonicalize().unwrap();
+    assert!(
+        Path::new(copy).starts_with(tmp.path()) || Path::new(copy).starts_with(&tmp_canon),
+        "the copy is under TMPDIR: {notes}"
+    );
+    assert!(
+        Path::new(copy)
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("stapel-check-")),
+        "{notes}"
+    );
+
+    // After the process: the copy is gone and all is free.
+    assert_lock_free(dir);
+    let listing = common::git_in(dir, &["worktree", "list"]);
+    assert_eq!(listing.lines().count(), 1, "{listing}");
+    assert!(!Path::new(copy).exists(), "{copy}");
+    let left: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(left.is_empty(), "left in TMPDIR: {left:?}");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(home.path().join(".cache/stapel")).unwrap().flatten() {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(entry.path())
+            .unwrap();
+        assert!(file.try_lock().is_ok(), "{:?} is held", entry.path());
+        assert_eq!(std::fs::read_to_string(entry.path()).unwrap(), "");
+        seen += 1;
+    }
+    assert!(seen >= 2, "the worktree lock and a slot, {seen} files");
+}

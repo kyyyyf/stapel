@@ -3,6 +3,7 @@ pub mod answer;
 pub mod attention;
 pub mod brief;
 pub mod build_inputs;
+pub mod check_record;
 pub mod checkstate;
 pub mod close_ledger;
 pub mod config;

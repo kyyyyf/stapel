@@ -119,6 +119,11 @@ pub fn fake_cargo_path(bin: &Path) -> String {
     )
 }
 
+/// The path of the running test binary; panics when the system gives none.
+pub fn test_binary_path() -> PathBuf {
+    std::env::current_exe().expect("the test executable has a path")
+}
+
 /// The library of the grammar `package` for the running test executable; panics with the
 /// error of [`library_for`].
 pub fn grammar_library(package: &str) -> PathBuf {

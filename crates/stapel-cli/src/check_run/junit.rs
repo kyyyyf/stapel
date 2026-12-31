@@ -4,6 +4,7 @@
 use super::CheckRun;
 use crate::check::{At, MAX_FAILING, Runner, Suite, short};
 use stapel_core::build_inputs::BuildInputs;
+use stapel_core::check_record::CheckRecord;
 use stapel_core::junit::{
     MAX_REPORT, OVER_SIZE, Outcome as CaseOutcome, read_open_report, read_report,
 };
@@ -21,8 +22,8 @@ pub(crate) struct JunitCheck {
 }
 
 impl CheckRun for JunitCheck {
-    fn record(&self, record: &mut serde_json::Value, _facts: &super::RecordFacts<'_>) {
-        record["runner"] = serde_json::json!("junit");
+    fn record(&self, record: &mut CheckRecord, _facts: &super::RecordFacts<'_>) {
+        record.runner("junit");
     }
 
     fn header(&self, _copy_secs: u64, _clean_secs: u64, _slot_wait: u64) {}

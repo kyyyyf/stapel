@@ -6,6 +6,7 @@ use crate::check::{
     At, MAX_FAILING, Runner, Suite, cargo_failing_names, cargo_slowest, short,
 };
 use stapel_core::build_inputs::BuildInputs;
+use stapel_core::check_record::{CheckRecord, SlowTarget};
 use stapel_core::config::{validate_cargo, validate_path_cargo};
 use stapel_core::outcomes::Analysis;
 use stapel_core::runner::{Parsed, cargo_version, parse_run_streams, resolve_cargo, summary_counts};
@@ -22,26 +23,27 @@ pub(crate) struct CargoRun {
 }
 
 impl CheckRun for CargoRun {
-    fn record(&self, record: &mut serde_json::Value, facts: &super::RecordFacts<'_>) {
-        record["cargo"] = serde_json::json!(facts.toolchain);
-        record["times"] = serde_json::json!({"copy": facts.copy_secs});
-        record["slot_wait"] = serde_json::json!(facts.slot_wait);
-        if let Some(d) = facts.suite_build {
-            record["times"]["suite_build"] = serde_json::json!(d.as_secs());
-        }
-        if let Some(d) = facts.suite_run {
-            record["times"]["suite_run"] = serde_json::json!(d.as_secs());
-        }
+    fn record(&self, record: &mut CheckRecord, facts: &super::RecordFacts<'_>) {
+        record.cargo(facts.toolchain);
+        record.times(
+            facts.copy_secs,
+            facts.suite_build.map(|d| d.as_secs()),
+            facts.suite_run.map(|d| d.as_secs()),
+        );
+        record.slot_wait(facts.slot_wait);
         if !facts.slowest.is_empty() {
-            let list: Vec<serde_json::Value> = facts
+            let list: Vec<SlowTarget> = facts
                 .slowest
                 .iter()
                 .filter_map(|(t, x)| {
                     let secs: f64 = x.parse().ok()?;
-                    Some(serde_json::json!({"target": t, "secs": secs}))
+                    Some(SlowTarget {
+                        target: t.clone(),
+                        secs,
+                    })
                 })
                 .collect();
-            record["slowest"] = serde_json::json!(list);
+            record.slowest(list);
         }
     }
 
