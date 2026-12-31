@@ -493,10 +493,11 @@ Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is 
     `crates/stapel-cli/src/check_run/cargo_pyramid.rs`.
 14. The time of the reader (AC-16; X1-4; test `check::many_captured_lists`): RED in `crates/stapel-cli/tests/check.rs`; GREEN in
     `crates/stapel-core/src/libtest.rs`.
-15. One failing file in each cargo run of the suite, and facts that follow the names (AC-16, AC-18; X2-1, X2-2; tests
-    `check_failing::nested_failures_in_the_suite`, `suites::names_grow_after_a_message`): RED in `crates/stapel-cli/tests/check_failing.rs`
-    and `crates/stapel-cli/tests/suites.rs`; GREEN in `crates/stapel-core/src/libtest.rs`, `crates/stapel-cli/src/check.rs` and
+15. One failing file in each cargo run of the suite (AC-18; X2-1; test `check_failing::nested_failures_in_the_suite`): RED in
+    `crates/stapel-cli/tests/check_failing.rs`; GREEN in `crates/stapel-core/src/libtest.rs`, `crates/stapel-cli/src/check.rs` and
     `crates/stapel-cli/src/check_run/cargo.rs`.
+16. Facts that follow the names (AC-16; X2-2; test `suites::names_grow_after_a_message`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN
+    in `crates/stapel-core/src/libtest.rs`.
 
 ## Review
 
