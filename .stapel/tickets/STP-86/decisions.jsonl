@@ -3,3 +3,4 @@
 {"v":1,"id":"d-ef346ef117d8","at":"2026-12-30T18:13:38Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:c793cd86cc80151c934d20c9d55520ad8efc66cd3a57f33c0a4c6052efd85933","via":"grant"}
 {"v":1,"id":"d-7f13e7b6f558","at":"2026-12-30T18:13:38Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:0f3a986ed833b8e5c5aaa9a295f00b61ad7f828d7b110661f310b2012125639f","via":"grant"}
 {"v":1,"id":"d-7765540a3b4e","at":"2026-12-30T18:13:38Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:f0e748222f454c821b85557ac86922f378c31c3c4d493a13d7ec7c843e0b39dd","via":"grant"}
+{"v":1,"id":"d-9441885f1d6b","at":"2026-12-31T20:09:19Z","by":"kyyyyf","action":"close","reason":"The check stands in files by its stages, one type knows the check record, the config is split by its sections and each command is in its module; the full check passed with 1995 tests and the behaviour is unchanged.","via":"agent"}
