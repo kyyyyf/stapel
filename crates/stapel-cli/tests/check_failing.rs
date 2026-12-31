@@ -854,3 +854,158 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; 
         .unwrap_or_default();
     assert_eq!(targets, ["two", "one"], "{record}");
 }
+
+// STP-85 AC-18, X3-1: the real output of cargo 1.100.1 for a unit test file and two outputs of the doc tests
+// of one crate, both failing (`--no-fail-fast` is not needed for doc tests). The standard error names two
+// targets for three File outputs. The counts and the failing tests are those of all three outputs.
+#[test]
+fn two_outputs_of_the_doc_tests() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let cargo = canned_cargo(scripts.path());
+    configure(dir, &cargo);
+    let output = "\
+   Compiling tiny v0.1.0 (/path/to/tiny)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.54s
+     Running unittests src/lib.rs (target/debug/deps/tiny-0123abcd)
+
+running 1 test
+test unit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests tiny
+
+running 2 tests
+test src/lib.rs - ok (line 5) ... ok
+test src/lib.rs - m (line 1) ... FAILED
+
+failures:
+
+---- src/lib.rs - m (line 1) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (1) panicked at /path/to/doctest_bundle_2024.rs:6:1:
+m broke
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - m (line 1)
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 3 tests
+test src/lib.rs - c (line 13) - compile fail ... FAILED
+test src/lib.rs - s2 (line 17) ... ok
+test src/lib.rs - s (line 9) ... FAILED
+
+failures:
+
+---- src/lib.rs - c (line 13) stdout ----
+Test compiled successfully, but it's marked `compile_fail`.
+---- src/lib.rs - s (line 9) stdout ----
+Test executable failed (exit status: 101).
+
+stderr:
+
+thread 'main' (2) panicked at src/lib.rs:3:1:
+s broke
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+
+failures:
+    src/lib.rs - c (line 13)
+    src/lib.rs - s (line 9)
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+all doctests ran in 0.76s; merged doctests compilation took 0.21s
+error: doctest failed, to rerun pass `--doc`
+";
+    let (lines, record) = check_with(dir, scripts.path(), output, 101);
+    let want = [
+        "doc tiny src/lib.rs - m (line 1)",
+        "src/lib.rs - c (line 13) - compile fail",
+        "src/lib.rs - s (line 9)",
+    ];
+    assert_eq!(after_suite(&lines), Some(format!("failing: {}", want.join(", ")).as_str()), "{lines:?}");
+    assert_eq!(record["suite"]["failing"], serde_json::json!(want), "{record}");
+    assert_eq!(record["suite"]["passed"], 3, "{record}");
+    assert_eq!(record["suite"]["failed"], 3, "{record}");
+    assert_eq!(record["suite"]["ignored"], 0, "{record}");
+}
+
+// STP-85 AC-18, X3-2: the standard error names one target more than the standard output has files: a
+// target with no `running` line. The names of the output tell the reader that no file is lost: the last
+// list names `a` and `b`, and both have a line `FAILED`. So no `zz` of a nested run is named, and the
+// nested summary is not counted. The target names of the later files are moved by one, as before the
+// ticket: `one` stands for the failing file and `plain` for the passing one.
+#[test]
+fn target_without_a_running_line() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let cargo = canned_cargo(scripts.path());
+    configure(dir, &cargo);
+    let output = "\
+     Running tests/plain.rs (target/debug/deps/plain-0123abcd)
+     Running tests/one.rs (target/debug/deps/one-0123abcd)
+
+running 1 test
+test fine ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/two.rs (target/debug/deps/two-0123abcd)
+
+running 2 tests
+test a ... FAILED
+test b ... FAILED
+
+failures:
+
+---- a stdout ----
+running 2 tests
+test a ... FAILED
+test b ... FAILED
+
+failures:
+
+---- b stdout ----
+inner boom
+
+failures:
+    a
+    b
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.00s
+
+running 1 test
+test zz ... FAILED
+
+---- b stdout ----
+boom
+
+
+failures:
+    a
+    b
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.00s
+";
+    let (lines, record) = check_with(dir, scripts.path(), output, 101);
+    assert_eq!(after_suite(&lines), Some("failing: one a, one b"), "{lines:?}");
+    let slowest = lines.iter().find(|l| l.starts_with("slowest: "));
+    assert_eq!(slowest.map(String::as_str), Some("slowest: one 2.00 s, plain 0.10 s"), "{lines:?}");
+    assert_eq!(record["suite"]["failing"], serde_json::json!(["one a", "one b"]), "{record}");
+    assert_eq!(record["suite"]["passed"], 1, "{record}");
+    assert_eq!(record["suite"]["failed"], 2, "{record}");
+    assert_eq!(record["suite"]["ignored"], 0, "{record}");
+}
