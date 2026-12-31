@@ -2474,3 +2474,369 @@ fn annotations() {
     let before: Vec<&str> = shared.lines().take_while(|l| !l.starts_with("result: ")).collect();
     assert!(before.iter().rev().take(3).all(|l| l.starts_with("::error ")), "{shared}");
 }
+
+// STP-85, AC-14: a Message that holds two Nested runs with the name and the counts of its own file is
+// whole, and no result line of a Nested run is counted.
+#[test]
+fn two_nested_runs_with_the_own_name() {
+    use std::os::unix::fs::PermissionsExt;
+    const FINISH: &str = "test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn alpha() {}\n#[test]\nfn omega() {}\n#[test]\nfn u() {}\n",
+    );
+    let tail_of = |output: &str| -> Vec<String> {
+        write(scratch.path(), "libtest.txt", output);
+        std::fs::write(
+            &cargo,
+            format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // A whole Nested run of the file of `omega`: its counts, its heading of the own name, its closing list.
+    let nested = format!(
+        "running 3 tests\ntest alpha ... ok\ntest omega ... FAILED\ntest u ... ok\n\n\
+         failures:\n\n---- omega stdout ----\ninner omega text\n\n\
+         failures:\n\x20   omega\n\n{FINISH}\n\n"
+    );
+    // A Nested run that holds a whole Nested run.
+    let one_in_the_other = format!(
+        "running 3 tests\ntest alpha ... ok\n{nested}test omega ... FAILED\ntest u ... ok\n\n\
+         failures:\n\x20   omega\n\n{FINISH}\n"
+    );
+    // A closing list with no line `running` and counts that do not fit the file (CX3-1).
+    let list_without_run = "failures:\n\x20   omega\n\n\
+         test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    let cases = vec![
+        ("one after the other", format!("omega broke\n{nested}between\n{nested}omega end\n")),
+        ("one in the other", format!("omega broke\n{one_in_the_other}omega end\n")),
+        (
+            "a list with no run, then a run",
+            format!("omega broke\n{list_without_run}{nested}omega end\n"),
+        ),
+    ];
+    for (label, body) in cases {
+        let output = format!(
+            "\nrunning 3 tests\ntest alpha ... ok\ntest omega ... FAILED\ntest u ... ok\n\n\
+             failures:\n\n---- omega stdout ----\n{body}\n\
+             failures:\n\x20   omega\n\n{FINISH}\n\n"
+        );
+        let mut want = vec!["failed: src/lib.rs:4 omega".to_string()];
+        want.extend(body.trim_end().lines().map(|l| format!("| {l}")));
+        want.extend([
+            "result: 2 passed, 1 failed, 0 ignored, 0 not run".to_string(),
+            "failing: omega".to_string(),
+        ]);
+        assert_eq!(tail_of(&output), want, "{label}");
+    }
+}
+
+// STP-85, AC-15: a result line of the first file is lost; a later file has a test with the name of the
+// open Message that fails with no output. The Message ends at the closing list of its own file, and the
+// files between are counted.
+#[test]
+fn shared_name_without_output() {
+    use std::os::unix::fs::PermissionsExt;
+    const FIRST: &str = "test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    const THIRD: &str = "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(
+        dir,
+        "src/lib.rs",
+        "#[test]\nfn omega() {}\n#[test]\nfn x() {}\n#[test]\nfn u() {}\n#[test]\nfn p() {}\n",
+    );
+    let tail_of = |output: &str| -> Vec<String> {
+        write(scratch.path(), "libtest.txt", output);
+        std::fs::write(
+            &cargo,
+            format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // The first file: `omega` fails with output, `x` fails too, and its result line has `lost` in it.
+    let first = |lost: &str| {
+        format!(
+            "\nrunning 3 tests\ntest omega ... FAILED\n{lost}test u ... ok\n\n\
+             failures:\n\n---- omega stdout ----\nomega broke\n\n\
+             failures:\n\x20   omega\n\x20   x\n\n{FIRST}\n\n"
+        )
+    };
+    let between = "running 1 test\ntest p ... ok\n\n\
+         test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n";
+    let without_output = format!(
+        "running 1 test\ntest omega ... FAILED\n\nfailures:\n\x20   omega\n\n{THIRD}\n\n"
+    );
+    let with_output = format!(
+        "running 1 test\ntest omega ... FAILED\n\nfailures:\n\n---- omega stdout ----\nsecond omega broke\n\n\
+         failures:\n\x20   omega\n\n{THIRD}\n\n"
+    );
+    let before_test = "child texttest x ... FAILED\n";
+    let before_failed = "test x ... child textFAILED\n";
+    let one = vec!["failed: src/lib.rs:2 omega", "| omega broke"];
+    let two = vec![
+        "failed: src/lib.rs:2 omega",
+        "| omega broke",
+        "failed: src/lib.rs:2 omega",
+        "| second omega broke",
+    ];
+    let cases: Vec<(&str, String, Vec<&str>, &str, Option<&str>)> = vec![
+        (
+            "text before test, no output, a file between",
+            format!("{}{between}{without_output}", first(before_test)),
+            one.clone(),
+            "result: 2 passed, 2 failed, 0 ignored, 1 not run",
+            Some("not run: x"),
+        ),
+        (
+            "text before FAILED, no output, a file between",
+            format!("{}{between}{without_output}", first(before_failed)),
+            one.clone(),
+            "result: 2 passed, 2 failed, 0 ignored, 0 not run",
+            None,
+        ),
+        (
+            "text before test, no output, no file between",
+            format!("{}{without_output}", first(before_test)),
+            one.clone(),
+            "result: 1 passed, 2 failed, 0 ignored, 2 not run",
+            Some("not run: x, p"),
+        ),
+        (
+            "text before test, with output, a file between",
+            format!("{}{between}{with_output}", first(before_test)),
+            two,
+            "result: 2 passed, 2 failed, 0 ignored, 1 not run",
+            Some("not run: x"),
+        ),
+    ];
+    for (label, output, shown, result, not_run) in cases {
+        let mut want: Vec<String> = shown.iter().map(|l| l.to_string()).collect();
+        want.extend([result.to_string(), "failing: omega".to_string()]);
+        want.extend(not_run.map(str::to_string));
+        assert_eq!(tail_of(&output), want, "{label}");
+    }
+}
+
+// STP-85, AC-16: the end of a Message by the table of ends: an Agreeing list first, then the rule of
+// STP-78, then the end of the output.
+#[test]
+fn end_of_a_message() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(dir, "src/lib.rs", "#[test]\nfn omega() {}\n#[test]\nfn u() {}\n");
+    let tail_of = |output: &str| -> Vec<String> {
+        write(scratch.path(), "libtest.txt", output);
+        std::fs::write(
+            &cargo,
+            format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let stdout = suite_stdout(dir, &home, "push", 1);
+        stdout
+            .lines()
+            .skip_while(|l| !l.starts_with("list: "))
+            .skip(1)
+            .map(str::to_string)
+            .collect()
+    };
+    // The line `test result:` of passed, failed, ignored and measured tests.
+    let fin = |p: usize, f: usize, i: usize, m: usize| {
+        let word = if f > 0 { "FAILED" } else { "ok" };
+        format!(
+            "test result: {word}. {p} passed; {f} failed; {i} ignored; {m} measured; 0 filtered out; finished in 0.00s"
+        )
+    };
+    // One file of `n` tests whose failing test is `omega`: its result lines, the Message `body`, the
+    // closing list `list` and its line `finish`.
+    let file = |n: usize, results: &str, body: &str, list: &str, finish: &str| {
+        format!(
+            "\nrunning {n} tests\n{results}\nfailures:\n\n---- omega stdout ----\n{body}\n\
+             failures:\n{list}\n{finish}\n\n"
+        )
+    };
+    let base = "test omega ... FAILED\ntest u ... ok\n";
+    let counts = "result: 1 passed, 1 failed, 0 ignored, 0 not run";
+    // Row 1, one name too many, one lost line: the list in the Message has two other names.
+    let too_many = format!(
+        "omega broke\nfailures:\n\x20   omega\n\x20   x\n\x20   y\n\n{}\nmore of omega\n",
+        fin(0, 3, 0, 0)
+    );
+    // Row 1, two lost lines.
+    let two_lost = format!(
+        "omega broke\nfailures:\n\x20   omega\n\x20   x\n\x20   y\n\x20   z\n\n{}\nmore of omega\n",
+        fin(0, 4, 0, 0)
+    );
+    // Row 1, an ignored and a measured test: the ignored one has a result line, the measured one has not,
+    // so two lines are lost (the measured test and `x`) and the list of four names has too many.
+    let with_ignored = format!(
+        "omega broke\nfailures:\n\x20   omega\n\x20   x\n\x20   y\n\x20   z\n\n{}\nmore of omega\n",
+        fin(0, 4, 0, 1)
+    );
+    let open_run = "omega broke\nrunning 2 tests\ntest zz ... ok\n".to_string();
+    let second_file = "running 1 test\ntest omega ... FAILED\n\nfailures:\n\n---- omega stdout ----\n\
+         second omega\n\nfailures:\n\x20   omega\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n";
+    let cases: Vec<(&str, String, Vec<String>, &str)> = vec![
+        (
+            "row 1: a list with other names and a lost line",
+            file(3, base, &too_many, "    omega\n    x\n", &fin(1, 2, 0, 0)),
+            vec![too_many.clone()],
+            counts,
+        ),
+        (
+            "row 1: two lost lines",
+            file(4, base, &two_lost, "    omega\n    x\n    y\n", &fin(1, 3, 0, 0)),
+            vec![two_lost.clone()],
+            counts,
+        ),
+        (
+            "row 1: ignored and measured tests",
+            file(
+                5,
+                &format!("{base}test v ... ignored\ntest b ... bench:         100 ns/iter (+/- 1)\n"),
+                &with_ignored,
+                "    omega\n    x\n",
+                &fin(1, 2, 1, 1),
+            ),
+            vec![with_ignored.clone()],
+            counts,
+        ),
+        (
+            "row 2: the exact list, counts that do not add up",
+            file(3, base, "omega broke\n", "    omega\n", &fin(1, 1, 0, 0)),
+            vec!["omega broke\n".to_string()],
+            counts,
+        ),
+        (
+            "row 2: more results than tests, the first list with the name",
+            file(
+                2,
+                &format!("{base}test w ... ok\n"),
+                "omega broke\nfailures:\n\x20   omega\n\x20   x\n\ntest result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\nmore\n",
+                "    omega\n    x\n",
+                &fin(1, 2, 0, 0),
+            ),
+            vec![String::from("omega broke\n")],
+            counts,
+        ),
+        (
+            "row 2: the first list with the name before the heading of a later file",
+            format!(
+                "{}{second_file}",
+                file(3, base, "first omega\n", "    omega\n    x\n", &fin(1, 1, 0, 0))
+            ),
+            vec!["first omega\n".to_string(), "second omega\n".to_string()],
+            "result: 1 passed, 2 failed, 0 ignored, 0 not run",
+        ),
+        (
+            "row 3: the output ends in the Message",
+            "\nrunning 2 tests\ntest omega ... FAILED\ntest u ... ok\n\nfailures:\n\n---- omega stdout ----\nomega broke\nlast line\n"
+                .to_string(),
+            vec!["omega broke\nlast line\n".to_string()],
+            counts,
+        ),
+        (
+            "an open run, then a file with its count",
+            format!(
+                "{}running 2 tests\ntest q ... ok\ntest r ... ok\n\n{}\n\n",
+                file(3, &format!("{base}test w ... ok\n"), &open_run, "    omega\n", &fin(2, 1, 0, 0)),
+                fin(2, 0, 0, 0)
+            ),
+            vec![open_run.clone()],
+            counts,
+        ),
+        (
+            "text of a target with no harness between files",
+            format!(
+                "{}     Running tests/custom.rs (target/debug/deps/custom-1)\n\
+                 running 2 tests\ntest custom_a ... ok\ntest custom_b ... FAILED\n\nfailures:\n\n\
+                 ---- custom_b stdout ----\ncustom boom\n\nfailures:\n\x20   custom_b\n\n{}\n\n",
+                file(3, &format!("{base}test w ... ok\n"), "omega broke\n", "    omega\n", &fin(2, 1, 0, 0)),
+                fin(1, 1, 0, 0)
+            ),
+            vec!["omega broke\n".to_string()],
+            counts,
+        ),
+    ];
+    for (label, output, shown, result) in cases {
+        let mut want: Vec<String> = Vec::new();
+        for text in &shown {
+            want.push("failed: src/lib.rs:2 omega".to_string());
+            want.extend(text.trim_end().lines().map(|l| format!("| {l}")));
+        }
+        want.extend([result.to_string(), "failing: omega".to_string()]);
+        assert_eq!(tail_of(&output), want, "{label}");
+    }
+}
+
+// STP-85, AC-16, X2-2: a Message, then a `running` line glued to other text, so that the next file adds
+// a failed name to the same File output; the Message of `t` in the next file holds a captured list with
+// the old names only. That list is no exact list of the grown file, so the Message is whole.
+#[test]
+fn names_grow_after_a_message() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "[suites.push]\nlevels = [\"unit\"]\n");
+    let dir = repo.path();
+    write(dir, "src/lib.rs", "#[test]\nfn t() {}\n#[test]\nfn u() {}\n");
+    write(
+        scratch.path(),
+        "libtest.txt",
+        "test t ... FAILED\n\nfailures:\n\n---- t stdout ----\nfirst t broke\n\n\
+         failures:\n\x20   t\n\n\
+         test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\
+         child textrunning 2 tests\ntest t ... FAILED\ntest u ... FAILED\n\nfailures:\n\n\
+         ---- t stdout ----\nsecond t starts\nfailures:\n\x20   t\n\n\
+         test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
+         second t ends\n\n\
+         ---- u stdout ----\nu broke\n\n\
+         failures:\n\x20   t\n\x20   u\n\n\
+         test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n",
+    );
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\ncat '{}/libtest.txt'\nexit 101\n", scratch.path().display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stdout = suite_stdout(dir, &home, "push", 1);
+    let tail: Vec<&str> = stdout.lines().skip_while(|l| !l.starts_with("list: ")).skip(1).collect();
+    let want = [
+        "failed: src/lib.rs:2 t",
+        "| first t broke",
+        "failed: src/lib.rs:2 t",
+        "| second t starts",
+        "| failures:",
+        "|     t",
+        "| ",
+        "| test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "| second t ends",
+        "failed: src/lib.rs:4 u",
+        "| u broke",
+    ];
+    assert_eq!(&tail[..want.len().min(tail.len())], &want[..], "{stdout}");
+}

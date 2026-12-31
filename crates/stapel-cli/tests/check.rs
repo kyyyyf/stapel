@@ -6751,3 +6751,222 @@ fn tickets_folder_keeps_the_check() {
         "{stale}"
     );
 }
+
+// STP-85 AC-12: with RED tests in the folders `crates/a` and `crates/a-b`, whose package names differ
+// from their folders, `stapel check --list` prints the tests of `a` first (the order of the folders;
+// the order of the paths would put `a-b` first).
+#[test]
+fn list_order_of_folders() {
+    let repo = cargo_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\", \"crates/a\", \"crates/a-b\"]\nresolver = \"2\"\n",
+    );
+    for (folder, package) in [("a", "zeta"), ("a-b", "alpha")] {
+        write(
+            dir,
+            &format!("crates/{folder}/Cargo.toml"),
+            &format!("[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        );
+        write(dir, &format!("crates/{folder}/src/lib.rs"), "");
+    }
+    commit(dir, "ABC-1: two more crates");
+    write(dir, "crates/a/tests/one.rs", "#[test]\nfn in_a() {}\n");
+    write(dir, "crates/a-b/tests/one.rs", "#[test]\nfn in_a_b() {}\n");
+    commit(dir, "ABC-1 step 1 RED: tests in two folders");
+    let text = list(dir);
+    let tests: Vec<String> = step_block(&text, "step 1")
+        .into_iter()
+        .filter(|l| l.contains("::"))
+        .collect();
+    assert_eq!(tests, ["a/one::in_a", "a-b/one::in_a_b"], "{text}");
+}
+
+// STP-85 AC-13: a Closing list with the name of the test, with the counts of its own file and with more
+// text after it, inside the captured output of that test, does not end the output: the state is `Failed`
+// at RED and at GREEN.
+#[test]
+fn captured_list_of_the_same_name() {
+    let out = "running 1 test\n\
+test t ... FAILED\n\
+\n\
+failures:\n\
+\n\
+---- t stdout ----\n\
+running 1 test\n\
+test t ... FAILED\n\
+\n\
+failures:\n\
+    t\n\
+\n\
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
+\n\
+more text of the test after the nested list\n\
+thread 't' panicked at src/lib.rs:1:1:\n\
+boom\n\
+\n\
+failures:\n\
+    t\n\
+\n\
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
+    let names = vec!["t".to_string()];
+    for at_red in [true, false] {
+        let parsed = stapel_core::runner::parse_run(out, &names, Some(101), "basic", at_red);
+        let want = std::collections::BTreeMap::from([(
+            "t".to_string(),
+            stapel_core::runner::TestState::Failed,
+        )]);
+        assert_eq!(parsed, stapel_core::runner::Parsed::Counted(want));
+    }
+}
+
+// STP-85 X1-1, X1-2, R1-1: a step run reads the output of one test file, by the rule of the old
+// `own_lines`: from the first heading to the last line `failures:` no line is an Own line. The wanted
+// results are those of the code of 8be4bbcd, the last commit before the table of ends.
+#[test]
+fn nested_failures_in_a_step_run() {
+    let summary = |failed: usize| {
+        format!("test result: FAILED. 0 passed; {failed} failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s")
+    };
+    let join = |lines: Vec<String>| format!("{}\n", lines.join("\n"));
+    let s = |t: &str| t.to_string();
+    let counted = |names: &[&str]| {
+        let want = names
+            .iter()
+            .map(|n| (n.to_string(), stapel_core::runner::TestState::Failed))
+            .collect();
+        stapel_core::runner::Parsed::Counted(want)
+    };
+    let two = vec!["a".to_string(), "b".to_string()];
+    let one = vec!["t".to_string()];
+
+    // X1-1: the captured output of `a` holds a run in which `a` and `b` fail, with the heading of `b`.
+    let out = join(vec![
+        s("running 2 tests"),
+        s("test a ... FAILED"),
+        s("test b ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- a stdout ----"),
+        s("running 2 tests"),
+        s("test a ... FAILED"),
+        s("test b ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- b stdout ----"),
+        s("nested boom"),
+        s(""),
+        s("failures:"),
+        s("    a"),
+        s("    b"),
+        s(""),
+        summary(2),
+        s(""),
+        s("thread 'a' panicked at src/lib.rs:1:1:"),
+        s("boom"),
+        s(""),
+        s("---- b stdout ----"),
+        s("thread 'b' panicked at src/lib.rs:2:1:"),
+        s("boom"),
+        s(""),
+        s("failures:"),
+        s("    a"),
+        s("    b"),
+        s(""),
+        summary(2),
+    ]);
+    for at_red in [true, false] {
+        let parsed = stapel_core::runner::parse_run(&out, &two, Some(101), "basic", at_red);
+        assert_eq!(parsed, counted(&["a", "b"]), "X1-1 at_red {at_red}");
+    }
+
+    // X1-2: a finished nested run in which `t` fails, then a nested run of a killed child.
+    let out = join(vec![
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- t stdout ----"),
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s("    t"),
+        s(""),
+        summary(1),
+        s(""),
+        s("running 1 test"),
+        s("test t ... "),
+        s("thread 't' panicked at src/lib.rs:1:1:"),
+        s("boom"),
+        s(""),
+        s("failures:"),
+        s("    t"),
+        s(""),
+        summary(1),
+    ]);
+    for at_red in [true, false] {
+        let parsed = stapel_core::runner::parse_run(&out, &one, Some(101), "basic", at_red);
+        assert_eq!(parsed, counted(&["t"]), "X1-2 at_red {at_red}");
+    }
+
+    // R1-1: no closing list ends the Message, and a last `failures:` with the name has no result line.
+    // The old code kept the lines before the heading only (and the last `failures:`), so there is no summary.
+    let unverified = stapel_core::runner::Parsed::Unverified(
+        "the output has 1 running lines and 0 result summaries".to_string(),
+    );
+    let stops = join(vec![
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- t stdout ----"),
+        s("thread 't' panicked at src/lib.rs:1:1:"),
+        s("boom"),
+    ]);
+    let no_result = join(vec![
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- t stdout ----"),
+        s("boom"),
+        s(""),
+        s("failures:"),
+        s("    t"),
+    ]);
+    for (what, out) in [("stops in the Message", stops), ("no result line", no_result)] {
+        for at_red in [true, false] {
+            let parsed = stapel_core::runner::parse_run(&out, &one, Some(101), "basic", at_red);
+            assert_eq!(parsed, unverified, "R1-1 {what} at_red {at_red}");
+        }
+    }
+}
+
+// STP-85 AC-16, X1-4: a Message holds 20000 captured Closing lists with the open name and one other name,
+// then an exact list whose counts do not fit the file (3 tests, 1 failed). No list agrees, so row 2 ends the
+// Message at the exact list. The reader finds the next exact list once, so the time stays small: the
+// quadratic code took 32 s in the debug build, the bound is 5 s.
+#[test]
+fn many_captured_lists() {
+    let mut out = String::from("running 3 tests\ntest t ... FAILED\n\nfailures:\n\n---- t stdout ----\nboom\n");
+    for _ in 0..20000 {
+        out.push_str("failures:\n    t\n    x\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+    }
+    out.push_str("failures:\n    t\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+    let started = std::time::Instant::now();
+    let reading = stapel_core::libtest::read(&out);
+    let took = started.elapsed();
+    let messages: Vec<_> = reading.messages().collect();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].0, "t");
+    assert_eq!(messages[0].1.len(), 1 + 20000 * 5);
+    assert!(took < std::time::Duration::from_secs(5), "the reader took {took:?}");
+}

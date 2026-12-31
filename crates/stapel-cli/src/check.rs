@@ -4,27 +4,21 @@
 use crate::repo;
 use stapel_core::build_inputs;
 use stapel_core::build_inputs::{Bounds, BuildInputs, Change};
-use stapel_core::config::{Check, validate_cargo, validate_path_cargo};
+use stapel_core::config::Check;
 use stapel_core::journal::{append, new_id};
-use stapel_core::junit::{
-    MAX_REPORT, OVER_SIZE, Outcome as CaseOutcome, read_open_report, read_report,
-};
 use stapel_core::outcomes::{
-    Analysis, MAX_NAMED, Mode, analyse_in, history_outcome, named, open_red, passing,
+    Analysis, MAX_NAMED, analyse_in, history_outcome, named, open_red, passing,
 };
 use stapel_core::runner::{
-    Parsed, TestState, cargo_version, parse_run_streams, resolve_cargo, run_program,
-    summary_counts,
+    TestState, run_program,
 };
-use stapel_core::rust_tests::test_functions;
 use stapel_core::runner::CHECK_LOCK_MARK;
+use stapel_core::runners::ProjectRunner;
 use stapel_core::steps::{
-    Marker, Step, TestId, git_text, junit_step_tests, package_name, show, step_commits, step_tests,
-    steps,
+    Marker, Step, TestId, git_text, package_name, show, step_commits, steps,
 };
 use stapel_core::tickets::{Status, Ticket, resolve};
 use stapel_core::time::now_rfc3339;
-use stapel_core::ts_tests::{has_only_call, test_calls};
 use stapel_core::worktree::{
     Lock, LockError, Worktree, build_input_outside, dirty_paths, holder_line, holder_pid,
     resolve_tmpdir, stapel_dir,
@@ -34,104 +28,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-/// The test globs of a junit `[check]`; `None` under cargo.
-fn junit_globs_of(check: &Check) -> Option<Vec<String>> {
-    (check.runner == "junit").then(|| check.tests.clone().unwrap_or_default())
+/// The runner of a loaded `[check]`; the rules of the default runner when there is none.
+pub(crate) fn runner_of(check: Option<&Check>) -> Box<dyn ProjectRunner> {
+    stapel_core::runners::for_config(check)
+        .unwrap_or_else(|_| stapel_core::runners::for_name(stapel_core::runners::cargo::NAME))
 }
 
-/// The test globs of the repository's `[check]` when its runner is junit; a `stapel.toml` that
-/// fails to load is its fault, never a cargo check.
-pub(crate) fn junit_globs_at(root: &Path) -> Result<Option<Vec<String>>, String> {
+/// The runner of the repository's `[check]`; a `stapel.toml` that fails to load is its fault, never a
+/// check of the default runner.
+pub(crate) fn runner_at(root: &Path) -> Result<Box<dyn ProjectRunner>, String> {
     let config = repo::load(root)?;
-    Ok(config.check.and_then(|c| junit_globs_of(&c)))
-}
-
-/// The Walk of a junit check read for build inputs (STP-28 AC-24, AC-25): input globs, the
-/// configuration, and the first word of `command` when it is a repository path.
-fn junit_inputs(
-    root: &Path,
-    key: &str,
-    at: &str,
-    bounds: Bounds,
-    check: &Check,
-) -> Result<BuildInputs, String> {
-    let mut fixed = vec![".stapel/stapel.toml".to_string()];
-    let first = check
-        .command
-        .as_deref()
-        .and_then(|c| c.split(' ').find(|w| !w.is_empty()));
-    if let Some(word) = first {
-        if Path::new(word).is_absolute() {
-            if let Some(rel) = input_under(root, word) {
-                fixed.push(rel);
-            }
-        } else if word.contains('/') {
-            fixed.push(word.trim_start_matches("./").to_string());
-        }
-    }
-    let inputs = check.inputs.clone().unwrap_or_default();
-    build_inputs::analyse_junit(root, key, at, bounds, &inputs, &fixed)
-}
-
-/// The repository path of the absolute `word` under `root`, with `.` and empty parts dropped and
-/// `..` parts resolved: a fixed build input whatever its spelling (STP-28 AC-25, STP-30 CR1-E4).
-fn input_under(root: &Path, word: &str) -> Option<String> {
-    let rel = Path::new(word).strip_prefix(root).ok()?;
-    let mut parts: Vec<&str> = Vec::new();
-    for c in rel.components() {
-        match c {
-            std::path::Component::Normal(p) => parts.push(p.to_str()?),
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                parts.pop()?;
-            }
-            _ => return None,
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
-/// The part of the absolute `word` below `root`, when it has no `.`, `..` or empty part (STP-30 AC-6).
-fn script_under<'a>(root: &Path, word: &'a str) -> Option<&'a str> {
-    let rel = word
-        .strip_prefix(root.to_str()?.trim_end_matches('/'))?
-        .strip_prefix('/')?;
-    rel.split('/')
-        .all(|p| !p.is_empty() && p != "." && p != "..")
-        .then_some(rel)
-}
-
-/// The change that blocks a step under junit (AC-24, AC-25, AC-39), the first one in the Walk:
-/// an input change at or before the step's GREEN commit; a change of `.stapel/stapel.toml` after
-/// the step's RED commit, wherever it falls (a configuration in place at or before the ticket's
-/// first RED blocks no step, as that RED is not after it); a change of the command's script after
-/// the step's RED up to its GREEN commit.
-fn junit_block<'a>(a: &Analysis, inputs: &'a BuildInputs, walk: &[String]) -> Option<&'a Change> {
-    let place = |c: Option<&stapel_core::steps::StepCommit>| {
-        c.and_then(|c| walk.iter().position(|s| *s == c.sha))
-    };
-    let (red, green) = (place(a.red.as_ref()), place(a.green.as_ref()));
-    inputs.walk_changes.iter().find_map(|(change, fixed)| {
-        let at = walk.iter().position(|s| *s == change.sha)?;
-        let after_green = green.is_some_and(|g| g < at);
-        let after_red = red.is_some_and(|r| r < at);
-        let blocks = if !*fixed {
-            !after_green
-        } else if change.path == ".stapel/stapel.toml" {
-            after_red
-        } else {
-            after_red && !after_green
-        };
-        blocks.then_some(change)
-    })
-}
-
-/// The mode that judges steps for the globs of `junit_globs_at`.
-pub(crate) fn mode_of(globs: &Option<Vec<String>>) -> Mode<'_> {
-    match globs {
-        Some(g) => Mode::Junit(g),
-        None => Mode::Cargo,
-    }
+    Ok(runner_of(config.check.as_ref()))
 }
 
 /// A refusal: nothing was run, exit 2.
@@ -391,20 +298,8 @@ fn step_key(root: &Path, a: &Analysis) -> String {
 
 /// The lock hash at `commit`: SHA-256 of `Cargo.lock` under cargo, of every `package-lock.json`,
 /// `yarn.lock` and `pnpm-lock.yaml` under junit; the word `none` when there is none.
-fn lock_hash(root: &Path, commit: &str, junit: bool) -> String {
-    let mut paths: Vec<String> = Vec::new();
-    if junit {
-        let listing = git_text(root, &["ls-tree", "-r", "--name-only", commit]).unwrap_or_default();
-        for path in listing.lines() {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            if matches!(name, "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml") {
-                paths.push(path.to_string());
-            }
-        }
-        paths.sort();
-    } else {
-        paths.push("Cargo.lock".to_string());
-    }
+fn lock_hash(root: &Path, commit: &str, rules: &dyn ProjectRunner) -> String {
+    let paths = rules.lock_files(root, commit);
     let mut parts: Vec<String> = Vec::new();
     for path in &paths {
         if let Ok(text) = git_text(root, &["show", &format!("{commit}:{path}")]) {
@@ -605,12 +500,11 @@ fn run_turn(
         Ok(s) => s,
         Err(e) => return refuse(e),
     };
-    let globs = config.check.as_ref().and_then(junit_globs_of);
     if list {
         if steps.is_empty() {
             return refuse(no_steps(&ticket.key));
         }
-        return match print_list(&root, &ticket.key, &steps, mode_of(&globs)) {
+        return match print_list(&root, &ticket.key, &steps, &*runner_of(config.check.as_ref())) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => refuse(e),
         };
@@ -702,7 +596,7 @@ fn run_turn(
         std::env::set_var(CHECK_LOCK_MARK, canonical(&dir.join("check.lock")));
     }
     let at = end.clone().unwrap_or_else(|| head.clone());
-    let junit = globs.is_some();
+    let rules = runner_of(Some(&check));
     let analyses = match analyse_in(
         &root,
         &ticket.key,
@@ -710,28 +604,19 @@ fn run_turn(
         &steps,
         bounds.base,
         bounds.base_branch,
-        mode_of(&globs),
+        &*rules,
     ) {
         Ok(a) => a,
         Err(e) => return refuse(e),
     };
-    let inputs = if junit {
-        junit_inputs(&root, &ticket.key, &at, bounds, &check)
-    } else {
-        build_inputs::analyse(&root, &ticket.key, &at, &steps, bounds)
-    };
-    let inputs = match inputs {
+    let inputs = match rules.build_inputs(&root, &ticket.key, &at, &steps, bounds) {
         Ok(i) => i,
         Err(e) => return refuse(e),
     };
     // Under junit a change blocks the steps whose GREEN is at or after it (AC-24).
-    let walk = if junit {
-        match build_inputs::range(&root, &ticket.key, &at, bounds) {
-            Ok(w) => w,
-            Err(e) => return refuse(e),
-        }
-    } else {
-        Vec::new()
+    let walk = match rules.walk(&root, &ticket.key, &at, bounds) {
+        Ok(w) => w,
+        Err(e) => return refuse(e),
     };
     let tmp = match resolve_tmpdir(&root) {
         Ok(t) => t,
@@ -743,35 +628,15 @@ fn run_turn(
         Err(e) => return refuse(e),
     };
     let copy_secs = copy_started.elapsed().as_secs();
+    let run = crate::check_run::for_check(&*rules, check.command.as_ref(), check.report.as_ref());
     // Under junit no cargo is found or checked; the lock is taken as under cargo (AC-40).
-    let cargo = if junit {
-        PathBuf::new()
-    } else {
-        match resolve_cargo(check.cargo.as_deref()) {
-            Ok(c) => c,
-            Err(e) => return refuse(e),
-        }
+    let cargo = match run.find_program(check.cargo.as_deref(), &root) {
+        Ok(c) => c,
+        Err(e) => return refuse(e),
     };
-    match check.cargo.as_deref() {
-        _ if junit => {}
-        Some(key) => {
-            if let Err(e) = validate_cargo(key, &root) {
-                return refuse(e);
-            }
-        }
-        None => {
-            if let Err(e) = validate_path_cargo(&cargo, &root) {
-                return refuse(e);
-            }
-        }
-    }
-    // A cargo check starts from an empty target folder (STP-48 AC-1).
     let clean_started = std::time::Instant::now();
-    if !junit {
-        let folder = dir.join("check-target");
-        if let Err(e) = stapel_core::worktree::clean_target(&folder) {
-            return refuse(e);
-        }
+    if let Err(e) = run.clean(&dir.join("check-target")) {
+        return refuse(e);
     }
     let clean_secs = clean_started.elapsed().as_secs();
     // One cargo run at a time on the machine; the lock lives until the check ends (STP-27 AC-11).
@@ -793,37 +658,15 @@ fn run_turn(
     let timeout = Duration::from_secs(check.timeout_secs);
     // The limit bounds the whole check (STP-35 AC-3), not each program run.
     let deadline = std::time::Instant::now() + timeout;
-    // A configuration above the worktree is found before any cargo run (AC-7).
-    let outside = if junit {
-        None
-    } else {
-        build_input_outside(&wt.path)
-    };
-    // A build input changed by a commit of the ticket comes first (STP-6 AC-1, AC-2); no cargo runs.
-    let mut blocked = inputs
-        .changed
-        .as_ref()
-        .filter(|_| !junit)
-        .map(changed_reason)
-        .or(outside.map(|p| format!("build-input-outside: {}", p.display())));
-    let cargo_text = if junit {
-        String::new()
-    } else if blocked.is_some() {
-        cargo.display().to_string()
-    } else {
-        match cargo_version(&cargo, &wt.path, &target, timeout) {
-            Ok(v) => format!("{} ({v})", cargo.display()),
-            Err(e) => return refuse(format!("{}: {e}", cargo.display())),
-        }
-    };
-    // The search is repeated after every cargo run, `cargo --version` included (AC-7).
-    if blocked.is_none() && !junit {
-        blocked =
-            build_input_outside(&wt.path).map(|p| format!("build-input-outside: {}", p.display()));
-    }
-    let junit_run = match (junit, &check.command, &check.report) {
-        (true, Some(command), Some(report)) => Some(JunitRun { command, report }),
-        _ => None,
+    let blocked = match run.start(
+        &wt,
+        &cargo,
+        &target,
+        timeout,
+        inputs.changed.as_ref().map(changed_reason),
+    ) {
+        Ok(b) => b,
+        Err(e) => return refuse(e),
     };
     let runner = Runner {
         root: &root,
@@ -836,7 +679,8 @@ fn run_turn(
         key: &ticket.key,
         bounds,
         outside: std::cell::RefCell::new(blocked),
-        junit: junit_run,
+        rules,
+        run,
         prepared: std::cell::Cell::new(false),
         jobs: check.jobs,
         test_threads: check.test_threads,
@@ -854,82 +698,32 @@ fn run_turn(
         slowest: std::cell::RefCell::new(Vec::new()),
         run_names: std::cell::RefCell::new((Vec::new(), false)),
     };
-    if !junit {
-        say!("copy: {copy_secs} s");
-        say!("clean: {clean_secs} s");
-        say!("cargo slot: waited {slot_wait} s");
-    }
+    runner.run.header(copy_secs, clean_secs, slot_wait);
     if end.is_some() {
         say!("ticket: {} at {} (closed)", ticket.key, short(&at));
     } else {
         say!("ticket: {} at {}", ticket.key, short(&head));
     }
-    if !junit {
-        say!("cargo: {cargo_text}");
-    }
+    runner.run.tool_line();
     // The level follows the `cargo:` line (AC-11).
     let level_now = level
         .or(check.level.as_deref())
         .unwrap_or("head")
         .to_string();
     say!("level: {level_now}");
-    // Under junit a Node pin of the checked commit is compared with `node --version` (STP-37 AC-6, AC-7).
-    let pin = if junit {
-        match node_pin(&root, &at) {
-            Ok(pin) => pin,
-            Err(e) => return refuse(e),
-        }
-    } else {
-        None
-    };
-    if let Some((file, pin, numbers)) = pin {
-        let run = runner.left().and_then(|left| {
-            run_program(
-                Path::new("node"),
-                &wt.path,
-                &["--version".to_string()],
-                &[],
-                left,
-            )
-        });
-        let version = match run {
-            Ok(run) if run.timed_out => Err(runner.limit_reason()),
-            Ok(run) if run.exit == Some(0) => node_version_of(&run.output)
-                .ok_or_else(|| format!("no version in the output: {}", run.output.trim())),
-            Ok(run) => Err(format!("exit {:?}: {}", run.exit, run.output.trim())),
-            Err(e) => Err(e),
-        };
-        match version {
-            Err(e) => return refuse(format!("node --version failed: {e}")),
-            Ok((version, have)) => {
-                if have[..numbers.len()] != numbers[..] {
-                    return refuse(format!(
-                        "node {version} does not match the pin {pin} in {file}"
-                    ));
-                }
-                say!("node: {version} (pin {pin} in {file})");
-            }
-        }
+    if let Err(e) = runner.run.pin(&runner) {
+        return refuse(e);
     }
     if !inputs.unchanged.is_empty() {
         say!("build inputs: {}", named(&inputs.unchanged));
     }
-    let lock_now = lock_hash(&root, &at, junit);
-    let toolchain_now = if junit {
-        check.command.clone().unwrap_or_default()
-    } else {
-        cargo_text.clone()
-    };
+    let lock_now = lock_hash(&root, &at, runner.rules.as_ref());
+    let toolchain_now = runner.run.toolchain();
     let tool_now = format!("stapel {}", env!("CARGO_PKG_VERSION"));
     let mut ok = true;
     let mut steps_json = Vec::new();
     for a in &analyses {
-        // A build input found above the worktree after a cargo run blocks every later step (AC-7).
-        let blocked = if junit {
-            junit_block(a, &inputs, &walk).map(changed_reason)
-        } else {
-            runner.outside.borrow().clone()
-        };
+        let blocked = runner.run.blocked(&runner, a, &inputs, &walk);
         runner.times.borrow_mut().clear();
         let (outcome, reason) = match history_outcome(a, blocked.as_deref()) {
             Some(o) => o,
@@ -1211,29 +1005,17 @@ fn run_turn(
         "head": head,
         "tool": tool_now,
     });
-    if junit {
-        record["runner"] = serde_json::json!("junit");
-    } else {
-        record["cargo"] = serde_json::json!(cargo_text);
-        record["times"] = serde_json::json!({"copy": copy_secs});
-        record["slot_wait"] = serde_json::json!(slot_wait);
-        if let Some(d) = suite_build {
-            record["times"]["suite_build"] = serde_json::json!(d.as_secs());
-        }
-        if let Some(d) = suite_run {
-            record["times"]["suite_run"] = serde_json::json!(d.as_secs());
-        }
-        if !slowest.is_empty() {
-            let list: Vec<serde_json::Value> = slowest
-                .iter()
-                .filter_map(|(t, x)| {
-                    let secs: f64 = x.parse().ok()?;
-                    Some(serde_json::json!({"target": t, "secs": secs}))
-                })
-                .collect();
-            record["slowest"] = serde_json::json!(list);
-        }
-    }
+    runner.run.record(
+        &mut record,
+        &crate::check_run::RecordFacts {
+            toolchain: &toolchain_now,
+            copy_secs,
+            slot_wait,
+            suite_build,
+            suite_run,
+            slowest: &slowest,
+        },
+    );
     // The fields that a later check reads (STP-35 AC-6).
     if let Some(path) = runner.log.made() {
         record["log"] = serde_json::json!(path.display().to_string());
@@ -1354,10 +1136,10 @@ fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'
     let Some(reference) = reference else {
         return "no-base";
     };
-    let Ok(junit) = crate::pyramid::runner_of(root).map(|r| r == "junit") else {
+    let Ok(runner) = crate::pyramid::runner_of(root) else {
         return "same";
     };
-    let Ok(kinds) = crate::test_kinds::load(root, if junit { "junit" } else { "cargo" }) else {
+    let Ok(kinds) = crate::test_kinds::load(root, stapel_core::runners::for_name(&runner).name()) else {
         return "same";
     };
     let (was, now) = (
@@ -1389,27 +1171,36 @@ fn target_point(root: &Path, key: &str, at: &str, reference: Option<&str>) -> &'
     "undecided"
 }
 
-struct Suite {
-    outcome: String,
-    detail: String,
-    counts: (u64, u64, u64),
+pub(crate) struct Suite {
+    pub(crate) outcome: String,
+    pub(crate) detail: String,
+    pub(crate) counts: (u64, u64, u64),
     /// The first failing names (at most `MAX_FAILING`) and how many more distinct ones there are.
-    failing: Vec<String>,
-    failing_more: usize,
+    pub(crate) failing: Vec<String>,
+    pub(crate) failing_more: usize,
 }
 
 /// At most this many failing names are printed and recorded.
-const MAX_FAILING: usize = 20;
+pub(crate) const MAX_FAILING: usize = 20;
 
 /// The distinct failing names of a cargo run, in output order: `<target> <name>` for each
-/// `test <name> ... FAILED` line of `stdout`, `doc <crate> <name>` for a doc test. The k-th block of
-/// `stdout` that starts with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of
-/// `stderr`; a block without such a line gives a bare name.
-fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
-    let targets = cargo_targets(stderr);
+/// `test <name> ... FAILED` line of each run, `doc <crate> <name>` for a doc test. Each run is a pair
+/// (standard output, standard error) read on its own: the k-th block of its standard output that starts
+/// with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of its standard error; a
+/// block without such a line gives a bare name.
+pub(crate) fn cargo_failing_names(runs: &[(String, String)]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
+    for (stdout, stderr) in runs {
+        failing_of_run(stdout, stderr, &mut names);
+    }
+    names
+}
+
+fn failing_of_run(stdout: &str, stderr: &str, names: &mut Vec<String>) {
+    let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
-    for line in stapel_core::runner::own_lines(stdout) {
+    let reading = reading_of_run(stdout);
+    for line in reading.own_lines() {
         if stapel_core::runner::running_count(line).is_some() {
             block = Some(block.map_or(0, |b| b + 1));
         } else if let Some(name) = line
@@ -1425,19 +1216,28 @@ fn cargo_failing_names(stdout: &str, stderr: &str) -> Vec<String> {
             }
         }
     }
-    names
 }
 
 /// The five slowest targets of a cargo run (STP-45 AC-8): `(target, time as printed)`, largest
 /// first, equal ones in output order. A target time is the `finished in <x>s` of the `test result:`
 /// line of a block that ran one or more tests; a block without a target name or with a time that is
 /// not a number is left out.
-fn cargo_slowest(stdout: &str, stderr: &str) -> Vec<(String, String)> {
-    let targets = cargo_targets(stderr);
+pub(crate) fn cargo_slowest(runs: &[(String, String)]) -> Vec<(String, String)> {
     let mut found: Vec<(String, String, f64)> = Vec::new();
+    for (stdout, stderr) in runs {
+        slowest_of_run(stdout, stderr, &mut found);
+    }
+    found.sort_by(|a, b| b.2.total_cmp(&a.2));
+    found.truncate(5);
+    found.into_iter().map(|(t, x, _)| (t, x)).collect()
+}
+
+fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f64)>) {
+    let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
     let mut ran = false;
-    for line in stapel_core::runner::own_lines(stdout) {
+    let reading = reading_of_run(stdout);
+    for line in reading.own_lines() {
         if let Some(n) = stapel_core::runner::running_count(line) {
             block = Some(block.map_or(0, |b| b + 1));
             ran = n > 0;
@@ -1462,9 +1262,32 @@ fn cargo_slowest(stdout: &str, stderr: &str) -> Vec<(String, String)> {
             }
         }
     }
-    found.sort_by(|a, b| b.2.total_cmp(&a.2));
-    found.truncate(5);
-    found.into_iter().map(|(t, x, _)| (t, x)).collect()
+}
+
+/// The reading of the standard output of one cargo run of the suite. Cargo stops at the first failing test
+/// file, so the rule of `read_one_file` is exact; when the last Closing list of that reading names a test
+/// with no Own result line `FAILED`, a failing file was lost (several files failed), and `read` is used.
+/// The marks ` - should panic`, ` - compile fail` and ` - compile` of a result line are no part of the name.
+pub(crate) fn reading_of_run(stdout: &str) -> stapel_core::libtest::Reading {
+    let one = stapel_core::libtest::read_one_file(stdout);
+    let own: Vec<&str> = one.own_lines().collect();
+    let Some(last) = own.iter().rposition(|l| *l == "failures:") else {
+        return one;
+    };
+    let failed: std::collections::HashSet<&str> = one
+        .results()
+        .filter(|(_, result)| result.starts_with("FAILED"))
+        .map(|(name, _)| {
+            let name = name.strip_suffix(" - should panic").unwrap_or(name);
+            let name = name.strip_suffix(" - compile fail").unwrap_or(name);
+            name.strip_suffix(" - compile").unwrap_or(name)
+        })
+        .collect();
+    let lost = own[last + 1..]
+        .iter()
+        .take_while(|l| l.starts_with("    "))
+        .any(|l| !failed.contains(l.trim_start()));
+    if lost { stapel_core::libtest::read(stdout) } else { one }
 }
 
 /// The targets of a cargo run in output order, from the `Running` and `Doc-tests` lines of
@@ -1512,63 +1335,6 @@ const MAX_PROJECT: usize = 20;
 const PROJECT_TAIL: usize = 20;
 /// A record stays below the journal's 64 KiB line limit with room to spare.
 const MAX_RECORD: usize = 60 * 1024;
-
-/// The numbers of a version: one to three dot-separated numbers with an optional leading `v`.
-fn version_numbers(text: &str) -> Option<Vec<u64>> {
-    let text = text.strip_prefix('v').unwrap_or(text);
-    let parts: Vec<&str> = text.split('.').collect();
-    if parts.len() > 3 {
-        return None;
-    }
-    parts
-        .iter()
-        .map(|p| {
-            if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) {
-                p.parse().ok()
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-/// The Node pin at a commit: the file, the trimmed text and its numbers, for the first of `.nvmrc`
-/// and `.node-version` whose text is one line that is a version (STP-37 AC-6).
-/// A pin that is not a version, or two pins that disagree, is an error (STP-37 AC-8).
-type Pin = (&'static str, String, Vec<u64>);
-fn node_pin(root: &Path, at: &str) -> Result<Option<Pin>, String> {
-    let mut pins: Vec<Pin> = Vec::new();
-    for file in [".nvmrc", ".node-version"] {
-        let Some(text) = stapel_core::steps::show(root, at, file) else {
-            continue;
-        };
-        let text = text.trim();
-        let numbers = if text.contains('\n') {
-            None
-        } else {
-            version_numbers(text)
-        };
-        let Some(numbers) = numbers else {
-            return Err(format!("{file}: not a version: {text}"));
-        };
-        pins.push((file, text.to_string(), numbers));
-    }
-    if pins.len() == 2 && pins[0].2 != pins[1].2 {
-        return Err(format!(
-            ".nvmrc and .node-version disagree: {}, {}",
-            pins[0].1, pins[1].1
-        ));
-    }
-    Ok(pins.into_iter().next())
-}
-
-/// The first `v<n>.<n>.<n>` word of the output of `node --version`: the word and its numbers.
-fn node_version_of(output: &str) -> Option<(String, Vec<u64>)> {
-    output.split_whitespace().find_map(|w| {
-        let numbers = version_numbers(w)?;
-        (w.starts_with('v') && numbers.len() == 3).then(|| (w.to_string(), numbers))
-    })
-}
 
 /// One path as one shell word: single-quoted, with `./` before a path that starts with `-`.
 /// The text with each control character (a newline included) as a space (STP-37 AC-2).
@@ -1674,7 +1440,7 @@ fn names_of(outcome: &str, reason: &str) -> Vec<String> {
 /// The log of a check: the full output of every cargo run (STP-45 AC-1, AC-3).
 /// The logs of the ticket beyond the newest 10 are removed when the log is made (AC-2), with the
 /// warning `warning: old check log not removed: <path>: <error>` for one that stays.
-struct CheckLog {
+pub(crate) struct CheckLog {
     key: String,
     path: PathBuf,
     state: std::cell::RefCell<LogState>,
@@ -1701,7 +1467,7 @@ impl CheckLog {
     }
 
     /// Makes the file at the first cargo run and prints its path; later calls do nothing.
-    fn begin(&self) {
+    pub(crate) fn begin(&self) {
         let mut state = self.state.borrow_mut();
         if !matches!(*state, LogState::Fresh) {
             return;
@@ -1774,7 +1540,7 @@ impl CheckLog {
     }
 
     /// Appends the header and the kept output of one cargo run.
-    fn write_run(
+    pub(crate) fn write_run(
         &self,
         stage: &str,
         cargo: &Path,
@@ -1800,30 +1566,32 @@ impl CheckLog {
     }
 }
 
-struct Runner<'a> {
-    root: &'a Path,
-    wt: &'a Worktree,
-    cargo: &'a Path,
-    target: PathBuf,
+pub(crate) struct Runner<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) wt: &'a Worktree,
+    pub(crate) cargo: &'a Path,
+    pub(crate) target: PathBuf,
     timeout: Duration,
     /// The end of the time limit of the whole check.
     deadline: std::time::Instant,
-    head: &'a str,
+    pub(crate) head: &'a str,
     /// The ticket key and the bounds of its range, which `{files}` reads.
     key: &'a str,
     bounds: Bounds<'a>,
     /// Set when a build input lies above the worktree: no cargo runs, and every step and the suite
     /// read `unverified: build-input-outside: <path>`.
-    outside: std::cell::RefCell<Option<String>>,
-    /// Set under the junit runner: the command and the report path of `[check]`.
-    junit: Option<JunitRun<'a>>,
+    pub(crate) outside: std::cell::RefCell<Option<String>>,
+    /// The rules of the runner of `[check]`.
+    pub(crate) rules: Box<dyn ProjectRunner>,
+    /// The runs of the runner of `[check]`.
+    run: Box<dyn crate::check_run::CheckRun>,
     /// Set when the check copy was cleaned and set to HEAD for the project commands.
     prepared: std::cell::Cell<bool>,
     /// `[check] jobs` and `test_threads` (STP-45 AC-11).
-    jobs: Option<i64>,
-    test_threads: Option<i64>,
+    pub(crate) jobs: Option<i64>,
+    pub(crate) test_threads: Option<i64>,
     /// The log of the cargo runs (STP-45 AC-1).
-    log: CheckLog,
+    pub(crate) log: CheckLog,
     /// The start of the check, the seconds between progress lines and the instant of the last one
     /// (STP-45 AC-9).
     check_started: std::time::Instant,
@@ -1831,15 +1599,15 @@ struct Runner<'a> {
     last_progress: std::cell::Cell<std::time::Instant>,
     /// The time of the cargo runs of the step that runs now, by commit kind `RED`, `GREEN`, `HEAD`
     /// (STP-45 AC-5).
-    times: std::cell::RefCell<BTreeMap<&'static str, Duration>>,
+    pub(crate) times: std::cell::RefCell<BTreeMap<&'static str, Duration>>,
     /// The time of the suite build and of the suite run (STP-45 AC-6); `None` for a run that did not
     /// run.
-    suite_times: std::cell::RefCell<(Option<Duration>, Option<Duration>)>,
+    pub(crate) suite_times: std::cell::RefCell<(Option<Duration>, Option<Duration>)>,
     /// The slowest targets of the suite run, `(target, time as printed)` (STP-45 AC-8).
-    slowest: std::cell::RefCell<Vec<(String, String)>>,
+    pub(crate) slowest: std::cell::RefCell<Vec<(String, String)>>,
     /// The Run names of the passing results of the last suite run, and whether its output was cut
     /// (STP-83 AC-15).
-    run_names: std::cell::RefCell<(Vec<String>, bool)>,
+    pub(crate) run_names: std::cell::RefCell<(Vec<String>, bool)>,
 }
 
 /// The `times:` line of a step and its record object, `None` when the step ran no cargo.
@@ -1925,18 +1693,12 @@ fn cached_from(
     found
 }
 
-/// The `[check]` keys of a junit Per-file run.
-struct JunitRun<'a> {
-    command: &'a str,
-    report: &'a str,
-}
-
 /// The state of each test at one commit, or why the run does not count.
-type At = Result<BTreeMap<TestId, TestState>, String>;
+pub(crate) type At = Result<BTreeMap<TestId, TestState>, String>;
 
 impl Runner<'_> {
     /// What is left of the time limit of the check, or the reason of `unverified` when it ran out.
-    fn left(&self) -> Result<Duration, String> {
+    pub(crate) fn left(&self) -> Result<Duration, String> {
         let left = self
             .deadline
             .saturating_duration_since(std::time::Instant::now());
@@ -1949,7 +1711,7 @@ impl Runner<'_> {
 
     /// One cargo run with the progress watcher (STP-45 AC-9). `file` is the running file of a step
     /// run; a suite run reads it from its standard error.
-    fn cargo_run(
+    pub(crate) fn cargo_run(
         &self,
         stage: &str,
         file: Option<&str>,
@@ -1989,7 +1751,7 @@ impl Runner<'_> {
 
     /// What a cargo run that the time limit stopped printed last (STP-45 AC-10): the stage, the
     /// running file, then the last 20 lines of each kept stream.
-    fn report_limit(&self, stage: &str, file: Option<&str>, run: &stapel_core::runner::RunResult) {
+    pub(crate) fn report_limit(&self, stage: &str, file: Option<&str>, run: &stapel_core::runner::RunResult) {
         let running = match file {
             Some(f) => f.to_string(),
             None => {
@@ -2010,7 +1772,7 @@ impl Runner<'_> {
         }
     }
 
-    fn limit_reason(&self) -> String {
+    pub(crate) fn limit_reason(&self) -> String {
         format!(
             "the time limit of {} s for the check ran out",
             self.timeout.as_secs()
@@ -2019,25 +1781,14 @@ impl Runner<'_> {
 
     /// The search above the worktree, repeated after a cargo run (AC-7): a hit is kept, and every
     /// later run is refused.
-    fn found_outside(&self) -> Option<String> {
+    pub(crate) fn found_outside(&self) -> Option<String> {
         let path = build_input_outside(&self.wt.path)?;
         let why = format!("build-input-outside: {}", path.display());
         *self.outside.borrow_mut() = Some(why.clone());
         Some(why)
     }
 
-    /// The program of a junit run: an absolute path under the root is the same path in the check copy
-    /// (STP-30 AC-6); any other path or name runs as given.
-    fn script_path(&self, program: &str) -> PathBuf {
-        if Path::new(program).is_absolute()
-            && let Some(rel) = script_under(self.root, program)
-        {
-            return self.wt.path.join(rel);
-        }
-        PathBuf::from(program)
-    }
-
-    fn package(&self, commit: &str, dir: &str) -> Result<String, String> {
+    pub(crate) fn package(&self, commit: &str, dir: &str) -> Result<String, String> {
         package_name(self.root, commit, dir)
     }
 
@@ -2070,314 +1821,10 @@ impl Runner<'_> {
                 .filter(|t| t.path() == *path)
                 .map(|t| t.name.clone())
                 .collect();
-            let text = if self.junit.is_some() {
-                stapel_core::ts_tests::with_calls_from(&base, &newer, &names)
-            } else {
-                stapel_core::rust_tests::with_tests_from(&base, &newer, &names)
-            };
+            let text = self.rules.with_tests_from(&base, &newer, &names);
             std::fs::write(self.wt.path.join(path), text).map_err(|e| format!("{path}: {e}"))?;
         }
-        if let Some(junit) = &self.junit {
-            return self.at_junit(junit, commit, tests);
-        }
-        let mut groups: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-        for t in tests {
-            groups
-                .entry((t.dir.clone(), t.file.clone()))
-                .or_default()
-                .push(t.name.clone());
-        }
-        let mut out = BTreeMap::new();
-        for ((dir, file), names) in groups {
-            let package = self.package(commit, &dir)?;
-            let mut args: Vec<String> = ["test", "--locked"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect();
-            if let Some(j) = self.jobs {
-                args.push("-j".into());
-                args.push(j.to_string());
-            }
-            args.extend(["-p", &package, "--test", &file, "--"].map(String::from));
-            if let Some(t) = self.test_threads {
-                args.push(format!("--test-threads={t}"));
-            }
-            args.push("--exact".into());
-            args.extend(names.iter().cloned());
-            let left = self.left()?;
-            self.log.begin();
-            let started = std::time::Instant::now();
-            let ran = self.cargo_run(stage, Some(&format!("{dir}/{file}")), &args, left);
-            let kind = ["RED", "GREEN", "HEAD"]
-                .into_iter()
-                .find(|k| stage.ends_with(&format!(" {k}")));
-            if let Some(kind) = kind {
-                *self.times.borrow_mut().entry(kind).or_default() += started.elapsed();
-            }
-            let run = ran?;
-            self.log.write_run(stage, self.cargo, &args, &run);
-            if let Some(why) = self.found_outside() {
-                return Err(why);
-            }
-            if run.timed_out {
-                self.report_limit(stage, Some(&format!("{dir}/{file}")), &run);
-                return Err(self.limit_reason());
-            }
-            match parse_run_streams(&run.stdout, &run.stderr, &names, run.exit, &file, at_red) {
-                Parsed::Unverified(r) => return Err(format!("{r} (at {})", short(commit))),
-                Parsed::Counted(states) => {
-                    for (name, state) in states {
-                        out.insert(
-                            TestId {
-                                dir: dir.clone(),
-                                file: file.clone(),
-                                name,
-                            },
-                            state,
-                        );
-                    }
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    /// Links the working tree's `node_modules` into the check copy (STP-28 AC-23).
-    fn link_modules(&self) -> Result<(), String> {
-        let modules = self.root.join("node_modules");
-        if !modules.exists() {
-            return Err("node_modules is missing in the working tree".into());
-        }
-        let modules = std::path::absolute(&modules).map_err(|e| format!("node_modules: {e}"))?;
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&modules, self.wt.path.join("node_modules"))
-            .map_err(|e| format!("node_modules: {e}"))?;
-        Ok(())
-    }
-
-    /// The whole suite at HEAD under junit (STP-28 AC-26, AC-34): the old report removed, `command`
-    /// run once with only the word `{file}` left out, every test suite of the report summed.
-    fn suite_junit(&self, commit: &str, junit: &JunitRun) -> Suite {
-        let unverified = |reason: String| Suite {
-            outcome: "unverified".into(),
-            detail: reason,
-            counts: (0, 0, 0),
-            failing: Vec::new(),
-            failing_more: 0,
-        };
-        if let Err(e) = self.wt.checkout(commit) {
-            return unverified(e);
-        }
-        if let Err(e) = self.link_modules() {
-            return unverified(e);
-        }
-        let report = self.wt.path.join(junit.report);
-        match std::fs::remove_file(&report) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return unverified(format!("{}: {e}", junit.report)),
-        }
-        let words: Vec<&str> = junit
-            .command
-            .split(' ')
-            .filter(|w| !w.is_empty() && *w != "{file}")
-            .collect();
-        let Some((program, rest)) = words.split_first() else {
-            return unverified("check.command is empty".into());
-        };
-        let args: Vec<String> = rest.iter().map(|w| w.to_string()).collect();
-        let left = match self.left() {
-            Ok(l) => l,
-            Err(e) => return unverified(e),
-        };
-        let run = match run_program(
-            &self.script_path(program),
-            &self.wt.path,
-            &args,
-            &[("JEST_JUNIT_REPORT_TEST_SUITE_ERRORS", "true")],
-            left,
-        ) {
-            Ok(r) => r,
-            Err(e) => return unverified(e),
-        };
-        if run.timed_out {
-            return unverified(self.limit_reason());
-        }
-        let Some(code) = run.exit else {
-            return unverified("the suite run ended by a signal".into());
-        };
-        let bytes = match read_report_file(&report, junit.report, "the suite") {
-            Ok(b) => b,
-            Err(e) => return unverified(e),
-        };
-        let suites = match read_report(&bytes) {
-            Ok(s) => s,
-            Err(e) => return unverified(format!("report of the suite: {e}")),
-        };
-        *self.run_names.borrow_mut() = (
-            suites
-                .iter()
-                .flat_map(|s| s.cases.iter())
-                .filter(|c| c.outcome == CaseOutcome::Passed)
-                .map(|c| c.name.trim().to_string())
-                .collect(),
-            false,
-        );
-        let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
-        for case in suites.iter().flat_map(|s| s.cases.iter()) {
-            match case.outcome {
-                CaseOutcome::Passed => p += 1,
-                CaseOutcome::Failed => f += 1,
-                CaseOutcome::Skipped => i += 1,
-            }
-        }
-        let detail = format!("{p} passed, {f} failed, {i} ignored");
-        let outcome = if code == 0 && f == 0 && p + i > 0 {
-            "pass"
-        } else {
-            "fail"
-        };
-        let mut failing: Vec<String> = Vec::new();
-        for suite in &suites {
-            for case in suite.cases.iter().filter(|c| c.outcome == CaseOutcome::Failed) {
-                let name = format!("{} {}", suite.name, case.name.trim());
-                if !failing.contains(&name) {
-                    failing.push(name);
-                }
-            }
-        }
-        let failing_more = failing.len().saturating_sub(MAX_FAILING);
-        failing.truncate(MAX_FAILING);
-        Suite {
-            outcome: outcome.into(),
-            detail,
-            counts: (p, f, i),
-            failing,
-            failing_more,
-        }
-    }
-
-    /// Runs `tests` at `commit` under junit (STP-28 AC-10, AC-11): one Per-file run per test file in
-    /// the checked-out copy, with the working tree's `node_modules` linked in and the old report
-    /// removed; each test takes the state of its one test case.
-    fn at_junit(&self, junit: &JunitRun, commit: &str, tests: &[TestId]) -> At {
-        self.link_modules()?;
-        let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for t in tests {
-            groups
-                .entry(t.file.clone())
-                .or_default()
-                .push(t.name.clone());
-        }
-        let words: Vec<&str> = junit.command.split(' ').filter(|w| !w.is_empty()).collect();
-        let Some((program, rest)) = words.split_first() else {
-            return Err("check.command is empty".into());
-        };
-        let at = short(commit);
-        let mut out = BTreeMap::new();
-        for (file, names) in groups {
-            let report = self.wt.path.join(junit.report);
-            match std::fs::remove_file(&report) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("{}: {e}", junit.report)),
-            }
-            let args: Vec<String> = rest
-                .iter()
-                .map(|w| {
-                    if *w == "{file}" {
-                        file.clone()
-                    } else {
-                        w.to_string()
-                    }
-                })
-                .collect();
-            let left = self.left()?;
-            let run = run_program(
-                &self.script_path(program),
-                &self.wt.path,
-                &args,
-                &[("JEST_JUNIT_REPORT_TEST_SUITE_ERRORS", "true")],
-                left,
-            )?;
-            if run.timed_out {
-                return Err(self.limit_reason());
-            }
-            let Some(code) = run.exit else {
-                return Err(format!("the run of {file} ended by a signal (at {at})"));
-            };
-            let bytes = read_report_file(&report, junit.report, &file)
-                .map_err(|e| format!("{e} (at {at})"))?;
-            let suites =
-                read_report(&bytes).map_err(|e| format!("report of {file}: {e} (at {at})"))?;
-            if suites.len() != 1 {
-                return Err(if suites.is_empty() {
-                    format!("the report of {file} holds no test suite (at {at})")
-                } else {
-                    format!(
-                        "the report of {file} holds {} test suites (at {at})",
-                        suites.len()
-                    )
-                });
-            }
-            let failed = suites[0]
-                .cases
-                .iter()
-                .filter(|c| c.outcome == CaseOutcome::Failed)
-                .count();
-            if (code == 0) != (failed == 0) {
-                return Err(format!(
-                    "exit code {code} with {failed} failed test case{} in the report of {file} (at {at})",
-                    if failed == 1 { "" } else { "s" }
-                ));
-            }
-            // A file that does not load: every case has the classname jest gives a failed suite.
-            let cases = &suites[0].cases;
-            if !cases.is_empty()
-                && cases
-                    .iter()
-                    .all(|c| c.classname == "Test suite failed to run")
-            {
-                for name in names {
-                    out.insert(
-                        TestId {
-                            dir: String::new(),
-                            file: file.clone(),
-                            name,
-                        },
-                        TestState::Compile,
-                    );
-                }
-                continue;
-            }
-            for name in names {
-                let cases: Vec<_> = suites
-                    .iter()
-                    .flat_map(|s| s.cases.iter())
-                    .filter(|c| c.name.trim() == name.trim())
-                    .collect();
-                let [case] = cases.as_slice() else {
-                    return Err(format!(
-                        "{} test cases named {name} in the report of {file} (at {at})",
-                        cases.len()
-                    ));
-                };
-                let state = match case.outcome {
-                    CaseOutcome::Failed => TestState::Failed,
-                    CaseOutcome::Skipped => TestState::Ignored,
-                    CaseOutcome::Passed => TestState::Passed,
-                };
-                out.insert(
-                    TestId {
-                        dir: String::new(),
-                        file: file.clone(),
-                        name,
-                    },
-                    state,
-                );
-            }
-        }
-        Ok(out)
+        self.run.steps(self, stage, commit, tests, at_red)
     }
 
     /// The outcome of a step without a history outcome (`history_outcome` comes first).
@@ -2393,21 +1840,19 @@ impl Runner<'_> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        // Under junit a `.only` in a test file at RED or GREEN makes its tests unverified before any run.
-        if self.junit.is_some() {
-            for (commit, when) in [(&red.sha, "RED"), (&green.sha, "GREEN")] {
-                let mut files: Vec<String> = tests.iter().map(|t| t.path()).collect();
-                files.dedup();
-                for path in files {
-                    if show(self.root, commit, &path).is_some_and(|s| has_only_call(&s)) {
-                        return (
-                            "unverified".into(),
-                            format!(
-                                "{path} holds a .only call at {when} ({}); no command ran for it",
-                                short(commit)
-                            ),
-                        );
-                    }
+        // A `.only` in a test file at RED or GREEN makes its tests unverified before any run.
+        for (commit, when) in [(&red.sha, "RED"), (&green.sha, "GREEN")] {
+            let mut files: Vec<String> = tests.iter().map(|t| t.path()).collect();
+            files.dedup();
+            for path in files {
+                if self.rules.file_refused(self.root, commit, &path) {
+                    return (
+                        "unverified".into(),
+                        format!(
+                            "{path} holds a .only call at {when} ({}); no command ran for it",
+                            short(commit)
+                        ),
+                    );
                 }
             }
         }
@@ -2426,13 +1871,7 @@ impl Runner<'_> {
             .iter()
             .filter(|t| {
                 show(self.root, self.head, &t.path())
-                    .map(|src| {
-                        if self.junit.is_some() {
-                            test_calls(&src).iter().any(|(n, _)| *n == t.name)
-                        } else {
-                            test_functions(&src).iter().any(|(n, _)| *n == t.name)
-                        }
-                    })
+                    .map(|src| self.rules.test_text(&src, &t.name).is_some())
                     .unwrap_or(false)
             })
             .cloned()
@@ -2540,13 +1979,7 @@ impl Runner<'_> {
                 }
             }
             if stop.is_none() && !prepared {
-                let result = self.wt.checkout(self.head).and_then(|()| {
-                    if self.junit.is_some() {
-                        self.link_modules()
-                    } else {
-                        Ok(())
-                    }
-                });
+                let result = self.run.prepare(self);
                 match result {
                     Ok(()) => {
                         prepared = true;
@@ -2565,12 +1998,8 @@ impl Runner<'_> {
             }
             let left = self.left().unwrap_or_default();
             // Under the cargo runner the command gets the environment of the cargo runs.
-            let target = self.target.to_string_lossy().into_owned();
-            let env: Vec<(&str, &str)> = if self.junit.is_some() {
-                Vec::new()
-            } else {
-                vec![("CARGO_TARGET_DIR", &target), ("CARGO_TERM_COLOR", "never")]
-            };
+            let env_owned = self.run.env(&self.target);
+            let env: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
             let run = run_program(
                 Path::new("/bin/sh"),
                 &self.wt.path,
@@ -2626,10 +2055,7 @@ impl Runner<'_> {
         let result = if self.prepared.get() {
             self.wt.reset_tracked(self.head)
         } else {
-            self.wt.checkout(self.head).and_then(|()| {
-                if self.junit.is_some() {
-                    self.link_modules()?;
-                }
+            self.run.prepare(self).and_then(|()| {
                 self.prepared.set(true);
                 Ok(())
             })
@@ -2689,10 +2115,7 @@ impl Runner<'_> {
                 let result = if self.prepared.get() {
                     self.wt.reset_tracked(self.head)
                 } else {
-                    self.wt.checkout(self.head).and_then(|()| {
-                        if self.junit.is_some() {
-                            self.link_modules()?;
-                        }
+                    self.run.prepare(self).and_then(|()| {
                         self.prepared.set(true);
                         Ok(())
                     })
@@ -2721,12 +2144,8 @@ impl Runner<'_> {
                 git_text(self.root, &["cat-file", "blob", &path]).ok()
             });
             let left = self.left().unwrap_or_default();
-            let target = self.target.to_string_lossy().into_owned();
-            let env: Vec<(&str, &str)> = if self.junit.is_some() {
-                Vec::new()
-            } else {
-                vec![("CARGO_TARGET_DIR", &target), ("CARGO_TERM_COLOR", "never")]
-            };
+            let env_owned = self.run.env(&self.target);
+            let env: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
             let run = run_program(
                 Path::new("/bin/sh"),
                 &self.wt.path,
@@ -2917,7 +2336,7 @@ impl Runner<'_> {
         key: &str,
         excluded: &[String],
     ) -> Result<Option<crate::suites::Chosen>, String> {
-        if self.junit.is_some() || self.outside.borrow().is_some() {
+        if !self.run.ticket_suite() || self.outside.borrow().is_some() {
             return Ok(None);
         }
         // The table is read from the project first, so that a project with none checks out nothing.
@@ -2973,10 +2392,7 @@ impl Runner<'_> {
         // exclusions, toolchain and version of stapel; never at `full`.
         let skip_text = excluded.join("\u{1}");
         let names_text = chosen.as_ref().map(|c| c.names.join("\u{1}")).unwrap_or_default();
-        let command_text = match &self.junit {
-            Some(j) => format!("{} {}", j.command, j.report),
-            None => self.cargo.display().to_string(),
-        };
+        let command_text = self.run.before_command(self);
         let kept_key = [
             "stapel",
             env!("CARGO_PKG_VERSION"),
@@ -3020,218 +2436,10 @@ impl Runner<'_> {
         }
     }
 
-    /// With `chosen`, the libtest names of a ticket suite, the run has `--exact` and them in place of
-    /// `--skip`; `skip` then only says what was left out.
+    /// The whole suite at `commit` by the runner of the check; with `chosen`, the libtest names of a
+    /// ticket suite, `skip` then only says what was left out.
     fn suite(&self, commit: &str, skip: &[String], chosen: Option<&[String]>) -> Suite {
-        if let Some(junit) = &self.junit {
-            return self.suite_junit(commit, junit);
-        }
-        *self.run_names.borrow_mut() = (Vec::new(), false);
-        let unverified = |reason: String| Suite {
-            outcome: "unverified".into(),
-            detail: reason,
-            counts: (0, 0, 0),
-            failing: Vec::new(),
-            failing_more: 0,
-        };
-        if let Some(why) = self.outside.borrow().clone() {
-            return unverified(why);
-        }
-        if let Err(e) = self.wt.checkout(commit) {
-            return unverified(e);
-        }
-        let mut args: Vec<String> = ["test", "--workspace", "--locked"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        if let Some(j) = self.jobs {
-            args.push("-j".into());
-            args.push(j.to_string());
-        }
-        // The runs of a ticket suite hold at most 500 names each (STP-63); the first is `args`.
-        let mut later_runs: Vec<Vec<String>> = Vec::new();
-        if let Some(names) = chosen {
-            let base = args.clone();
-            let mut runs: Vec<Vec<String>> = Vec::new();
-            for chunk in names.chunks(500) {
-                let mut run = base.clone();
-                run.push("--".into());
-                if let Some(t) = self.test_threads {
-                    run.push(format!("--test-threads={t}"));
-                }
-                run.push("--exact".into());
-                run.extend(chunk.iter().cloned());
-                runs.push(run);
-            }
-            if runs.is_empty() {
-                let mut run = base;
-                run.push("--".into());
-                run.push("--exact".into());
-                runs.push(run);
-            }
-            args = runs.remove(0);
-            later_runs = runs;
-        } else if self.test_threads.is_some() || !skip.is_empty() {
-            args.push("--".into());
-            if let Some(t) = self.test_threads {
-                args.push(format!("--test-threads={t}"));
-            }
-            for entry in skip {
-                args.push("--skip".into());
-                args.push(entry.clone());
-            }
-        }
-        let left = match self.left() {
-            Ok(l) => l,
-            Err(e) => return unverified(e),
-        };
-        // The build first (STP-45 AC-6); the run follows whatever the build gave, unless the limit
-        // ran out in it.
-        let mut build_args: Vec<String> = args
-            .iter()
-            .take_while(|a| a.as_str() != "--")
-            .cloned()
-            .collect();
-        build_args.push("--no-run".into());
-        self.log.begin();
-        let started = std::time::Instant::now();
-        let built = self.cargo_run("suite build", None, &build_args, left);
-        self.suite_times.borrow_mut().0 = Some(started.elapsed());
-        let built = match built {
-            Ok(r) => r,
-            Err(e) => return unverified(e),
-        };
-        self.log
-            .write_run("suite build", self.cargo, &build_args, &built);
-        if let Some(why) = self.found_outside() {
-            return unverified(why);
-        }
-        if built.timed_out {
-            self.report_limit("suite build", None, &built);
-            return unverified(self.limit_reason());
-        }
-        // A build that fails is judged by its own output and no run starts (STP-45 AC-14): the
-        // suite gets `fail: … the workspace does not compile` or `unverified: Cargo.lock is out
-        // of date`; a build input above the copy was found above.
-        let build_failed = built.exit != Some(0)
-            || built.output.contains("because --locked was passed")
-            || built
-                .output
-                .lines()
-                .any(|l| l.starts_with("error: could not compile"));
-        let run = if build_failed {
-            built
-        } else {
-            let left = match self.left() {
-                Ok(l) => l,
-                Err(e) => return unverified(e),
-            };
-            let started = std::time::Instant::now();
-            let mut all: Option<stapel_core::runner::RunResult> = None;
-            let mut left = left;
-            for (n, args) in std::iter::once(&args).chain(later_runs.iter()).enumerate() {
-                if n > 0 {
-                    left = match self.left() {
-                        Ok(l) => l,
-                        Err(e) => return unverified(e),
-                    };
-                }
-                let ran = self.cargo_run("suite run", None, args, left);
-                self.suite_times.borrow_mut().1 = Some(started.elapsed());
-                let run = match ran {
-                    Ok(r) => r,
-                    Err(e) => return unverified(e),
-                };
-                self.log.write_run("suite run", self.cargo, args, &run);
-                if let Some(why) = self.found_outside() {
-                    return unverified(why);
-                }
-                if run.timed_out {
-                    self.report_limit("suite run", None, &run);
-                    return unverified(self.limit_reason());
-                }
-                all = Some(match all {
-                    None => run,
-                    Some(mut sum) => {
-                        sum.exit = match (sum.exit, run.exit) {
-                            (Some(0), e) => e,
-                            (e, _) => e,
-                        };
-                        sum.stdout.push_str(&run.stdout);
-                        sum.stderr.push_str(&run.stderr);
-                        sum.output = format!("{}{}", sum.stdout, sum.stderr);
-                        sum.stdout_cut |= run.stdout_cut;
-                        sum
-                    }
-                });
-            }
-            all.expect("one run at least")
-        };
-        if run.output.contains("because --locked was passed") {
-            return unverified("Cargo.lock is out of date".into());
-        }
-        let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
-        for (a, b, c) in run.output.lines().filter_map(summary_counts) {
-            p = p.saturating_add(a);
-            f = f.saturating_add(b);
-            i = i.saturating_add(c);
-        }
-        let mut detail = format!("{p} passed, {f} failed, {i} ignored");
-        let compiles = !run
-            .output
-            .lines()
-            .any(|l| l.starts_with("error: could not compile"));
-        if !skip.is_empty() {
-            detail = format!("{detail} (left out: {})", skip.join(", "));
-        }
-        let (outcome, detail) = if !compiles {
-            ("fail", format!("{detail}; the workspace does not compile"))
-        } else if run.exit == Some(0) && f == 0 {
-            ("pass", detail)
-        } else {
-            ("fail", detail)
-        };
-        // A member on no result line did not run; a passing suite is then unverified (STP-63 AC-22).
-        let (outcome, detail) = match chosen {
-            Some(names) if outcome == "pass" => {
-                let seen: std::collections::HashSet<&str> = run
-                    .output
-                    .lines()
-                    .filter_map(crate::suites::result_line)
-                    .map(|(n, _)| n)
-                    .collect();
-                let missing: Vec<&str> = names
-                    .iter()
-                    .map(|n| n.as_str())
-                    .filter(|n| !seen.contains(n))
-                    .collect();
-                if missing.is_empty() {
-                    (outcome, detail)
-                } else {
-                    (
-                        "unverified",
-                        format!(
-                            "{} members of the ticket suite did not run: {}",
-                            missing.len(),
-                            missing.join(", ")
-                        ),
-                    )
-                }
-            }
-            _ => (outcome, detail),
-        };
-        *self.slowest.borrow_mut() = cargo_slowest(&run.stdout, &run.stderr);
-        *self.run_names.borrow_mut() = (crate::before::passing_names(&run.stdout), run.stdout_cut);
-        let mut failing = cargo_failing_names(&run.stdout, &run.stderr);
-        let failing_more = failing.len().saturating_sub(MAX_FAILING);
-        failing.truncate(MAX_FAILING);
-        Suite {
-            outcome: outcome.into(),
-            detail,
-            counts: (p, f, i),
-            failing,
-            failing_more,
-        }
+        self.run.suite(self, commit, skip, chosen)
     }
 }
 
@@ -3239,67 +2447,8 @@ pub(crate) fn short(sha: &str) -> &str {
     &sha[..sha.len().min(7)]
 }
 
-/// Reads the report of a Per-file run (`what` is the test file) or of the suite (`what` is
-/// `the suite`). The kind and the size are checked before the read, so a FIFO does not block it.
-fn read_report_file(path: &Path, name: &str, what: &str) -> Result<Vec<u8>, String> {
-    use std::os::unix::fs::FileTypeExt;
-    let meta =
-        std::fs::symlink_metadata(path).map_err(|e| format!("no report {name} for {what}: {e}"))?;
-    let kind = meta.file_type();
-    let not_regular = if kind.is_symlink() {
-        Some("a symbolic link")
-    } else if kind.is_dir() {
-        Some("a folder")
-    } else if kind.is_fifo() {
-        Some("a FIFO")
-    } else if kind.is_socket() {
-        Some("a socket")
-    } else if kind.is_block_device() {
-        Some("a block device")
-    } else if kind.is_char_device() {
-        Some("a character device")
-    } else if !kind.is_file() {
-        Some("of an unknown kind")
-    } else {
-        None
-    };
-    if let Some(what_it_is) = not_regular {
-        return Err(format!("the report {name} of {what} is {what_it_is}"));
-    }
-    if meta.len() > MAX_REPORT as u64 {
-        return Err(format!(
-            "the report of {what} is over {} MiB",
-            MAX_REPORT / 1024 / 1024
-        ));
-    }
-    // One open decides: no link is followed and a FIFO swapped in after the check does not block;
-    // the open file must be regular and its read is bounded.
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|e| format!("no report {name} for {what}: {e}"))?;
-    let open_meta = file
-        .metadata()
-        .map_err(|e| format!("no report {name} for {what}: {e}"))?;
-    if !open_meta.file_type().is_file() {
-        return Err(format!("the report {name} of {what} is not a regular file"));
-    }
-    read_open_report(&mut file).map_err(|e| {
-        if e == OVER_SIZE {
-            format!(
-                "the report of {what} is over {} MiB",
-                MAX_REPORT / 1024 / 1024
-            )
-        } else {
-            format!("no report {name} for {what}: {e}")
-        }
-    })
-}
-
 /// The reason of `unverified` when a commit of the ticket changed a build input.
-fn changed_reason(c: &Change) -> String {
+pub(crate) fn changed_reason(c: &Change) -> String {
     format!("build-input-changed: {} at {}", c.path, short(&c.sha))
 }
 
@@ -3356,7 +2505,7 @@ pub(crate) fn history_report(
     if let Some(base) = bounds.base {
         stapel_core::git_read::prefetch(root, base, at);
     }
-    let globs = junit_globs_at(root)?;
+    let rules = stapel_core::runners::for_config(repo::load(root)?.check.as_ref())?;
     let analyses = analyse_in(
         root,
         key,
@@ -3364,27 +2513,14 @@ pub(crate) fn history_report(
         steps,
         bounds.base,
         bounds.base_branch,
-        mode_of(&globs),
+        &*rules,
     )?;
-    let junit_check = repo::load(root)?.check.filter(|c| c.runner == "junit");
-    let (inputs, walk) = match &junit_check {
-        Some(check) => (
-            junit_inputs(root, key, at, bounds, check)?,
-            build_inputs::range(root, key, at, bounds)?,
-        ),
-        None => (
-            build_inputs::analyse(root, key, at, steps, bounds)?,
-            Vec::new(),
-        ),
-    };
+    let inputs = rules.build_inputs(root, key, at, steps, bounds)?;
+    let walk = rules.walk(root, key, at, bounds)?;
     let steps = analyses
         .into_iter()
         .map(|analysis| {
-            let changed = if junit_check.is_some() {
-                junit_block(&analysis, &inputs, &walk)
-            } else {
-                inputs.changed.as_ref()
-            };
+            let changed = rules.blocking_change(&analysis, &inputs, &walk);
             let blocked = changed.map(changed_reason);
             HistoryStep {
                 outcome: history_outcome(&analysis, blocked.as_deref()),
@@ -3520,7 +2656,7 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
             _ => None,
         };
         let (outcome, reason, fault, amend) = if let Some(red) = open {
-            match open_red(root, &red, &head, mode_of(&junit_globs_at(root).ok()?)).ok()? {
+            match open_red(root, &red, &head, &*runner_at(root).ok()?).ok()? {
                 Some((o, r)) => (o, r, Some(red), true),
                 None => continue,
             }
@@ -3608,7 +2744,7 @@ pub(crate) fn hook_faults(root: &Path) -> Option<Vec<String>> {
     Some(lines)
 }
 
-fn print_list(root: &std::path::Path, key: &str, steps: &[Step], mode: Mode) -> Result<(), String> {
+fn print_list(root: &std::path::Path, key: &str, steps: &[Step], runner: &dyn ProjectRunner) -> Result<(), String> {
     say!("ticket: {key}");
     for step in steps {
         say!("{}", step.label);
@@ -3623,10 +2759,7 @@ fn print_list(root: &std::path::Path, key: &str, steps: &[Step], mode: Mode) -> 
             }
         }
         let tests = match reds.first() {
-            Some(red) => match mode {
-                Mode::Cargo => step_tests(root, &red.sha)?,
-                Mode::Junit(globs) => junit_step_tests(root, &red.sha, globs)?,
-            },
+            Some(red) => runner.step_tests(root, &red.sha)?,
             None => Vec::new(),
         };
         say!("  tests: {}", tests.len());

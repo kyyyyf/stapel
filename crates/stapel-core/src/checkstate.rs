@@ -228,9 +228,9 @@ pub fn current_skipping(
     changed.retain(|p| Some(p.as_str()) != skip);
     // Machine files and `docs/` do not change what a check ran (STP-28 AC-3).
     // Under junit a `docs/` path that matches a test or input glob stays (AC-36).
-    let junit_globs: Vec<&String> = match config.check.as_ref().filter(|c| c.runner == "junit") {
-        Some(c) => c.tests.iter().chain(c.inputs.iter()).flatten().collect(),
-        None => Vec::new(),
+    let runner_globs: Vec<String> = match config.check.as_ref().map(crate::runners::for_check) {
+        Some(Ok(runner)) => runner.globs(),
+        _ => Vec::new(),
     };
     // This ticket's own folder keeps the check while its Plan section is unchanged (STP-35 AC-17),
     // unless a junit test or input glob matches the path.
@@ -247,7 +247,7 @@ pub fn current_skipping(
         now == recorded
     });
     let globbed = |p: &str| {
-        junit_globs
+        runner_globs
             .iter()
             .any(|g| crate::config::glob_matches(g, p))
     };
