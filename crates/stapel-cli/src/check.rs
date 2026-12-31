@@ -4,8 +4,11 @@
 use crate::repo;
 use stapel_core::build_inputs;
 use stapel_core::build_inputs::{Bounds, BuildInputs, Change};
+use stapel_core::check_record::{
+    GuardRecord, OldTestsRecord, ProjectCommand, PyramidRecord, StepRecord, StepTimes,
+};
 use stapel_core::config::Check;
-use stapel_core::journal::{append, new_id};
+use stapel_core::journal::new_id;
 use stapel_core::outcomes::{
     Analysis, MAX_NAMED, analyse_in, history_outcome, named, open_red, passing,
 };
@@ -27,6 +30,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
+
+mod record;
 
 /// The runner of a loaded `[check]`; the rules of the default runner when there is none.
 pub(crate) fn runner_of(check: Option<&Check>) -> Box<dyn ProjectRunner> {
@@ -758,26 +763,26 @@ fn run_turn(
         let step_times = times_of(&runner.times.borrow());
         // For a cached step the reason is the id of the record that ran it.
         let from = (outcome == "cached").then(|| reason.clone());
-        if steps_json.len() < MAX_STEPS {
-            let mut step_json = serde_json::json!({
-                "label": cut(&a.label, MAX_LABEL),
-                "red": a.red.as_ref().map(|c| c.sha.clone()),
-                "green": a.green.as_ref().map(|c| c.sha.clone()),
-                "outcome": outcome,
-                "reason": cut(&reason, MAX_REASON),
-                "tests": a.tests.len(),
-                "tests_hash": step_key(&root, a),
-                "names": names_of(&outcome, &reason),
-            });
-            if let Some(from) = &from {
-                step_json["from"] = serde_json::json!(from);
-                step_json["reason"] = serde_json::json!("");
-            }
-            if let Some((_, json)) = &step_times {
-                step_json["times"] = json.clone();
-            }
-            steps_json.push(step_json);
+        // The record keeps the first steps only and cuts their texts (`record.rs`).
+        let mut step_json = StepRecord::new(
+            &a.label,
+            (
+                a.red.as_ref().map(|c| c.sha.clone()),
+                a.green.as_ref().map(|c| c.sha.clone()),
+            ),
+            &outcome,
+            &reason,
+            a.tests.len(),
+            &step_key(&root, a),
+            names_of(&outcome, &reason),
+        );
+        if let Some(from) = &from {
+            step_json.cached_from(from);
         }
+        if let Some((_, times)) = &step_times {
+            step_json.times(times.clone());
+        }
+        steps_json.push(step_json);
         say_step(a, &outcome, &reason);
         if let Some((line, _)) = &step_times {
             say!("{line}");
@@ -793,14 +798,14 @@ fn run_turn(
     }
     // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
     let mut old_held: Option<stapel_core::refactor::OldTests> = None;
-    let mut old_tests_json: Option<serde_json::Value> = None;
+    let mut old_tests_json: Option<OldTestsRecord> = None;
     let mut lost_json: Option<Vec<String>> = None;
     match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
         Ok(Some(old)) => {
-            old_tests_json = Some(serde_json::json!({
-                "changed": old.changes.len(),
-                "unexplained": old.changes.iter().filter(|c| c.reason.is_none()).count(),
-            }));
+            old_tests_json = Some(OldTestsRecord::new(
+                old.changes.len(),
+                old.changes.iter().filter(|c| c.reason.is_none()).count(),
+            ));
             for line in old.lines() {
                 say!("{line}");
             }
@@ -932,17 +937,14 @@ fn run_turn(
     }
     // The project commands run after the suite, at `head` and `full` (STP-37 AC-2, AC-4, AC-5).
     let project_commands: &[String] = check.project.as_deref().unwrap_or(&[]);
-    let mut project_json: Vec<serde_json::Value> = Vec::new();
+    let mut project_json: Vec<ProjectCommand> = Vec::new();
     if !project_commands.is_empty() {
         if level_now == "steps" {
             say!("project: skipped: level steps");
         } else {
             for (command, outcome) in runner.project(project_commands) {
                 ok &= outcome == "pass" || outcome == "skipped";
-                project_json.push(serde_json::json!({
-                    "command": cut_chars(&command, MAX_COMMAND),
-                    "outcome": outcome,
-                }));
+                project_json.push(ProjectCommand::new(&command, outcome));
             }
         }
     }
@@ -952,7 +954,7 @@ fn run_turn(
         .as_ref()
         .map(|g| g.check.as_slice())
         .unwrap_or(&[]);
-    let mut guards_json: Vec<serde_json::Value> = Vec::new();
+    let mut guards_json: Vec<GuardRecord> = Vec::new();
     if !guard_entries.is_empty() {
         if level_now == "steps" {
             say!("guards: skipped: level steps");
@@ -966,18 +968,13 @@ fn run_turn(
                 .zip(runner.guards(guards_dir, guard_entries))
             {
                 ok &= outcome == "pass";
-                guards_json.push(serde_json::json!({
-                    "name": cut_chars(&entry.name, MAX_COMMAND),
-                    "outcome": outcome,
-                    "new": new,
-                    "removed": removed,
-                }));
+                guards_json.push(GuardRecord::new(&entry.name, outcome, new, removed));
             }
         }
     }
     // The pyramid guard runs after the guards, at `head` and `full`, when the project names a target
     // (STP-57).
-    let mut pyramid_json: Option<serde_json::Value> = None;
+    let mut pyramid_json: Option<PyramidRecord> = None;
     if crate::pyramid::has_target(&root) {
         if level_now == "steps" {
             say!("pyramid: skipped: level steps");
@@ -996,18 +993,14 @@ fn run_turn(
     let target_outcome = target_point(&root, &ticket.key, &at, reference.as_deref());
     ok &= target_outcome != "undecided";
     say!("result: {}", if ok { "pass" } else { "fail" });
-    let mut record = serde_json::json!({
-        "v": 1,
-        "kind": "check",
-        "id": check_id,
-        "at": now_rfc3339(),
-        "ticket": ticket.key,
-        "head": head,
-        "tool": tool_now,
-    });
-    runner.run.record(
-        &mut record,
-        &crate::check_run::RecordFacts {
+    let written = record::write(record::Parts {
+        id: &check_id,
+        ticket: &ticket.key,
+        ticket_dir: &ticket.dir,
+        head: &head,
+        tool: &tool_now,
+        run: runner.run.as_ref(),
+        facts: crate::check_run::RecordFacts {
             toolchain: &toolchain_now,
             copy_secs,
             slot_wait,
@@ -1015,93 +1008,27 @@ fn run_turn(
             suite_run,
             slowest: &slowest,
         },
-    );
-    // The fields that a later check reads (STP-35 AC-6).
-    if let Some(path) = runner.log.made() {
-        record["log"] = serde_json::json!(path.display().to_string());
-    }
-    record["level"] = serde_json::json!(level_now);
-    record["lock"] = serde_json::json!(lock_now);
-    record["toolchain"] = serde_json::json!(toolchain_now);
-    record["plan_hash"] = serde_json::json!(plan_hash(&ticket.dir));
-    record["suite_exclude"] = serde_json::json!(excluded);
-    record["result"] = serde_json::json!(if ok { "pass" } else { "fail" });
-    record["steps"] = serde_json::json!(steps_json);
-    record["suite"] = serde_json::json!({
-        "outcome": suite.outcome,
-        "passed": suite.counts.0,
-        "failed": suite.counts.1,
-        "ignored": suite.counts.2,
+        log: runner.log.made(),
+        level: &level_now,
+        lock: &lock_now,
+        excluded: &excluded,
+        ok,
+        steps: steps_json,
+        suite: &suite,
+        ticket_suite_members,
+        project: project_json,
+        guards: guards_json,
+        pyramid: pyramid_json,
+        refactor_kind,
+        before: before.as_ref().map(|b| b.record()),
+        lost: lost_json.as_deref(),
+        old_tests: old_tests_json,
+        target: target_outcome,
+        history: &history,
+        end: end.as_deref(),
     });
-    if let Some(members) = ticket_suite_members {
-        record["suite"]["selection"] = serde_json::json!("ticket");
-        record["suite"]["members"] = serde_json::json!(members);
-    }
-    if !suite.failing.is_empty() {
-        record["suite"]["failing"] = serde_json::json!(suite.failing);
-        record["suite"]["failing_more"] = serde_json::json!(suite.failing_more);
-    }
-    if !project_json.is_empty() {
-        // Past MAX_PROJECT entries the rest are left out; the record says `project_truncated: true`.
-        if project_json.len() > MAX_PROJECT {
-            project_json.truncate(MAX_PROJECT);
-            record["project_truncated"] = serde_json::json!(true);
-        }
-        record["project"] = serde_json::json!(project_json);
-    }
-    if !guards_json.is_empty() {
-        if guards_json.len() > MAX_PROJECT {
-            guards_json.truncate(MAX_PROJECT);
-            record["guards_truncated"] = serde_json::json!(true);
-        }
-        record["guards"] = serde_json::json!(guards_json);
-    }
-    if let Some(json) = pyramid_json {
-        record["pyramid"] = json;
-    }
-    // The fields of a Refactor ticket (STP-83 AC-20).
-    if refactor_kind {
-        record["ticket_kind"] = serde_json::json!("refactor");
-    }
-    if let Some(before) = &before {
-        record["before"] = before.json();
-    }
-    if let Some(lost) = &lost_json {
-        record["lost"] = serde_json::json!(lost);
-    }
-    if let Some(old) = old_tests_json {
-        record["old_tests"] = old;
-    }
-    record["target"] = serde_json::json!({"outcome": target_outcome});
-    if !history.is_empty() {
-        let (entries, truncated) = history_json(&history);
-        record["history"] = serde_json::json!(entries);
-        if truncated {
-            record["history_truncated"] = serde_json::json!(true);
-        }
-    }
-    if let Some(end) = &end {
-        record["end"] = serde_json::json!(end);
-    }
-    if analyses.len() > MAX_STEPS {
-        record["steps_truncated"] = serde_json::json!(true);
-    }
-    // Steps are dropped from the end until the record fits one journal line.
-    while record.to_string().len() > MAX_RECORD {
-        let Some(steps) = record["steps"].as_array_mut() else {
-            break;
-        };
-        if steps.pop().is_none() {
-            break;
-        }
-        record["steps_truncated"] = serde_json::json!(true);
-    }
-    if let Err(e) = append(&ticket.dir.join("runs.jsonl"), &record) {
-        warn!("stapel: the check record was not written: {e}");
+    if !written {
         return ExitCode::from(1);
-    }
-    if let Err(e) = stapel_core::review_block::write(&ticket.dir) {
-        warn!("stapel: review block not updated: {e}");
     }
     if let Ok(now) = git_text(&root, &["rev-parse", "--verify", "HEAD"])
         && now.trim() != head
@@ -1323,18 +1250,11 @@ fn cargo_targets(stderr: &str) -> Vec<String> {
         .collect()
 }
 
-/// At most this many steps go into a record, and this many bytes of a label.
-const MAX_STEPS: usize = 200;
-const MAX_LABEL: usize = 200;
-const MAX_REASON: usize = 1024;
-/// A project command or a history reason is cut to this many characters in a record, and at most
-/// `MAX_PROJECT` entries of each are listed.
+/// A project command or a history reason is cut to this many characters in a record, and in the
+/// history lines.
 const MAX_COMMAND: usize = 200;
-const MAX_PROJECT: usize = 20;
 /// A failing project command prints this many lines of its output.
 const PROJECT_TAIL: usize = 20;
-/// A record stays below the journal's 64 KiB line limit with room to spare.
-const MAX_RECORD: usize = 60 * 1024;
 
 /// One path as one shell word: single-quoted, with `./` before a path that starts with `-`.
 /// The text with each control character (a newline included) as a space (STP-37 AC-2).
@@ -1401,27 +1321,6 @@ fn history_lines(history: &[(String, String)]) -> Vec<String> {
             format!("history: {} {shown}", short(sha))
         })
         .collect()
-}
-
-/// The `history` entries of a check record (STP-37 AC-14): `{commit, reason}`, at most
-/// `MAX_PROJECT` of them; the flag says whether the rest were left out.
-fn history_json(history: &[(String, String)]) -> (Vec<serde_json::Value>, bool) {
-    let entries = history
-        .iter()
-        .take(MAX_PROJECT)
-        .map(|(sha, reason)| {
-            serde_json::json!({"commit": sha, "reason": cut_chars(reason, MAX_COMMAND)})
-        })
-        .collect();
-    (entries, history.len() > MAX_PROJECT)
-}
-
-fn cut(text: &str, max: usize) -> String {
-    let mut end = text.len().min(max);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_string()
 }
 
 /// The names in a reason that lists tests or paths, at most 20.
@@ -1611,19 +1510,19 @@ pub(crate) struct Runner<'a> {
 }
 
 /// The `times:` line of a step and its record object, `None` when the step ran no cargo.
-fn times_of(times: &BTreeMap<&'static str, Duration>) -> Option<(String, serde_json::Value)> {
+fn times_of(times: &BTreeMap<&'static str, Duration>) -> Option<(String, StepTimes)> {
     if times.is_empty() {
         return None;
     }
     let mut parts = Vec::new();
-    let mut json = serde_json::Map::new();
+    let mut record = StepTimes::default();
     for kind in ["RED", "GREEN", "HEAD"] {
         if let Some(d) = times.get(kind) {
             parts.push(format!("{kind} {} s", d.as_secs()));
-            json.insert(kind.to_lowercase(), serde_json::json!(d.as_secs()));
+            record.set(kind, d.as_secs());
         }
     }
-    Some((format!("  times: {}", parts.join(", ")), json.into()))
+    Some((format!("  times: {}", parts.join(", ")), record))
 }
 
 /// The `times.suite_run` of the last passing check record of the ticket that has one (STP-45 AC-7);
@@ -2044,10 +1943,10 @@ impl Runner<'_> {
     /// The pyramid guard (STP-57): sets the check copy to HEAD like a guard does, counts its tests and
     /// compares them with the baseline file of HEAD in `dir`; prints its lines and returns whether it
     /// passes and the record field.
-    fn pyramid(&self, dir: &str) -> (bool, serde_json::Value) {
+    fn pyramid(&self, dir: &str) -> (bool, PyramidRecord) {
         let failed = |why: String| {
             say!("pyramid: fail: {why}");
-            (false, serde_json::json!({"outcome": "error", "worse": []}))
+            (false, PyramidRecord::bare("error"))
         };
         if self.left().is_err() {
             return failed("time limit".to_string());

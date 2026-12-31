@@ -12,6 +12,7 @@ use crate::index::{FoundTest, MarkComment};
 use crate::pyramid::Runs;
 use crate::test_kinds::Kinds;
 use stapel_core::build_inputs::BuildInputs;
+use stapel_core::check_record::CheckRecord;
 use stapel_core::config::Check;
 use stapel_core::outcomes::Analysis;
 use stapel_core::runners::ProjectRunner;
@@ -32,7 +33,7 @@ pub(crate) struct RecordFacts<'a> {
 
 pub(crate) trait CheckRun {
     /// Adds the fields of the runner to the record of a check.
-    fn record(&self, record: &mut serde_json::Value, facts: &RecordFacts<'_>);
+    fn record(&self, record: &mut CheckRecord, facts: &RecordFacts<'_>);
     /// The lines before `ticket:`.
     fn header(&self, copy_secs: u64, clean_secs: u64, slot_wait: u64);
     /// The line of the program after `ticket:`.

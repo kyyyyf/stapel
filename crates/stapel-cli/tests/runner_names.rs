@@ -44,6 +44,12 @@ const ALLOWED: &[Allowed] = &[
         text: "include_str!(\"../assets/stapel-check-junit.yml\")",
         reason: "the content of a file that init writes",
     },
+    // The field of the check record that holds the toolchain text of the default runner.
+    Allowed {
+        file: "crates/stapel-core/src/check_record.rs",
+        text: "self.put(\"cargo\", json!(toolchain));",
+        reason: "the name of a field of the check record",
+    },
     // The lines that start or find the program cargo.
     Allowed {
         file: "crates/stapel-core/src/runner.rs",
