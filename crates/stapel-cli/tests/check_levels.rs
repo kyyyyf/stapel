@@ -984,3 +984,94 @@ fn first_refusal_wins() {
     );
     assert!(failed.is_empty(), "{}", failed.join("\n\n"));
 }
+
+// STP-86 AC-4 (X1-7): one repository with a closed ticket that has no commit of its key and a finding in
+// the spec tree. The refusal of the closed ticket (13b) comes before the spec tree (14): its stream, its
+// text and its exit code win, and no record is written. Each fault alone gives its own refusal, so that
+// the pair proves something.
+#[test]
+fn closed_ticket_before_the_spec_tree() {
+    struct Out {
+        code: i32,
+        stdout: String,
+        stderr: String,
+        record: bool,
+    }
+
+    /// One `stapel check` on a repository with the faults wanted; the key is the closed ticket ABC-5 or ABC-1.
+    fn run(closed: bool, spec: bool) -> Out {
+        let repo = repo_with_a_step();
+        let dir = repo.path();
+        let key = if closed { "ABC-5" } else { "ABC-1" };
+        if closed {
+            let from = dir.join(".stapel/tickets/ABC-1");
+            let mut state: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(from.join("state.json")).unwrap())
+                    .unwrap();
+            state["key"] = serde_json::json!("ABC-5");
+            state["closed"] = serde_json::json!(
+                {"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"}
+            );
+            write(
+                dir,
+                ".stapel/tickets/ABC-5/state.json",
+                &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+            );
+            let text = std::fs::read_to_string(from.join("ticket.md")).unwrap();
+            write(dir, ".stapel/tickets/ABC-5/ticket.md", &text);
+        }
+        if spec {
+            let toml = std::fs::read_to_string(dir.join(".stapel/stapel.toml")).unwrap();
+            write(
+                dir,
+                ".stapel/stapel.toml",
+                &common::replace_spec_table(&toml, Some("")),
+            );
+            write(dir, "docs/spec/README.md", "# Map\n");
+            write(dir, "docs/spec/glossary.md", "# Glossary\n");
+            write(dir, "docs/spec/bad.md", "not a capability\n");
+        }
+        commit(dir, "the faults");
+        let out = stapel(dir).args(["check", key]).output().unwrap();
+        let record = std::fs::read_dir(dir.join(".stapel/tickets"))
+            .unwrap()
+            .flatten()
+            .any(|t| t.path().join("runs.jsonl").exists());
+        Out {
+            code: out.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            record,
+        }
+    }
+
+    let closed_text = "stapel: ticket ABC-5 is closed and has no commit whose subject starts with `ABC-5 ` or `ABC-5:`";
+    let spec_text = "spec: docs/spec/bad.md:1: no front matter";
+
+    // The closed ticket alone: exit 2, one `stapel: ` line on standard error, nothing from the spec tree.
+    let alone = run(true, false);
+    assert_eq!(alone.code, 2, "{}{}", alone.stdout, alone.stderr);
+    assert!(alone.stderr.contains(closed_text), "{}", alone.stderr);
+    assert!(!alone.record);
+    // The spec finding alone: exit 1, the line on standard output, no `stapel: ` line.
+    let spec_alone = run(false, true);
+    assert_eq!(spec_alone.code, 1, "{}{}", spec_alone.stdout, spec_alone.stderr);
+    assert!(spec_alone.stdout.contains(spec_text), "{}", spec_alone.stdout);
+    assert!(!spec_alone.stderr.lines().any(|l| l.starts_with("stapel: ")), "{}", spec_alone.stderr);
+    assert!(!spec_alone.record);
+
+    // Both faults: the refusal of the closed ticket wins.
+    let both = run(true, true);
+    assert_eq!(both.code, 2, "{}{}", both.stdout, both.stderr);
+    assert!(both.stderr.contains(closed_text), "{}", both.stderr);
+    assert_eq!(
+        both.stderr.lines().filter(|l| l.starts_with("stapel: ")).count(),
+        1,
+        "{}",
+        both.stderr
+    );
+    assert!(!both.stdout.contains(spec_text), "{}", both.stdout);
+    assert!(!both.stdout.lines().any(|l| l.starts_with("spec: ")), "{}", both.stdout);
+    assert!(!both.stderr.contains(spec_text), "{}", both.stderr);
+    assert!(!both.record, "a runs.jsonl was written");
+}

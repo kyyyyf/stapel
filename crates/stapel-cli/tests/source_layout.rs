@@ -442,3 +442,118 @@ fn shared_files_stay_small() {
         found.join("\n")
     );
 }
+
+// STP-86 AC-10 (X1-1): a line of `Command` has the form `Name(module::Type),` and a line of the dispatch
+// the form `Command::Name(args) => module::function(args),`. The rule is tried on made-up texts first
+// and then on `main.rs` of this repository.
+#[test]
+fn commands_have_one_form() {
+    fn is_ident(s: &str) -> bool {
+        !s.is_empty()
+            && !s.starts_with(|c: char| c.is_ascii_digit())
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    }
+    /// `module::Item` with two plain names.
+    fn path(s: &str) -> bool {
+        matches!(s.split("::").collect::<Vec<_>>().as_slice(), [m, i] if is_ident(m) && is_ident(i))
+    }
+    /// `Name(module::Type),`
+    fn command_form(code: &str) -> bool {
+        let Some(body) = code.strip_suffix("),") else { return false };
+        let Some((name, inner)) = body.split_once('(') else { return false };
+        is_ident(name) && path(inner)
+    }
+    /// `Command::Name(args) => module::function(args),`
+    fn dispatch_form(code: &str) -> bool {
+        let Some(rest) = code.strip_prefix("Command::") else { return false };
+        let Some((name, rest)) = rest.split_once('(') else { return false };
+        let Some((args, rest)) = rest.split_once(") => ") else { return false };
+        let Some(call) = rest.strip_suffix(&format!("({args}),")) else { return false };
+        is_ident(name) && is_ident(args) && path(call)
+    }
+    fn found(file: &str, text: &str) -> Vec<String> {
+        let lines: Vec<String> = text.lines().map(|l| code_of(l, false)).collect();
+        let mut out = Vec::new();
+        let mut report = |n: usize, rule: &str| {
+            out.push(format!("{file}:{}: {rule}: {}", n + 1, text.lines().nth(n).unwrap_or("").trim()));
+        };
+        let command = block(&lines, |l| items(l).iter().any(|(k, n)| *k == "enum" && n == "Command"));
+        if command.is_empty() {
+            report(0, "the list `enum Command` is not found; each command is `Name(module::Type),`");
+        }
+        for n in command {
+            let code = lines[n].trim();
+            if !code.is_empty() && !command_form(code) {
+                report(n, "each line of `Command` is `Name(module::Type),`");
+            }
+        }
+        let dispatch = block(&lines, |l| l.contains("match ") && l.ends_with(".command {"));
+        if dispatch.is_empty() {
+            report(
+                0,
+                "the dispatch `match cli.command {` is not found; each arm is `Command::Name(args) => module::function(args),`",
+            );
+        }
+        for n in dispatch {
+            let code = lines[n].trim();
+            if !code.is_empty() && !dispatch_form(code) {
+                report(n, "each arm of the dispatch is `Command::Name(args) => module::function(args),`");
+            }
+        }
+        out
+    }
+    let made = |command: &str, arm: &str| {
+        format!(
+            "enum Command {{\n    Init(init::Args),\n{command}}}\n\
+             fn main() {{\n    match cli.command {{\n        Command::Init(args) => init::command(args),\n{arm}    }}\n}}\n"
+        )
+    };
+
+    // The forms of `main.rs` pass.
+    let clean = made("    New(new::Args),\n", "        Command::New(args) => new::command(args),\n");
+    assert!(found(MAIN, &clean).is_empty(), "{:?}", found(MAIN, &clean));
+    let clean = made("    Q(index::QueryArgs),\n", "        Command::Q(args) => index::query_command(args),\n");
+    assert!(found(MAIN, &clean).is_empty(), "{:?}", found(MAIN, &clean));
+
+    // Each made-up form that breaks the rule is one problem, with the file, the line and the rule.
+    for (command, arm, line, rule) in [
+        ("    New { title: String },\n", "", 3, "each line of `Command`"),
+        ("    New(String),\n", "", 3, "each line of `Command`"),
+        ("    New(std::path::PathBuf),\n", "", 3, "each line of `Command`"),
+        ("    New(new::Args)\n", "", 3, "each line of `Command`"),
+        ("", "        Command::New { title } => new::command(title),\n", 7, "each arm of the dispatch"),
+        ("", "        Command::New(args) => {\n            new::command(args)\n        }\n", 7, "each arm of the dispatch"),
+        ("", "        Command::New(args) => new::command(args).into(),\n", 7, "each arm of the dispatch"),
+        ("", "        Command::New(args) => new::command(args, 1),\n", 7, "each arm of the dispatch"),
+        ("", "        Command::New(args) => command(args),\n", 7, "each arm of the dispatch"),
+        ("", "        Command::New(args) => new::command(other),\n", 7, "each arm of the dispatch"),
+        ("", "        New(args) => new::command(args),\n", 7, "each arm of the dispatch"),
+    ] {
+        let text = made(command, arm);
+        let problems = found(MAIN, &text);
+        assert!(!problems.is_empty(), "{text}");
+        assert!(problems[0].starts_with(&format!("{MAIN}:{line}: ")), "{problems:?}");
+        assert!(problems.iter().all(|p| p.contains(rule)), "{problems:?}");
+    }
+    let named = found(MAIN, &made("    New(String),\n", ""));
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(named[0].starts_with(&format!("{MAIN}:3: ")), "{named:?}");
+    assert!(named[0].ends_with(": New(String),"), "{named:?}");
+
+    // A list that is not found is a problem too.
+    let no_dispatch = clean.replace("match cli.command {", "match command {");
+    let problems = found(MAIN, &no_dispatch);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("the dispatch `match cli.command {` is not found"), "{problems:?}");
+    let no_command = clean.replace("enum Command {", "enum Other {");
+    let problems = found(MAIN, &no_command);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("the list `enum Command` is not found"), "{problems:?}");
+    assert_eq!(found(MAIN, "").len(), 2);
+
+    // `main.rs` of this repository.
+    let top = root();
+    let text = std::fs::read_to_string(top.join(MAIN)).unwrap();
+    let real = found(MAIN, &text);
+    assert!(real.is_empty(), "{} lines break the form of a command:\n{}", real.len(), real.join("\n"));
+}
