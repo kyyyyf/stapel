@@ -1376,7 +1376,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-\x20   t\n\
+    t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let names = vec!["t".to_string()];
@@ -1403,7 +1403,7 @@ running 1 test\n\
 test inner ... FAILED\n\
 \n\
 failures:\n\
-\x20   inner\n\
+    inner\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
 \n\
@@ -1411,7 +1411,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-\x20   t\n\
+    t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let names = vec!["t".to_string()];
@@ -1438,10 +1438,10 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-\x20   t\n\
+    t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
-    let stderr = "note: run with `RUST_BACKTRACE=1`\n\
+    let stderr ="note: run with `RUST_BACKTRACE=1`\n\
 failures:\n";
     let names = vec!["t".to_string()];
     for at_red in [true, false] {
@@ -6799,7 +6799,7 @@ running 1 test\n\
 test t ... FAILED\n\
 \n\
 failures:\n\
-\x20   t\n\
+    t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
 \n\
@@ -6808,7 +6808,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-\x20   t\n\
+    t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let names = vec!["t".to_string()];
@@ -6819,5 +6819,133 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 
             stapel_core::runner::TestState::Failed,
         )]);
         assert_eq!(parsed, stapel_core::runner::Parsed::Counted(want));
+    }
+}
+
+// STP-85 X1-1, X1-2, R1-1: a step run reads the output of one test file, by the rule of the old
+// `own_lines`: from the first heading to the last line `failures:` no line is an Own line. The wanted
+// results are those of the code of 8be4bbcd, the last commit before the table of ends.
+#[test]
+fn nested_failures_in_a_step_run() {
+    let summary = |failed: usize| {
+        format!("test result: FAILED. 0 passed; {failed} failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s")
+    };
+    let join = |lines: Vec<String>| format!("{}\n", lines.join("\n"));
+    let s = |t: &str| t.to_string();
+    let counted = |names: &[&str]| {
+        let want = names
+            .iter()
+            .map(|n| (n.to_string(), stapel_core::runner::TestState::Failed))
+            .collect();
+        stapel_core::runner::Parsed::Counted(want)
+    };
+    let two = vec!["a".to_string(), "b".to_string()];
+    let one = vec!["t".to_string()];
+
+    // X1-1: the captured output of `a` holds a run in which `a` and `b` fail, with the heading of `b`.
+    let out = join(vec![
+        s("running 2 tests"),
+        s("test a ... FAILED"),
+        s("test b ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- a stdout ----"),
+        s("running 2 tests"),
+        s("test a ... FAILED"),
+        s("test b ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- b stdout ----"),
+        s("nested boom"),
+        s(""),
+        s("failures:"),
+        s("    a"),
+        s("    b"),
+        s(""),
+        summary(2),
+        s(""),
+        s("thread 'a' panicked at src/lib.rs:1:1:"),
+        s("boom"),
+        s(""),
+        s("---- b stdout ----"),
+        s("thread 'b' panicked at src/lib.rs:2:1:"),
+        s("boom"),
+        s(""),
+        s("failures:"),
+        s("    a"),
+        s("    b"),
+        s(""),
+        summary(2),
+    ]);
+    for at_red in [true, false] {
+        let parsed = stapel_core::runner::parse_run(&out, &two, Some(101), "basic", at_red);
+        assert_eq!(parsed, counted(&["a", "b"]), "X1-1 at_red {at_red}");
+    }
+
+    // X1-2: a finished nested run in which `t` fails, then a nested run of a killed child.
+    let out = join(vec![
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- t stdout ----"),
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s("    t"),
+        s(""),
+        summary(1),
+        s(""),
+        s("running 1 test"),
+        s("test t ... "),
+        s("thread 't' panicked at src/lib.rs:1:1:"),
+        s("boom"),
+        s(""),
+        s("failures:"),
+        s("    t"),
+        s(""),
+        summary(1),
+    ]);
+    for at_red in [true, false] {
+        let parsed = stapel_core::runner::parse_run(&out, &one, Some(101), "basic", at_red);
+        assert_eq!(parsed, counted(&["t"]), "X1-2 at_red {at_red}");
+    }
+
+    // R1-1: no closing list ends the Message, and a last `failures:` with the name has no result line.
+    // The old code kept the lines before the heading only (and the last `failures:`), so there is no summary.
+    let unverified = stapel_core::runner::Parsed::Unverified(
+        "the output has 1 running lines and 0 result summaries".to_string(),
+    );
+    let stops = join(vec![
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- t stdout ----"),
+        s("thread 't' panicked at src/lib.rs:1:1:"),
+        s("boom"),
+    ]);
+    let no_result = join(vec![
+        s("running 1 test"),
+        s("test t ... FAILED"),
+        s(""),
+        s("failures:"),
+        s(""),
+        s("---- t stdout ----"),
+        s("boom"),
+        s(""),
+        s("failures:"),
+        s("    t"),
+    ]);
+    for (what, out) in [("stops in the Message", stops), ("no result line", no_result)] {
+        for at_red in [true, false] {
+            let parsed = stapel_core::runner::parse_run(&out, &one, Some(101), "basic", at_red);
+            assert_eq!(parsed, unverified, "R1-1 {what} at_red {at_red}");
+        }
     }
 }
