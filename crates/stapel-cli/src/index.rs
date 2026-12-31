@@ -908,7 +908,7 @@ pub(crate) fn compiled_tests(
 /// The tests of the stored TS test files of the tree at `top` under the junit runner (STP-54), in path and
 /// line order, and the `// stapel:` line comments of those files. No Rust file is read, and the library of
 /// a language that has no test file is not asked.
-pub(crate) fn junit_tests(
+pub(crate) fn script_tests(
     top: &Path,
     store: bool,
 ) -> Result<(Vec<FoundTest>, Vec<MarkComment>), Fail> {

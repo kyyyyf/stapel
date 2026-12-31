@@ -163,8 +163,8 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
     if !pyramid::target_or_refusal(top).map_err(|e| MovesFault::Count(e.message))? {
         return Ok(None);
     }
-    let junit = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))? == "junit";
-    let kinds = crate::test_kinds::load(top, if junit { "junit" } else { "cargo" })
+    let runner = pyramid::runner_of(top).map_err(|e| MovesFault::Count(e.message))?;
+    let kinds = crate::test_kinds::load(top, &runner)
         .map_err(|e| MovesFault::Count(e.message))?;
     let Some(ranges) = pyramid::read_target(top, &kinds).map_err(|e| MovesFault::Count(e.message))?
     else {
@@ -192,23 +192,14 @@ pub fn moves(top: &std::path::Path, text: &str, store: bool) -> Result<Option<Mo
             Some(counts).filter(|b| b.iter().sum::<i128>() > 0)
         }
     };
-    let tests = pyramid::counted_tests(top, junit, store).map_err(|e| MovesFault::Count(e.message))?;
+    let tests = crate::check_run::for_runner(&runner, None, None)
+        .counted_tests(top, store)
+        .map_err(|e| MovesFault::Count(e.message))?;
     let counted = pyramid::counts_of(&kinds, &tests);
     // The names under which a counted test stands in a ticket.
     let mut forms: Vec<String> = Vec::new();
     for test in &tests {
-        let id = match crate::lint::cargo_file(&test.path) {
-            Some((dir, file)) => stapel_core::steps::TestId {
-                dir: dir.to_string(),
-                file: file.to_string(),
-                name: test.name.clone(),
-            },
-            None => stapel_core::steps::TestId {
-                dir: String::new(),
-                file: test.path.clone(),
-                name: test.name.clone(),
-            },
-        };
+        let id = stapel_core::runners::test_id(&test.path, &test.name);
         forms.extend(crate::lint::forms_of(&id));
     }
     let mut after = counted.clone();

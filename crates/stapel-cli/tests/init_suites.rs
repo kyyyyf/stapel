@@ -458,3 +458,26 @@ fn starter_with(extra: &str) -> String {
     text.push_str(extra);
     text
 }
+
+// STP-85 AC-10: a rule file of cargo that is not UTF-8 gives no suite workflow, and the warning names the
+// file.
+#[test]
+fn unreadable_rule_file() {
+    let push = ".github/workflows/stapel-push.yml";
+    let repo = common::git_repo();
+    let dir = repo.path();
+    std::fs::create_dir_all(dir.join(".stapel/config/test-kinds")).unwrap();
+    std::fs::write(dir.join(".stapel/config/test-kinds/cargo.toml"), [0xff_u8, 0xfe, 0x80, b'\n']).unwrap();
+    std::fs::write(
+        dir.join(".stapel/stapel.toml"),
+        starter_with("\n[suites.push]\nlevels = [\"unit\"]\n"),
+    )
+    .unwrap();
+    let output = run_init(dir);
+    assert!(
+        output.lines().any(|l| l.starts_with("warning: no suite workflow was written")
+            && l.contains(".stapel/config/test-kinds/cargo.toml")),
+        "{output}"
+    );
+    assert!(!dir.join(push).exists(), "{output}");
+}

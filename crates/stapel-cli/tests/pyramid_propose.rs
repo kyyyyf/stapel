@@ -409,3 +409,45 @@ fn no_target_note() {
     std::fs::write(&toml, format!("{original}{TARGET}")).unwrap();
     assert!(!pyramid_stderr(dir).contains(NOTE), "pyramid with a target");
 }
+
+// STP-85 AC-2: a runner name that stapel does not know takes the rules of cargo here, so the kind of a
+// cargo project is detected.
+#[test]
+fn unknown_runner_detects_as_cargo() {
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "src/lib.rs", "#[test]\nfn a() {}\n");
+    write(
+        dir,
+        ".stapel/config/test-kinds/targets.toml",
+        &shipped("config/test-kinds/targets.toml"),
+    );
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    text.push_str("\n[check]\nrunner = \"jest\"\n");
+    std::fs::write(toml, text).unwrap();
+    git_in(dir, &["add", "-A"]);
+    let out = stapel(dir)
+        .args(["pyramid", "propose"])
+        .env("HOME", &home)
+        .assert()
+        .success();
+    let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+    assert_eq!(stdout.lines().next(), Some("kind: library (detected)"), "{stdout}");
+}

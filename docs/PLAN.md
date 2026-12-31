@@ -38,12 +38,12 @@ ship is built step by step before it is launched.
 9. One binary, no environment on the developer's machine.
 10. The process is data: sections, checks, roles and models live in TOML and Markdown.
 
-## 3. What exists (2026-12-30)
+## 3. What exists (2026-12-31)
 
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-83, built:
+On top of it the closed tickets up to STP-85, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -63,6 +63,8 @@ On top of it the closed tickets up to STP-83, built:
   criteria review that stay, and a close that refuses broken findings before its dialog (3b-8);
 - the kind `refactor`: a ticket with `**Kind:** refactor` in its Frame has steps with no RED and GREEN, proved by the suite before
   and after, with a reason for each changed old test and the names of the lost tests (5.15a);
+- one interface of a runner with cargo and junit behind it, a test that refuses the name of a runner in another source file, and one
+  reader of the libtest output (5.15b);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -179,6 +181,8 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   error; the tests of CX3-4, DR3-2 and CX4-2, and the rare names and links of CX4-1 and CXM-2.
   From STP-83 (ledger 2026-12-30): the test support of a ticket of the kind `refactor` also in the root `tests/` of a project with
   one crate (CX1-9) and in a crate of test helpers such as `stapel-testkit` (CXM-1).
+  From STP-85 (ledger 2026-12-31): the guard for workspace members that did not run reads the joined output, captured text included
+  (X1-6); a killed nested run can hide the failing list of its file in `stapel suite` (R1-4); the missing tests R4-1 and XM-1.
 - 5.10 TypeScript to the end (ledger 2026-12-22; taken after 5.14): the runner data of the test marks for
   jest and vitest. A mark needs an attribute line today, and `it("…")` and `test("…")` have none; the name of
   such a test is a string. Proved on local copies of `typestack/class-validator` (jest) and `honojs/hono`
@@ -202,12 +206,6 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
 - 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged:
-  - 5.15b one interface of a runner and a language (where the tests are, how they are found, how they are run)
-    in place of the path `crates/<dir>/tests/<file>.rs` in `steps.rs` and `outcomes.rs` and of the branches on
-    the runner in ten files; its first two implementations are cargo and junit; one reader of the libtest output in
-    place of `own_lines` of `stapel check` and `libtest_output.rs` of `stapel suite`, with the rare cases CX3-1, CX3-2
-    and CR3-1 of STP-78 and its two missing tests CX1-3 and CR3-2 (ledger 2026-12-23), as steps of their own with
-    RED and GREEN, because they change behaviour;
   - 5.15c `check.rs` split into the preparation, the steps, the suite, the guards and the record, and the
     check record as one type that its writer and its readers share; `config.rs` split by the sections of
     `stapel.toml`, and each command registered in its own module and not in `main.rs`, because parallel
@@ -215,9 +213,11 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   - 5.15d one reader of Markdown tables, headings and fences (XR5-4 and XR5-5 of STP-71), one wrapper for git
     and one for child processes, one list of the machine files, the repeated test helpers in `tests/common`,
     and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
+    From STP-85 (ledger 2026-12-31): `step_tests` with no caller (D4-1), two comments of the reader (X4-3), and its memory and
+    repeated reads (X1-5, R4-2).
 
-  5.15a, the kind `refactor`, is closed (STP-83). 5.15b to 5.15d are tickets of this kind, 5.15b first. Until 5.9 the reviewer looks
-  at each change of `stapel-testkit` in them, because the check asks for no reason there.
+  5.15a, the kind `refactor`, and 5.15b, the interface of a runner, are closed (STP-83, STP-85). 5.15c and 5.15d are tickets of this kind,
+  5.15c first. Until 5.9 the reviewer looks at each change of `stapel-testkit` in them, because the check asks for no reason there.
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).

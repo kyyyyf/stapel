@@ -813,3 +813,40 @@ fn check_install_changes() {
     assert_eq!(common::read(dir, WORKFLOW), edited);
 }
 
+
+// STP-85 AC-11: under the junit runner adding, changing and removing `[ci] check_install` rewrites the
+// unchanged check workflow with `updated:`; the text is the junit golden file with the given command.
+#[test]
+fn check_install_changes_junit() {
+    let updated = format!("updated: {WORKFLOW}");
+    let install = "sh ci/a.sh";
+    let (x, y) = ("sh ci/x.sh", "sh ci/y.sh");
+    let repo = common::git_repo();
+    let dir = repo.path();
+    init_with(dir, None, &["--prefix", "ABC"]);
+    let path = dir.join(".stapel/stapel.toml");
+    let base = format!(
+        "{}\n[check]\nrunner = \"junit\"\ncommand = \"true {{file}}\"\nreport = \"junit.xml\"\n{SUITES}",
+        std::fs::read_to_string(&path).unwrap()
+    );
+    let set = |check: Option<&str>| {
+        std::fs::write(&path, format!("{base}{}", ci_table_with_check(install, check))).unwrap();
+    };
+    let body = || common::read(dir, WORKFLOW).split_once('\n').unwrap().1.to_string();
+
+    set(None);
+    init_with(dir, Some(SHA), &[]);
+    let plain = body();
+    assert_eq!(plain, golden_with_install("stapel_check_junit.yml", install));
+
+    for (key, expected) in [(Some(x), x), (Some(y), y), (None, install)] {
+        set(key);
+        let out = init_with(dir, Some(SHA), &[]);
+        assert!(has_line(&out, &updated), "{key:?}: {out}");
+        assert_eq!(out.matches("updated:").count(), 1, "{key:?}: {out}");
+        assert_eq!(body(), golden_with_install("stapel_check_junit.yml", expected), "{key:?}");
+        let again = init_with(dir, Some(SHA), &[]);
+        assert!(!again.contains("updated:"), "{key:?}: {again}");
+    }
+    assert_eq!(body(), plain);
+}

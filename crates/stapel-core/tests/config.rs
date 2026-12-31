@@ -481,3 +481,90 @@ fn repository_history_key() {
         .expect_err("an extra key is refused");
     assert!(err.contains("mode"), "{err}");
 }
+
+// STP-85 AC-1: the whole text of each refusal of a `[check]` key, for both runners.
+#[test]
+fn messages_of_the_runner_keys() {
+    let junit = "runner = \"junit\"\ncommand = \"jest {file}\"\nreport = \"r.xml\"";
+    for (rows, message) in [
+        (
+            "runner = \"jest\"".to_string(),
+            "check.runner \"jest\" is not supported: use cargo or junit",
+        ),
+        (
+            "runner = \"cargo\"\ntimeout_secs = 9".to_string(),
+            "check.timeout_secs 9 is out of range: use 10 to 86400 seconds",
+        ),
+        (
+            "runner = \"cargo\"\ncommand = \"jest {file}\"".to_string(),
+            "check.command is a junit key: set runner = \"junit\" or remove it",
+        ),
+        (
+            "runner = \"cargo\"\nreport = \"r.xml\"".to_string(),
+            "check.report is a junit key: set runner = \"junit\" or remove it",
+        ),
+        (
+            "runner = \"cargo\"\ntests = [\"a\"]".to_string(),
+            "check.tests is a junit key: set runner = \"junit\" or remove it",
+        ),
+        (
+            "runner = \"cargo\"\ninputs = [\"a\"]".to_string(),
+            "check.inputs is a junit key: set runner = \"junit\" or remove it",
+        ),
+        (
+            "command = \"jest {file}\"".to_string(),
+            "check.command is a junit key: set runner = \"junit\" or remove it",
+        ),
+        (
+            "runner = \"junit\"\nreport = \"r.xml\"".to_string(),
+            "check.command is needed for the junit runner",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"jest {file}\"".to_string(),
+            "check.report is needed for the junit runner",
+        ),
+        (
+            format!("{junit}\ncargo = \"/usr/bin/cargo\""),
+            "check.cargo belongs to the cargo runner: remove it for junit",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"jest\"\nreport = \"r.xml\"".to_string(),
+            "check.command \"jest\" has no word {file}",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"jest {file} {file}\"\nreport = \"r.xml\"".to_string(),
+            "check.command \"jest {file} {file}\" holds {file} twice",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"jest --x {file}\"\nreport = \"r.xml\"".to_string(),
+            "check.command \"jest --x {file}\" puts {file} after a word that starts with -: put {file} right after the program",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"{file}\"\nreport = \"r.xml\"".to_string(),
+            "check.command \"{file}\" has no program before {file}",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"jest {file}\"\nreport = \"/x\"".to_string(),
+            "check.report \"/x\" is absolute: use a path relative to the check copy",
+        ),
+        (
+            "runner = \"junit\"\ncommand = \"jest {file}\"\nreport = \"\"".to_string(),
+            "check.report \"\" is empty",
+        ),
+        (
+            format!("{junit}\ntests = []"),
+            "check.tests is empty: name at least one glob",
+        ),
+        (
+            format!("{junit}\ntests = [\"/a\"]"),
+            "check.tests \"/a\" is absolute: use a path relative to the repository",
+        ),
+        (
+            format!("{junit}\ninputs = [\"a/../b\"]"),
+            "check.inputs \"a/../b\" holds ..",
+        ),
+    ] {
+        let e = with_check(&rows).expect_err(&format!("{rows:?} was accepted"));
+        assert_eq!(e, message, "{rows:?}");
+    }
+}

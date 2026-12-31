@@ -233,11 +233,11 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
     plan_hooks(&root, &mut plan)?;
     let mut kept = false;
     plan_process_files(&root, &config, &mut plan, &mut kept)?;
-    let mut junit_note = false;
+    let mut setup_note = false;
     if !is_local {
         check_workflow_path(&root)?;
         check_suite_paths(&root)?;
-        junit_note = plan_workflow(&config, &root, &mut plan, &mut kept);
+        setup_note = plan_workflow(&config, &root, &mut plan, &mut kept);
         plan_suite_workflows(&config, &root, &mut plan, &mut kept);
     }
 
@@ -278,7 +278,7 @@ pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail>
     for step in plan {
         say!("{}", step.label);
     }
-    if junit_note {
+    if setup_note {
         say!("note: fill in the step Setup of .github/workflows/stapel-check.yml; the job fails until you do");
     }
     if new_folders {
@@ -366,8 +366,11 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
             return false;
         }
     };
-    let junit = config.check.as_ref().is_some_and(|c| c.runner == "junit");
-    let template = if junit {
+    let own_setup = config
+        .check
+        .as_ref()
+        .is_some_and(|c| stapel_core::runners::for_name(&c.runner).has_setup_step());
+    let template = if own_setup {
         include_str!("../assets/stapel-check-junit.yml")
     } else {
         include_str!("../assets/stapel-check.yml")
@@ -377,7 +380,7 @@ fn plan_workflow(config: &Config, root: &Path, plan: &mut Vec<Step>, kept: &mut 
     let equal = std::fs::symlink_metadata(root.join(WORKFLOW)).is_ok_and(|m| m.is_file())
         && std::fs::read_to_string(root.join(WORKFLOW)).is_ok_and(|old| old == text);
     plan_create_text(root, WORKFLOW.to_string(), text, plan, kept, unchanged_workflow_version);
-    junit && (plan.len() > before || equal)
+    own_setup && (plan.len() > before || equal)
 }
 
 /// The Install command of `[ci] install`, when the project sets one.
@@ -442,7 +445,11 @@ fn plan_suite_workflows(config: &Config, root: &Path, plan: &mut Vec<Step>, kept
     let shipped = include_str!("../assets/config/test-kinds/cargo.toml");
     if let Err(e) = crate::suites::refuse_bad_with(root, Some(shipped)) {
         // The junit runner has no suite workflows and no warning; a bad table has a warning.
-        if config.check.as_ref().is_none_or(|c| c.runner != "junit") {
+        if !config
+            .check
+            .as_ref()
+            .is_some_and(|c| stapel_core::runners::for_name(&c.runner).has_setup_step())
+        {
             warn!("warning: no suite workflow was written: {}", e.message);
         }
         return;

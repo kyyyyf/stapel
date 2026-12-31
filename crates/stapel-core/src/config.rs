@@ -383,20 +383,6 @@ pub struct Check {
     pub project: Option<Vec<String>>,
 }
 
-pub const DEFAULT_TEST_GLOBS: [&str; 3] = ["**/*.test.*", "**/*.spec.*", "**/__tests__/**"];
-pub const DEFAULT_INPUT_GLOBS: [&str; 10] = [
-    "**/package.json",
-    "**/package-lock.json",
-    "**/yarn.lock",
-    "**/pnpm-lock.yaml",
-    "**/jest.config.*",
-    "**/tsconfig*.json",
-    "**/babel.config.*",
-    "**/.babelrc",
-    "**/.swcrc",
-    "**/jest.setup.*",
-];
-
 /// Whether the glob matches the repository path (STP-28 AC-6): `*` and `?` stay inside one part;
 /// `**` as a part matches any parts, none included, but a trailing `/**` needs at least one.
 pub fn glob_matches(glob: &str, path: &str) -> bool {
@@ -445,63 +431,8 @@ fn part_matches(glob: &str, part: &str) -> bool {
     reach[s.len()]
 }
 
-fn validate_glob(key: &str, glob: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("check.{key} \"{glob}\" {why}"));
-    if glob.is_empty() {
-        return bad("is empty");
-    }
-    if glob.starts_with('/') {
-        return bad("is absolute: use a path relative to the repository");
-    }
-    if glob.split('/').any(|part| part == "..") {
-        return bad("holds ..");
-    }
-    if glob.contains(['{', '}', '[', ']', '!', '\\']) {
-        return bad("holds one of { } [ ] ! \\, which are not supported: use * ? **");
-    }
-    Ok(())
-}
-
-fn validate_report(report: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("check.report \"{report}\" {why}"));
-    if report.is_empty() {
-        return bad("is empty");
-    }
-    if report.starts_with('/') {
-        return bad("is absolute: use a path relative to the check copy");
-    }
-    if report.split('/').any(|part| part == "..") {
-        return bad("holds ..");
-    }
-    Ok(())
-}
-
-fn validate_command(command: &str) -> Result<(), String> {
-    let bad = |why: &str| Err(format!("check.command \"{command}\" {why}"));
-    let words: Vec<&str> = command.split(' ').filter(|w| !w.is_empty()).collect();
-    let marks = command.matches("{file}").count();
-    if marks == 0 {
-        return bad("has no word {file}");
-    }
-    if marks > 1 {
-        return bad("holds {file} twice");
-    }
-    let Some(at) = words.iter().position(|w| *w == "{file}") else {
-        return bad("holds {file} inside a longer word: make it a word of its own");
-    };
-    if at == 0 {
-        return bad("has no program before {file}");
-    }
-    if at > 1 && words[at - 1].starts_with('-') {
-        return bad(
-            "puts {file} after a word that starts with -: put {file} right after the program",
-        );
-    }
-    Ok(())
-}
-
 fn default_runner() -> String {
-    "cargo".into()
+    crate::runners::cargo::NAME.into()
 }
 
 fn default_timeout() -> u64 {
@@ -585,12 +516,10 @@ impl Config {
             validate_writable(entry)?;
         }
         config.validate()?;
-        if let Some(check) = config.check.as_mut().filter(|c| c.runner == "junit") {
-            let own = |globs: &[&str]| globs.iter().map(|g| g.to_string()).collect();
-            check.tests.get_or_insert_with(|| own(&DEFAULT_TEST_GLOBS));
-            check
-                .inputs
-                .get_or_insert_with(|| own(&DEFAULT_INPUT_GLOBS));
+        if let Some(check) = config.check.as_mut() {
+            if let Ok(runner) = crate::runners::for_check(check) {
+                runner.fill_defaults(check);
+            }
         }
         Ok(config)
     }
@@ -775,50 +704,7 @@ impl Config {
             }
         }
         if let Some(check) = &self.check {
-            match check.runner.as_str() {
-                "cargo" => {
-                    for (key, set) in [
-                        ("command", check.command.is_some()),
-                        ("report", check.report.is_some()),
-                        ("tests", check.tests.is_some()),
-                        ("inputs", check.inputs.is_some()),
-                    ] {
-                        if set {
-                            return Err(format!(
-                                "check.{key} is a junit key: set runner = \"junit\" or remove it"
-                            ));
-                        }
-                    }
-                }
-                "junit" => {
-                    if check.cargo.is_some() {
-                        return Err(
-                            "check.cargo belongs to the cargo runner: remove it for junit".into(),
-                        );
-                    }
-                    let Some(command) = &check.command else {
-                        return Err("check.command is needed for the junit runner".into());
-                    };
-                    validate_command(command)?;
-                    let Some(report) = &check.report else {
-                        return Err("check.report is needed for the junit runner".into());
-                    };
-                    validate_report(report)?;
-                    if check.tests.as_ref().is_some_and(|t| t.is_empty()) {
-                        return Err("check.tests is empty: name at least one glob".into());
-                    }
-                    for (key, globs) in [("tests", &check.tests), ("inputs", &check.inputs)] {
-                        for glob in globs.iter().flatten() {
-                            validate_glob(key, glob)?;
-                        }
-                    }
-                }
-                other => {
-                    return Err(format!(
-                        "check.runner \"{other}\" is not supported: use cargo or junit"
-                    ));
-                }
-            }
+            crate::runners::for_check(check)?.validate_keys(check)?;
             if let Some(level) = &check.level {
                 if !matches!(level.as_str(), "steps" | "head" | "full") {
                     return Err(format!("check.level must be steps, head or full: {level}"));
@@ -833,7 +719,7 @@ impl Config {
                 }
             }
             if let Some(exclude) = &check.suite_exclude {
-                if check.runner == "junit" && !exclude.is_empty() {
+                if crate::runners::for_name(&check.runner).reads_report() && !exclude.is_empty() {
                     return Err("check.suite_exclude needs the cargo runner".into());
                 }
                 if exclude.iter().any(|e| e.trim().is_empty()) {
@@ -846,7 +732,7 @@ impl Config {
                 ("progress_secs", check.progress_secs, 86_400),
             ] {
                 if let Some(n) = value {
-                    if check.runner == "junit" {
+                    if crate::runners::for_name(&check.runner).reads_report() {
                         return Err(format!("check.{key} needs the cargo runner"));
                     }
                     if !(1..=max).contains(&n) {

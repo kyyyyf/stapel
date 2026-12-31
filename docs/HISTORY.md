@@ -1089,6 +1089,12 @@ documents, not the orchestrator).
   clean move passed with 1945 tests, and a move that left a test out of the build failed and named it. The build took 23 steps and
   three lettered ones in place of 12, five rounds of code review with 11 MEDIUM and no HIGH; five of these were one rule, the count of
   explained tests with one name.
+- 5.15b one interface of a runner (STP-85): what stapel knows about cargo and junit stands in the runner modules, and a test fails when
+  another source file names a runner. One module reads the libtest output for `stapel check`, `stapel suite` and `stapel pyramid --time`.
+  A failing suite of several cargo runs names the failing tests of all runs. The old and the new binary gave equal output on 77 closed
+  tickets and on a small junit repository. The build took 17 steps in place of 12; four rounds of code review and the merge round had five
+  MEDIUM and no HIGH. Two came from guessed rules: the samples of four old tests were changed, and the output of cargo was not
+  tried first.
 - Outside the plan, two red tests of CI (STP-84): the reader of the pyramid note accepts brackets, and the guard test leaves
   `/dev/fd` on macOS and on Linux.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and

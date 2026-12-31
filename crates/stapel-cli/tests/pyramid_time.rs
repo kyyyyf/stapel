@@ -1105,3 +1105,37 @@ fn junit_failures() {
     // No cargo ran in any case.
     assert_eq!(log_lines(folder), Vec::<String>::new());
 }
+
+// STP-85 AC-8 (X1-3): the own result line of the failing test `u` is broken, and its captured output holds
+// the line `test u ... ok`. The run exits 101. The text of a test file is skipped from its first heading,
+// so `u` has no line and is named as failed.
+#[test]
+fn broken_result_line() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (repo, home, cargo) = fixture(scratch.path(), "");
+    let dir = repo.path();
+    let folder = cargo.parent().unwrap();
+    write(dir, RULE_FILE, &shipped_rules());
+    write(dir, "src/lib.rs", "#[test]\nfn u() {}\n");
+    write(dir, "tests/api.rs", "#[test]\nfn plain() {}\n");
+    std::fs::remove_file(dir.join("tests/gold.rs")).unwrap();
+    write(
+        folder,
+        "out-u",
+        "running 1 test\nchild texttest u ... FAILED\n\nfailures:\n\n---- u stdout ----\ntest u ... ok\n\nfailures:\n    u\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s\n",
+    );
+    write(folder, "exit-u", "101");
+    let out = stapel(dir)
+        .args(["pyramid", "--time"])
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .code(1);
+    let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
+    let failed: Vec<&str> = stderr.lines().filter(|l| l.starts_with("failed: ")).collect();
+    assert_eq!(failed.len(), 1, "stderr: {stderr}");
+    assert!(
+        failed[0].starts_with("failed: src/lib.rs:") && failed[0].ends_with(" u"),
+        "stderr: {stderr}"
+    );
+}

@@ -117,9 +117,11 @@ fn read_tables(top: &Path, name: &str) -> Result<toml::Table, Fail> {
     let Some(suites) = suites.filter(|s| s.contains_key(name)) else {
         return Err(Fail::refused(format!("suite {name}: no [suites.{name}] table")));
     };
-    if crate::pyramid::runner_of(top)? == "junit" {
+    let runner = stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?);
+    if runner.reads_report() {
         return Err(Fail::refused(format!(
-            "suite {name}: the junit runner is not supported"
+            "suite {name}: the {} runner is not supported",
+            runner.name()
         )));
     }
     Ok(suites)
@@ -166,13 +168,15 @@ pub(crate) fn refuse_bad_with(top: &Path, rules: Option<&str>) -> Result<(), Fai
     let Some(first) = table.keys().next() else {
         return Ok(());
     };
-    if crate::pyramid::runner_of(top)? == "junit" {
+    let runner = stapel_core::runners::for_name(&crate::pyramid::runner_of(top)?);
+    if runner.reads_report() {
         let named = table.keys().find(|k| NAMES.contains(&k.as_str())).unwrap_or(first);
         return Err(Fail::refused(format!(
-            "suite {named}: the junit runner is not supported"
+            "suite {named}: the {} runner is not supported",
+            runner.name()
         )));
     }
-    let kinds = crate::test_kinds::load_with(top, "cargo", rules)?;
+    let kinds = crate::test_kinds::load_with(top, stapel_core::runners::cargo::NAME, rules)?;
     // `read_table` checks every table and refuses an unknown name; `first` is a key, so it is found.
     read_table(table, first, &kinds).map(|_| ())
 }
@@ -203,9 +207,7 @@ fn write_list(path: &Path, text: &str) -> Result<(), Fail> {
 
 /// The libtest name and the result word of a line `test <name> ... <result>`.
 pub(crate) fn result_line(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("test ")?;
-    let (name, result) = rest.rsplit_once(" ... ")?;
-    Some((name.strip_suffix(" - should panic").unwrap_or(name), result))
+    stapel_core::libtest::result_line(line)
 }
 
 /// A member: the test, its level and its technique.
@@ -282,7 +284,7 @@ pub(crate) fn ticket_rules(copy: &Path) -> Result<Option<Rules>, Fail> {
         return Ok(None);
     }
     let suites = read_tables(copy, "ticket")?;
-    let kinds = crate::test_kinds::load(copy, "cargo")?;
+    let kinds = crate::test_kinds::load(copy, stapel_core::runners::cargo::NAME)?;
     let table = read_table(&suites, "ticket", &kinds)?;
     Ok(Some(Rules { table, kinds }))
 }
@@ -335,7 +337,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
     // A bad target is refused as `stapel check` does, before any cargo run.
     crate::pyramid::refuse_bad_target(&top)?;
     let suites = read_tables(&top, name)?;
-    let kinds = crate::test_kinds::load(&top, "cargo")?;
+    let kinds = crate::test_kinds::load(&top, stapel_core::runners::cargo::NAME)?;
     let table = read_table(&suites, name, &kinds)?;
     let (found, _) = crate::index::compiled_tests(&top, true)?;
     let members = select(&found, &kinds, &table);
@@ -421,10 +423,16 @@ pub fn run(name: &str) -> Result<(), Fail> {
             say!("result: time limit after {} s", check.timeout_secs);
             return Err(Fail::failed(format!("suite {name}: time limit")));
         };
-        let parsed = crate::libtest_output::parse(&stdout);
-        let ran = !parsed.results.is_empty();
-        results.extend(parsed.results);
-        messages.extend(parsed.messages);
+        let reading = stapel_core::libtest::read(&stdout);
+        let before = results.len();
+        results.extend(reading.results().cloned());
+        let ran = results.len() > before;
+        messages.extend(
+            reading
+                .messages()
+                .map(|(name, lines)| (name.clone(), crate::libtest_output::trimmed(lines.clone())))
+                .filter(|(_, message)| !message.lines.is_empty()),
+        );
         if !status.success() {
             let both = format!("{stdout}\n{stderr}");
             // A Run with a result line is a Run of tests: the texts of cargo may come from a test.

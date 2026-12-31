@@ -76,248 +76,6 @@ fn holds(rule: &Rule, test: &FoundTest) -> bool {
             .is_none_or(|s| test.strings.iter().any(|lit| lit.contains(s.as_str())))
 }
 
-/// The file of a report case as the term File of a case says: `\` read as `/`, a leading `./` dropped, an
-/// absolute path under the top folder made relative to it; none when the case has no file or its absolute
-/// path is outside the top folder.
-fn case_file(top: &std::path::Path, file: Option<&str>) -> Option<String> {
-    let file = file?.replace('\\', "/");
-    let file = file.strip_prefix("./").unwrap_or(&file);
-    let relative = if file.starts_with('/') {
-        let canonical = top.canonicalize().ok();
-        [Some(top), canonical.as_deref()]
-            .into_iter()
-            .flatten()
-            .find_map(|root| std::path::Path::new(file).strip_prefix(root).ok())
-            .and_then(|rest| rest.to_str())
-            .map(str::to_string)
-    } else {
-        Some(file.to_string())
-    };
-    relative.filter(|f| !f.is_empty())
-}
-
-/// `tests` and then the report-only tests of the cases of the report of `[check] report` (STP-54): the
-/// cases with a file and then the others, each in report order, match the first free test of equal name
-/// (of their file when they have one); an unmatched case is a test of its own. A missing report adds
-/// nothing, an unreadable one adds a warning. The second list holds, for each returned test, the case it
-/// counts for (none for a parsed test with no case).
-fn with_report(
-    top: &std::path::Path,
-    tests: Vec<FoundTest>,
-) -> Result<(Vec<FoundTest>, Vec<Option<stapel_core::junit::Case>>), Fail> {
-    let alone = |tests: Vec<FoundTest>| {
-        let none = vec![None; tests.len()];
-        (tests, none)
-    };
-    let mut tests = tests;
-    let report = test_kinds::project_table(top)?
-        .and_then(|mut table| table.remove("check"))
-        .and_then(|check| check.get("report").and_then(|r| r.as_str().map(str::to_string)));
-    let Some(report) = report else {
-        return Ok(alone(tests));
-    };
-    let path = top.join(&report);
-    let read = std::fs::File::open(&path).map_err(|e| (e.kind(), e.to_string())).and_then(|mut f| {
-        stapel_core::junit::read_open_report(&mut f)
-            .map_err(|e| (std::io::ErrorKind::InvalidData, e))
-    });
-    let bytes = match read {
-        Ok(bytes) => bytes,
-        Err((std::io::ErrorKind::NotFound, _)) => return Ok(alone(tests)),
-        Err((_, e)) => {
-            warn!("warning: {report}: {e}; the report adds no tests");
-            return Ok(alone(tests));
-        }
-    };
-    let suites = match stapel_core::junit::read_report(&bytes) {
-        Ok(suites) => suites,
-        Err(e) => {
-            warn!("warning: {report}: {e}; the report adds no tests");
-            return Ok(alone(tests));
-        }
-    };
-    let cases: Vec<(Option<String>, &stapel_core::junit::Case)> = suites
-        .iter()
-        .flat_map(|s| s.cases.iter())
-        .map(|c| (case_file(top, c.file.as_deref()), c))
-        .collect();
-    let parsed = tests.len();
-    let mut taken = vec![false; parsed];
-    let mut matched = vec![false; parsed];
-    let mut case_of: Vec<Option<stapel_core::junit::Case>> = vec![None; parsed];
-    let mut extra = Vec::new();
-    let mut own = Vec::new();
-    let with_file = cases.iter().filter(|c| c.0.is_some());
-    let without = cases.iter().filter(|c| c.0.is_none());
-    for (file, case) in with_file.chain(without) {
-        let name = case.name.as_str();
-        let in_file = |i: usize| file.as_ref().is_none_or(|f| tests[i].path == *f);
-        let plain = (0..parsed)
-            .find(|&i| !taken[i] && !tests[i].template && tests[i].name == name && in_file(i));
-        let template = || {
-            (0..parsed)
-                .find(|&i| tests[i].template && in_file(i) && template_matches(&tests[i].name, name))
-        };
-        if let Some(i) = plain {
-            taken[i] = true;
-            case_of[i] = Some((*case).clone());
-        } else if let Some(i) = template() {
-            // A template test counts once per matched case; the first match is the test itself.
-            if matched[i] {
-                extra.push((tests[i].clone(), (*case).clone()));
-            } else {
-                case_of[i] = Some((*case).clone());
-            }
-            matched[i] = true;
-        } else {
-            own.push((FoundTest {
-                path: file.clone().unwrap_or_default(),
-                line: 0,
-                name: name.to_string(),
-                place: test_kinds::Place::Src,
-                binary_mention: false,
-                macros: Vec::new(),
-                calls: Vec::new(),
-                strings: Vec::new(),
-                template: false,
-                mark: None,
-                mark_line: None,
-                package: String::new(),
-                target: None,
-                libtest: name.to_string(),
-            }, (*case).clone()));
-        }
-    }
-    for (test, case) in extra.into_iter().chain(own) {
-        tests.push(test);
-        case_of.push(Some(case));
-    }
-    Ok((tests, case_of))
-}
-
-/// The pair of a test: the index of its level (the list length for no level) and that of its technique.
-fn pair_of(kinds: &test_kinds::Kinds, test: &FoundTest) -> (usize, usize) {
-    let index = |list: &[String], found: Option<&str>| {
-        found
-            .and_then(|f| list.iter().position(|n| n == f))
-            .unwrap_or(list.len())
-    };
-    (
-        index(&kinds.levels, level_for(kinds, test)),
-        index(&kinds.techniques, technique_for(kinds, test)),
-    )
-}
-
-/// The time, failures and skips of the cases of the report, each for the pair of its test (STP-54).
-fn case_runs(
-    kinds: &test_kinds::Kinds,
-    tests: &[FoundTest],
-    cases: &[Option<stapel_core::junit::Case>],
-    runs: &mut Runs,
-) {
-    for (test, case) in tests.iter().zip(cases) {
-        let Some(case) = case else { continue };
-        let (level, technique) = pair_of(kinds, test);
-        runs.times.push((level, technique, case.time));
-        match case.outcome {
-            stapel_core::junit::Outcome::Failed => runs
-                .failed
-                .push((level, technique, format!("{} {}", shown(test), case.name))),
-            stapel_core::junit::Outcome::Skipped => runs.not_run.push((level, technique)),
-            stapel_core::junit::Outcome::Passed => {}
-        }
-    }
-}
-
-/// Whether `text` matches the template title `name`: `%s`, `%d`, `%i`, `%p`, `%j`, `%o`, `%#`, `$a`,
-/// `$a.b` and `${…}` match one or more characters, `%%` matches `%`, every other character itself. The
-/// match keeps two positions and the last wildcard, so its time is at most the product of the lengths.
-fn template_matches(name: &str, text: &str) -> bool {
-    enum Piece {
-        Char(char),
-        One,
-        Star,
-    }
-    let chars: Vec<char> = name.chars().collect();
-    let mut pieces = Vec::new();
-    let mut at = 0;
-    while at < chars.len() {
-        let wildcard = match chars[at] {
-            '%' => match chars.get(at + 1) {
-                Some('%') => {
-                    pieces.push(Piece::Char('%'));
-                    at += 2;
-                    continue;
-                }
-                Some('s' | 'd' | 'i' | 'p' | 'j' | 'o' | '#') => Some(2),
-                _ => None,
-            },
-            '$' => match chars.get(at + 1) {
-                Some('{') => chars[at..]
-                    .iter()
-                    .position(|c| *c == '}')
-                    .map(|end| end + 1),
-                Some(c) if c.is_alphabetic() || *c == '_' || *c == '$' => {
-                    let mut end = at + 1;
-                    while end < chars.len()
-                        && (chars[end].is_alphanumeric()
-                            || chars[end] == '_'
-                            || chars[end] == '$'
-                            || (chars[end] == '.'
-                                && chars
-                                    .get(end + 1)
-                                    .is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '$')))
-                    {
-                        end += 1;
-                    }
-                    Some(end - at)
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        match wildcard {
-            Some(len) => {
-                pieces.push(Piece::One);
-                pieces.push(Piece::Star);
-                at += len;
-            }
-            None => {
-                pieces.push(Piece::Char(chars[at]));
-                at += 1;
-            }
-        }
-    }
-    let text: Vec<char> = text.chars().collect();
-    let (mut p, mut t) = (0, 0);
-    let mut last: Option<(usize, usize)> = None;
-    while t < text.len() {
-        match pieces.get(p) {
-            Some(Piece::Star) => {
-                last = Some((p, t));
-                p += 1;
-            }
-            Some(Piece::One) => {
-                p += 1;
-                t += 1;
-            }
-            Some(Piece::Char(c)) if *c == text[t] => {
-                p += 1;
-                t += 1;
-            }
-            _ => match last {
-                Some((star, from)) => {
-                    p = star + 1;
-                    t = from + 1;
-                    last = Some((star, from + 1));
-                }
-                None => return false,
-            },
-        }
-    }
-    pieces[p..].iter().all(|piece| matches!(piece, Piece::Star))
-}
-
 /// The `<path>:<line>` of `test` as the term Report-only test says: `-` for no file and for no line.
 pub(crate) fn shown(test: &FoundTest) -> String {
     let path = if test.path.is_empty() { "-" } else { &test.path };
@@ -484,12 +242,12 @@ pub(crate) fn runner_of(top: &std::path::Path) -> Result<String, Fail> {
     let runner = test_kinds::project_table(top)?
         .and_then(|mut table| table.remove("check"))
         .and_then(|check| check.get("runner").and_then(|r| r.as_str().map(str::to_string)));
-    Ok(runner.unwrap_or_else(|| "cargo".to_string()))
+    Ok(runner.unwrap_or_else(|| stapel_core::runners::cargo::NAME.to_string()))
 }
 
 fn default_check() -> stapel_core::config::Check {
     stapel_core::config::Check {
-        runner: "cargo".into(),
+        runner: stapel_core::runners::cargo::NAME.into(),
         timeout_secs: 3600,
         cargo: None,
         command: None,
@@ -503,35 +261,6 @@ fn default_check() -> stapel_core::config::Check {
         test_threads: None,
         progress_secs: None,
         project: None,
-    }
-}
-
-/// The build of the tests with `--no-run`, under the cargo slot `lock`; the output of cargo goes to stderr.
-fn build(
-    top: &std::path::Path,
-    check: &stapel_core::config::Check,
-    cargo: &std::path::Path,
-    lock: &Option<crate::cargo::CargoLock>,
-    deadline: std::time::Instant,
-) -> Result<bool, Fail> {
-    let mut cmd = std::process::Command::new(cargo);
-    cmd.args(["test", "--workspace", "--locked", "--no-run"])
-        .current_dir(top);
-    if let Some(jobs) = check.jobs {
-        cmd.arg("-j").arg(jobs.to_string());
-    }
-    if lock.is_some() {
-        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
-    }
-    let to_stderr = crate::out::stderr_duplicate()
-        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
-    cmd.stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::from(to_stderr));
-    let mut child = spawn_in_group(&mut cmd)?;
-    match wait_or_kill(&mut child, deadline) {
-        None => Ok(false),
-        Some(status) if status.success() => Ok(true),
-        Some(_) => Err(Fail::failed("pyramid: the build of the tests failed")),
     }
 }
 
@@ -568,15 +297,10 @@ pub(crate) fn wait_or_kill(
     }
 }
 
-/// One run per pair of level and technique and per cargo target that holds tests of the pair, with their
-/// libtest names and `--exact`, each name in one run only; the settings `jobs` and `test_threads` of
-/// `[check]` are passed as `stapel check` does. Returns the time of each run with the indexes of its pair
-/// (level, technique; the list length for none): the seconds of the libtest lines `finished in <x>s`,
-/// the wall time of the run when it prints none; the failed tests and the runs that exited non-zero.
 /// The runs of the tests, in run order: the key is the indexes of the pair, the package and the target.
 type Plan<'a> = std::collections::BTreeMap<(usize, usize, &'a str, &'a Target), Vec<&'a FoundTest>>;
 
-fn plan<'a>(kinds: &test_kinds::Kinds, tests: &'a [FoundTest]) -> Plan<'a> {
+pub(crate) fn plan<'a>(kinds: &test_kinds::Kinds, tests: &'a [FoundTest]) -> Plan<'a> {
     let mut sorted: Vec<&FoundTest> = tests.iter().collect();
     sorted.sort_by(|a, b| {
         a.path
@@ -607,274 +331,20 @@ fn plan<'a>(kinds: &test_kinds::Kinds, tests: &'a [FoundTest]) -> Plan<'a> {
     runs
 }
 
-fn run_targets(
-    top: &std::path::Path,
-    check: &stapel_core::config::Check,
-    cargo: &std::path::Path,
-    lock: &Option<crate::cargo::CargoLock>,
-    kinds: &test_kinds::Kinds,
-    tests: &[FoundTest],
-    deadline: std::time::Instant,
-) -> Result<Runs, Fail> {
-    let mut times = Vec::new();
-    let mut failed = Vec::new();
-    let mut not_run = Vec::new();
-    let mut exits = Vec::new();
-    let runs = plan(kinds, tests);
-    let keys: Vec<(usize, usize)> = runs.keys().map(|k| (k.0, k.1)).collect();
-    let mut limit = None;
-    let mut pending = Vec::new();
-    for (at, ((level, technique, package, target), mut members)) in runs.into_iter().enumerate() {
-        members.sort_by(|a, b| a.libtest.cmp(&b.libtest));
-        let shown = |list: &[String], at: usize, none: &str| {
-            list.get(at).map_or(none.to_string(), |n| n.clone())
-        };
-        let label = match target {
-            Target::Lib => "lib".to_string(),
-            Target::Bin(name) => format!("bin {name}"),
-            Target::Test(name) => format!("test {name}"),
-        };
-        let place = format!(
-            "{} {} {label}",
-            shown(&kinds.levels, level, "no-level"),
-            shown(&kinds.techniques, technique, "no-technique"),
-        );
-        if std::time::Instant::now() >= deadline {
-            limit = Some(format!("the run of {place}"));
-            pending = keys[at..].to_vec();
-            break;
-        }
-        let names: Vec<&str> = members.iter().map(|t| t.libtest.as_str()).collect();
-        let mut cmd = std::process::Command::new(cargo);
-        cmd.args(["test", "--locked"]).current_dir(top);
-        if let Some(jobs) = check.jobs {
-            cmd.arg("-j").arg(jobs.to_string());
-        }
-        cmd.args(["-p", package]);
-        match target {
-            Target::Lib => cmd.arg("--lib"),
-            Target::Bin(name) => cmd.arg("--bin").arg(name),
-            Target::Test(name) => cmd.arg("--test").arg(name),
-        };
-        cmd.arg("--");
-        if let Some(threads) = check.test_threads {
-            cmd.arg(format!("--test-threads={threads}"));
-        }
-        cmd.arg("--exact").args(&names);
-        if lock.is_some() {
-            cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
-        }
-        cmd.stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null());
-        let started = std::time::Instant::now();
-        let mut child = spawn_in_group(&mut cmd)?;
-        let mut pipe = child.stdout.take().expect("piped");
-        let reader = std::thread::spawn(move || {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
-            bytes
-        });
-        let status = wait_or_kill(&mut child, deadline);
-        let bytes = reader.join().unwrap_or_default();
-        let Some(status) = status else {
-            limit = Some(format!("the run of {place}"));
-            pending = keys[at..].to_vec();
-            break;
-        };
-        let wall = started.elapsed().as_secs_f64();
-        let output = std::process::Output {
-            status,
-            stdout: bytes,
-            stderr: Vec::new(),
-        };
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let seconds = finished_in(&stdout).unwrap_or(wall);
-        times.push((level, technique, seconds));
-        // The tests with a `FAILED` line failed; in a run that exits non-zero so did each test with no
-        // line at all.
-        let exited_ok = output.status.success();
-        let (reported, failed_names, ignored_names) = test_lines(&stdout);
-        for test in &members {
-            let name = test.libtest.as_str();
-            if failed_names.contains(name) || (!exited_ok && !reported.contains(name)) {
-                failed.push((
-                    level,
-                    technique,
-                    format!("{}:{} {}", test.path, test.line, test.libtest),
-                ));
-            } else if ignored_names.contains(name) || (exited_ok && !reported.contains(name)) {
-                // Ignored, or not reported by a run that exits 0: not run, which is no failure.
-                not_run.push((level, technique));
-            }
-        }
-        if !exited_ok {
-            let code = output
-                .status
-                .code()
-                .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
-            exits.push(format!("pyramid: the run of {place} exited {code}"));
-        }
-    }
-    Ok(Runs {
-        times,
-        failed,
-        not_run,
-        exits,
-        limit,
-        pending,
-    })
-}
-
-/// The libtest lines `test <name> ... <status>` of `output`: the names that have such a line, and those
-/// whose status is `FAILED`. Any other line, whatever words it holds, is no such line, and the captured
-/// output of failing tests is left out.
-fn test_lines(
-    output: &str,
-) -> (
-    std::collections::BTreeSet<&str>,
-    std::collections::BTreeSet<&str>,
-    std::collections::BTreeSet<&str>,
-) {
-    let mut reported = std::collections::BTreeSet::new();
-    let mut failed = std::collections::BTreeSet::new();
-    let mut ignored = std::collections::BTreeSet::new();
-    for line in stapel_core::runner::own_lines(output) {
-        let Some(rest) = line.strip_prefix("test ") else {
-            continue;
-        };
-        let Some((name, status)) = rest.split_once(" ... ") else {
-            continue;
-        };
-        // libtest prints `<name> - should panic` for a `#[should_panic]` test.
-        let name = name.strip_suffix(" - should panic").unwrap_or(name);
-        reported.insert(name);
-        if status.trim_end() == "FAILED" {
-            failed.insert(name);
-        }
-        // `ignored` may carry a reason: `ignored, reason`.
-        let status = status.trim_end();
-        if status == "ignored" || status.starts_with("ignored, ") {
-            ignored.insert(name);
-        }
-    }
-    (reported, failed, ignored)
-}
-
-/// What the runs of `run_targets` found.
-struct Runs {
+/// What the timed runs found.
+pub(crate) struct Runs {
     /// The time of each run with the indexes of its pair.
-    times: Vec<(usize, usize, f64)>,
+    pub(crate) times: Vec<(usize, usize, f64)>,
     /// Each failed test with the indexes of its pair and its `failed:` text, `<path>:<line> <name>`.
-    failed: Vec<(usize, usize, String)>,
+    pub(crate) failed: Vec<(usize, usize, String)>,
     /// The pair of each test that was not run (ignored, or not reported by a run that exits 0).
-    not_run: Vec<(usize, usize)>,
+    pub(crate) not_run: Vec<(usize, usize)>,
     /// The line for each run that exited non-zero.
-    exits: Vec<String>,
+    pub(crate) exits: Vec<String>,
     /// Where the time limit stopped the work (`the build`, `the run of <place>`), none when it did not.
-    limit: Option<String>,
+    pub(crate) limit: Option<String>,
     /// The pairs of the runs that did not finish or did not start.
-    pending: Vec<(usize, usize)>,
-}
-
-/// The run of a junit project (STP-53): the old report is removed and the command of `[check] command`
-/// runs once with the word `{file}` left out. The cases of the report come later, from `with_report`.
-fn run_junit(
-    top: &std::path::Path,
-    check: &stapel_core::config::Check,
-    lock: &Option<crate::cargo::CargoLock>,
-    deadline: std::time::Instant,
-) -> Result<Runs, Fail> {
-    let (Some(command), Some(report)) = (check.command.as_deref(), check.report.as_deref()) else {
-        return Err(Fail::refused(
-            "pyramid: [check] command and report are needed for the junit runner",
-        ));
-    };
-    let mut runs = Runs {
-        times: Vec::new(),
-        failed: Vec::new(),
-        not_run: Vec::new(),
-        exits: Vec::new(),
-        limit: None,
-        pending: Vec::new(),
-    };
-    let path = top.join(report);
-    stapel_core::safe_write::check(top, &path).map_err(Fail::failed)?;
-    match std::fs::remove_file(&path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(Fail::failed(format!("pyramid: {report}: {e}"))),
-    }
-    let words: Vec<&str> = command
-        .split(' ')
-        .filter(|w| !w.is_empty() && *w != "{file}")
-        .collect();
-    let Some((program, rest)) = words.split_first() else {
-        return Err(Fail::refused("pyramid: check.command is empty"));
-    };
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(rest)
-        .current_dir(top)
-        .env("JEST_JUNIT_REPORT_TEST_SUITE_ERRORS", "true");
-    if lock.is_some() {
-        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
-    }
-    let to_stderr = crate::out::stderr_duplicate()
-        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
-    let to_stderr_too = to_stderr
-        .try_clone()
-        .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
-    cmd.stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::from(to_stderr))
-        .stderr(std::process::Stdio::from(to_stderr_too));
-    let mut child = {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0)
-            .spawn()
-            .map_err(|e| Fail::refused(format!("pyramid: the command did not start: {e}")))?
-    };
-    let Some(status) = wait_or_kill(&mut child, deadline) else {
-        runs.limit = Some("the junit run".to_string());
-        return Ok(runs);
-    };
-    let suites = match std::fs::read(&path) {
-        Ok(bytes) => stapel_core::junit::read_report(&bytes)
-            .map_err(|e| format!("pyramid: the report {report}: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            Err(format!("pyramid: {report}: no report"))
-        }
-        Err(e) => Err(format!("pyramid: the report {report}: {e}")),
-    };
-    let has_failure = suites.as_ref().is_ok_and(|suites| {
-        suites
-            .iter()
-            .flat_map(|s| s.cases.iter())
-            .any(|c| c.outcome == stapel_core::junit::Outcome::Failed)
-    });
-    if !status.success() && !has_failure {
-        let code = status
-            .code()
-            .map_or_else(|| "by a signal".to_string(), |c| c.to_string());
-        runs.exits
-            .push(format!("pyramid: the junit command exited {code}"));
-    }
-    if let Err(e) = suites {
-        runs.exits.push(e);
-    }
-    Ok(runs)
-}
-
-/// The seconds of the last libtest line `test result: … finished in <x>s` of `output`, with the captured
-/// output of failing tests left out; none when it has no such line.
-fn finished_in(output: &str) -> Option<f64> {
-    stapel_core::runner::own_lines(output)
-        .filter(|l| l.starts_with("test result:"))
-        .filter_map(|line| {
-            let (_, tail) = line.rsplit_once("finished in ")?;
-            tail.trim().strip_suffix('s')?.parse::<f64>().ok()
-        })
-        .last()
+    pub(crate) pending: Vec<(usize, usize)>,
 }
 
 /// The target of `[pyramid.target]`: per level of the rule file, in its order, the range `[low, high]` in
@@ -988,26 +458,24 @@ pub fn refuse_bad_target(top: &std::path::Path) -> Result<(), Fail> {
     if !test_kinds::project_table(top)?.is_some_and(|t| t.contains_key("pyramid")) {
         return Ok(());
     }
-    let junit = runner_of(top)? == "junit";
-    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" })?;
+    let kinds = test_kinds::load(top, &runner_of(top)?)?;
     read_target(top, &kinds).map(|_| ())
 }
 
 /// The known level and technique names of the project's runner, with the project's additions; `None`
 /// when the rule file cannot be read.
 pub fn known_names(top: &std::path::Path) -> Option<(Vec<String>, Vec<String>)> {
-    let junit = runner_of(top).ok()? == "junit";
-    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" }).ok()?;
+    let kinds = test_kinds::load(top, &runner_of(top).ok()?).ok()?;
     Some((kinds.levels, kinds.techniques))
 }
 
 /// Whether the project names a target, so that `stapel check` has a pyramid guard; false for a project with
 /// no valid target (the refusals come before).
 pub fn has_target(top: &std::path::Path) -> bool {
-    let Ok(junit) = runner_of(top).map(|r| r == "junit") else {
+    let Ok(runner) = runner_of(top) else {
         return false;
     };
-    test_kinds::load(top, if junit { "junit" } else { "cargo" })
+    test_kinds::load(top, &runner)
         .ok()
         .and_then(|kinds| read_target(top, &kinds).ok())
         .is_some_and(|target| target.is_some())
@@ -1034,26 +502,8 @@ pub fn target_or_refusal(top: &std::path::Path) -> Result<bool, Fail> {
         return Ok(false);
     }
     // With a target, a runner or a rule file that cannot be read is the refusal of `stapel check`.
-    let junit = runner_of(top)? == "junit";
-    let kinds = test_kinds::load(top, if junit { "junit" } else { "cargo" })?;
+    let kinds = test_kinds::load(top, &runner_of(top)?)?;
     read_target(top, &kinds).map(|target| target.is_some())
-}
-
-/// The tests that `stapel pyramid` counts in the tree at `top`.
-///
-/// With `store` false the index cache is not written (the spec pack of STP-61 changes no file but its pack).
-pub(crate) fn counted_tests(
-    top: &std::path::Path,
-    junit: bool,
-    store: bool,
-) -> Result<Vec<FoundTest>, Fail> {
-    if junit {
-        crate::index::junit_tests(top, store)
-            .and_then(|(found, _)| with_report(top, found))
-            .map(|(tests, _)| tests)
-    } else {
-        crate::index::compiled_tests(top, store).map(|(found, _)| found)
-    }
 }
 
 /// The count of the tests of each level of `kinds`, in its order.
@@ -1148,11 +598,11 @@ pub fn guard(
         say!("pyramid: fail: {why}");
         (false, serde_json::json!({"outcome": "error", "worse": []}))
     };
-    let junit = match runner_of(copy) {
-        Ok(r) => r == "junit",
+    let runner = match runner_of(copy) {
+        Ok(r) => r,
         Err(e) => return error(e.message),
     };
-    let kinds = match test_kinds::load(copy, if junit { "junit" } else { "cargo" }) {
+    let kinds = match test_kinds::load(copy, &runner) {
         Ok(k) => k,
         Err(e) => return error(e.message),
     };
@@ -1161,7 +611,7 @@ pub fn guard(
         Ok(None) => return (true, serde_json::json!({"outcome": "pass", "worse": []})),
         Err(e) => return error(e.message),
     };
-    let tests = match counted_tests(copy, junit, true) {
+    let tests = match crate::check_run::for_runner(&runner, None, None).counted_tests(copy, true) {
         Ok(t) => t,
         Err(e) => return error(e.message),
     };
@@ -1346,65 +796,30 @@ pub fn guard_run_warned(top: &std::path::Path) {
 /// are built first (STP-53).
 pub fn run(list: bool, time: bool) -> Result<(), Fail> {
     let top = crate::index::toplevel()?;
-    let junit = runner_of(&top)? == "junit";
+    let runner = runner_of(&top)?;
+    let run = crate::check_run::for_runner(&runner, None, None);
     if time {
-        require_trust(&top, &[if junit { "check.command" } else { "check.cargo" }])?;
+        require_trust(&top, &[stapel_core::runners::for_name(&runner).trusted_key()])?;
     }
-    let kinds = test_kinds::load(&top, if junit { "junit" } else { "cargo" })?;
+    let kinds = test_kinds::load(&top, &runner)?;
     // After the refusals of the `[pyramid]` tables, before the index is read.
     let target = read_target(&top, &kinds)?;
     validate_config(&top)?;
     if target.is_none() {
         note_no_target(&top);
     }
-    let (found, comments) = if junit {
-        crate::index::junit_tests(&top, true)?
-    } else {
-        crate::index::compiled_tests(&top, true)?
-    };
+    let (found, comments) = run.indexed_tests(&top, true)?;
     let unknown = unknown_marks(&kinds, &found, &comments);
     let mut tests = found;
     let mut runs = None;
     let mut limit_secs = 0;
     if time {
         let check = check_settings(&top)?;
-        if check.runner == "junit" {
-            // One slot for the command; no cargo runs.
-            let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
-            let deadline =
-                std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
-            runs = Some(run_junit(&top, &check, &lock, deadline)?);
-        } else {
-            let cargo = stapel_core::runner::resolve_cargo(check.cargo.as_deref())
-                .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))?;
-            // One slot for the build and all runs.
-            let lock = crate::cargo::take("stapel pyramid --time").map_err(Fail::refused)?;
-            // The time limit counts from here, so the wait for the slot is outside it.
-            let deadline =
-                std::time::Instant::now() + std::time::Duration::from_secs(check.timeout_secs);
-            runs = Some(if build(&top, &check, &cargo, &lock, deadline)? {
-                run_targets(&top, &check, &cargo, &lock, &kinds, &tests, deadline)?
-            } else {
-                Runs {
-                    times: Vec::new(),
-                    failed: Vec::new(),
-                    not_run: Vec::new(),
-                    exits: Vec::new(),
-                    limit: Some("the build".to_string()),
-                    pending: plan(&kinds, &tests).keys().map(|k| (k.0, k.1)).collect(),
-                }
-            });
-        }
+        runs = Some(run.timed_runs(&top, &check, &kinds, &tests)?);
         limit_secs = check.timeout_secs;
     }
-    if junit {
-        // After the run, which writes the report.
-        let (merged, cases) = with_report(&top, tests)?;
-        tests = merged;
-        if let Some(runs) = runs.as_mut() {
-            case_runs(&kinds, &tests, &cases, runs);
-        }
-    }
+    // After the run, which writes the report of a junit project.
+    tests = run.add_report_cases(&top, &kinds, tests, runs.as_mut())?;
     let times: &[(usize, usize, f64)] = runs.as_ref().map_or(&[], |r| &r.times);
     // The text after a count: the summed time of the runs of the kind and the count of its failed tests,
     // with `--time`.
@@ -1419,7 +834,7 @@ pub fn run(list: bool, time: bool) -> Result<(), Fail> {
                 .map_or(0, |r| r.failed.iter().filter(|f| pick(&(f.0, f.1))).count());
             // A stopped junit run leaves no kind with a known time: every kind line is incomplete.
             let open = runs.as_ref().is_some_and(|r| {
-                r.pending.iter().any(|p| pick(p)) || (junit && r.limit.is_some())
+                r.pending.iter().any(|p| pick(p)) || (run.limit_opens_every_kind() && r.limit.is_some())
             });
             let skipped = runs
                 .as_ref()

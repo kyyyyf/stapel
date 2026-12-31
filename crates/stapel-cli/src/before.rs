@@ -110,15 +110,6 @@ pub(crate) fn run_name(name: &str) -> String {
     item.rsplit("::").next().unwrap_or(item).trim().to_string()
 }
 
-/// The Run name of each passing result of the libtest output `stdout`.
-pub(crate) fn passing_names(stdout: &str) -> Vec<String> {
-    stapel_core::runner::own_lines(stdout)
-        .filter_map(crate::suites::result_line)
-        .filter(|(_, result)| *result == "ok")
-        .map(|(name, _)| run_name(name))
-        .collect()
-}
-
 /// The Lost tests: each Run name with more passing results in `before` than in `after`, except the
 /// `explained` ones: each explained test (one entry of `explained`) takes one result off the before
 /// run of its name; sorted, each once.

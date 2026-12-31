@@ -5,7 +5,7 @@ use crate::fail::Fail;
 use std::path::Path;
 
 /// The rule file, relative to the top folder of the repository.
-pub const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
+pub const RULE_FILE: &str = stapel_core::runners::cargo::RULE_FILE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
@@ -105,9 +105,6 @@ fn refuse(reason: impl std::fmt::Display) -> Fail {
     Fail::refused(format!("{head} {reason}"))
 }
 
-/// The rule file of the junit runner, relative to the top folder of the repository.
-pub const JUNIT_RULE_FILE: &str = ".stapel/config/test-kinds/junit.toml";
-
 /// The raw TOML table of the project's `stapel.toml`; `None` when the repository has none, a refusal
 /// when the file cannot be read or is not TOML.
 pub fn project_table(top: &Path) -> Result<Option<toml::Table>, Fail> {
@@ -131,11 +128,7 @@ pub fn load(top: &Path, runner: &str) -> Result<Kinds, Fail> {
 /// Like `load`, but `shipped` is the text of the rule file when the file is not on disk yet: `stapel init`
 /// passes the text it is about to write. A file on disk wins.
 pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kinds, Fail> {
-    let file = if runner == "junit" {
-        JUNIT_RULE_FILE
-    } else {
-        RULE_FILE
-    };
+    let file = stapel_core::runners::for_name(runner).rule_file();
     // A refusal of `parse` names `cargo.toml`; it names the file that was read instead.
     let named = |fail: Fail| Fail::refused(fail.message.replacen(RULE_FILE, file, 1));
     let text = match (std::fs::read_to_string(top.join(file)), shipped) {
@@ -148,8 +141,8 @@ pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kind
             text.to_string()
         }
     };
-    let junit = runner == "junit";
-    let mut kinds = parse(&text, junit).map_err(named)?;
+    let reads_report = stapel_core::runners::for_name(runner).reads_report();
+    let mut kinds = parse(&text, reads_report).map_err(named)?;
     let project = match project_table(top)?.and_then(|mut table| table.remove("pyramid")) {
         Some(toml::Value::Table(pyramid)) => Some(pyramid),
         Some(_) => {
@@ -235,7 +228,7 @@ pub fn load_with(top: &Path, runner: &str, shipped: Option<&str>) -> Result<Kind
             };
             let mut table = toml::Table::new();
             table.insert(key.to_string(), value);
-            let mut first = rules(&table, key, own, junit).map_err(named)?;
+            let mut first = rules(&table, key, own, reads_report).map_err(named)?;
             for rule in &mut first {
                 if rule.conditions.component.is_some() {
                     rule.conditions.component = Some(folders.clone());
@@ -297,7 +290,7 @@ fn text_condition(table: &toml::Table, key: &str) -> Result<Option<String>, Fail
     }
 }
 
-fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<Vec<Rule>, Fail> {
+fn rules(table: &toml::Table, key: &str, own: &[String], reads_report: bool) -> Result<Vec<Rule>, Fail> {
     let Some(value) = table.get(key) else {
         return Ok(Vec::new());
     };
@@ -330,13 +323,14 @@ fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<
                 )));
             }
         }
-        if junit {
+        if reads_report {
             if let Some(k) = ["place", "in_macro", "binary_mention"]
                 .into_iter()
                 .find(|k| rule.contains_key(*k))
             {
+                let runner = stapel_core::runners::REPORT_RUNNER;
                 return Err(refuse(format!(
-                    "the [[{key}]] rule {name} has the condition {k}, which the junit runner does not know"
+                    "the [[{key}]] rule {name} has the condition {k}, which the {runner} runner does not know"
                 )));
             }
         }
@@ -375,8 +369,9 @@ fn rules(table: &toml::Table, key: &str, own: &[String], junit: bool) -> Result<
     Ok(out)
 }
 
-/// Checks the text of a rule file; `junit` is whether it is the rule file of the junit runner.
-pub fn parse(text: &str, junit: bool) -> Result<Kinds, Fail> {
+/// Checks the text of a rule file; `reads_report` is whether it is the rule file of a runner that
+/// reads a report.
+pub fn parse(text: &str, reads_report: bool) -> Result<Kinds, Fail> {
     let table: toml::Table = text.parse().map_err(|e| refuse(e))?;
     for key in table.keys() {
         if !matches!(key.as_str(), "levels" | "techniques" | "level" | "technique") {
@@ -394,8 +389,8 @@ pub fn parse(text: &str, junit: bool) -> Result<Kinds, Fail> {
         }
         seen.push(name);
     }
-    let level_rules = rules(&table, "level", &levels, junit)?;
-    let technique_rules = rules(&table, "technique", &techniques, junit)?;
+    let level_rules = rules(&table, "level", &levels, reads_report)?;
+    let technique_rules = rules(&table, "technique", &techniques, reads_report)?;
     Ok(Kinds {
         levels,
         techniques,
