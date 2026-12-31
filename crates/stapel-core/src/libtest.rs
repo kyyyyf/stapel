@@ -389,12 +389,20 @@ pub fn read(stdout: &str) -> Reading {
                 ..FileOutput::default()
             });
         } else if let Some((name, result)) = result_line(line) {
+            let mut changed = false;
             if result == "ok" || result.starts_with("FAILED") || result == "ignored" || result.starts_with("ignored,") {
                 file.lines += 1;
+                changed = true;
             }
             if result.starts_with("FAILED") && !file.place.contains_key(name) {
                 file.place.insert(name.to_string(), file.failed.len());
                 file.failed.push(name.to_string());
+                changed = true;
+            }
+            if changed {
+                // The facts of a list depend on `failed` and `lines`: a later result line makes them stale.
+                file.facts.clear();
+                file.exact_from = None;
             }
             out.results.push((name.to_string(), result.to_string()));
         } else if let Some(c) = counts(line) {
