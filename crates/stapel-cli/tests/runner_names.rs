@@ -24,7 +24,7 @@ const ALLOWED: &[Allowed] = &[
     },
     // The text of a comment that `stapel init` writes into `stapel.toml`.
     Allowed {
-        file: "crates/stapel-core/src/config.rs",
+        file: "crates/stapel-core/src/config/check.rs",
         text: "# runner = \\\"junit\\\"",
         reason: "the example text of a [check] block that init writes",
     },
