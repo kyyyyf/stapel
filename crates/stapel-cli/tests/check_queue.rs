@@ -1011,7 +1011,8 @@ fn copy_goes_before_the_lock() {
     let notes = std::fs::read_to_string(&note).unwrap_or_default();
     let lines: Vec<&str> = notes.lines().collect();
     assert_eq!(lines.len(), 3, "the removals seen by the wrapper: {notes:?}");
-    let old = dir.join(".git/stapel/check-worktree");
+    // The binary resolves links, so the expected path is built from the resolved folder.
+    let old = dir.canonicalize().unwrap().join(".git/stapel/check-worktree");
     for line in &lines[..2] {
         assert_eq!(*line, format!("{} lock=held slot=free", old.display()), "{notes}");
     }
