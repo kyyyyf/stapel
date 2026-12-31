@@ -32,3 +32,4 @@
 {"kind":"triage","id":"SR2-2","ticket":"STP-85","fate":"patch","note":"Both tests move into step 1, whose only commit is a coverage commit.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","id":"SR2-3","ticket":"STP-85","fate":"patch","note":"The difference stands in F-9 and in the Not promised list.","imported_by":{"by":"agent","user":"kyyyyf"}}
 {"kind":"triage","id":"SR2-4","ticket":"STP-85","fate":"patch","note":"AC-9 names the folders it reads and leaves out the test helpers.","imported_by":{"by":"agent","user":"kyyyyf"}}
+{"id":"CR1","ticket":"STP-85","stage":"criteria-review","round":"c-743e041d33c4","role":"external","severity":"LOW","promise":"inside","claim":"no finding","catchable_at":"spec","fate":"open","rule":"none","rule_note":"none","confirmed_spec":"sha256:2f1bde67c543195012f3ab9ca011fa4e3c82787cf82aceee54343b67dc9ad760","spec_confirmation":1,"imported_by":{"by":"agent","user":"kyyyyf"}}
