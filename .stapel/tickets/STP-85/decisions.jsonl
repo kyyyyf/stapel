@@ -3,3 +3,4 @@
 {"v":1,"id":"d-38afb43736c2","at":"2026-12-30T17:20:30Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:ab6342b501e5c81ec90633479694b75c75f20a96f0272ca867f68f3de7655621","via":"grant"}
 {"v":1,"id":"d-8284722ee11a","at":"2026-12-30T17:20:30Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:d226252f25a8581d152ec8262a9af27b1576c027ee7a8f23b32227da440a4154","via":"grant"}
 {"v":1,"id":"d-5f2d6b4370ee","at":"2026-12-30T17:20:30Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:94836603f803c748f678b507e80f2403a69a6461fe1c1a76bf4386cc98a3d278","via":"grant"}
+{"v":1,"id":"d-e17cafe70371","at":"2026-12-31T08:09:34Z","by":"kyyyyf","action":"close","reason":"All 17 steps are built, the reviews are triaged, the full check passes, and the comparison with the old binary shows equal results for cargo and junit.","via":"agent"}
