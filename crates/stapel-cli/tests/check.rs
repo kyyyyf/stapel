@@ -1441,7 +1441,7 @@ failures:\n\
     t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
-    let stderr ="note: run with `RUST_BACKTRACE=1`\n\
+    let stderr = "note: run with `RUST_BACKTRACE=1`\n\
 failures:\n";
     let names = vec!["t".to_string()];
     for at_red in [true, false] {
@@ -6948,4 +6948,25 @@ fn nested_failures_in_a_step_run() {
             assert_eq!(parsed, unverified, "R1-1 {what} at_red {at_red}");
         }
     }
+}
+
+// STP-85 AC-16, X1-4: a Message holds 20000 captured Closing lists with the open name and one other name,
+// then an exact list whose counts do not fit the file (3 tests, 1 failed). No list agrees, so row 2 ends the
+// Message at the exact list. The reader finds the next exact list once, so the time stays small: the
+// quadratic code took 32 s in the debug build, the bound is 5 s.
+#[test]
+fn many_captured_lists() {
+    let mut out = String::from("running 3 tests\ntest t ... FAILED\n\nfailures:\n\n---- t stdout ----\nboom\n");
+    for _ in 0..20000 {
+        out.push_str("failures:\n    t\n    x\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+    }
+    out.push_str("failures:\n    t\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n");
+    let started = std::time::Instant::now();
+    let reading = stapel_core::libtest::read(&out);
+    let took = started.elapsed();
+    let messages: Vec<_> = reading.messages().collect();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].0, "t");
+    assert_eq!(messages[0].1.len(), 1 + 20000 * 5);
+    assert!(took < std::time::Duration::from_secs(5), "the reader took {took:?}");
 }
