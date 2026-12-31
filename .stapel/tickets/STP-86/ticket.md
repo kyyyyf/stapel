@@ -377,9 +377,9 @@ Read in the code at `dd9643f4` and compared with `d050680a` after the merge of S
 - F-8: the tests that scan the source (`closed_pipe`, `ticket_drift`, `fixtures`) go into subfolders. Only the search for test modules in
   `ticket_drift` reads `main.rs` and `lib.rs` alone.
 
-### The parts
+### The parts, as built
 
-**The stages.** `run_turn` becomes a short list of calls. Each stage gives back a value or an exit code; no stage calls the next one.
+**The stages.** `run_turn` is a short list of calls. Each stage gives back a value or an exit code; no stage calls the next one.
 The lines of the history commits and of the old tests come after the steps and before the before run, so `steps.rs` prints them, with their refusals.
 
 | File in `crates/stapel-cli/src/check/` | Holds | Gives |
@@ -395,21 +395,22 @@ The lines of the history commits and of the old tests come after the steps and b
 `check.rs` exports the names again that `lint.rs`, `next.rs`, `review.rs`, `init.rs`, `hook.rs` and `before.rs` use (`pub(crate) use`), so these files and the other stages
 do not change when a function moves.
 
-`check.rs` keeps `Args`, `run`, the order of the stages and the small helpers that several stages use (`short`, `printable`, `cut_chars`). `before.rs` stays: it is said
-about the before run and starts nothing. The state that the runs share (the deadline, the copy, the log, the time of the last progress line) is one struct in
+`check.rs` keeps `Args`, `run`, the order of the stages and the small helpers that several stages use (`short`, `printable`, `cut_chars`, the hashes of the lock file and
+of the Plan, the lines of a step); it has 435 lines. `before.rs` stays: it is said about the before run and starts nothing. The state that the runs share (the deadline, the copy, the log, the time of the last progress line) is the struct `Runner` in
 `check.rs`; the runner modules of `check_run/` get it as they get it after STP-85.
 
 **The record.** `crates/stapel-core/src/check_record.rs` (new) has the type `CheckRecord` over the JSON object, the name of the file and the
-three ways to read it: strict, strict with legacy lines, loose. The writer calls `CheckRecord::new` with the needed fields and one method for each other
+three ways to read it: strict, strict with legacy lines, loose; `newest_well_formed` gives the newest strict record with a full `head` and a known `result`. Where a rule must tell
+a missing field from a wrong one, the method gives a `Field`: absent, wrong or a value. The writer calls `CheckRecord::new` with the needed fields and one method for each other
 part, in the order of F-2. The nested parts (a step, the suite, a command, a guard, the pyramid, the before run, the old tests) have types there too; the stages, `before.rs` and the pyramid
 guard in `pyramid.rs` give these types and write no field name. Step 3 makes them all, so a stage that moves later changes nothing in `record.rs`. A reader gets the record by one of the three ways and asks by methods such as `result`, `head`, `level`, `steps`, `suite_outcome`,
-`pyramid_counts`; `level` gives nothing when the field is missing, so that each reader fills in its own word. `pyramid_only` becomes a method; its rules stay.
+`pyramid_counts`; `level` gives nothing when the field is missing, so that each reader fills in its own word. `pyramid_only` is a method; its rules stay.
 `render` in `review_block.rs` keeps its signature, which old tests call.
 
 **The config.** `config.rs` keeps `Config`, `parse`, `parse_at`, `to_toml`, `default_toml`, `starter_toml` and the list of checks in the order of F-6, one call for each section. The
 Section files are `tickets.rs` (`[tickets]`, `[[sections]]`, `[build]`), `models.rs` (`[models]`, `[roles]`), `guard.rs` (`[guard]`), `check.rs` (`[check]`, the globs),
 `guards.rs`, `pyramid.rs`, `process.rs` (`[process]`, `[worktree]`, `[repository]`, `[review]`), `cargo.rs`, `spec.rs` and `tools.rs` (`[ci]`, `[editor]`, `[precise]`). Each has its
-types, defaults, checks and its part of the starter text. `config.rs` exports the names again, so `stapel_core::config::Check` and the others stay valid.
+types, defaults, checks and its part of the starter text; the template `stapel.toml` and the order of the parts stay in `config.rs`. `config.rs` exports the names again, so `stapel_core::config::Check` and the others stay valid.
 The rules of `[check]` that belong to one runner are in the runner modules after STP-85 and stay there.
 
 **The commands.** Each command module gets `pub struct Args` with `#[derive(clap::Args)]` and `pub fn command(args: Args) -> ExitCode`; the comment of `Args`
@@ -486,7 +487,18 @@ Route: full (tags `guard`, `data`), auto. The build starts after STP-85 is close
 
 ## Review
 
-TODO
+Comparison (2026-12-31), the binary of `d050680a` against the one of `cdd495a0`, before code review:
+
+- For 45 closed tickets, each at the last commit of its branch: `stapel check --list` and `--history`, `stapel lint`, `stapel status` and
+  `stapel next`. Then on `main` `stapel status` for every ticket, `stapel inbox` and `stapel pyramid --list`: 306 outputs, all equal byte by byte with
+  their exit codes. Two of them are refusals and prove nothing; `pyramid --list` is one of them, so it was run again in the worktree of this ticket: 2013 lines, equal.
+- A small cargo repository with a passing step, a step that is `not-green` and an `unverified` one: `check --list`, `--history`, `lint`, `status`, `next`,
+  `stapel check` at the levels `steps`, `head` and `full`, the appended records and the ticket with its Review block: equal except ids, times and the names of
+  the logs. Each binary read the records of the other one with the same result.
+- The same on a small junit repository: not run yet. Its commands need the trust of the person.
+- Not compared: `stapel close`, and `stapel next` with odd records; they use the readers that `check_cache::odd_records` covers.
+
+The commits of the steps were made again once before the review, with the same trees: the messages of the two `coverage:` commits lacked the line `history:`.
 
 <!-- stapel:review:begin -->
 Generated by stapel; edits between the markers are overwritten.
