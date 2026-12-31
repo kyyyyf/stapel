@@ -1199,7 +1199,7 @@ pub(crate) fn cargo_failing_names(runs: &[(String, String)]) -> Vec<String> {
 fn failing_of_run(stdout: &str, stderr: &str, names: &mut Vec<String>) {
     let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
-    let reading = reading_of_run(stdout, stderr);
+    let reading = reading_of_run(stdout);
     for line in reading.own_lines() {
         if stapel_core::runner::running_count(line).is_some() {
             block = Some(block.map_or(0, |b| b + 1));
@@ -1236,7 +1236,7 @@ fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f
     let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
     let mut ran = false;
-    let reading = reading_of_run(stdout, stderr);
+    let reading = reading_of_run(stdout);
     for line in reading.own_lines() {
         if let Some(n) = stapel_core::runner::running_count(line) {
             block = Some(block.map_or(0, |b| b + 1));
@@ -1265,16 +1265,29 @@ fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f
 }
 
 /// The reading of the standard output of one cargo run of the suite. Cargo stops at the first failing test
-/// file, so the rule of `read_one_file` is exact; when it loses a file (fewer Own lines `running` than
-/// targets on the standard error), several files failed, and `read` is used.
-pub(crate) fn reading_of_run(stdout: &str, stderr: &str) -> stapel_core::libtest::Reading {
+/// file, so the rule of `read_one_file` is exact; when the last Closing list of that reading names a test
+/// with no Own result line `FAILED`, a failing file was lost (several files failed), and `read` is used.
+/// The marks ` - should panic`, ` - compile fail` and ` - compile` of a result line are no part of the name.
+pub(crate) fn reading_of_run(stdout: &str) -> stapel_core::libtest::Reading {
     let one = stapel_core::libtest::read_one_file(stdout);
-    let runs = one.own_lines().filter(|l| stapel_core::runner::running_count(l).is_some()).count();
-    if runs < cargo_targets(stderr).len() {
-        stapel_core::libtest::read(stdout)
-    } else {
-        one
-    }
+    let own: Vec<&str> = one.own_lines().collect();
+    let Some(last) = own.iter().rposition(|l| *l == "failures:") else {
+        return one;
+    };
+    let failed: std::collections::HashSet<&str> = one
+        .results()
+        .filter(|(_, result)| result.starts_with("FAILED"))
+        .map(|(name, _)| {
+            let name = name.strip_suffix(" - should panic").unwrap_or(name);
+            let name = name.strip_suffix(" - compile fail").unwrap_or(name);
+            name.strip_suffix(" - compile").unwrap_or(name)
+        })
+        .collect();
+    let lost = own[last + 1..]
+        .iter()
+        .take_while(|l| l.starts_with("    "))
+        .any(|l| !failed.contains(l.trim_start()));
+    if lost { stapel_core::libtest::read(stdout) } else { one }
 }
 
 /// The targets of a cargo run in output order, from the `Running` and `Doc-tests` lines of
