@@ -550,6 +550,7 @@ Findings:
 | code-review | 3 | drift, external, reviewer | 0 | 1 | 6 | 0 | no-change 2, open 1, patch 4 |
 | criteria-review | c-743e041d33c4 | external | 0 | 0 | 1 | 0 | open 1 |
 | criteria-review | c-ba57c008c70f | external | 0 | 0 | 1 | 0 | open 1 |
+| criteria-review | c-cde8d4271b42 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | criteria-review | c-ea17f5033df5 | external | 0 | 0 | 1 | 0 | no-change 1 |
 
 Check runs:
