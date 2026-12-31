@@ -46,7 +46,7 @@ already).
 added before the code review, steps 11 and 12 (the commands) go into a ticket of their own by a new decision of the person. Route: full, auto (risk tags).
 
 <!-- stapel:places:begin -->
-- places: 34 indexed, 0 unknown, 22 new, 0 not indexed
+- places: 38 indexed, 0 unknown, 19 new, 0 not indexed
 - new: crates/stapel-core/src/check_record.rs
 - place: crates/stapel-core/src/lib.rs
 - place: crates/stapel-core/src/config.rs
@@ -71,9 +71,9 @@ added before the code review, steps 11 and 12 (the commands) go into a ticket of
 - new: crates/stapel-cli/src/check/record.rs
 - new: crates/stapel-cli/src/check/history.rs
 - new: crates/stapel-cli/src/check/log.rs
-- new: crates/stapel-cli/src/check_run/mod.rs
-- new: crates/stapel-cli/src/check_run/cargo.rs
-- new: crates/stapel-cli/src/check_run/junit.rs
+- place: crates/stapel-cli/src/check_run/mod.rs
+- place: crates/stapel-cli/src/check_run/cargo.rs
+- place: crates/stapel-cli/src/check_run/junit.rs
 - place: crates/stapel-cli/src/before.rs
 - place: crates/stapel-cli/src/main.rs
 - place: crates/stapel-cli/src/fail.rs
@@ -103,7 +103,8 @@ added before the code review, steps 11 and 12 (the commands) go into a ticket of
 - place: crates/stapel-cli/src/cargo.rs
 - place: crates/stapel-cli/src/suites.rs
 - new: crates/stapel-cli/src/lsp.rs
-- radius: 37 dependent, 1 unit, 17 test, 105 system
+- place: crates/stapel-cli/tests/runner_names.rs
+- radius: 41 dependent, 1 unit, 17 test, 105 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -147,7 +148,7 @@ system crates/stapel-cli/tests/grammar_build.rs
 system crates/stapel-cli/tests/guard_forms.rs
 system crates/stapel-cli/tests/guard_programs.rs
 ```
-- left out: 120 of 160 lines
+- left out: 124 of 164 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -266,7 +267,8 @@ and 12 also `closed_pipe`, `ok_all`, `records`, `token_records`, `tokens` and th
 `stapel check`. Before each commit `refactor:` and the GREEN also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
 No old test changes, with one exception: `runner_names::only_runner_modules_name_junit` of STP-85 lists allowed lines by their file. A commit
-that moves such a line changes its file name in that list and says so in a line `history:`; the text and the reason of the line stay. Another old test that
+that moves such a line changes its file name in that list and says so in a line `history:`; the text and the reason of the line stay. Step 3 also adds
+one allowed line, because the record has a field with the name `cargo`, and its name now stands in `check_record.rs`. Another old test that
 must change is a sign of changed behaviour: the builder stops and reports it. `table_props` stays a module of `main.rs` behind `#[cfg(test)]`,
 because the ticket lint finds it there.
 
@@ -343,16 +345,18 @@ because the ticket lint finds it there.
 (`cli::help_of_every_command`); the order in which the locks and the copy are freed (`check_queue::late_refusal_frees_all`).
 
 **Author self-check.** Done on 2026-12-30: each promise item maps to criteria in Guarantees, each criterion to a test in the Test
-plan, the Proof and the Plan. Again after spec review round 1 (15 findings, all patched). The layout of the commands was tried as a prototype (Design, F-5). To do again against the code of STP-85 before the build.
+plan, the Proof and the Plan. Again after spec review round 1 (15 findings, all patched). The layout of the commands was tried as a prototype (Design, F-5). Done again on 2026-12-31 against the code of STP-85 (main at `d050680a`): the order of
+the refusals, the order of the fields, the readers and the order of the config checks are the same; F-1, the Test plan and steps 3 and 6 were changed.
 
 ## Design
 
 ### Facts
 
-Read in the code at `dd9643f4`; "tried" means a run on 2026-12-30 with Rust 1.100.1 and clap 4.6.10:
+Read in the code at `dd9643f4` and compared with `d050680a` after the merge of STP-85; "tried" means a run on 2026-12-30 with Rust 1.100.1 and clap 4.6.10:
 
-- F-1: `check.rs` has 3638 lines. `run_turn` has about 800; `Runner` has the runs, the judgment of a step, the project commands, the guards, the pyramid
-  guard and the suite. STP-85 takes the runs of cargo and junit out of it into `check_run/`; the rest stays for this ticket.
+- F-1: `check.rs` had 3638 lines and has 2771 after STP-85. `run_turn` has about 700; `Runner` has the judgment of a step, the project commands, the guards,
+  the pyramid guard and the state of the suite. The runs of cargo and junit are in `check_run/` behind the trait `CheckRun`; its method `record` writes the
+  fields `runner`, `cargo`, `times`, `slot_wait` and `slowest` into the record, so step 3 changes that method in both runner modules.
 - F-2: the record has these fields in this order: `v`, `kind`, `id`, `at`, `ticket`, `head`, `tool`; `runner` under junit, else `cargo`,
   `times`, `slot_wait`, `slowest`; `log`, `level`, `lock`, `toolchain`, `plan_hash`, `suite_exclude`, `result`, `steps`, `suite`,
   `project_truncated`, `project`, `guards_truncated`, `guards`, `pyramid`, `ticket_kind`, `before`, `lost`, `old_tests`, `target`, `history`,
@@ -450,7 +454,8 @@ Route: full (tags `guard`, `data`), auto. The build starts after STP-85 is close
    `crates/stapel-core/tests/config.rs`, `crates/stapel-cli/tests/cli.rs` and `crates/stapel-cli/tests/check_queue.rs`; only new test functions and new golden files, no code.
 3. Refactor: the type of the record and its writer (AC-1; tests `check_cache::record_text`, `check::record_fits_the_journal_line`,
    `refactor_suite::record_fields`): `crates/stapel-core/src/check_record.rs`, `crates/stapel-core/src/lib.rs`, `crates/stapel-cli/src/check/record.rs`,
-   `crates/stapel-cli/src/before.rs`, `crates/stapel-cli/src/pyramid.rs`, `crates/stapel-cli/src/check.rs` and, for a moved allowed line with a line `history:`,
+   `crates/stapel-cli/src/check_run/mod.rs`, `crates/stapel-cli/src/check_run/cargo.rs`, `crates/stapel-cli/src/check_run/junit.rs`,
+   `crates/stapel-cli/src/before.rs`, `crates/stapel-cli/src/pyramid.rs`, `crates/stapel-cli/src/check.rs` and, for the allowed line of the field `cargo` with a line `history:`,
    `crates/stapel-cli/tests/runner_names.rs`.
 4. Refactor: the readers of the record (AC-2; tests `check_cache::odd_records`, `pyramid_accept::malformed_newest_record`, `check_times::last_pass_time`,
    `pyramid_flags::record_no_level`, `review_block::check_writes_the_block`): `crates/stapel-core/src/check_record.rs`,
@@ -460,8 +465,7 @@ Route: full (tags `guard`, `data`), auto. The build starts after STP-85 is close
    `hook_post::advice_in_history_order`): `crates/stapel-cli/src/check/history.rs`, `crates/stapel-cli/src/check/log.rs`, `crates/stapel-cli/src/check.rs`
    and the files under `check_run`.
 6. Refactor: the preparation (AC-4, AC-11; tests `check_levels::first_refusal_wins`, `check_queue::refusals_do_not_wait`, `check_queue::late_refusal_frees_all`,
-   `check::refusal_appends_no_record`): `crates/stapel-cli/src/check/prepare.rs`, `crates/stapel-cli/src/check.rs` and, for a moved allowed line with a line `history:`,
-   `crates/stapel-cli/tests/runner_names.rs`.
+   `check::refusal_appends_no_record`): `crates/stapel-cli/src/check/prepare.rs` and `crates/stapel-cli/src/check.rs`.
 7. Refactor: the steps (AC-5; tests `check::report_matches_golden`, `check_cache::a_changed_key_runs_the_step`, `check_times::step_times`):
    `crates/stapel-cli/src/check/steps.rs` and `crates/stapel-cli/src/check.rs`.
 8. Refactor: the suite (AC-6; tests `refactor_suite::lost_test`, `refactor_suite::one_limit_for_both_runs`, `suites::check_runs_ticket_suite`,
