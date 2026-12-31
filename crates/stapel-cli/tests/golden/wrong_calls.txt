@@ -1,0 +1,1014 @@
+=== stapel ===
+exit: 2
+--- stdout ---
+--- stderr ---
+Carries a development ticket from description to merge
+
+Usage: stapel <COMMAND>
+
+Commands:
+  init      Prepare this repository: create .stapel/ and install Claude Code hooks
+  new       Create a ticket: a folder with ticket.md and state.json
+  ok        Confirm a section, `stapel ok [KEY] <section>`, or every waiting section, `stapel ok KEY`. Only a person confirms
+  page      Write the page of the waiting sections of a ticket to `.stapel/tickets/<KEY>/page.md`
+  status    Show whose decision a ticket waits for and which confirmations went stale
+  trust     Trust the commands of `.stapel/stapel.toml` for this clone; an agent needs the permission dialog
+  next      Name the next action of a ticket from the facts on disk. Writes nothing
+  inbox     Write `.stapel/inbox.md`: the decisions that wait for the person
+  answer    Answer a finding that waits for the person: append a person's triage record
+  brief     Print the brief of one Plan step to a builder. Writes nothing
+  places    Write the places a ticket changes and their blast radius into the Frame
+  depends   Write the dependency review pack of a ticket against each earlier parallel ticket
+  export    Write the branch `export/<KEY>`: the ticket's commits without the process files
+  close     Close a ticket: its confirmations stop permitting code writes. Only a person closes
+  tokens    The token journal: record model calls and show totals by role
+  check     Check that every step's tests failed at its RED commit and pass at its GREEN commit and HEAD
+  lint      Report the tests a ticket names that do not exist and the step tests no ticket names
+  cargo     Run `cargo` under the machine-wide cargo lock; agents run cargo only this way
+  grammar   The grammar libraries of the code index
+  index     Rebuild the code index of this working tree and print the counts
+  pyramid   Count the tests of this working tree per level and per technique, by the rule file `.stapel/config/test-kinds/cargo.toml`
+  q         Ask the code index of this working tree
+  lsp       Run the language server for an editor on standard input and output
+  suite     Run the member tests of a named suite of `.stapel/stapel.toml` (`[suites.<name>]`)
+  findings  Review findings kept in a ticket's findings.jsonl
+  review    The code review rounds of a ticket
+  ledger    The process ledger kept in .stapel/process-ledger.jsonl
+  hook      Hook entry points called by Claude Code; not meant to be run by hand
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+=== stapel bogus ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'bogus'
+
+Usage: stapel <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel --bogus ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument '--bogus' found
+
+Usage: stapel <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel statu ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'statu'
+
+  tip: a similar subcommand exists: 'status'
+
+Usage: stapel <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel tokes ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'tokes'
+
+  tip: some similar subcommands exist: 'ok', 'tokens'
+
+Usage: stapel <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel new ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <TITLE>
+
+Usage: stapel new <TITLE>
+
+For more information, try '--help'.
+
+=== stapel ok ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <KEY> [SECTION]...
+
+Usage: stapel ok <KEY> [SECTION]...
+
+For more information, try '--help'.
+
+=== stapel answer ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <KEY>
+  <ID>
+  <FATE>
+  <NOTE>
+
+Usage: stapel answer <KEY> <ID> <FATE> <NOTE>
+
+For more information, try '--help'.
+
+=== stapel answer ABC-1 f1 patch ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <NOTE>
+
+Usage: stapel answer <KEY> <ID> <FATE> <NOTE>
+
+For more information, try '--help'.
+
+=== stapel brief ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <KEY>
+  <STEP>
+
+Usage: stapel brief <KEY> <STEP>
+
+For more information, try '--help'.
+
+=== stapel brief ABC-1 ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <STEP>
+
+Usage: stapel brief <KEY> <STEP>
+
+For more information, try '--help'.
+
+=== stapel places ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <KEY>
+  <PATH>...
+
+Usage: stapel places <KEY> <PATH>...
+
+For more information, try '--help'.
+
+=== stapel places ABC-1 ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <PATH>...
+
+Usage: stapel places <KEY> <PATH>...
+
+For more information, try '--help'.
+
+=== stapel close ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --reason <REASON>
+
+Usage: stapel close --reason <REASON> [KEY]
+
+For more information, try '--help'.
+
+=== stapel close ABC-1 ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --reason <REASON>
+
+Usage: stapel close --reason <REASON> <KEY>
+
+For more information, try '--help'.
+
+=== stapel check --level ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: a value is required for '--level <LEVEL>' but none was supplied
+
+For more information, try '--help'.
+
+=== stapel tokens add ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --role <ROLE>
+
+Usage: stapel tokens add --role <ROLE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens add ABC-1 ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --role <ROLE>
+
+Usage: stapel tokens add --role <ROLE> <KEY>
+
+For more information, try '--help'.
+
+=== stapel tokens import-records ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <FILE>
+
+Usage: stapel tokens import-records <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens session ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <TRANSCRIPT>
+
+Usage: stapel tokens session <TRANSCRIPT>
+
+For more information, try '--help'.
+
+=== stapel tokens measure ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <FILE>
+
+Usage: stapel tokens measure <FILE>
+
+For more information, try '--help'.
+
+=== stapel tokens import ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --role <ROLE>
+  <TRANSCRIPT>
+
+Usage: stapel tokens import --role <ROLE> <TRANSCRIPT> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens import t.jsonl ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --role <ROLE>
+
+Usage: stapel tokens import --role <ROLE> <TRANSCRIPT> [KEY]
+
+For more information, try '--help'.
+
+=== stapel grammar ===
+exit: 2
+--- stdout ---
+--- stderr ---
+The grammar libraries of the code index
+
+Usage: stapel grammar <COMMAND>
+
+Commands:
+  build  Build the Rust grammar library into the grammar folder of the git common folder
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+=== stapel pyramid set ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --reason <REASON>
+
+Usage: stapel pyramid set --reason <REASON>
+
+For more information, try '--help'.
+
+=== stapel pyramid set --kind program ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --reason <REASON>
+
+Usage: stapel pyramid set --reason <REASON> --kind <KIND>
+
+For more information, try '--help'.
+
+=== stapel pyramid accept ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --reason <REASON>
+
+Usage: stapel pyramid accept --reason <REASON> [KEY]
+
+For more information, try '--help'.
+
+=== stapel q ===
+exit: 2
+--- stdout ---
+--- stderr ---
+Ask the code index of this working tree
+
+Usage: stapel q <COMMAND>
+
+Commands:
+  symbol  Print `path:line kind name` for each definition named exactly NAME
+  refs    Print `path:line text` for each source line that holds a reference named exactly NAME
+  tests   Print the tests of the Rust file PATH in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`
+  impact  Print `dependent <path>` for each Rust file that depends on the Rust files PATH, then their tests in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+=== stapel q symbol ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <NAME>
+
+Usage: stapel q symbol <NAME>
+
+For more information, try '--help'.
+
+=== stapel q refs ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <NAME>
+
+Usage: stapel q refs <NAME>
+
+For more information, try '--help'.
+
+=== stapel q tests ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <PATH>
+
+Usage: stapel q tests <PATH>
+
+For more information, try '--help'.
+
+=== stapel q impact ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <PATHS>...
+
+Usage: stapel q impact <PATHS>...
+
+For more information, try '--help'.
+
+=== stapel suite ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <NAME>
+
+Usage: stapel suite <NAME>
+
+For more information, try '--help'.
+
+=== stapel findings ===
+exit: 2
+--- stdout ---
+--- stderr ---
+Review findings kept in a ticket's findings.jsonl
+
+Usage: stapel findings <COMMAND>
+
+Commands:
+  import  Append every record of a JSON lines file to the ticket's findings.jsonl, all or nothing
+  triage  Append triage records (a fate and more for a finding id) to the ticket's findings.jsonl, all or nothing
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+=== stapel findings import ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <FILE>
+
+Usage: stapel findings import <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel findings triage ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  <FILE>
+
+Usage: stapel findings triage <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel review ===
+exit: 2
+--- stdout ---
+--- stderr ---
+The code review rounds of a ticket
+
+Usage: stapel review <COMMAND>
+
+Commands:
+  start  Prepare one code review round of a ticket, or the pack of its spec review
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+=== stapel ledger ===
+exit: 2
+--- stdout ---
+--- stderr ---
+The process ledger kept in .stapel/process-ledger.jsonl
+
+Usage: stapel ledger <COMMAND>
+
+Commands:
+  add    Append one record to the process ledger
+  rules  Count, per rule and ticket, the findings inside the promise; writes nothing
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+=== stapel ledger add ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --kind <KIND>
+  --note <NOTE>
+
+Usage: stapel ledger add --kind <KIND> --note <NOTE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel ledger add --kind finding ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --note <NOTE>
+
+Usage: stapel ledger add --kind <KIND> --note <NOTE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel ledger add --note x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --kind <KIND>
+
+Usage: stapel ledger add --kind <KIND> --note <NOTE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel hook ===
+exit: 2
+--- stdout ---
+--- stderr ---
+Hook entry points called by Claude Code; not meant to be run by hand
+
+Usage: stapel hook <COMMAND>
+
+Commands:
+  pre-tool-use   Decide on a tool call: exit 0 allows it, exit 2 blocks it with the reason on stderr
+  post-tool-use  After a commit in a Bash call: exit 2 with the history faults on stderr, else silent
+  session-start  At session start: the skill line and `stapel next` in a stapel repository, else silent
+  subagent-stop  When a subagent stops: its token records into the ticket's journal; silent, exit 0
+  stop           When a turn ends: the main transcript's token records, at most every 10 minutes; silent, exit 0
+  session-end    When a session ends: the rest of the main transcript's token records; silent, exit 0
+  help           Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+=== stapel init x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel init [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel new a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel new [OPTIONS] <TITLE>
+
+For more information, try '--help'.
+
+=== stapel ok a b c ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected value 'c' for '<KEY> [SECTION]...' found; no more were expected
+
+Usage: stapel ok <KEY> [SECTION]...
+
+For more information, try '--help'.
+
+=== stapel page a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel page [KEY]
+
+For more information, try '--help'.
+
+=== stapel status a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel status [KEY]
+
+For more information, try '--help'.
+
+=== stapel trust x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel trust
+
+For more information, try '--help'.
+
+=== stapel next a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel next [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel inbox x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel inbox
+
+For more information, try '--help'.
+
+=== stapel answer a b c d e ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'e' found
+
+Usage: stapel answer <KEY> <ID> <FATE> <NOTE>
+
+For more information, try '--help'.
+
+=== stapel brief a b c ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'c' found
+
+Usage: stapel brief <KEY> <STEP>
+
+For more information, try '--help'.
+
+=== stapel depends a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel depends [KEY]
+
+For more information, try '--help'.
+
+=== stapel export a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel export [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel close a b --reason r ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel close --reason <REASON> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the subcommand 'b' cannot be used with '[KEY]'
+
+Usage: stapel tokens [KEY]
+       stapel tokens <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel tokens add a b --role r ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel tokens add [OPTIONS] --role <ROLE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens import-records f k x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel tokens import-records <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens session a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel tokens session <TRANSCRIPT>
+
+For more information, try '--help'.
+
+=== stapel tokens measure a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel tokens measure <FILE>
+
+For more information, try '--help'.
+
+=== stapel tokens import t k x --role r ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel tokens import [OPTIONS] --role <ROLE> <TRANSCRIPT> [KEY]
+
+For more information, try '--help'.
+
+=== stapel check a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel check [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel lint a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel lint [KEY]
+
+For more information, try '--help'.
+
+=== stapel grammar build x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel grammar build
+
+For more information, try '--help'.
+
+=== stapel index x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel index [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel pyramid x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'x'
+
+Usage: stapel pyramid [OPTIONS]
+       stapel pyramid <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel pyramid propose x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel pyramid propose [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel pyramid accept a b --reason r ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel pyramid accept --reason <REASON> [KEY]
+
+For more information, try '--help'.
+
+=== stapel q symbol a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel q symbol [OPTIONS] <NAME>
+
+For more information, try '--help'.
+
+=== stapel q refs a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel q refs [OPTIONS] <NAME>
+
+For more information, try '--help'.
+
+=== stapel q tests a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel q tests [OPTIONS] <PATH>
+
+For more information, try '--help'.
+
+=== stapel lsp x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel lsp
+
+For more information, try '--help'.
+
+=== stapel suite a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel suite <NAME>
+
+For more information, try '--help'.
+
+=== stapel findings import f k x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel findings import <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel findings triage f k x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel findings triage <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel review start a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel review start [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel ledger add --kind k --note n a b ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'b' found
+
+Usage: stapel ledger add [OPTIONS] --kind <KIND> --note <NOTE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel ledger rules x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel ledger rules [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel hook stop x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel hook stop
+
+For more information, try '--help'.
+
+=== stapel hook pre-tool-use x ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'x' found
+
+Usage: stapel hook pre-tool-use
+
+For more information, try '--help'.
+
+=== stapel tokens ABC-1 add ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the subcommand 'add' cannot be used with '[KEY]'
+
+Usage: stapel tokens [KEY]
+       stapel tokens <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel check --list --history ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the argument '--list' cannot be used with '--history'
+
+Usage: stapel check --list [KEY]
+
+For more information, try '--help'.
+
+=== stapel check --history --list ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the argument '--history' cannot be used with '--list'
+
+Usage: stapel check --history [KEY]
+
+For more information, try '--help'.
+
+=== stapel review start ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --round <ROUND>
+
+Usage: stapel review start --round <ROUND> [KEY]
+
+For more information, try '--help'.
+
+=== stapel review start --stage code ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the following required arguments were not provided:
+  --round <ROUND>
+
+Usage: stapel review start --stage <STAGE> --round <ROUND> [KEY]
+
+For more information, try '--help'.
+
+=== stapel review start --round x ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel review start --round 0 --stage bogus ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: invalid value 'bogus' for '--stage <STAGE>'
+  [possible values: code, spec, criteria]
+
+For more information, try '--help'.
+
+=== stapel ledger add --kind finding --note -x ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel ledger add --kind finding --note -x ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel ledger add --kind finding --note ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: a value is required for '--note <NOTE>' but none was supplied
+
+For more information, try '--help'.
+
+=== stapel ledger rules --last -1 ===
+exit: 2
+--- stdout ---
+--- stderr ---
+stapel: --last: must be a whole number of 1 or more
+
+=== stapel answer ABC-1 f1 patch -x ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
