@@ -497,7 +497,11 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 9 | 6 | 0 | patch 15 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | cdd495a | 2026-12-31T18:43:46Z | pass 1, refactor 9 |
 <!-- stapel:review:end -->
 
 ## Summary
