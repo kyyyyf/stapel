@@ -956,7 +956,7 @@ fn copy_goes_before_the_lock() {
         .map(|p| Path::new(p).join("git"))
         .find(|p| p.is_absolute() && p.is_file())
         .expect("a git on PATH");
-    let exe = std::env::current_exe().unwrap();
+    let exe = stapel_testkit::test_binary_path();
     let script = wrapper.path().join("git");
     std::fs::write(
         &script,
