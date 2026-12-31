@@ -530,7 +530,8 @@ Comparison (2026-12-31), the binary of `dd9643f4` against the one of `aa77b82b` 
   refusals (exit 2) and prove nothing. 50 tickets were read at the last commit of their branch, 27 without a merge commit at `main`.
 - `stapel pyramid`, `pyramid --list` and `pyramid propose` on this repository: 3 outputs, equal.
 - A small junit repository (a passing, a failing and an `unverified` step): `lint`, `check --list`, `--history` and `pyramid --list` are equal, 4
-  outputs. The real `stapel check` there needs the trust of the person in a terminal: open.
+  outputs. The person ran the real `stapel check` there twice with each of the binaries of `dd9643f4` and `264d011f`: the printed text is
+  equal, and the stored records differ only in `id` and `at`. After `264d011f` no code of the junit runner changed.
 - A real failing run of two test files through `stapel suite`, with a nested run of the same name in one Message: equal except the thread numbers.
 
 Coverage of the drift review: in round 1 it did not verify AC-4, AC-7 and AC-8. In round 2 it compared the code of these three with the
