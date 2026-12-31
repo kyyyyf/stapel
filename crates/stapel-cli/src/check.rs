@@ -5,18 +5,16 @@ use crate::repo;
 use stapel_core::build_inputs;
 use stapel_core::build_inputs::{Bounds, Change};
 use stapel_core::check_record::{
-    CheckRecord, GuardRecord, OldTestsRecord, ProjectCommand, PyramidRecord, StepRecord, StepTimes,
+    CheckRecord, GuardRecord, ProjectCommand, PyramidRecord,
 };
 use stapel_core::config::Check;
-use stapel_core::outcomes::{
-    Analysis, MAX_NAMED, history_outcome, passing,
-};
+use stapel_core::outcomes::Analysis;
 use stapel_core::runner::{
     TestState, run_program,
 };
 use stapel_core::runners::ProjectRunner;
 use stapel_core::steps::{
-    TestId, git_text, package_name, show,
+    TestId, git_text, package_name,
 };
 use stapel_core::worktree::{
     Lock, Worktree, build_input_outside,
@@ -30,6 +28,7 @@ mod history;
 mod log;
 mod prepare;
 mod record;
+mod steps;
 
 pub(crate) use history::{history_report, hook_faults};
 pub(crate) use log::CheckLog;
@@ -199,32 +198,6 @@ fn sha256_hex(parts: &[&str]) -> String {
         .collect()
 }
 
-/// The test hash of a step: SHA-256 of its sorted test ids, one per line.
-fn tests_hash(tests: &[TestId]) -> String {
-    let mut ids: Vec<String> = tests.iter().map(ToString::to_string).collect();
-    ids.sort();
-    let text: String = ids.iter().map(|i| format!("{i}\n")).collect();
-    sha256_hex(&[&text])
-}
-
-/// The cache key of a step: its test hash; with history commits the hash of the history text of its
-/// RED run (path, history commit and text hash) joins it (STP-37 AC-10). A step without history
-/// commits keeps the plain test hash.
-fn step_key(root: &Path, a: &Analysis) -> String {
-    let base = tests_hash(&a.tests);
-    if a.red_files.is_empty() {
-        return base;
-    }
-    let mut files: Vec<&(String, String)> = a.red_files.iter().collect();
-    files.sort();
-    let mut text = format!("{base}\n");
-    for (path, commit) in files {
-        let body = stapel_core::steps::show(root, commit, path).unwrap_or_default();
-        text.push_str(&format!("{path} {commit} {}\n", sha256_hex(&[&body])));
-    }
-    sha256_hex(&[&text])
-}
-
 /// The lock hash at `commit`: SHA-256 of `Cargo.lock` under cargo, of every `package-lock.json`,
 /// `yarn.lock` and `pnpm-lock.yaml` under junit; the word `none` when there is none.
 fn lock_hash(root: &Path, commit: &str, rules: &dyn ProjectRunner) -> String {
@@ -277,103 +250,22 @@ fn run_turn(
         Err(code) => return code,
     };
     let (root, ticket, steps, head, at, end) = (&p.root, &p.ticket, &p.steps, &p.head, &p.at, &p.end);
-    let (config, check, bounds, inputs) = (&p.config, &p.check, p.bounds(), &p.inputs);
-    let (analyses, walk, level_now) = (&p.analyses, &p.walk, &p.level_now);
+    let (config, check, bounds) = (&p.config, &p.check, p.bounds());
+    let level_now = &p.level_now;
     let (refactor_kind, copy_secs, slot_wait, check_id) = (p.refactor_kind, p.copy_secs, p.slot_wait, &p.check_id);
     let runner = Runner::of(&p);
     let lock_now = lock_hash(&root, &at, runner.rules);
     let toolchain_now = runner.run.toolchain();
     let tool_now = format!("stapel {}", env!("CARGO_PKG_VERSION"));
-    let mut ok = true;
-    let mut steps_json = Vec::new();
-    for a in analyses {
-        let blocked = runner.run.blocked(&runner, a, &inputs, &walk);
-        runner.times.borrow_mut().clear();
-        let (outcome, reason) = match history_outcome(a, blocked.as_deref()) {
-            Some(o) => o,
-            None => {
-                // A cached step skips RED and GREEN below the level `full` (AC-4); one that
-                // does not hold at HEAD runs in full.
-                let source = if level_now == "full" {
-                    None
-                } else {
-                    cached_from(
-                        &ticket.dir,
-                        &ticket.key,
-                        a,
-                        &step_key(&root, a),
-                        &lock_now,
-                        &toolchain_now,
-                        &tool_now,
-                    )
-                };
-                match source {
-                    // At the level `steps` a cached step runs nothing (AC-8).
-                    Some(from) if level_now == "steps" => ("cached".to_string(), from),
-                    Some(from) => match runner.step(a, true) {
-                        (o, _) if o == "cached" => (o, from),
-                        _ => runner.step(a, false),
-                    },
-                    None => runner.step(a, false),
-                }
-            }
-        };
-        ok &= passing(&outcome);
-        let step_times = times_of(&runner.times.borrow());
-        // For a cached step the reason is the id of the record that ran it.
-        let from = (outcome == "cached").then(|| reason.clone());
-        // The record keeps the first steps only and cuts their texts (`record.rs`).
-        let mut step_json = StepRecord::new(
-            &a.label,
-            (
-                a.red.as_ref().map(|c| c.sha.clone()),
-                a.green.as_ref().map(|c| c.sha.clone()),
-            ),
-            &outcome,
-            &reason,
-            a.tests.len(),
-            &step_key(&root, a),
-            names_of(&outcome, &reason),
-        );
-        if let Some(from) = &from {
-            step_json.cached_from(from);
-        }
-        if let Some((_, times)) = &step_times {
-            step_json.times(times.clone());
-        }
-        steps_json.push(step_json);
-        say_step(a, &outcome, &reason);
-        if let Some((line, _)) = &step_times {
-            say!("{line}");
-        }
-    }
-    // The history commits of the range, before the suite line (STP-37 AC-13).
-    let history = match build_inputs::history_commits(&root, &ticket.key, &at, bounds) {
-        Ok(h) => h,
-        Err(e) => return refuse(e),
+    let judged = match steps::judge(&p, &runner, &lock_now, &toolchain_now, &tool_now) {
+        Ok(j) => j,
+        Err(code) => return code,
     };
-    for line in history_lines(&history) {
-        say!("{line}");
-    }
-    // The Changed old tests of a Refactor ticket (STP-83 AC-7, AC-8).
-    let mut old_held: Option<stapel_core::refactor::OldTests> = None;
-    let mut old_tests_json: Option<OldTestsRecord> = None;
+    let mut ok = judged.ok;
+    let steps_json = judged.steps;
+    let history = judged.history;
+    let (old_held, old_tests_json) = (judged.old_held, judged.old_tests);
     let mut lost_json: Option<Vec<String>> = None;
-    match stapel_core::refactor::old_tests_of(&root, &ticket.key, &at, bounds) {
-        Ok(Some(old)) => {
-            old_tests_json = Some(OldTestsRecord::new(
-                old.changes.len(),
-                old.changes.iter().filter(|c| c.reason.is_none()).count(),
-            ));
-            for line in old.lines() {
-                say!("{line}");
-            }
-            ok &= old.unexplained().is_empty();
-            old_held = Some(old);
-        }
-        Ok(None) => {}
-        Err(e) => return refuse(e),
-    }
     // The entries left out of the local suite; at `full` nothing is left out (AC-12).
     let excluded: Vec<String> = if level_now == "full" {
         Vec::new()
@@ -882,19 +774,6 @@ fn history_lines(history: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The names in a reason that lists tests or paths, at most 20.
-fn names_of(outcome: &str, reason: &str) -> Vec<String> {
-    if !["no-red", "not-green", "removed", "tests-changed"].contains(&outcome) {
-        return Vec::new();
-    }
-    let list = reason.split(" and ").next().unwrap_or(reason);
-    list.split(", ")
-        .filter(|n| !n.is_empty())
-        .take(MAX_NAMED)
-        .map(String::from)
-        .collect()
-}
-
 pub(crate) struct Runner<'a> {
     pub(crate) root: &'a Path,
     pub(crate) wt: &'a Worktree,
@@ -975,22 +854,6 @@ impl<'a> Runner<'a> {
     }
 }
 
-/// The `times:` line of a step and its record object, `None` when the step ran no cargo.
-fn times_of(times: &BTreeMap<&'static str, Duration>) -> Option<(String, StepTimes)> {
-    if times.is_empty() {
-        return None;
-    }
-    let mut parts = Vec::new();
-    let mut record = StepTimes::default();
-    for kind in ["RED", "GREEN", "HEAD"] {
-        if let Some(d) = times.get(kind) {
-            parts.push(format!("{kind} {} s", d.as_secs()));
-            record.set(kind, d.as_secs());
-        }
-    }
-    Some((format!("  times: {}", parts.join(", ")), record))
-}
-
 /// The `times.suite_run` of the last passing check record of the ticket that has one (STP-45 AC-7);
 /// a malformed line is skipped.
 fn last_pass_suite_run(dir: &Path, ticket: &str) -> Option<u64> {
@@ -999,52 +862,6 @@ fn last_pass_suite_run(dir: &Path, ticket: &str) -> Option<u64> {
         .filter(|r| r.ticket() == Some(ticket) && r.result() == Some("pass"))
         .filter_map(|r| r.suite_run_secs())
         .last()
-}
-
-/// The id of the passing record that ran a step with this key, `None` when no record did (STP-35
-/// AC-4, AC-5). A record without a key field, a failing record, a malformed line and a record of
-/// another ticket are no source; the source step must be `pass` or `cached`.
-fn cached_from(
-    dir: &Path,
-    ticket: &str,
-    a: &Analysis,
-    want_tests: &str,
-    lock: &str,
-    toolchain: &str,
-    tool: &str,
-) -> Option<String> {
-    let (red, green) = (a.red.as_ref()?, a.green.as_ref()?);
-    let mut found = None;
-    for r in CheckRecord::loose(dir) {
-        if r.ticket() != Some(ticket)
-            || r.result() != Some("pass")
-            || r.lock() != Some(lock)
-            || r.toolchain() != Some(toolchain)
-            || r.tool() != Some(tool)
-        {
-            continue;
-        }
-        let Some(id) = r.id() else { continue };
-        let Some(steps) = r.steps() else {
-            continue;
-        };
-        for s in steps {
-            let outcome = s.outcome().unwrap_or("");
-            if matches!(outcome, "pass" | "cached")
-                && s.red() == Some(red.sha.as_str())
-                && s.green() == Some(green.sha.as_str())
-                && s.tests_hash() == Some(want_tests)
-            {
-                let from = if outcome == "cached" {
-                    s.from().unwrap_or(id)
-                } else {
-                    id
-                };
-                found = Some(from.to_string());
-            }
-        }
-    }
-    found
 }
 
 /// The state of each test at one commit, or why the run does not count.
@@ -1081,164 +898,6 @@ impl Runner<'_> {
 
     pub(crate) fn package(&self, commit: &str, dir: &str) -> Result<String, String> {
         package_name(self.root, commit, dir)
-    }
-
-    /// Runs `tests` at `commit`, one cargo run per test file.
-    /// `stage` names the runs in the log (`step 1 RED`).
-    fn at(
-        &self,
-        stage: &str,
-        commit: &str,
-        tests: &[TestId],
-        at_red: bool,
-        files: &[(String, String)],
-    ) -> At {
-        // After a build-input hit no further cargo run starts (AC-7).
-        if let Some(why) = self.outside.borrow().clone() {
-            return Err(why);
-        }
-        // No checkout runs after the time limit (STP-35 AC-3).
-        self.left()?;
-        self.wt.checkout(commit)?;
-        // STP-37 AC-10: in a test file a history commit changed, the step's own tests come from the
-        // newest such commit; the rest of the file stays as at `commit`.
-        for (path, from) in files {
-            let newer = stapel_core::steps::show(self.root, from, path)
-                .ok_or_else(|| format!("{path} is missing at {}", short(from)))?;
-            let base = stapel_core::steps::show(self.root, commit, path)
-                .ok_or_else(|| format!("{path} is missing at {}", short(commit)))?;
-            let names: Vec<String> = tests
-                .iter()
-                .filter(|t| t.path() == *path)
-                .map(|t| t.name.clone())
-                .collect();
-            let text = self.rules.with_tests_from(&base, &newer, &names);
-            std::fs::write(self.wt.path.join(path), text).map_err(|e| format!("{path}: {e}"))?;
-        }
-        self.run.steps(self, stage, commit, tests, at_red)
-    }
-
-    /// The outcome of a step without a history outcome (`history_outcome` comes first).
-    fn step(&self, a: &Analysis, cached: bool) -> (String, String) {
-        let (Some(red), Some(green)) = (&a.red, &a.green) else {
-            return ("unpaired".into(), String::new());
-        };
-        let tests = &a.to_run;
-        let names = |v: Vec<&TestId>| {
-            v.iter()
-                .take(MAX_NAMED)
-                .map(|t| t.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        // A `.only` in a test file at RED or GREEN makes its tests unverified before any run.
-        for (commit, when) in [(&red.sha, "RED"), (&green.sha, "GREEN")] {
-            let mut files: Vec<String> = tests.iter().map(|t| t.path()).collect();
-            files.dedup();
-            for path in files {
-                if self.rules.file_refused(self.root, commit, &path) {
-                    return (
-                        "unverified".into(),
-                        format!(
-                            "{path} holds a .only call at {when} ({}); no command ran for it",
-                            short(commit)
-                        ),
-                    );
-                }
-            }
-        }
-        // RED: every test fails; one that passes is no RED.
-        // A cached step ran at RED and GREEN in an earlier passing check: only HEAD runs (AC-4).
-        let (at_red, at_green) = if cached {
-            (Ok(BTreeMap::new()), Ok(BTreeMap::new()))
-        } else {
-            (
-                self.at(&format!("{} RED", a.label), &red.sha, tests, true, &a.red_files),
-                self.at(&format!("{} GREEN", a.label), &green.sha, tests, false, &[]),
-            )
-        };
-        // HEAD: tests missing there are removed; the rest run.
-        let present: Vec<TestId> = tests
-            .iter()
-            .filter(|t| {
-                show(self.root, self.head, &t.path())
-                    .map(|src| self.rules.test_text(&src, &t.name).is_some())
-                    .unwrap_or(false)
-            })
-            .cloned()
-            .collect();
-        let missing: Vec<&TestId> = tests.iter().filter(|t| !present.contains(t)).collect();
-        let at_head = self.at(&format!("{} HEAD", a.label), self.head, &present, false, &[]);
-
-        for (state, when) in [(&at_red, "RED"), (&at_green, "GREEN"), (&at_head, "HEAD")] {
-            match state {
-                Err(r) => return ("unverified".into(), r.clone()),
-                Ok(states) if when != "HEAD" => {
-                    let ignored: Vec<&TestId> = states
-                        .iter()
-                        .filter(|(_, s)| **s == TestState::Ignored)
-                        .map(|(t, _)| t)
-                        .collect();
-                    if !ignored.is_empty() {
-                        return (
-                            "unverified".into(),
-                            format!("ignored at {when}: {}", names(ignored)),
-                        );
-                    }
-                }
-                Ok(_) => {}
-            }
-        }
-        let (red_states, green_states, head_states) = (
-            at_red.unwrap_or_default(),
-            at_green.unwrap_or_default(),
-            at_head.unwrap_or_default(),
-        );
-        let no_red: Vec<&TestId> = red_states
-            .iter()
-            .filter(|(_, s)| **s == TestState::Passed)
-            .map(|(t, _)| t)
-            .collect();
-        if !no_red.is_empty() {
-            return ("no-red".into(), names(no_red));
-        }
-        let not_green: Vec<&TestId> = green_states
-            .iter()
-            .filter(|(_, s)| **s != TestState::Passed)
-            .map(|(t, _)| t)
-            .collect();
-        if !not_green.is_empty() {
-            return ("not-green".into(), names(not_green));
-        }
-        let mut removed = missing;
-        removed.extend(
-            head_states
-                .iter()
-                .filter(|(_, s)| **s != TestState::Passed)
-                .map(|(t, _)| t),
-        );
-        if !removed.is_empty() {
-            return ("removed".into(), names(removed));
-        }
-        let assert = red_states
-            .values()
-            .filter(|s| **s == TestState::Failed)
-            .count();
-        let compile = red_states
-            .values()
-            .filter(|s| **s == TestState::Compile)
-            .count();
-        let n = tests.len();
-        if cached {
-            return ("cached".into(), String::new());
-        }
-        (
-            "pass".into(),
-            format!(
-                "{n} test{}, RED {assert} assert, {compile} compile",
-                if n == 1 { "" } else { "s" }
-            ),
-        )
     }
 
     /// Runs the project commands in order with `sh -c` in the check copy at HEAD, with the
