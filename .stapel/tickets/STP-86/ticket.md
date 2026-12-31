@@ -526,6 +526,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 9 | 6 | 0 | patch 15 |
 | code-review | 1 | drift, external, reviewer | 0 | 4 | 8 | 0 | defer 2, no-change 2, open 2, patch 6 |
+| code-review | 2 | drift, external, reviewer | 0 | 1 | 10 | 0 | defer 9, no-change 1, patch 1 |
 
 Check runs:
 
