@@ -242,7 +242,7 @@ No old test changes. An old test that must change is a sign of changed behaviour
 | Nested runs | two with the own name and counts, one after the other and one in the other; a closing list with no `running` line, then a nested run (CX3-1); a nested heading of the own name | `suites::two_nested_runs_with_the_own_name` |
 | Lost line | a text before `test` and one before `FAILED`; the later test with and without output; a passing file between | `suites::shared_name_without_output` |
 | One file | a step run: two failing names of the file in a nested run; a finished run of the own name, then a killed one; no closing list. `--time`: a broken result line, then `test t ... ok` in the captured output | `check::nested_failures_in_a_step_run`, `pyramid_time::broken_result_line` |
-| Many lists | a Message with 20000 captured lists that hold the open name, and no exact one | `check::many_captured_lists` |
+| Many lists | a Message with 20000 captured lists that hold the open name, then an exact list whose counts do not fit the file; the end of the Message and a time limit | `check::many_captured_lists` |
 | End of a Message | each row of the table; ignored and measured tests; one and two lost lines; a name too many; more results than `<n>`; an open run, then a file with its count; `harness = false` text between like files | `suites::end_of_a_message` |
 | Several runs | 501 members: a failing test in each run, in the second only, and with the same name in both; the slowest files | `check_failing::failures_of_two_runs` |
 | Nested summary | a nested summary with passed and one with failed tests; a summary on the standard error of a passing suite | `check_failing::nested_summary_is_not_counted` |
