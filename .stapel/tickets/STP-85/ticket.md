@@ -148,6 +148,8 @@ system crates/stapel-cli/tests/guard_programs.rs
 - 2026-12-29: Assumption (agent): a criterion of a step marked `Refactor:` names old tests that guard the behaviour, as STP-83 says.
 - 2026-12-31: Decision (agent): `crates/stapel-cli/src/libtest_output.rs` stays and holds only the limits of a Message for `stapel suite`.
   The closed ticket STP-78 names the file, and the ticket lint refuses a missing path; a closed ticket and an old test stay as they are.
+- 2026-12-31: Decision (agent): four old tests of `check.rs` get the four spaces that libtest prints before the names of a Closing list.
+  A `\` at the end of a line in a Rust string had removed them. The assertions stay, and the changed tests pass on the old code too.
 
 ## Spec
 

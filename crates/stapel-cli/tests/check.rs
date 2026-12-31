@@ -1376,7 +1376,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-    t\n\
+\x20   t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let names = vec!["t".to_string()];
@@ -1403,7 +1403,7 @@ running 1 test\n\
 test inner ... FAILED\n\
 \n\
 failures:\n\
-    inner\n\
+\x20   inner\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
 \n\
@@ -1411,7 +1411,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-    t\n\
+\x20   t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let names = vec!["t".to_string()];
@@ -1438,7 +1438,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-    t\n\
+\x20   t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let stderr = "note: run with `RUST_BACKTRACE=1`\n\
@@ -6799,7 +6799,7 @@ running 1 test\n\
 test t ... FAILED\n\
 \n\
 failures:\n\
-    t\n\
+\x20   t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\
 \n\
@@ -6808,7 +6808,7 @@ thread 't' panicked at src/lib.rs:1:1:\n\
 boom\n\
 \n\
 failures:\n\
-    t\n\
+\x20   t\n\
 \n\
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n";
     let names = vec!["t".to_string()];
