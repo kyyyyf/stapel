@@ -567,6 +567,7 @@ Check runs:
 | Level | Result | Commit | At | Steps |
 |---|---|---|---|---|
 | steps | pass | 1e6382a | 2026-12-31T03:01:13Z | cached 5, pass 2, refactor 8 |
+| head | pass | 3cac40b | 2026-12-31T07:01:55Z | cached 7, pass 1, refactor 8 |
 <!-- stapel:review:end -->
 
 ## Summary
