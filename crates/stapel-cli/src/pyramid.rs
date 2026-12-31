@@ -4,6 +4,73 @@ use crate::fail::Fail;
 use crate::index::{FoundTest, Target};
 use stapel_core::check_record::PyramidRecord;
 use crate::test_kinds::{self, Rule};
+use std::process::ExitCode;
+
+/// Count the tests of this working tree per level and per technique, by the rule file
+/// `.stapel/config/test-kinds/cargo.toml`.
+#[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Args {
+    /// First print one line per test: level, technique, path:line and name.
+    #[arg(long)]
+    list: bool,
+    /// Run the tests of each level and technique and print the run time of each.
+    #[arg(long)]
+    time: bool,
+    #[command(subcommand)]
+    action: Option<Action>,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Print the pyramid target that fits the kind of project; writes no file.
+    Propose {
+        /// `program`, `library`, `service` or `ui`; without it the kind is detected.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Write the proposed pyramid target into `.stapel/stapel.toml` and record the decision.
+    Set {
+        /// `program`, `library`, `service` or `ui`; without it the kind is detected.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Why this target fits; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long)]
+        grant: Option<String>,
+    },
+    /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
+    Accept {
+        /// The ticket key; without it, the branch ticket.
+        key: Option<String>,
+        /// Why the pyramid is accepted; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long, hide = true)]
+        grant: Option<String>,
+    },
+}
+
+/// Runs `stapel pyramid`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Some(Action::Accept { key, reason, grant }) => {
+            crate::fail::finish(accept(key.as_deref(), &reason, grant.as_deref()))
+        }
+        Some(Action::Propose { kind }) => {
+            crate::fail::finish(crate::upkeep::propose(kind.as_deref()))
+        }
+        Some(Action::Set { kind, reason, grant }) => crate::fail::finish(crate::upkeep::set(
+            kind.as_deref(),
+            &reason,
+            grant.as_deref(),
+        )),
+        None => crate::fail::finish(run(args.list, args.time)),
+    }
+}
 
 /// `stapel pyramid accept [KEY] --reason R [--grant TOKEN]` (STP-57 AC-14). Step 10: the refusal in an
 /// agent's shell and the use of the grant; step 11: the baseline of the run is written first, then the

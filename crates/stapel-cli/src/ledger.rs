@@ -11,6 +11,61 @@ use stapel_core::journal::append_all;
 use stapel_core::records::{
     AnswerRef, LEDGER, answer_used, check_ledger_with, importer_json, plan_ledger,
 };
+use std::process::ExitCode;
+
+/// The process ledger kept in .stapel/process-ledger.jsonl.
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Append one record to the process ledger.
+    Add {
+        /// `finding`, `catches` or `decision`.
+        #[arg(long, allow_hyphen_values = true)]
+        kind: String,
+        /// The note; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        note: String,
+        /// The ticket key; without it, the only open ticket.
+        key: Option<String>,
+        /// The number of a question the person answered in a question dialog; `--kind decision` only.
+        #[arg(long, allow_hyphen_values = true)]
+        answer: Option<String>,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long, hide = true)]
+        grant: Option<String>,
+    },
+    /// Count, per rule and ticket, the findings inside the promise; writes nothing.
+    Rules {
+        /// How many of the newest tickets get a column; default 5.
+        #[arg(long, allow_hyphen_values = true)]
+        last: Option<String>,
+    },
+}
+
+/// Runs `stapel ledger`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Action::Add {
+            kind,
+            note,
+            key,
+            answer,
+            grant,
+        } => crate::fail::finish(add(
+            &kind,
+            &note,
+            key.as_deref(),
+            grant.as_deref(),
+            answer.as_deref(),
+        )),
+        Action::Rules { last } => crate::fail::finish(rules(last.as_deref())),
+    }
+}
 
 pub fn add(
     kind: &str,
