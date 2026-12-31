@@ -509,7 +509,9 @@ Comparison (2026-12-31), the binary of `d050680a` against the one of `cdd495a0`,
 - A small cargo repository with a passing step, a step that is `not-green` and an `unverified` one: `check --list`, `--history`, `lint`, `status`, `next`,
   `stapel check` at the levels `steps`, `head` and `full`, the appended records and the ticket with its Review block: equal except ids, times and the names of
   the logs. Each binary read the records of the other one with the same result.
-- The same on a small junit repository: not run yet. Its commands need the trust of the person.
+- The same on a small junit repository, with a project command, run by the person, because its commands need trust: 13 outputs with the records, equal in the
+  same way. The steps gave `pass`, `not-green` and `unverified`.
+- No code of the product changed after `cdd495a0`; steps 13 to 16 change tests and `stapel-testkit` only.
 - Not compared: `stapel close`, and `stapel next` with odd records; they use the readers that `check_cache::odd_records` covers.
 
 The commits of the steps were made again once before the review, with the same trees: the messages of the two `coverage:` commits lacked the line `history:`.
@@ -531,7 +533,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 9 | 6 | 0 | patch 15 |
-| code-review | 1 | drift, external, reviewer | 0 | 4 | 8 | 0 | defer 2, no-change 2, open 2, patch 6 |
+| code-review | 1 | drift, external, reviewer | 0 | 4 | 8 | 0 | defer 2, no-change 2, patch 8 |
 | code-review | 2 | drift, external, reviewer | 0 | 1 | 10 | 0 | defer 9, no-change 1, patch 1 |
 | code-review | 3 | drift, external, reviewer | 0 | 0 | 3 | 0 | no-change 3 |
 
