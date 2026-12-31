@@ -901,3 +901,155 @@ fn late_refusal_frees_all() {
         next(dir, &home, tmp, Some(&with_node), &format!("after the pin {pin}"));
     }
 }
+
+// AC-11 (X1-4): at the moment when git removes the check copy, the lock of the check is still held and
+// the cargo slot is free; afterwards all is free and the copy is gone. A wrapper named `git` is first
+// on `PATH` of the check. At `worktree remove` it starts this test binary again, which tests the
+// two locks with `try_lock` and notes the answer, and then it runs the real git. Nothing waits for a time.
+// Git removes three copies: the old fixed-name one twice when the new copy is made (the slot is not
+// taken yet) and the check copy at the end.
+#[test]
+fn copy_goes_before_the_lock() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // The probe: the test binary started by the wrapper. It writes `<removed path> lock=<held|free>
+    // slot=<held|free>` to the note file and ends.
+    if let Ok(note) = std::env::var("STP86_PROBE_NOTE") {
+        let lock = PathBuf::from(std::env::var("STP86_PROBE_LOCK").unwrap());
+        let slots = PathBuf::from(std::env::var("STP86_PROBE_SLOTS").unwrap());
+        let removed = std::env::var("STP86_PROBE_REMOVED").unwrap();
+        let file = std::fs::OpenOptions::new().read(true).write(true).open(&lock).unwrap();
+        let lock_free = file.try_lock().is_ok();
+        let mut slot_free = true;
+        if let Ok(entries) = std::fs::read_dir(&slots) {
+            for entry in entries.flatten() {
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
+                    .unwrap();
+                slot_free &= file.try_lock().is_ok();
+            }
+        }
+        let mut notes = std::fs::OpenOptions::new().create(true).append(true).open(note).unwrap();
+        writeln!(
+            notes,
+            "{removed} lock={} slot={}",
+            if lock_free { "free" } else { "held" },
+            if slot_free { "free" } else { "held" }
+        )
+        .unwrap();
+        std::process::exit(0);
+    }
+
+    let fx = fixture();
+    let dir = fx.dir();
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let wrapper = tempfile::tempdir().unwrap();
+    let note = wrapper.path().join("notes");
+
+    // The real git: the first `git` in the `PATH` of the test.
+    let path = std::env::var("PATH").unwrap_or_default();
+    let real = path
+        .split(':')
+        .map(|p| Path::new(p).join("git"))
+        .find(|p| p.is_absolute() && p.is_file())
+        .expect("a git on PATH");
+    let exe = std::env::current_exe().unwrap();
+    let script = wrapper.path().join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$1\" = worktree ] && [ \"$2\" = remove ]; then\n\
+             \tfor last; do :; done\n\
+             \tSTP86_PROBE_REMOVED=\"$last\" '{exe}' --exact copy_goes_before_the_lock --test-threads=1 >/dev/null 2>&1 \
+             || echo \"probe failed\" >> '{note}'\n\
+             fi\n\
+             exec '{real}' \"$@\"\n",
+            exe = exe.display(),
+            note = note.display(),
+            real = real.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let out = Command::new(assert_cmd::cargo::cargo_bin("stapel"))
+        .args(["check", "ABC-1", "--level", "head"])
+        .current_dir(dir)
+        .env("HOME", home.path())
+        .env("TMPDIR", tmp.path())
+        .env("PATH", format!("{}:{path}", wrapper.path().display()))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env(
+            "GIT_CEILING_DIRECTORIES",
+            std::env::temp_dir().canonicalize().unwrap(),
+        )
+        .env("STP86_PROBE_NOTE", &note)
+        .env("STP86_PROBE_LOCK", lock_path(dir))
+        .env("STP86_PROBE_SLOTS", home.path().join(".cache/stapel"))
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .env_remove(STALE_MARK)
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .env_remove("CLAUDE_CODE_EXECPATH")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert!(text.lines().any(|l| l.starts_with("result: pass")), "{text}");
+
+    // The wrapper was called for exactly three removals; at each the check lock was held, the slot free.
+    let notes = std::fs::read_to_string(&note).unwrap_or_default();
+    let lines: Vec<&str> = notes.lines().collect();
+    assert_eq!(lines.len(), 3, "the removals seen by the wrapper: {notes:?}");
+    let old = dir.join(".git/stapel/check-worktree");
+    for line in &lines[..2] {
+        assert_eq!(*line, format!("{} lock=held slot=free", old.display()), "{notes}");
+    }
+    let (copy, state) = lines[2].split_once(' ').unwrap();
+    assert_eq!(state, "lock=held slot=free", "the check copy is removed: {notes}");
+    let tmp_canon = tmp.path().canonicalize().unwrap();
+    assert!(
+        Path::new(copy).starts_with(tmp.path()) || Path::new(copy).starts_with(&tmp_canon),
+        "the copy is under TMPDIR: {notes}"
+    );
+    assert!(
+        Path::new(copy)
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("stapel-check-")),
+        "{notes}"
+    );
+
+    // After the process: the copy is gone and all is free.
+    assert_lock_free(dir);
+    let listing = common::git_in(dir, &["worktree", "list"]);
+    assert_eq!(listing.lines().count(), 1, "{listing}");
+    assert!(!Path::new(copy).exists(), "{copy}");
+    let left: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert!(left.is_empty(), "left in TMPDIR: {left:?}");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(home.path().join(".cache/stapel")).unwrap().flatten() {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(entry.path())
+            .unwrap();
+        assert!(file.try_lock().is_ok(), "{:?} is held", entry.path());
+        assert_eq!(std::fs::read_to_string(entry.path()).unwrap(), "");
+        seen += 1;
+    }
+    assert!(seen >= 2, "the worktree lock and a slot, {seen} files");
+}

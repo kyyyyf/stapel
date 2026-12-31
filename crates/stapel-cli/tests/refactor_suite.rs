@@ -2213,3 +2213,168 @@ fn platform_test_is_removed() {
     assert_eq!(code, 1, "{text}");
     assert_eq!(line_with(&text, "lost tests: "), Some("lost tests: same"), "{text}");
 }
+
+// AC-1 (X1-2): the order of the fields in the text of the last line of `runs.jsonl`, not in the
+// parsed object. The order is Design F-2 of STP-86.
+#[test]
+fn record_order() {
+    const ORDER: &[&str] = &[
+        "v", "kind", "id", "at", "ticket", "head", "tool", "runner", "cargo", "times", "slot_wait",
+        "slowest", "log", "level", "lock", "toolchain", "plan_hash", "suite_exclude", "result",
+        "steps", "suite", "project_truncated", "project", "guards_truncated", "guards", "pyramid",
+        "ticket_kind", "before", "lost", "old_tests", "target", "history", "history_truncated",
+        "end", "steps_truncated",
+    ];
+
+    /// The end of the JSON value that starts at `from` (an object or an array), as an index.
+    fn span_end(text: &str, from: usize) -> usize {
+        let (mut depth, mut in_str, mut escaped) = (0usize, false, false);
+        for (i, c) in text[from..].char_indices() {
+            if in_str {
+                match (escaped, c) {
+                    (true, _) => escaped = false,
+                    (false, '\\') => escaped = true,
+                    (false, '"') => in_str = false,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' => in_str = true,
+                '{' | '[' => depth += 1,
+                '}' | ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return from + i + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("no end of the value in: {text}");
+    }
+
+    /// The names of the fields of the object `text`, in the order of its text.
+    fn keys(text: &str) -> Vec<String> {
+        assert!(text.starts_with('{') && text.ends_with('}'), "{text}");
+        let mut names = Vec::new();
+        let mut at = 1;
+        while at < text.len() - 1 {
+            assert_eq!(&text[at..at + 1], "\"", "a field name at {at} of {text}");
+            let close = at + 1 + text[at + 1..].find('"').expect("a name");
+            names.push(text[at + 1..close].to_string());
+            assert_eq!(&text[close + 1..close + 2], ":", "{text}");
+            let value = close + 2;
+            let end = match text.as_bytes()[value] {
+                b'{' | b'[' => span_end(text, value),
+                b'"' => {
+                    let mut i = value + 1;
+                    while text.as_bytes()[i] != b'"' {
+                        i += if text.as_bytes()[i] == b'\\' { 2 } else { 1 };
+                    }
+                    i + 1
+                }
+                _ => value + text[value..].find([',', '}']).expect("an end"),
+            };
+            at = end + 1;
+        }
+        names
+    }
+
+    /// The text of the object that is the value of `name` in the object `text`.
+    fn object_of<'a>(text: &'a str, name: &str) -> &'a str {
+        let key = format!("\"{name}\":{{");
+        let from = text.find(&key).unwrap_or_else(|| panic!("no {name} in: {text}")) + key.len() - 1;
+        &text[from..span_end(text, from)]
+    }
+
+    fn last_line(dir: &Path) -> String {
+        let text = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+        text.lines().last().expect("a record").to_string()
+    }
+
+    /// The names of the record in the order of `ORDER`, and the names that the record has.
+    fn in_order(line: &str, must: &[&str]) -> Vec<String> {
+        let names = keys(line);
+        for name in must {
+            assert!(names.iter().any(|n| n == name), "no {name} in: {line}");
+        }
+        for name in &names {
+            assert!(ORDER.contains(&name.as_str()), "a field {name} is not in Design F-2: {line}");
+        }
+        let expected: Vec<String> = ORDER
+            .iter()
+            .filter(|o| names.iter().any(|n| n == *o))
+            .map(|o| o.to_string())
+            .collect();
+        assert_eq!(names, expected, "{line}");
+        names
+    }
+
+    // Case 1: a refactor ticket with a before run, a lost list and the old tests.
+    let f = fixture(ONE_STEP, "", &[]);
+    let dir = f.repo.path();
+    change(dir, REFACTOR_COMMIT, &[]);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = last_line(dir);
+    let names = in_order(&line, &["ticket_kind", "before", "lost", "old_tests", "steps", "suite"]);
+    assert!(names.iter().any(|n| n == "cargo"), "{line}");
+    assert!(!names.iter().any(|n| n.ends_with("_truncated")), "{line}");
+    assert_eq!(
+        keys(object_of(&line, "before")),
+        ["outcome", "passed", "failed", "ignored", "cached", "commit"],
+        "{line}"
+    );
+    assert_eq!(
+        keys(object_of(&line, "old_tests")),
+        ["changed", "unexplained"],
+        "{line}"
+    );
+
+    // Case 2: past the limits: 21 project commands, 21 guards, 21 history entries and 201 steps.
+    let mut extra = format!(
+        "project = [{}]\n",
+        (0..21).map(|i| format!("'true # {i}'")).collect::<Vec<_>>().join(", ")
+    );
+    extra.push_str("\n[guards]\ndir = \"guards\"\n");
+    for i in 0..21 {
+        extra.push_str(&format!(
+            "\n[[guards.check]]\nname = \"g{i}\"\ncommand = 'true'\n"
+        ));
+    }
+    let mut plan = String::from("Route: full, auto.\n");
+    for n in 1..=201 {
+        plan.push_str(&format!("\n{n}. Refactor: part {n} (AC-1)."));
+    }
+    let f = fixture(&plan, &extra, &[]);
+    let dir = f.repo.path();
+    for n in 1..=201 {
+        let subject = if n <= 21 {
+            format!("ABC-1 step {n} refactor: part {n}\n\nhistory: reason {n}")
+        } else {
+            format!("ABC-1 step {n} refactor: part {n}")
+        };
+        change(dir, &subject, &[]);
+    }
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = last_line(dir);
+    let names = in_order(
+        &line,
+        &[
+            "project_truncated",
+            "project",
+            "guards_truncated",
+            "guards",
+            "ticket_kind",
+            "before",
+            "lost",
+            "old_tests",
+            "history",
+            "history_truncated",
+            "steps_truncated",
+        ],
+    );
+    assert_eq!(names.last().map(String::as_str), Some("steps_truncated"), "{line}");
+}
