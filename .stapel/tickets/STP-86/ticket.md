@@ -277,11 +277,14 @@ because the ticket lint finds it there.
 | Record text | the whole line with ids, times and folders replaced: a pass and a fail under cargo, with cached steps, project commands, guards, a pyramid target and a `history:` line; a pass under junit; a closed ticket | `check_cache::record_text` |
 | Record size | 70 steps with long reasons; the steps cut from the end | `check::record_fits_the_journal_line` |
 | Refactor record | `before`, `lost`, `old_tests` in each case | `refactor_suite::record_fields` |
+| Record order | the text of the record, not the parsed object: a refactor ticket with `ticket_kind`, `before`, `lost` and `old_tests`; a record with `project_truncated`, `guards_truncated`, `history_truncated` and `steps_truncated` | `refactor_suite::record_order` |
 | Odd records | for each reader: no `v`; `v` 2; no `level`; an unknown `level`; a line of 64 KiB and more; a byte that is not UTF-8 in another line; an id of 64 digits in `head`; each row of the table Wrong types; a `runs.jsonl` that is a folder | `check_cache::odd_records` |
 | Readers | a newest record with no `result` or `head`; a pass, a fail and a line of another ticket; counts with no `no_level`; the rows of the block | `pyramid_accept::malformed_newest_record`, `check_times::last_pass_time`, `pyramid_flags::record_no_level`, `review_block::check_writes_the_block` |
 | History | the list, the history lines, the advice of the hook | `check::list_matches_golden`, `check_history::prints_the_full_check_form`, `hook_post::advice_in_history_order` |
 | Refusals | each neighbouring pair of the list Refusals that one repository can have, from 1 to 18 and from 20 to 23, with the stream and the exit code; numbers 8 and 9 pair with the next one that is possible; 19 has its own old test, `check_queue::nested_check_is_refused` | `check_levels::first_refusal_wins`, `check_queue::refusals_do_not_wait`, `check::refusal_appends_no_record` |
 | Release | a refusal 21 and a refusal 23, a pass and a fail: no check copy in `git worktree list` and in `TMPDIR`, and a next check takes the lock and the slot at once | `check_queue::late_refusal_frees_all` |
+| Refusal pair | a closed ticket with no commit of its key, and a finding in the spec tree: the first one wins | `check_levels::closed_ticket_before_the_spec_tree` |
+| Release order | at the moment when git removes the check copy, the lock of the check is still held and the cargo slot is free | `check_queue::copy_goes_before_the_lock` |
 | Steps | the golden report; a cached step for each key field; the times | `check::report_matches_golden`, `check_cache::a_changed_key_runs_the_step`, `check_times::step_times` |
 | Suite | lost tests; one limit for two runs; the ticket suite; build and run times | `refactor_suite::lost_test`, `refactor_suite::one_limit_for_both_runs`, `suites::check_runs_ticket_suite`, `check_times::suite_build_and_run` |
 | Guards | commands, guards, the pyramid guard and the target point, with their records | `check_project::runs_the_commands`, `check_guards::the_record_lists_the_guards`, `pyramid_guard::when_it_runs`, `check_target_change::undecided_fails` |
@@ -289,14 +292,15 @@ because the ticket lint finds it there.
 | Help | `--help` of `stapel`, of each command and of each subcommand in one golden file | `cli::help_of_every_command` |
 | Wrong calls | no command; an unknown one; for each command with a needed argument the call without it; one argument too many; `tokens KEY add`; `check --list --history`; `review start` with no round; `ledger add` with a note that starts with `-` | `cli::wrong_calls` |
 | Layout | this repository; made-up files: each rule broken once, the same text in a line comment (allowed), an allowed line, a second such line, an allowed line that is gone, 600 and 601 lines | `source_layout::shared_files_stay_small` |
+| Command lines | `main.rs` of this repository and made-up texts: a line of `Command` is `Name(module::Type),`, a line of the dispatch is `Command::Name(args) => module::function(args),`; inline fields, a tuple of a plain type, an arm with a block and a text with one of the two lists missing are problems | `source_layout::commands_have_one_form` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
 | system | golden | `check_cache::record_text`, `cli::help_of_every_command`, `cli::wrong_calls`, `check::list_matches_golden`, `check::report_matches_golden`, `check_history::prints_the_full_check_form` |
-| system | example | `check_cache::odd_records`, `check_cache::a_changed_key_runs_the_step`, `check::record_fits_the_journal_line`, `check::refusal_appends_no_record`, `check::sha256_repositories_work`, `check_queue::nested_check_is_refused`, `refactor_suite::record_fields`, `refactor_suite::lost_test`, `refactor_suite::one_limit_for_both_runs`, `pyramid_accept::malformed_newest_record`, `check_times::last_pass_time`, `check_times::step_times`, `check_times::suite_build_and_run`, `pyramid_flags::record_no_level`, `review_block::check_writes_the_block`, `hook_post::advice_in_history_order`, `check_levels::first_refusal_wins`, `refactor::changed_old_test_needs_a_reason`, `check_queue::refusals_do_not_wait`, `check_queue::late_refusal_frees_all`, `suites::check_runs_ticket_suite`, `check_project::runs_the_commands`, `check_guards::the_record_lists_the_guards`, `pyramid_guard::when_it_runs`, `check_target_change::undecided_fails` |
-| library-api | example | `core::config::first_fault_of_two`, `core::config::starter_text`, `core::config::default_config_roundtrips`, `core::config::rejects_bad_sections`, `source_layout::shared_files_stay_small` |
+| system | example | `check_cache::odd_records`, `check_cache::a_changed_key_runs_the_step`, `check::record_fits_the_journal_line`, `check::refusal_appends_no_record`, `check::sha256_repositories_work`, `check_queue::nested_check_is_refused`, `refactor_suite::record_fields`, `refactor_suite::lost_test`, `refactor_suite::one_limit_for_both_runs`, `pyramid_accept::malformed_newest_record`, `check_times::last_pass_time`, `check_times::step_times`, `check_times::suite_build_and_run`, `pyramid_flags::record_no_level`, `review_block::check_writes_the_block`, `hook_post::advice_in_history_order`, `check_levels::first_refusal_wins`, `refactor::changed_old_test_needs_a_reason`, `check_queue::refusals_do_not_wait`, `check_queue::late_refusal_frees_all`, `check_queue::copy_goes_before_the_lock`, `check_levels::closed_ticket_before_the_spec_tree`, `refactor_suite::record_order`, `suites::check_runs_ticket_suite`, `check_project::runs_the_commands`, `check_guards::the_record_lists_the_guards`, `pyramid_guard::when_it_runs`, `check_target_change::undecided_fails` |
+| library-api | example | `core::config::first_fault_of_two`, `core::config::starter_text`, `core::config::default_config_roundtrips`, `core::config::rejects_bad_sections`, `source_layout::shared_files_stay_small`, `source_layout::commands_have_one_form` |
 
 ### Inputs
 
@@ -336,13 +340,13 @@ because the ticket lint finds it there.
 | repairs or tidies the old code in a commit `refactor:` | the golden texts and the comparison with the old binary show the difference (see Proof) | `check_cache::record_text` |
 | gives all readers one rule | the row of the reader fails | `check_cache::odd_records` |
 | changes the order of the refusals while it moves them | the pair fails | `check_levels::first_refusal_wins` |
-| adds the next command with its arguments to `main.rs`, or the next stage to `check.rs` | the test names the file, the line and the rule | `source_layout::shared_files_stay_small` |
+| adds the next command with its arguments to `main.rs`, or the next stage to `check.rs` | the test names the file, the line and the rule | `source_layout::shared_files_stay_small`, `source_layout::commands_have_one_form` |
 | changes a golden file so that a moved text passes | the golden files are test data of steps 1 and 2: a later change needs a `history:` line, and the reviewer sees it in the pack | `refactor::changed_old_test_needs_a_reason` |
 | adds its line to the list of allowed lines | the list with its reasons is in the diff, and the reviewer reads it | `source_layout::shared_files_stay_small` |
 
 **Review Focus:** a record that one reader takes and another does not (`check_cache::odd_records`); two refusals at once
 (`check_levels::first_refusal_wins`); two bad sections at once (`core::config::first_fault_of_two`); the help text of a command with subcommands
-(`cli::help_of_every_command`); the order in which the locks and the copy are freed (`check_queue::late_refusal_frees_all`).
+(`cli::help_of_every_command`); the order in which the locks and the copy are freed (`check_queue::copy_goes_before_the_lock`).
 
 **Author self-check.** Done on 2026-12-30: each promise item maps to criteria in Guarantees, each criterion to a test in the Test
 plan, the Proof and the Plan. Again after spec review round 1 (15 findings, all patched). The layout of the commands was tried as a prototype (Design, F-5). Done again on 2026-12-31 against the code of STP-85 (main at `d050680a`): the order of
@@ -484,6 +488,12 @@ Route: full (tags `guard`, `data`), auto. The build starts after STP-85 is close
     `main.rs` still has arguments. GREEN moves the other commands from `crates/stapel-cli/src/main.rs` into
     `crates/stapel-cli/src/init.rs`, `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/ok.rs`, `crates/stapel-cli/src/page.rs`, `crates/stapel-cli/src/status.rs`, `crates/stapel-cli/src/trust.rs`, `crates/stapel-cli/src/next.rs`, `crates/stapel-cli/src/inbox.rs`, `crates/stapel-cli/src/brief.rs`, `crates/stapel-cli/src/places.rs`, `crates/stapel-cli/src/depends.rs`, `crates/stapel-cli/src/export.rs`, `crates/stapel-cli/src/close.rs`, `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/lint.rs`, `crates/stapel-cli/src/cargo.rs`, `crates/stapel-cli/src/suites.rs`
     and the new `crates/stapel-cli/src/lsp.rs`.
+13. The guards of the layout and of one refusal pair (AC-4, AC-10; X1-1, X1-7; tests `source_layout::commands_have_one_form`,
+    `check_levels::closed_ticket_before_the_spec_tree`): one commit `STP-86 step 13 coverage:` in `crates/stapel-cli/tests/source_layout.rs` and
+    `crates/stapel-cli/tests/check_levels.rs`; only new test functions, no code.
+14. The order of the record and of the release (AC-1, AC-11; X1-2, X1-4; tests `refactor_suite::record_order`,
+    `check_queue::copy_goes_before_the_lock`): one commit `STP-86 step 14 coverage:` in `crates/stapel-cli/tests/refactor_suite.rs` and
+    `crates/stapel-cli/tests/check_queue.rs`; only new test functions, no code.
 
 ## Review
 
@@ -508,6 +518,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 9 | 6 | 0 | patch 15 |
+| code-review | 1 | drift, external, reviewer | 0 | 4 | 8 | 0 | defer 2, no-change 2, open 2, patch 6 |
 
 Check runs:
 
