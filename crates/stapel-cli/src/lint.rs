@@ -437,6 +437,19 @@ fn finding_key(line: &str) -> (String, Option<usize>, String) {
     }
 }
 
+/// Report the tests a ticket names that do not exist and the step tests no ticket names.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the branch ticket or the only open ticket.
+    key: Option<String>,
+}
+
+/// Runs `stapel lint`.
+pub fn command(args: Args) -> ExitCode {
+    let Args { key } = args;
+    run(key.as_deref())
+}
+
 pub fn run(key: Option<&str>) -> ExitCode {
     let (root, config) = match repo::open() {
         Ok(v) => v,

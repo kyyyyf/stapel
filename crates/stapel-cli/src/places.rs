@@ -161,6 +161,22 @@ pub fn lint_warning(top: &Path, radius_lines: usize, text: &str) -> Option<Strin
     }
 }
 
+/// Write the places a ticket changes and their blast radius into the Frame.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key.
+    key: String,
+    /// The paths the ticket changes, from the current folder; a path that starts with `-` needs `--`.
+    #[arg(required = true, value_name = "PATH")]
+    paths: Vec<String>,
+}
+
+/// Runs `stapel places`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key, paths } = args;
+    crate::fail::finish(run(&key, &paths))
+}
+
 pub fn run(key: &str, paths: &[String]) -> Result<(), Fail> {
     let (root, config) = repo::open().map_err(Fail::failed)?;
     let ticket = resolve(&root, Some(key)).map_err(Fail::refused)?;

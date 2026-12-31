@@ -251,6 +251,22 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
     })
 }
 
+/// Name the next action of a ticket from the facts on disk. Writes nothing.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the only open ticket.
+    key: Option<String>,
+    /// Print the action as one JSON line.
+    #[arg(long)]
+    json: bool,
+}
+
+/// Runs `stapel next`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key, json } = args;
+    crate::fail::finish(run(key.as_deref(), json))
+}
+
 pub fn run(key: Option<&str>, json: bool) -> Result<(), Fail> {
     let (root, config) = repo::open().map_err(Fail::failed)?;
     let (out, refusal) = lines_parts(&root, &config, key, json);

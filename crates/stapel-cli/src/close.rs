@@ -92,6 +92,28 @@ fn restore(root: &std::path::Path, undo: &Undo) {
     }
 }
 
+/// Close a ticket: its confirmations stop permitting code writes. Only a person closes.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the only open ticket.
+    key: Option<String>,
+    /// Why the ticket is done.
+    #[arg(long)]
+    reason: String,
+    /// One-time grant from the permission dialog; set by the guard, never by hand.
+    #[arg(long, hide = true)]
+    grant: Option<String>,
+}
+
+/// Runs `stapel close`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key, reason, grant } = args;
+    if let Some(refusal) = crate::fail::branch_refusal(key.as_deref(), false) {
+        return refusal;
+    }
+    crate::fail::finish(run(key.as_deref(), &reason, grant.as_deref()).map_err(crate::fail::Fail::from))
+}
+
 pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), String> {
     if in_agent_shell() && grant.is_none() {
         return Err(

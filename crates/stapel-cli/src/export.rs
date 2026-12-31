@@ -18,6 +18,23 @@ const REMOVE: [&str; 5] = [
     ":(glob).claude/agents/stapel-*.md",
 ];
 
+/// Write the branch `export/<KEY>`: the ticket's commits without the process files.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the current branch.
+    #[arg(allow_hyphen_values = true)]
+    key: Option<String>,
+    /// The ref the commits are taken onto.
+    #[arg(long, allow_hyphen_values = true)]
+    onto: Option<String>,
+}
+
+/// Runs `stapel export`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key, onto } = args;
+    crate::fail::finish(run(key.as_deref(), onto.as_deref()))
+}
+
 pub fn run(key: Option<&str>, onto: Option<&str>) -> Result<(), Fail> {
     let here = std::env::current_dir().map_err(|e| Fail::failed(e.to_string()))?;
     // Every git call runs at the top of the work tree, so the pathspecs are the same from a subfolder.

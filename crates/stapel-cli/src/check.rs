@@ -96,6 +96,28 @@ fn plan_hash(dir: &Path) -> String {
     }
 }
 
+/// Check that every step's tests failed at its RED commit and pass at its GREEN commit and HEAD.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the only open ticket.
+    key: Option<String>,
+    /// Print the steps, their commits and their tests without running anything.
+    #[arg(long)]
+    list: bool,
+    /// Print the outcomes history alone gives, without cargo; other steps read `needs-run`.
+    #[arg(long, conflicts_with = "list")]
+    history: bool,
+    /// How much to run: steps, head or full; the flag wins over `[check] level`.
+    #[arg(long)]
+    level: Option<String>,
+}
+
+/// Runs `stapel check`.
+pub fn command(args: Args) -> ExitCode {
+    let Args { key, list, history, level } = args;
+    run(key.as_deref(), list, history, level.as_deref())
+}
+
 pub fn run(key: Option<&str>, list: bool, history: bool, level: Option<&str>) -> ExitCode {
     let mut waited = None;
     let code = run_turn(key, list, history, level, None, &mut waited);

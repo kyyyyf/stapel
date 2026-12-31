@@ -80,6 +80,15 @@ fn read_entries(
     Ok(entries)
 }
 
+/// Write `.stapel/inbox.md`: the decisions that wait for the person.
+#[derive(clap::Args)]
+pub struct Args;
+
+/// Runs `stapel inbox`; a plain error text exits 1 through `fail::finish`.
+pub fn command(_args: Args) -> std::process::ExitCode {
+    crate::fail::finish(run())
+}
+
 pub fn run() -> Result<(), Fail> {
     let (root, config) = repo::open().map_err(Fail::failed)?;
     let mut paths: Vec<PathBuf> = vec![root.clone()];

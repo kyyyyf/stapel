@@ -23,6 +23,22 @@ fn ignored(root: &Path, rel: &str) -> Result<bool, String> {
     }
 }
 
+/// Write the page of the waiting sections of a ticket to `.stapel/tickets/<KEY>/page.md`.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the only open ticket.
+    key: Option<String>,
+}
+
+/// Runs `stapel page`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key } = args;
+    if let Some(refusal) = crate::fail::branch_refusal(key.as_deref(), false) {
+        return refusal;
+    }
+    crate::fail::finish(run(key.as_deref()).map_err(crate::fail::Fail::from))
+}
+
 pub fn run(key: Option<&str>) -> Result<(), String> {
     let (root, config) = repo::open()?;
     let ticket = resolve(&root, key)?;

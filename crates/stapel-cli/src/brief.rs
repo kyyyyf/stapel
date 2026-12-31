@@ -13,6 +13,21 @@ fn step_is_well_formed(step: &str) -> bool {
     letters <= 1 && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Print the brief of one Plan step to a builder. Writes nothing.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key.
+    key: String,
+    /// The Plan step, such as `2` or `2c`.
+    step: String,
+}
+
+/// Runs `stapel brief`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key, step } = args;
+    crate::fail::finish(run(&key, &step))
+}
+
 pub fn run(key: &str, step: &str) -> Result<(), Fail> {
     if !step_is_well_formed(step) {
         return Err(Fail::refused(format!(

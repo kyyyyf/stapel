@@ -99,6 +99,24 @@ exit 0
 /// Test-only switch: treat stdin as a terminal so the prefix prompt can be driven from a pipe.
 const ASSUME_TTY: &str = "STAPEL_ASSUME_TTY";
 
+/// Prepare this repository: create .stapel/ and install Claude Code hooks.
+#[derive(clap::Args)]
+pub struct Args {
+    /// Ticket key prefix, 2 to 8 uppercase Latin letters (STP gives STP-1, STP-2, ...).
+    /// Asked interactively when omitted.
+    #[arg(long)]
+    prefix: Option<String>,
+    /// Keep the process files out of the shared history (first run only).
+    #[arg(long)]
+    local: bool,
+}
+
+/// Runs `stapel init`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { prefix, local } = args;
+    crate::fail::finish(run(prefix, local))
+}
+
 pub fn run(prefix: Option<String>, local: bool) -> Result<(), crate::fail::Fail> {
     let root = repo_root()?;
 
