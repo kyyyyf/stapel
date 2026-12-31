@@ -513,7 +513,8 @@ Route: full (tags `guard`, `interface`), auto. The build starts after STP-83 is 
 16. Facts that follow the names (AC-16; X2-2; test `suites::names_grow_after_a_message`): RED in `crates/stapel-cli/tests/suites.rs`; GREEN
     in `crates/stapel-core/src/libtest.rs`.
 17. The names tell the reader (AC-18; X3-1, X3-2; tests `check_failing::two_outputs_of_the_doc_tests`,
-    `check_failing::target_without_a_running_line`): RED in `crates/stapel-cli/tests/check_failing.rs`; GREEN in `crates/stapel-cli/src/check.rs`.
+    `check_failing::target_without_a_running_line`): RED in `crates/stapel-cli/tests/check_failing.rs`; GREEN in `crates/stapel-cli/src/check.rs` and
+    `crates/stapel-cli/src/check_run/cargo.rs`.
 
 ## Review
 
