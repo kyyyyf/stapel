@@ -494,6 +494,8 @@ Route: full (tags `guard`, `data`), auto. The build starts after STP-85 is close
 14. The order of the record and of the release (AC-1, AC-11; X1-2, X1-4; tests `refactor_suite::record_order`,
     `check_queue::copy_goes_before_the_lock`): one commit `STP-86 step 14 coverage:` in `crates/stapel-cli/tests/refactor_suite.rs` and
     `crates/stapel-cli/tests/check_queue.rs`; only new test functions, no code.
+15. A temp folder behind a link (AC-11; X2-1; test `check_queue::copy_goes_before_the_lock`): one commit `STP-86 step 15 coverage:` in
+    `crates/stapel-cli/tests/check_queue.rs`; the test of step 14 compares resolved paths, no code.
 
 ## Review
 
