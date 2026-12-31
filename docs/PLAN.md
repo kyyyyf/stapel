@@ -91,7 +91,7 @@ comfort of this repository, and the first tree comes before the tools that read 
 
 1. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
-2. 6.4a, one heading and fence rule; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
+2. 6.4a, no lost line of the spec delta; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
 3. 5.11, the rest of the comparison on a foreign repository.
 4. 5.12, Python.
 5. The trace of 6.3; the second part of 6.4; 6.5, narrowed.
@@ -205,14 +205,15 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   development of stapel. The CI workflows of `stapel init` download the release in place of `cargo install`.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
-- 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged:
+- 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged except the one Markdown rule of 5.15d:
   - 5.15c `check.rs` split into the preparation, the steps, the suite, the guards and the record, and the
     check record as one type that its writer and its readers share; `config.rs` split by the sections of
     `stapel.toml`, and each command registered in its own module and not in `main.rs`, because parallel
     tickets meet in these files (of 31 tickets 14 changed `main.rs`, 13 `config.rs`, 11 `check.rs`);
-  - 5.15d one reader of Markdown tables, headings and fences (XR5-4 and XR5-5 of STP-71), one wrapper for git
-    and one for child processes, one list of the machine files, the repeated test helpers in `tests/common`,
-    and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
+  - 5.15d one reader of Markdown tables, headings and fences with one rule for all commands (ledger 2026-12-31;
+    XR5-4 and XR5-5 of STP-71; XRP-1, XRP-2, CRP-1 to CRP-3, CRN-1, CRN-4 and XRN-5 of STP-73), one wrapper for git
+    and one for child processes, one list of the machine files, the test helpers with three or more equal copies in
+    `tests/common`, a test on the source that keeps it so, and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
     From STP-85 (ledger 2026-12-31): `step_tests` with no caller (D4-1), two comments of the reader (X4-3), and its memory and
     repeated reads (X1-5, R4-2).
 
@@ -312,11 +313,9 @@ stapel runs in, not only this one.
   requirement, no duplicate, the right capability). The spec review pack also lists the cascade: the
   requirements whose linked tests fall in the blast radius of the ticket's places; the spec reviewer checks
   the delta against them (ledger 2026-12-16).
-- 6.4a one heading and fence rule (ledger 2026-12-22; taken right before 6.2): the sections of `ticket.md`, the
-  spec delta and the tree files find headings and fenced blocks with one function, so that the tree check, the
-  merge of the delta and the hash of a requirement agree on each line. A line of the delta that no block takes,
-  such as the text under a `##### ` heading, gives a finding; today the close drops it with no message. Takes
-  the deferred findings XRP-1 to XRP-3, CRP-1 to CRP-3, CRN-1, CRN-4 and XRN-5 of STP-73.
+- 6.4a no lost line of the spec delta (ledger 2026-12-22; taken right before 6.2; ledger 2026-12-31: the one heading and
+  fence rule moved to 5.15d): a line of the delta that no block takes, such as the text under a `##### ` heading, gives a
+  finding; today the close drops it with no message. Takes the deferred finding XRP-3 of STP-73.
 - 6.5 the direct edit of the tree (ledger 2026-12-22: narrowed to the hash and the notice): stapel keeps the
   hash of each requirement as of its last merged delta; a requirement edited by hand is shown by the lint and
   the SessionStart hook as changed without a ticket. `stapel new --from-spec` and the kind `spec-edit` wait for
