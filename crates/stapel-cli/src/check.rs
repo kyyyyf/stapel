@@ -1199,7 +1199,7 @@ pub(crate) fn cargo_failing_names(runs: &[(String, String)]) -> Vec<String> {
 fn failing_of_run(stdout: &str, stderr: &str, names: &mut Vec<String>) {
     let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
-    let reading = stapel_core::libtest::read(stdout);
+    let reading = reading_of_run(stdout, stderr);
     for line in reading.own_lines() {
         if stapel_core::runner::running_count(line).is_some() {
             block = Some(block.map_or(0, |b| b + 1));
@@ -1236,7 +1236,7 @@ fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f
     let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
     let mut ran = false;
-    let reading = stapel_core::libtest::read(stdout);
+    let reading = reading_of_run(stdout, stderr);
     for line in reading.own_lines() {
         if let Some(n) = stapel_core::runner::running_count(line) {
             block = Some(block.map_or(0, |b| b + 1));
@@ -1261,6 +1261,19 @@ fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f
                 _ => {}
             }
         }
+    }
+}
+
+/// The reading of the standard output of one cargo run of the suite. Cargo stops at the first failing test
+/// file, so the rule of `read_one_file` is exact; when it loses a file (fewer Own lines `running` than
+/// targets on the standard error), several files failed, and `read` is used.
+pub(crate) fn reading_of_run(stdout: &str, stderr: &str) -> stapel_core::libtest::Reading {
+    let one = stapel_core::libtest::read_one_file(stdout);
+    let runs = one.own_lines().filter(|l| stapel_core::runner::running_count(l).is_some()).count();
+    if runs < cargo_targets(stderr).len() {
+        stapel_core::libtest::read(stdout)
+    } else {
+        one
     }
 }
 

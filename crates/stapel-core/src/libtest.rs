@@ -315,10 +315,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Reads the standard output of one test file: a step run, or one run of `stapel pyramid --time`. The rule
-/// is that of the old `own_lines`: from the first heading `---- <name> stdout ----`, also of a name with no
-/// line `FAILED`, up to the last line `failures:` of the output no line is an Own line. The result is one
-/// File output with no Messages; its `tests` is the `<n>` of the first line `running <n> tests`.
+/// Reads a standard output with the failures of one test file at most: a step run, one run of
+/// `stapel pyramid --time`, or one cargo run of the suite of `stapel check`, which has no `--no-fail-fast`.
+/// The output can hold passing files before the failing one. The rule is that of the old `own_lines`: from
+/// the first heading `---- <name> stdout ----`, also of a name with no line `FAILED`, up to the last line
+/// `failures:` of the output no line is an Own line. The result is one File output with no Messages; its
+/// `tests` is the first `<n>` of a line `running <n> tests`.
 pub fn read_one_file(stdout: &str) -> Reading {
     let last = stdout.lines().enumerate().filter(|(_, l)| *l == "failures:").map(|(i, _)| i).last();
     let mut file = FileOutput::default();

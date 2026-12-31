@@ -365,8 +365,8 @@ impl CheckRun for CargoRun {
         }
         let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
         // Only the Own lines of each standard output count: no summary in a Message or on the standard error.
-        for (stdout, _) in &pairs {
-            let reading = stapel_core::libtest::read(stdout);
+        for (stdout, stderr) in &pairs {
+            let reading = crate::check::reading_of_run(stdout, stderr);
             for (a, b, c) in reading.own_lines().filter_map(summary_counts) {
                 p = p.saturating_add(a);
                 f = f.saturating_add(b);
@@ -499,8 +499,8 @@ impl CheckRun for CargoRun {
 /// The Run name of each passing result of the libtest outputs of the runs `pairs`, each read on its own.
 fn passing_names(pairs: &[(String, String)]) -> Vec<String> {
     let mut names = Vec::new();
-    for (stdout, _) in pairs {
-        let reading = stapel_core::libtest::read(stdout);
+    for (stdout, stderr) in pairs {
+        let reading = crate::check::reading_of_run(stdout, stderr);
         names.extend(
             reading
                 .own_lines()
