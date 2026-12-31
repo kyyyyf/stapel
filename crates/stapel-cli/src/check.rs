@@ -5,7 +5,7 @@ use crate::repo;
 use stapel_core::build_inputs;
 use stapel_core::build_inputs::{Bounds, BuildInputs, Change};
 use stapel_core::check_record::{
-    GuardRecord, OldTestsRecord, ProjectCommand, PyramidRecord, StepRecord, StepTimes,
+    CheckRecord, GuardRecord, OldTestsRecord, ProjectCommand, PyramidRecord, StepRecord, StepTimes,
 };
 use stapel_core::config::Check;
 use stapel_core::journal::new_id;
@@ -1528,15 +1528,10 @@ fn times_of(times: &BTreeMap<&'static str, Duration>) -> Option<(String, StepTim
 /// The `times.suite_run` of the last passing check record of the ticket that has one (STP-45 AC-7);
 /// a malformed line is skipped.
 fn last_pass_suite_run(dir: &Path, ticket: &str) -> Option<u64> {
-    let text = std::fs::read_to_string(dir.join("runs.jsonl")).ok()?;
-    text.lines()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter(|r| {
-            r["kind"].as_str() == Some("check")
-                && r["ticket"].as_str() == Some(ticket)
-                && r["result"].as_str() == Some("pass")
-        })
-        .filter_map(|r| r["times"]["suite_run"].as_u64())
+    CheckRecord::loose(dir)
+        .into_iter()
+        .filter(|r| r.ticket() == Some(ticket) && r.result() == Some("pass"))
+        .filter_map(|r| r.suite_run_secs())
         .last()
 }
 
@@ -1553,35 +1548,29 @@ fn cached_from(
     tool: &str,
 ) -> Option<String> {
     let (red, green) = (a.red.as_ref()?, a.green.as_ref()?);
-    let text = std::fs::read_to_string(dir.join("runs.jsonl")).ok()?;
     let mut found = None;
-    for line in text.lines() {
-        let Ok(r) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        let same = |field: &str, value: &str| r[field].as_str() == Some(value);
-        if !same("kind", "check")
-            || !same("ticket", ticket)
-            || !same("result", "pass")
-            || !same("lock", lock)
-            || !same("toolchain", toolchain)
-            || !same("tool", tool)
+    for r in CheckRecord::loose(dir) {
+        if r.ticket() != Some(ticket)
+            || r.result() != Some("pass")
+            || r.lock() != Some(lock)
+            || r.toolchain() != Some(toolchain)
+            || r.tool() != Some(tool)
         {
             continue;
         }
-        let Some(id) = r["id"].as_str() else { continue };
-        let Some(steps) = r["steps"].as_array() else {
+        let Some(id) = r.id() else { continue };
+        let Some(steps) = r.steps() else {
             continue;
         };
         for s in steps {
-            let outcome = s["outcome"].as_str().unwrap_or("");
+            let outcome = s.outcome().unwrap_or("");
             if matches!(outcome, "pass" | "cached")
-                && s["red"].as_str() == Some(red.sha.as_str())
-                && s["green"].as_str() == Some(green.sha.as_str())
-                && s["tests_hash"].as_str() == Some(want_tests)
+                && s.red() == Some(red.sha.as_str())
+                && s.green() == Some(green.sha.as_str())
+                && s.tests_hash() == Some(want_tests)
             {
                 let from = if outcome == "cached" {
-                    s["from"].as_str().unwrap_or(id)
+                    s.from().unwrap_or(id)
                 } else {
                     id
                 };

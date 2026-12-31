@@ -6,7 +6,8 @@
 //! the order of the calls: `serde_json` keeps it when its feature `preserve_order` is on, as it is
 //! in the binary of `stapel-cli`.
 
-use serde_json::{Value, json};
+use crate::journal::Entry;
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// The journal file of a ticket that holds the check records.
@@ -78,19 +79,19 @@ impl CheckRecord {
         self.put("log", json!(path.display().to_string()));
     }
 
-    pub fn level(&mut self, level: &str) {
+    pub fn set_level(&mut self, level: &str) {
         self.put("level", json!(level));
     }
 
-    pub fn lock(&mut self, lock: &str) {
+    pub fn set_lock(&mut self, lock: &str) {
         self.put("lock", json!(lock));
     }
 
-    pub fn toolchain(&mut self, toolchain: &str) {
+    pub fn set_toolchain(&mut self, toolchain: &str) {
         self.put("toolchain", json!(toolchain));
     }
 
-    pub fn plan_hash(&mut self, hash: &str) {
+    pub fn set_plan_hash(&mut self, hash: &str) {
         self.put("plan_hash", json!(hash));
     }
 
@@ -98,11 +99,11 @@ impl CheckRecord {
         self.put("suite_exclude", json!(excluded));
     }
 
-    pub fn result(&mut self, pass: bool) {
+    pub fn set_result(&mut self, pass: bool) {
         self.put("result", json!(if pass { "pass" } else { "fail" }));
     }
 
-    pub fn steps(&mut self, steps: Vec<StepRecord>) {
+    pub fn set_steps(&mut self, steps: Vec<StepRecord>) {
         self.put("steps", json!(steps));
     }
 
@@ -187,6 +188,351 @@ impl CheckRecord {
     /// Appends the record as one line to the journal file at `path`.
     pub fn append(&self, path: &Path) -> Result<(), String> {
         crate::journal::append(path, &self.value)
+    }
+}
+
+/// A field of a record as a reader sees it: not there, there with another type than the writer
+/// gives, or there with a usable value.
+#[derive(Debug, PartialEq)]
+pub enum Field<T> {
+    Missing,
+    Wrong,
+    Has(T),
+}
+
+/// A step of a record that was read, as a view into the record.
+pub struct StepView<'a>(&'a Value);
+
+impl<'a> StepView<'a> {
+    pub fn outcome(&self) -> Option<&'a str> {
+        self.0.get("outcome").and_then(Value::as_str)
+    }
+
+    pub fn red(&self) -> Option<&'a str> {
+        self.0.get("red").and_then(Value::as_str)
+    }
+
+    pub fn green(&self) -> Option<&'a str> {
+        self.0.get("green").and_then(Value::as_str)
+    }
+
+    pub fn tests_hash(&self) -> Option<&'a str> {
+        self.0.get("tests_hash").and_then(Value::as_str)
+    }
+
+    /// The id of the record that ran a cached step.
+    pub fn from(&self) -> Option<&'a str> {
+        self.0.get("from").and_then(Value::as_str)
+    }
+}
+
+/// The three ways to read the check records of a ticket folder. A reader that cannot read the file
+/// decides alone what that means; the strict ways give the error text of the journal reader.
+impl CheckRecord {
+    fn of(map: Map<String, Value>) -> Option<CheckRecord> {
+        let record = CheckRecord {
+            value: Value::Object(map),
+        };
+        (record.text("kind") == Some("check")).then_some(record)
+    }
+
+    /// The record of a map that is already read: none when its `kind` is not `check`.
+    pub fn from_map(map: &Map<String, Value>) -> Option<CheckRecord> {
+        CheckRecord::of(map.clone())
+    }
+
+    /// Strict: the check records of the folder `dir` in file order, from the lines the journal reader
+    /// takes with `v` equal to 1.
+    pub fn strict(dir: &Path) -> Result<Vec<CheckRecord>, String> {
+        Ok(crate::journal::read(&path_in(dir))?
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entry::V1(m) => CheckRecord::of(m),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// Strict with legacy lines: the same, and the lines with no `v` too.
+    pub fn strict_and_legacy(dir: &Path) -> Result<Vec<CheckRecord>, String> {
+        Ok(crate::journal::read(&path_in(dir))?
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                Entry::V1(m) | Entry::Legacy(m) => CheckRecord::of(m),
+                Entry::Problem(_) => None,
+            })
+            .collect())
+    }
+
+    /// Loose: the check records of the folder `dir` in file order, from every line that is a JSON
+    /// object, whatever its `v` and its length. A file that cannot be read as UTF-8 text has none.
+    pub fn loose(dir: &Path) -> Vec<CheckRecord> {
+        let Ok(text) = std::fs::read_to_string(path_in(dir)) else {
+            return Vec::new();
+        };
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter_map(|value| match value {
+                Value::Object(map) => CheckRecord::of(map),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The newest record of the strict way that is well formed, the one `current` judges.
+    pub fn newest_well_formed(dir: &Path) -> Option<CheckRecord> {
+        CheckRecord::strict(dir)
+            .unwrap_or_default()
+            .into_iter()
+            .rev()
+            .find(CheckRecord::well_formed)
+    }
+
+    fn text(&self, name: &str) -> Option<&str> {
+        self.value.get(name).and_then(Value::as_str)
+    }
+
+    pub fn id(&self) -> Option<&str> {
+        self.text("id")
+    }
+
+    pub fn at(&self) -> Option<&str> {
+        self.text("at")
+    }
+
+    pub fn ticket(&self) -> Option<&str> {
+        self.text("ticket")
+    }
+
+    pub fn head(&self) -> Option<&str> {
+        self.text("head")
+    }
+
+    pub fn tool(&self) -> Option<&str> {
+        self.text("tool")
+    }
+
+    pub fn result(&self) -> Option<&str> {
+        self.text("result")
+    }
+
+    /// The word of the field `level`, whatever it is; none when the field is missing or no text.
+    /// Each reader fills in its own word.
+    pub fn level(&self) -> Option<&str> {
+        self.text("level")
+    }
+
+    pub fn lock(&self) -> Option<&str> {
+        self.text("lock")
+    }
+
+    pub fn toolchain(&self) -> Option<&str> {
+        self.text("toolchain")
+    }
+
+    pub fn plan_hash(&self) -> Option<&str> {
+        self.text("plan_hash")
+    }
+
+    /// Whether the record has a full commit id in `head` and a `result` of pass or fail.
+    pub fn well_formed(&self) -> bool {
+        let head = self.head();
+        let result = self.result();
+        head.is_some_and(|h| {
+            (h.len() == 40 || h.len() == 64) && h.bytes().all(|b| b.is_ascii_hexdigit())
+        }) && matches!(result, Some("pass" | "fail"))
+    }
+
+    /// The steps, when the field `steps` is a list.
+    pub fn steps(&self) -> Option<Vec<StepView<'_>>> {
+        self.value
+            .get("steps")
+            .and_then(Value::as_array)
+            .map(|steps| steps.iter().map(StepView).collect())
+    }
+
+    /// The seconds of the suite run, `times.suite_run`.
+    pub fn suite_run_secs(&self) -> Option<u64> {
+        self.value
+            .get("times")
+            .and_then(|t| t.get("suite_run"))
+            .and_then(Value::as_u64)
+    }
+
+    /// The outcome of the field `suite`.
+    pub fn suite_outcome(&self) -> Option<&str> {
+        self.value
+            .get("suite")
+            .and_then(|s| s.get("outcome"))
+            .and_then(Value::as_str)
+    }
+
+    /// The outcome of the pyramid guard.
+    pub fn pyramid_outcome(&self) -> Option<&str> {
+        self.value
+            .get("pyramid")?
+            .get("outcome")?
+            .as_str()
+    }
+
+    /// The counts of the pyramid by level, in the order of the record, that are whole numbers from 0;
+    /// none when `pyramid.counts` is no object.
+    pub fn pyramid_counts(&self) -> Option<Vec<(String, u64)>> {
+        self.value
+            .get("pyramid")
+            .and_then(|p| p.get("counts"))
+            .and_then(Value::as_object)
+            .map(|c| {
+                c.iter()
+                    .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
+                    .collect()
+            })
+    }
+
+    /// Whether the run wrote the baseline of the pyramid.
+    pub fn pyramid_wrote(&self) -> bool {
+        self.value
+            .get("pyramid")
+            .and_then(|p| p.get("wrote"))
+            .and_then(Value::as_bool)
+            == Some(true)
+    }
+
+    /// The levels that the pyramid made worse; those that are text.
+    pub fn pyramid_worse(&self) -> Vec<String> {
+        self.value
+            .get("pyramid")
+            .and_then(|p| p.get("worse"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
+            .unwrap_or_default()
+    }
+
+    /// The counts of the flags of `stapel suite`: the count of each of `levels`, as it is, 0 for a
+    /// level that is missing or no whole number, and the count of tests with no level. None when
+    /// `pyramid.counts` is no object or `pyramid.no_level` is no whole number.
+    pub fn flag_counts(&self, levels: &[String]) -> Option<(Vec<i128>, i128)> {
+        let counts = self.value["pyramid"]["counts"].as_object()?;
+        let no_level = self.value["pyramid"]["no_level"].as_i64()?;
+        let per = levels
+            .iter()
+            .map(|l| counts.get(l).and_then(|c| c.as_i64()).unwrap_or(0) as i128)
+            .collect();
+        Some((per, no_level as i128))
+    }
+
+    fn outcomes(&self, name: &str) -> Field<Vec<Option<&str>>> {
+        match self.value.get(name) {
+            None => Field::Missing,
+            Some(Value::Array(items)) => Field::Has(
+                items
+                    .iter()
+                    .map(|i| i.get("outcome").and_then(Value::as_str))
+                    .collect(),
+            ),
+            Some(_) => Field::Wrong,
+        }
+    }
+
+    /// The outcome of each entry of `steps`; an entry with no outcome gives none.
+    pub fn steps_outcomes(&self) -> Field<Vec<Option<&str>>> {
+        self.outcomes("steps")
+    }
+
+    /// The outcome of each entry of `project`.
+    pub fn project_outcomes(&self) -> Field<Vec<Option<&str>>> {
+        self.outcomes("project")
+    }
+
+    /// The outcome of each entry of `guards`.
+    pub fn guards_outcomes(&self) -> Field<Vec<Option<&str>>> {
+        self.outcomes("guards")
+    }
+
+    /// Whether `steps_truncated`, `project_truncated` or `guards_truncated` is there and is not `false`.
+    pub fn truncated(&self) -> bool {
+        ["steps_truncated", "project_truncated", "guards_truncated"]
+            .iter()
+            .any(|k| self.value.get(*k).is_some_and(|v| v != &Value::Bool(false)))
+    }
+
+    /// Whether the before run of a Refactor ticket passed: `Missing` with no `before`.
+    pub fn before_passed(&self) -> Field<bool> {
+        match self.value.get("before") {
+            None => Field::Missing,
+            Some(before) => Field::Has(matches!(
+                before.get("outcome").and_then(Value::as_str),
+                Some("pass" | "cached")
+            )),
+        }
+    }
+
+    /// The number of lost tests, when `lost` is a list.
+    pub fn lost_count(&self) -> Field<usize> {
+        match self.value.get("lost") {
+            None => Field::Missing,
+            Some(Value::Array(items)) => Field::Has(items.len()),
+            Some(_) => Field::Wrong,
+        }
+    }
+
+    /// The count of changed old tests with no reason, `old_tests.unexplained`.
+    pub fn old_tests_unexplained(&self) -> Field<u64> {
+        match self.value.get("old_tests") {
+            None => Field::Missing,
+            Some(old) => match old.get("unexplained").and_then(Value::as_u64) {
+                Some(n) => Field::Has(n),
+                None => Field::Wrong,
+            },
+        }
+    }
+
+    /// The outcome of the pyramid guard of a check record whose only failed part is that guard with the
+    /// outcome `worse` or `removed` (STP-57 AC-13); none for any other record.
+    pub fn pyramid_only(&self) -> Option<&str> {
+        if self.result() != Some("fail") {
+            return None;
+        }
+        if self.level() == Some("steps") {
+            return None;
+        }
+        if self.truncated() {
+            return None;
+        }
+        let all = |field: Field<Vec<Option<&str>>>, good: &dyn Fn(&str) -> bool| match field {
+            Field::Missing => true,
+            Field::Has(items) => items.iter().all(|o| o.is_some_and(good)),
+            Field::Wrong => false,
+        };
+        let suite = self.suite_outcome();
+        if !suite.is_some_and(|s| s == "pass" || s == "skipped")
+            || !all(self.steps_outcomes(), &crate::outcomes::passing)
+            || !all(self.project_outcomes(), &|o| o == "pass" || o == "skipped")
+            || !all(self.guards_outcomes(), &|o| o == "pass")
+        {
+            return None;
+        }
+        // A Refactor ticket (STP-83 AC-28): the before run passed, the Lost tests were compared and
+        // none is lost, and no changed old test lacks a Reason.
+        match self.before_passed() {
+            Field::Has(passed) => {
+                if !passed || self.lost_count() != Field::Has(0) {
+                    return None;
+                }
+            }
+            _ => {
+                if !matches!(self.lost_count(), Field::Missing | Field::Has(0)) {
+                    return None;
+                }
+            }
+        }
+        if !matches!(self.old_tests_unexplained(), Field::Missing | Field::Has(0)) {
+            return None;
+        }
+        match self.pyramid_outcome()? {
+            o @ ("worse" | "removed") => Some(o),
+            _ => None,
+        }
     }
 }
 

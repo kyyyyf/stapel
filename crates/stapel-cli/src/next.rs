@@ -186,11 +186,10 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
     };
     // The newest check run fails only in the pyramid guard and no accept decision names it.
     let pyramid_only_open = check_fail.is_some()
-        && checkstate::newest_record(&ticket.dir.join("runs.jsonl")).is_some_and(|run| {
-                stapel_core::records::pyramid_only(&run).is_some()
+        && checkstate::newest_record(&ticket.dir).is_some_and(|run| {
+                run.pyramid_only().is_some()
                     && !run
-                        .get("id")
-                        .and_then(|v| v.as_str())
+                        .id()
                         .is_some_and(|id| stapel_core::records::accepted(root, &ticket.key, id))
             });
     // Accept needs the run at HEAD; a run at an ancestor gets a new check (STP-57 AC-19).

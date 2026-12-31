@@ -1,6 +1,7 @@
 //! STP-38: the generated block of the Review section of `ticket.md`: its text (`render`), its place
 //! between two marker lines (`place`) and its write (`write`).
 
+use crate::check_record::CheckRecord;
 use crate::journal::{self, Entry};
 use crate::records::STAGES;
 use crate::ticket;
@@ -52,10 +53,10 @@ struct Row {
 
 /// The check runs: one row per level with the newest record of that level, or `Check runs: none`.
 /// A record without `level` is of level `head`.
-fn run_rows(runs: &[Map<String, Value>]) -> String {
-    let mut newest: [Option<&Map<String, Value>>; 3] = [None; 3];
-    for m in runs.iter().filter(|m| text(m, "kind") == Some("check")) {
-        let level = text(m, "level").unwrap_or("head");
+fn run_rows(runs: &[CheckRecord]) -> String {
+    let mut newest: [Option<&CheckRecord>; 3] = [None; 3];
+    for m in runs {
+        let level = m.level().unwrap_or("head");
         if let Some(i) = LEVELS.iter().position(|l| *l == level) {
             newest[i] = Some(m);
         }
@@ -66,11 +67,11 @@ fn run_rows(runs: &[Map<String, Value>]) -> String {
     let mut out = String::from("Check runs:\n\n| Level | Result | Commit | At | Steps |\n|---|---|---|---|---|\n");
     for (level, m) in LEVELS.iter().zip(newest) {
         let Some(m) = m else { continue };
-        let commit: String = text(m, "head").unwrap_or("").chars().take(7).collect();
+        let commit: String = m.head().unwrap_or("").chars().take(7).collect();
         let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
-        if let Some(steps) = m.get("steps").and_then(Value::as_array) {
+        if let Some(steps) = m.steps() {
             for s in steps {
-                let outcome = s.get("outcome").and_then(Value::as_str).unwrap_or("");
+                let outcome = s.outcome().unwrap_or("");
                 *counts.entry(outcome).or_insert(0) += 1;
             }
         }
@@ -83,9 +84,9 @@ fn run_rows(runs: &[Map<String, Value>]) -> String {
         out.push_str(&format!(
             "| {} | {} | {} | {} | {} |\n",
             level,
-            cell(text(m, "result").unwrap_or("")),
+            cell(m.result().unwrap_or("")),
             cell(&commit),
-            cell(text(m, "at").unwrap_or("")),
+            cell(m.at().unwrap_or("")),
             cell(&steps),
         ));
     }
@@ -97,6 +98,12 @@ const LEVELS: [&str; 3] = ["steps", "head", "full"];
 /// The block for the findings and the check runs of a ticket: both marker lines included, every
 /// line ending in `\n`.
 pub fn render(findings: &[Map<String, Value>], runs: &[Map<String, Value>]) -> String {
+    let runs: Vec<CheckRecord> = runs.iter().filter_map(CheckRecord::from_map).collect();
+    render_records(findings, &runs)
+}
+
+/// `render` with the check records already taken.
+fn render_records(findings: &[Map<String, Value>], runs: &[CheckRecord]) -> String {
     let mut rows: BTreeMap<(usize, String, (u8, u64, String)), Row> = BTreeMap::new();
     let mut seen: Vec<&str> = Vec::new();
     for m in findings.iter().filter(|m| !m.contains_key("kind")) {
@@ -337,18 +344,16 @@ pub fn guard(dir: &Path) -> Result<bool, String> {
     Ok(spot.is_some())
 }
 
-/// The block of a ticket folder, from its `findings.jsonl` and `runs.jsonl`.
+/// The block of a ticket folder, from its `findings.jsonl` and its check records.
 fn render_folder(dir: &Path) -> Result<String, String> {
-    let read = |name: &str| -> Result<Vec<Map<String, Value>>, String> {
-        Ok(journal::read(&dir.join(name))?
-            .into_iter()
-            .filter_map(|(_, e)| match e {
-                Entry::V1(m) | Entry::Legacy(m) => Some(m),
-                Entry::Problem(_) => None,
-            })
-            .collect())
-    };
-    Ok(render(&read("findings.jsonl")?, &read("runs.jsonl")?))
+    let findings: Vec<Map<String, Value>> = journal::read(&dir.join("findings.jsonl"))?
+        .into_iter()
+        .filter_map(|(_, e)| match e {
+            Entry::V1(m) | Entry::Legacy(m) => Some(m),
+            Entry::Problem(_) => None,
+        })
+        .collect();
+    Ok(render_records(&findings, &CheckRecord::strict_and_legacy(dir)?))
 }
 
 /// Rewrites the block in the `ticket.md` of the ticket folder `dir` through a temporary file in the

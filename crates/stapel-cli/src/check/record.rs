@@ -63,12 +63,12 @@ pub(super) fn write(parts: Parts<'_>) -> bool {
     if let Some(path) = parts.log {
         record.log(path);
     }
-    record.level(parts.level);
-    record.lock(parts.lock);
-    record.toolchain(parts.facts.toolchain);
-    record.plan_hash(&plan_hash(parts.ticket_dir));
+    record.set_level(parts.level);
+    record.set_lock(parts.lock);
+    record.set_toolchain(parts.facts.toolchain);
+    record.set_plan_hash(&plan_hash(parts.ticket_dir));
     record.suite_exclude(parts.excluded);
-    record.result(parts.ok);
+    record.set_result(parts.ok);
     let steps_cut = parts.steps.len() > MAX_STEPS;
     let steps: Vec<StepRecord> = parts
         .steps
@@ -79,7 +79,7 @@ pub(super) fn write(parts: Parts<'_>) -> bool {
             step
         })
         .collect();
-    record.steps(steps);
+    record.set_steps(steps);
     let mut suite = SuiteRecord::new(&parts.suite.outcome, parts.suite.counts);
     if let Some(members) = parts.ticket_suite_members {
         suite.ticket(members);

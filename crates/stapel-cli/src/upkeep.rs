@@ -4,6 +4,7 @@
 
 use crate::fail::Fail;
 use crate::{pyramid, test_kinds};
+use stapel_core::check_record::CheckRecord;
 use std::path::Path;
 
 /// The kinds of project.
@@ -375,21 +376,11 @@ fn flag_identity(line: &str) -> Option<String> {
 /// The counts of a closed ticket: the per-level counts in the order of `levels` and the count of tests
 /// with no level, from the newest check record that has both; none when there is none.
 fn counts_of_ticket(top: &Path, key: &str, levels: &[String]) -> Option<(Vec<i128>, i128)> {
-    let path = stapel_core::tickets::tickets_dir(top).join(key).join("runs.jsonl");
-    let text = std::fs::read_to_string(path).ok()?;
-    text.lines().rev().find_map(|line| {
-        let value: serde_json::Value = serde_json::from_str(line).ok()?;
-        if value["kind"] != "check" {
-            return None;
-        }
-        let counts = value["pyramid"]["counts"].as_object()?;
-        let no_level = value["pyramid"]["no_level"].as_i64()?;
-        let per = levels
-            .iter()
-            .map(|l| counts.get(l).and_then(|c| c.as_i64()).unwrap_or(0) as i128)
-            .collect();
-        Some((per, no_level as i128))
-    })
+    let dir = stapel_core::tickets::tickets_dir(top).join(key);
+    CheckRecord::loose(&dir)
+        .into_iter()
+        .rev()
+        .find_map(|record| record.flag_counts(levels))
 }
 
 /// Whether the range of `level` in `[pyramid.target]` starts at 0.
