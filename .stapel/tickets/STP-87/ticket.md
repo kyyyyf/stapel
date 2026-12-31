@@ -216,7 +216,7 @@ reason, and an allowed line that is gone fails the test, as in STP-86.
 
 | Text in `crates/*/src` | Only in | Allowed lines |
 |---|---|---|
-| `Command::new(` | `crates/stapel-core/src/child.rs` | none |
+| `Command::new(` with no letter, digit or `_` before it (`ProjectCommand::new(` of STP-86 is another type) | `crates/stapel-core/src/child.rs` | none |
 | `"git"` as the program of a start | `crates/stapel-core/src/git.rs` | none |
 | `split('\|')`, `starts_with('\|')`, `strip_prefix('\|')` | `crates/stapel-core/src/markdown.rs` | none |
 | `starts_with(` or `strip_prefix(` with a text that begins with `#`, three backticks or three tildes | `crates/stapel-core/src/markdown.rs` | ten lines: two in `records.rs` (comments of TOML), four in `init.rs` (the mark `# stapel:` and a comment of a settings file), two in `junit.rs` (character references), one in `review_block.rs` (the text that it wrote itself), one in `crates/stapel-index/src/lib.rs` (a Rust attribute) |
@@ -242,7 +242,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 Step 1 runs each changed target. The full suite runs in `stapel check`. Before each GREEN and each commit `refactor:` also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
 Old tests that change, each with a line `history:`: `cli::workspace_has_seven_members` (the list of the members), `cli::no_empty_crates` (it stays and
-names the crate `mcp` too), the old test function `stub_packages_are_empty` in `cli.rs` (it reads only `crates/stapel-mcp/src/lib.rs` and goes away with it), and the allowed lines of `runner_names::only_runner_modules_name_junit` that start cargo. In step 1 the helpers leave their files, and no test function changes. The other old
+names the crate `mcp` too), the old test function `stub_packages_are_empty` in `cli.rs` (it reads only `crates/stapel-mcp/src/lib.rs` and goes away with it), and the allowed lines of `runner_names::only_runner_modules_name_junit` that start cargo. `source_layout::shared_files_stay_small` of STP-86 changes too: its allowed lines `"runs.jsonl",` of `guard.rs` and `worktree.rs` become one line of `machine_files.rs`. In step 1 the helpers leave their files, and no test function changes. The other old
 tests that a criterion names are guards: they pass before and after and do not change, also `spec_delta::delta_placement`, which expects the fault for two blanks after `###`. New cases go only into the new tests. Another
 old test that must change is a sign of a change that the table Changes does not name: the builder stops and reports it.
 
@@ -344,7 +344,7 @@ Read in the code at `d050680a`, before STP-86:
 - F-6: two loops wait for a child: `runner.rs` stops the whole tree of processes and looks each 50 ms, `wait_or_kill` of `pyramid.rs` stops only the group and looks each 20 ms.
 - F-7: equal lists of the seven machine files stand in `guard.rs` and `worktree.rs`; `records.rs` reads the second one. Around the list each reader has its own rule: the guard adds `stapel.toml`, the ledger,
   `spec-hashes.jsonl` and `.claude/settings.json` and ignores case; `worktree.rs` adds the ledger and compares exactly; `records.rs` adds the ledger and ignores case; `new.rs` also passes over each JSON file under `.stapel/`. These rules stay.
-- F-8: counted by the text of the function: 75 groups of equal helpers, 25 of them with three or more copies (936 lines can go), all in `crates/stapel-cli/tests`. `write` has 44 copies.
+- F-8: counted by the text of the function before STP-86, whose `source_layout.rs` adds a fourth copy of `root`; step 1 counts again after the merge: 75 groups of equal helpers, 25 of them with three or more copies (936 lines can go), all in `crates/stapel-cli/tests`. `write` has 44 copies.
 - F-9: `reading_of_run` reads the output of one cargo run four times: for the failing names, for the slowest targets, for the counts and for the passing names.
 - F-10: the workspace takes its members from `crates/*`, so removing the folder removes the member; `Cargo.lock` and `CLAUDE.md` name the crate too. `docs/PLAN.md` names it as well and changes only on `main`.
 
@@ -427,11 +427,11 @@ Route: full (tags `guard`, `data`, `interface`), auto. The build starts after ST
 10. Refactor: the other child processes (AC-14; tests `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`): `crates/stapel-cli/src/pyramid.rs`,
     `crates/stapel-cli/src/check_run/cargo_pyramid.rs`, `crates/stapel-cli/src/check_run/junit_pyramid.rs`, `crates/stapel-cli/src/suites.rs`, `crates/stapel-cli/src/cargo.rs`, `crates/stapel-cli/src/grammar.rs`,
     `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/page.rs`, `crates/stapel-cli/src/precise.rs`, `crates/stapel-lsp/src/lib.rs` and, with a line `history:`, `crates/stapel-cli/tests/runner_names.rs`.
-11. Refactor: one reading for each run (AC-15; tests `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`): `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/check_run/cargo.rs`,
+11. Refactor: one reading for each run (AC-15; tests `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`): `crates/stapel-cli/src/check/suite.rs` (from STP-86), `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/check_run/cargo.rs`,
     the comments of `crates/stapel-core/src/libtest.rs`, and `crates/stapel-core/src/steps.rs` without `step_tests`.
 12. The source keeps it so (AC-17, AC-18, AC-19; tests `hook::machine_files_of_each_reader`, `source_layout::one_place_for_each_rule`, `cli::no_empty_crates`, `cli::workspace_has_seven_members`): first a commit
     `STP-87 step 12 coverage:` with the test in `crates/stapel-cli/tests/hook.rs`; then RED in `crates/stapel-cli/tests/source_layout.rs` and
-    `crates/stapel-cli/tests/cli.rs`; it fails, because the list of the machine files stands twice and the crate is there. GREEN in `crates/stapel-core/src/machine_files.rs`, `crates/stapel-core/src/lib.rs`,
+    `crates/stapel-cli/tests/cli.rs`; it fails, because the list of the machine files stands twice and the crate is there. GREEN, with a line `history:` for the allowed lines of `runs.jsonl` in `crates/stapel-cli/tests/source_layout.rs`, in `crates/stapel-core/src/machine_files.rs`, `crates/stapel-core/src/lib.rs`,
     `crates/stapel-core/src/guard.rs`, `crates/stapel-core/src/worktree.rs`, `crates/stapel-core/src/records.rs`, `Cargo.lock` and `CLAUDE.md`, and without `crates/stapel-mcp/Cargo.toml` and `crates/stapel-mcp/src/lib.rs`.
 
 ## Review
