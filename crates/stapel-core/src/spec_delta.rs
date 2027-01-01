@@ -412,6 +412,13 @@ fn strip_trailing_blanks(lines: &mut Vec<String>) {
     }
 }
 
+/// The title after the id in the Heading of level 2 at line `at`, as the merge and the page write it.
+fn removed_title(lines: &[&str], at: usize) -> String {
+    title_at(&headings(lines), at, 2)
+        .and_then(|t| t.split_once(SEP))
+        .map_or(String::new(), |(_, t)| t.to_string())
+}
+
 /// Applies one block to the lines of its capability file.
 fn apply(lines: &mut Vec<String>, b: &Block, key: &str) {
     match b.kind {
@@ -429,9 +436,7 @@ fn apply(lines: &mut Vec<String>, b: &Block, key: &str) {
             let Some((start, end)) = requirement_range(&refs(lines), &b.id) else {
                 return;
             };
-            let title = title_at(&headings(&refs(lines)), start, 2)
-                .and_then(|t| t.split_once(SEP))
-                .map_or(String::new(), |(_, t)| t.to_string());
+            let title = removed_title(&refs(lines), start);
             lines.drain(start..end);
             if start >= lines.len() {
                 strip_trailing_blanks(lines);
@@ -792,10 +797,7 @@ pub fn page_lines(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Vec<
             }
             Kind::Removed => {
                 lines.extend(old.iter().map(|l| format!("- {l}")));
-                let title = old
-                    .first()
-                    .and_then(|h| h.split_once(SEP))
-                    .map_or("", |(_, t)| t);
+                let title = removed_title(&refs(&old), 0);
                 lines.push(format!("+ - {}{SEP}{title}{SEP}removed in {key}", b.id));
             }
         }

@@ -368,9 +368,12 @@ pub fn frame_tags(description: &str) -> Vec<&'static str> {
     else {
         return Vec::new();
     };
-    let lines = scanned[frame + 1..]
+    // The label is outside a Block and before the next Heading, as in `contract.rs`.
+    let below = &scanned[frame + 1..];
+    let part = &below[..below.iter().position(|s| s.heading.is_some()).unwrap_or(below.len())];
+    let lines = part
         .iter()
-        .skip_while(|s| !s.line.starts_with(RISK_TAGS_LABEL));
+        .skip_while(|s| s.in_block || !s.line.starts_with(RISK_TAGS_LABEL));
     let mut tags = Vec::new();
     let mut first = true;
     for s in lines {
