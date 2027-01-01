@@ -545,3 +545,25 @@ fn block_lines_name_no_test() {
     let want = "spec: .stapel/tickets/ABC-1/ticket.md:11: bad delta block: #### x";
     assert!(stdout.lines().any(|l| l == want), "{stdout}");
 }
+
+// STP-87 AC-4: a Fence or a Comment that no line closes hides the rest of its own section: the table of
+// tests after it names no test.
+#[test]
+fn open_block_hides_its_section() {
+    for open in ["```", "<!--"] {
+        let repo = cargo_repo(&["here"]);
+        let dir = repo.path();
+        let text = format!(
+            "# ABC-1\n\n## Proof\n\n{open}\n\n\
+             | Criterion | Claim | Tests |\n|---|---|---|\n| AC-1 | a | `x::real_gone` |\n"
+        );
+        ticket(dir, "ABC-1", &text, true);
+        commit(dir, "base");
+        let (code, lines, err) = lint(dir, &["ABC-1"]);
+        assert_eq!(
+            (code, lines),
+            (0, vec!["lint: ABC-1 clean".to_string()]),
+            "{open} {err}"
+        );
+    }
+}

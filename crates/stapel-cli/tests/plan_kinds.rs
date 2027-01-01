@@ -1228,3 +1228,25 @@ fn kinds_by_the_one_rule() {
         assert_eq!(lines, [departs], "{extra:?}");
     }
 }
+
+// STP-87 AC-5: a Fence or a Comment that no line closes hides the rest of its own section: the Kinds
+// table after it is no table, and the Test plan has no Kinds table.
+#[test]
+fn open_block_hides_its_section() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    for open in ["```", "<!--"] {
+        let text = format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n| One | a | `x::one` |\n\n\
+             {open}\n\n### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n| unit | example | `x::one` |\n"
+        );
+        ticket(dir, "ABC-1", &text);
+        let (code, lines, err) = lint(dir, "ABC-1");
+        assert_eq!(code, 1, "{open} {lines:?} {err}");
+        assert_eq!(lines, [MISSING], "{open}");
+    }
+}
