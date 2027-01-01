@@ -173,11 +173,14 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   grouped by file, within a line limit, in place of `q symbol`, `q refs` and reads of whole files.
   Measured as 5.3: the tokens and the turns to the first correct change against the last closed ticket
   without it; the command is removed when it saves nothing.
-- 5.9 any Rust project (ledger 2026-12-22; taken after 5.15): the step tests of `stapel check` and the test
-  names of the lint are read today only from `#[test]` functions in `crates/<dir>/tests/*.rs`. The item adds
-  a package in the root folder, workspace members in any folder, `#[tokio::test]` and the other test
-  attributes of 6.3a, and unit tests in `src/`. Proved on local copies of `tokio-rs/mini-redis` and
-  `sharkdp/fd`. The Frame splits it when it outgrows one ticket.
+- 5.9 any Rust project (ledger 2026-12-22; taken after 5.15; split in two, ledger 2027-01-01): the step tests of
+  `stapel check` and the test names of the lint are read today only from `#[test]` functions in
+  `crates/<dir>/tests/*.rs`. Each part is proved on local copies of `tokio-rs/mini-redis` and `sharkdp/fd`.
+  - 5.9a (STP-89): `tests/*.rs` of a package in the root folder and of workspace members in any folder,
+    `#[tokio::test]` and the other test attributes of 6.3a, and the deferred findings below.
+  - 5.9b (taken right after 5.9a): unit tests in `src/` and tests in modules of a test target. There the test and
+    the code stand in one file, so a RED needs a rule of its own.
+
   From STP-81 (ledger 2026-12-25): with `log.showSignature=true` and signed commits `stapel check --history` ends with an
   error; the tests of CX3-4, DR3-2 and CX4-2, and the rare names and links of CX4-1 and CXM-2.
   From STP-83 (ledger 2026-12-30): the test support of a ticket of the kind `refactor` also in the root `tests/` of a project with
