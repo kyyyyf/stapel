@@ -362,32 +362,33 @@ const KNOWN_TAGS: [&str; 5] = ["security", "guard", "data", "migration", "interf
 /// new bold label (`**`).
 pub fn frame_tags(description: &str) -> Vec<&'static str> {
     let scanned = crate::markdown::scan(description);
-    let Some(frame) = scanned
-        .iter()
-        .position(|s| s.heading.as_ref().is_some_and(|(n, t)| *n == 3 && t == "Frame"))
-    else {
-        return Vec::new();
-    };
-    // The label is outside a Block and before the next Heading, as in `contract.rs`.
-    let below = &scanned[frame + 1..];
-    let part = &below[..below.iter().position(|s| s.heading.is_some()).unwrap_or(below.len())];
-    let lines = part
-        .iter()
-        .skip_while(|s| s.in_block || !s.line.starts_with(RISK_TAGS_LABEL));
     let mut tags = Vec::new();
-    let mut first = true;
-    for s in lines {
-        let line = s.line.as_str();
-        if !first && (line.trim().is_empty() || s.heading.is_some() || line.starts_with("**")) {
-            break;
-        }
-        first = false;
-        for (i, span) in line.split('`').enumerate() {
-            if i % 2 == 1
-                && let Some(tag) = KNOWN_TAGS.iter().find(|t| **t == span)
-                && !tags.contains(tag)
-            {
-                tags.push(*tag);
+    // Each Frame is read, as in `contract.rs`; a tag of any of them counts.
+    for (frame, _) in scanned
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.heading.as_ref().is_some_and(|(n, t)| *n == 3 && t == "Frame"))
+    {
+        // The label is outside a Block and before the next Heading.
+        let below = &scanned[frame + 1..];
+        let part = &below[..below.iter().position(|s| s.heading.is_some()).unwrap_or(below.len())];
+        let lines = part
+            .iter()
+            .skip_while(|s| s.in_block || !s.line.starts_with(RISK_TAGS_LABEL));
+        let mut first = true;
+        for s in lines {
+            let line = s.line.as_str();
+            if !first && (line.trim().is_empty() || s.heading.is_some() || line.starts_with("**")) {
+                break;
+            }
+            first = false;
+            for (i, span) in line.split('`').enumerate() {
+                if i % 2 == 1
+                    && let Some(tag) = KNOWN_TAGS.iter().find(|t| **t == span)
+                    && !tags.contains(tag)
+                {
+                    tags.push(*tag);
+                }
             }
         }
     }
