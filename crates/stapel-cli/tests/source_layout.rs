@@ -46,14 +46,9 @@ struct Allowed {
 
 const ALLOWED: &[Allowed] = &[
     Allowed {
-        file: "crates/stapel-core/src/guard.rs",
+        file: "crates/stapel-core/src/machine_files.rs",
         text: "\"runs.jsonl\",",
-        reason: "the list of machine files that the guard lets an agent write",
-    },
-    Allowed {
-        file: "crates/stapel-core/src/worktree.rs",
-        text: "\"runs.jsonl\",",
-        reason: "the list of machine files that a worktree does not carry",
+        reason: "the one list of machine files, read by the guard, the dirty tree and the import",
     },
     Allowed {
         file: "crates/stapel-core/src/next.rs",

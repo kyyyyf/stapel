@@ -23,6 +23,7 @@ pub mod inbox;
 pub mod journal;
 pub mod libtest;
 pub mod junit;
+pub mod machine_files;
 pub mod markdown;
 pub mod next;
 pub mod outcomes;
