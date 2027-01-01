@@ -53,6 +53,12 @@ fn slot_count() -> u32 {
         .unwrap_or(stapel_core::config::DEFAULT_CARGO_SLOTS)
 }
 
+/// Marks the run of `cmd` as one under the held cargo lock: the cargo it starts takes no lock of its
+/// own. The one place that sets the mark for a child.
+pub fn mark_held(cmd: &mut Command) {
+    cmd.env(HELD_MARK, std::process::id().to_string());
+}
+
 fn mark_is_set() -> bool {
     std::env::var_os(HELD_MARK).is_some_and(|v| !v.is_empty())
 }
@@ -71,9 +77,8 @@ fn branch_ticket_key() -> String {
 fn worktree_path(dir: &std::path::Path) -> PathBuf {
     use sha2::Digest;
     let cwd = std::env::current_dir().unwrap_or_default();
-    let top = Command::new("git")
+    let top = stapel_core::git::Git::at(&cwd)
         .args(["rev-parse", "--show-toplevel"])
-        .current_dir(&cwd)
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -230,10 +235,10 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut cmd = Command::new("cargo");
+    let mut cmd = stapel_core::child::command("cargo");
     cmd.args(args);
     if lock.is_some() {
-        cmd.env(HELD_MARK, std::process::id().to_string());
+        mark_held(&mut cmd);
     }
     let status = match cmd.status() {
         Ok(s) => s,

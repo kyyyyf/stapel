@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{read, stapel};
+use common::{commit, last_record, read, stapel, write};
 use std::path::{Path, PathBuf};
 
 use stapel_testkit::fake_cargo_path;
@@ -25,17 +25,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
 }
 
 struct Fixture {
@@ -160,16 +149,6 @@ fn check(fixture: &Fixture, level: &str) -> (i32, String) {
             String::from_utf8_lossy(&out.stderr)
         ),
     )
-}
-
-/// The last `check` record of ticket ABC-1.
-fn last_record(dir: &Path) -> serde_json::Value {
-    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
-    let line = text
-        .lines()
-        .rfind(|l| l.contains("\"kind\":\"check\""))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
 }
 
 // AC-16: a target that differs from the target at the base of the ticket, with no decision that names

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, stapel};
+use common::{golden, grant_files, repo_with_ticket, stapel, write as put};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -11,15 +11,6 @@ const TARGET: &str = ".stapel/tickets/ABC-1/tokens.jsonl";
 const COUNT_REASON: &str = "must be a whole number from 0 to 10^15";
 const SHORT_REASON: &str =
     "must be a non-blank string of at most 256 bytes with no control character";
-
-fn golden(name: &str) -> String {
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name),
-    )
-    .unwrap()
-}
 
 /// A measured record of a file.
 fn measured(id: &str) -> Value {
@@ -42,12 +33,6 @@ fn estimate(id: &str) -> Value {
         "source": "estimate",
         "estimate": 100,
     })
-}
-
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 fn line(v: &Value) -> String {
@@ -1108,10 +1093,6 @@ fn dialog_golden(name: &str) -> String {
 fn dialog_text(reason: &str, replaced: &str) -> String {
     let token = common::token_of(replaced);
     format!("{reason}\n{}\n", replaced.replace(&token, "<token>"))
-}
-
-fn grant_files(dir: &Path) -> usize {
-    std::fs::read_dir(common::grants_dir(dir)).map_or(0, |d| d.count())
 }
 
 /// A command run in an agent's shell: `CLAUDECODE` is set.

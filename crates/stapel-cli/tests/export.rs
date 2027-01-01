@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{bare_dir, git_repo, stapel};
+use common::{bare_dir, git_repo, stapel, write as put};
 use std::collections::BTreeMap;
 use std::path::Path;
 use tempfile::TempDir;
@@ -30,12 +30,6 @@ fn git_n(dir: &Path, n: u32, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 fn make_executable(dir: &Path, rel: &str) {

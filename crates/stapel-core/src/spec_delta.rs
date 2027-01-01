@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use crate::hash::section_hash;
+use crate::markdown::Blocks;
 use crate::spec_tree::{self, Tree};
 
 /// The kind of a block of the Delta.
@@ -58,27 +59,20 @@ pub struct Delta {
     pub faults: Vec<Fault>,
 }
 
-/// The heading level of each line that is a heading outside code fences.
-fn levels(lines: &[&str]) -> Vec<Option<usize>> {
-    let mut fence = spec_tree::Fence::default();
-    lines
-        .iter()
-        .map(|line| {
-            if fence.feed(line) || fence.is_open() {
-                return None;
-            }
-            heading_level(line)
-        })
-        .collect()
+/// The level and title of each line that is a Heading by the Markdown rule (`markdown::Blocks`).
+fn headings(lines: &[&str]) -> Vec<Option<(usize, String)>> {
+    let mut blocks = Blocks::default();
+    lines.iter().map(|line| blocks.next(line).heading).collect()
 }
 
-/// The heading level of a line that lies in no block.
-fn heading_level(line: &str) -> Option<usize> {
-    let n = line.chars().take_while(|c| *c == '#').count();
-    (1..=6).contains(&n).then_some(()).and_then(|()| {
-        let rest = &line[n..];
-        (rest.is_empty() || rest.starts_with(' ') || rest.starts_with('\t')).then_some(n)
-    })
+/// The level of a Heading of `headings`.
+fn level_at(headings: &[Option<(usize, String)>], i: usize) -> Option<usize> {
+    headings[i].as_ref().map(|(n, _)| *n)
+}
+
+/// The title of a Heading of `headings` when it has the level `level`.
+fn title_at(headings: &[Option<(usize, String)>], i: usize, level: usize) -> Option<&str> {
+    headings[i].as_ref().filter(|(n, _)| *n == level).map(|(_, t)| t.as_str())
 }
 
 fn is_id(id: &str) -> bool {
@@ -151,15 +145,15 @@ pub fn read(description: &str) -> Delta {
     let lines: Vec<&str> = scanned.iter().map(|s| s.line.as_str()).collect();
     let level: Vec<Option<usize>> = scanned
         .iter()
-        .map(|s| if s.in_block { None } else { heading_level(&s.line) })
+        .map(|s| s.heading.as_ref().map(|(n, _)| *n))
         .collect();
     let mut delta = Delta::default();
     let mut start: Option<usize> = None;
     for (i, line) in lines.iter().enumerate() {
-        if level[i] != Some(3) {
+        let Some((3, title)) = scanned[i].heading.as_ref().map(|(n, t)| (*n, t.as_str())) else {
             continue;
-        }
-        if *line == "### Spec delta" {
+        };
+        if line.trim_end() == "### Spec delta" {
             if start.is_none() {
                 start = Some(i);
                 delta.line = Some(i + 1);
@@ -170,7 +164,7 @@ pub fn read(description: &str) -> Delta {
                 });
             }
         } else {
-            let words: Vec<String> = line[3..].split_whitespace().map(str::to_lowercase).collect();
+            let words: Vec<String> = title.split_whitespace().map(str::to_lowercase).collect();
             if words == ["spec", "delta"] {
                 delta.faults.push(Fault {
                     line: i + 1,
@@ -203,7 +197,7 @@ pub fn read(description: &str) -> Delta {
         while body.last().is_some_and(|l| l.trim().is_empty()) {
             body.pop();
         }
-        match heading.strip_prefix("#### ").and_then(parse_heading) {
+        match scanned[at].heading.as_ref().and_then(|(_, title)| parse_heading(title)) {
             Some((kind, id, title, path)) => delta.blocks.push(Block {
                 kind,
                 id,
@@ -330,11 +324,11 @@ pub fn faults(delta: &Delta, tree: &Tree, dir: &str, exists: &dyn Fn(&str) -> bo
 
 /// The range of the requirement `id` in `lines`: its heading line and the line of the next heading.
 fn requirement_range(lines: &[&str], id: &str) -> Option<(usize, usize)> {
-    let level = levels(lines);
-    let head = format!("## {id}{SEP}");
-    let start = (0..lines.len()).find(|i| level[*i] == Some(2) && lines[*i].starts_with(&head))?;
+    let heads = headings(lines);
+    let head = format!("{id}{SEP}");
+    let start = (0..lines.len()).find(|i| title_at(&heads, *i, 2).is_some_and(|t| t.starts_with(&head)))?;
     let end = (start + 1..lines.len())
-        .find(|i| level[*i].is_some())
+        .find(|i| heads[*i].is_some())
         .unwrap_or(lines.len());
     Some((start, end))
 }
@@ -418,6 +412,13 @@ fn strip_trailing_blanks(lines: &mut Vec<String>) {
     }
 }
 
+/// The title after the id in the Heading of level 2 at line `at`, as the merge and the page write it.
+fn removed_title(lines: &[&str], at: usize) -> String {
+    title_at(&headings(lines), at, 2)
+        .and_then(|t| t.split_once(SEP))
+        .map_or(String::new(), |(_, t)| t.to_string())
+}
+
 /// Applies one block to the lines of its capability file.
 fn apply(lines: &mut Vec<String>, b: &Block, key: &str) {
     match b.kind {
@@ -435,16 +436,15 @@ fn apply(lines: &mut Vec<String>, b: &Block, key: &str) {
             let Some((start, end)) = requirement_range(&refs(lines), &b.id) else {
                 return;
             };
-            let title = lines[start]
-                .split_once(SEP)
-                .map_or(String::new(), |(_, t)| t.to_string());
+            let title = removed_title(&refs(lines), start);
             lines.drain(start..end);
             if start >= lines.len() {
                 strip_trailing_blanks(lines);
             }
             let entry = format!("- {}{SEP}{title}{SEP}removed in {key}", b.id);
             strip_trailing_blanks(lines);
-            if !refs(lines).iter().zip(levels(&refs(lines))).any(|(l, v)| v == Some(2) && *l == "## Removed") {
+            let heads = headings(&refs(lines));
+            if !(0..lines.len()).any(|i| title_at(&heads, i, 2) == Some("Removed")) {
                 lines.push(String::new());
                 lines.push("## Removed".to_string());
                 lines.push(String::new());
@@ -452,19 +452,20 @@ fn apply(lines: &mut Vec<String>, b: &Block, key: &str) {
             lines.push(entry);
         }
         Kind::Added => {
-            let level = levels(&refs(lines));
+            let heads = headings(&refs(lines));
             let last = (0..lines.len())
-                .filter(|i| level[*i] == Some(2) && lines[*i].starts_with("## ") && lines[*i].contains(SEP))
                 .filter(|i| {
-                    lines[*i]
-                        .strip_prefix("## ")
-                        .and_then(|r| r.split_once(SEP))
+                    title_at(&heads, *i, 2)
+                        .and_then(|t| t.split_once(SEP))
                         .is_some_and(|(id, _)| is_id(id) && prefix_of(id) == prefix_of(&b.id))
                 })
                 .last();
             match last {
                 Some(start) => {
-                    let id = lines[start][3..].split_once(SEP).map(|(i, _)| i.to_string()).unwrap_or_default();
+                    let id = title_at(&heads, start, 2)
+                        .and_then(|t| t.split_once(SEP))
+                        .map(|(i, _)| i.to_string())
+                        .unwrap_or_default();
                     let (start, end) = requirement_range(&refs(lines), &id).unwrap_or((start, start + 1));
                     let mut stop = end;
                     while stop > start + 1 && lines[stop - 1].trim().is_empty() {
@@ -474,7 +475,7 @@ fn apply(lines: &mut Vec<String>, b: &Block, key: &str) {
                     put.extend(block_lines(b));
                     lines.splice(stop..stop, put);
                 }
-                None => match (0..lines.len()).find(|i| level[*i] == Some(2)) {
+                None => match (0..lines.len()).find(|i| level_at(&heads, *i) == Some(2)) {
                     Some(at) => {
                         let mut put = block_lines(b);
                         put.push(String::new());
@@ -511,8 +512,8 @@ fn new_file(b: &Block) -> Vec<String> {
 
 /// Adds the line of a New capability to the `## Capabilities` section of the map.
 fn map_line(lines: &mut Vec<String>, entry: String) {
-    let level = levels(&refs(lines));
-    let Some(head) = (0..lines.len()).find(|i| level[*i] == Some(2) && lines[*i] == "## Capabilities") else {
+    let heads = headings(&refs(lines));
+    let Some(head) = (0..lines.len()).find(|i| title_at(&heads, *i, 2) == Some("Capabilities")) else {
         strip_trailing_blanks(lines);
         lines.push(String::new());
         lines.push("## Capabilities".to_string());
@@ -520,7 +521,7 @@ fn map_line(lines: &mut Vec<String>, entry: String) {
         lines.push(entry);
         return;
     };
-    let end = (head + 1..lines.len()).find(|i| level[*i].is_some()).unwrap_or(lines.len());
+    let end = (head + 1..lines.len()).find(|i| heads[*i].is_some()).unwrap_or(lines.len());
     if let Some(none) = (head + 1..end).find(|i| lines[*i] == "None yet.") {
         lines[none] = entry;
         return;
@@ -796,10 +797,7 @@ pub fn page_lines(text: &str, root: &Path, dir: Option<&str>, key: &str) -> Vec<
             }
             Kind::Removed => {
                 lines.extend(old.iter().map(|l| format!("- {l}")));
-                let title = old
-                    .first()
-                    .and_then(|h| h.split_once(SEP))
-                    .map_or("", |(_, t)| t);
+                let title = removed_title(&refs(&old), 0);
                 lines.push(format!("+ - {}{SEP}{title}{SEP}removed in {key}", b.id));
             }
         }

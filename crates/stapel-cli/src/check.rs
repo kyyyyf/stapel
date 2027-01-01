@@ -331,7 +331,11 @@ pub(crate) struct Runner<'a> {
 }
 
 impl<'a> Runner<'a> {
-    /// The state that the runs share, made from what the preparation gives.
+    /// The state that the runs share, made from what the preparation gives. `prepare` makes one `Runner`
+    /// for the header lines and the pin of the runner, drops it, and the stages make a second one. The
+    /// first one must stay free of side effects: `run.header`, `run.tool_line` and `run.pin` may print
+    /// and read, and must not set `outside`, `prepared`, the log or any other state of a `Runner`, or the
+    /// second `Runner` loses it without a word.
     fn of(p: &'a Prepared) -> Runner<'a> {
         Runner {
             root: &p.root,

@@ -132,9 +132,8 @@ pub fn facts(commands: &[(String, String)]) -> Facts {
 
 /// The file `stapel/trusted` in the common git folder of the repository at `root`.
 pub fn trust_file(root: &Path) -> Result<PathBuf, String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::Git::at(root)
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     if !out.status.success() {

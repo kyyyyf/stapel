@@ -2,17 +2,11 @@
 
 mod common;
 
-use common::{repo_with_ticket, snapshot, stapel};
+use common::{repo_with_ticket, snapshot, stapel, write as put};
 use std::path::Path;
 
 const TICKET: &str = ".stapel/tickets/ABC-1/ticket.md";
 const FINDINGS: &str = ".stapel/tickets/ABC-1/findings.jsonl";
-
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// A Spec with one criterion, which a review pack needs.
 const SPEC: &str = "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN a THE b does c. | `x::y` |\n";

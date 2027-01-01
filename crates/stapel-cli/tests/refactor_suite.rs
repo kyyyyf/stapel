@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{commit, repo_with_ticket, set_section, stapel, write};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -41,17 +41,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 /// The full id of `rev`.
@@ -2377,4 +2366,208 @@ fn record_order() {
         ],
     );
     assert_eq!(names.last().map(String::as_str), Some("steps_truncated"), "{line}");
+}
+
+// AC-22 (X2-6, R2-1): the order of the fields that `record_order` does not put side by side:
+// `pyramid` before `ticket_kind`, `history` before `end`, `end` before each `_truncated` field that
+// a closed ticket can have, and the fields of a Refactor record under junit.
+#[test]
+fn record_order_of_rare_fields() {
+    const ORDER: &[&str] = &[
+        "v", "kind", "id", "at", "ticket", "head", "tool", "runner", "cargo", "times", "slot_wait",
+        "slowest", "log", "level", "lock", "toolchain", "plan_hash", "suite_exclude", "result",
+        "steps", "suite", "project_truncated", "project", "guards_truncated", "guards", "pyramid",
+        "ticket_kind", "before", "lost", "old_tests", "target", "history", "history_truncated",
+        "end", "steps_truncated",
+    ];
+
+    /// The end of the JSON value that starts at `from` (an object or an array), as an index.
+    fn span_end(text: &str, from: usize) -> usize {
+        let (mut depth, mut in_str, mut escaped) = (0usize, false, false);
+        for (i, c) in text[from..].char_indices() {
+            if in_str {
+                match (escaped, c) {
+                    (true, _) => escaped = false,
+                    (false, '\\') => escaped = true,
+                    (false, '"') => in_str = false,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' => in_str = true,
+                '{' | '[' => depth += 1,
+                '}' | ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return from + i + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("no end of the value in: {text}");
+    }
+
+    /// The names of the fields of the object `text`, in the order of its text.
+    fn keys(text: &str) -> Vec<String> {
+        assert!(text.starts_with('{') && text.ends_with('}'), "{text}");
+        let mut names = Vec::new();
+        let mut at = 1;
+        while at < text.len() - 1 {
+            assert_eq!(&text[at..at + 1], "\"", "a field name at {at} of {text}");
+            let close = at + 1 + text[at + 1..].find('"').expect("a name");
+            names.push(text[at + 1..close].to_string());
+            assert_eq!(&text[close + 1..close + 2], ":", "{text}");
+            let value = close + 2;
+            let end = match text.as_bytes()[value] {
+                b'{' | b'[' => span_end(text, value),
+                b'"' => {
+                    let mut i = value + 1;
+                    while text.as_bytes()[i] != b'"' {
+                        i += if text.as_bytes()[i] == b'\\' { 2 } else { 1 };
+                    }
+                    i + 1
+                }
+                _ => value + text[value..].find([',', '}']).expect("an end"),
+            };
+            at = end + 1;
+        }
+        names
+    }
+
+    fn last_line(dir: &Path) -> String {
+        let text = std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap();
+        text.lines().last().expect("a record").to_string()
+    }
+
+    /// The fields of the record in the order of `ORDER`; the record must have the fields `must`.
+    fn in_order(line: &str, must: &[&str]) -> Vec<String> {
+        let names = keys(line);
+        for name in must {
+            assert!(names.iter().any(|n| n == name), "no {name} in: {line}");
+        }
+        for name in &names {
+            assert!(ORDER.contains(&name.as_str()), "a field {name} is not in Design F-2: {line}");
+        }
+        let expected: Vec<String> = ORDER
+            .iter()
+            .filter(|o| names.iter().any(|n| n == *o))
+            .map(|o| o.to_string())
+            .collect();
+        assert_eq!(names, expected, "{line}");
+        names
+    }
+
+    /// Closes ABC-1 in `dir` with a commit, as `stapel close` leaves `state.json`.
+    fn close(dir: &Path) {
+        let mut state = common::state_json(dir, "ABC-1");
+        state["closed"] =
+            serde_json::json!({"by": "test-user", "at": "2026-01-02T00:00:00Z", "reason": "done"});
+        write(
+            dir,
+            ".stapel/tickets/ABC-1/state.json",
+            &format!("{}\n", serde_json::to_string_pretty(&state).unwrap()),
+        );
+        commit(dir, "ABC-1: close");
+    }
+
+    // Case 1: the pyramid guard beside `ticket_kind`, and `history` beside `end` of a closed ticket.
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
+    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    let rules = std::fs::read_to_string(&rules).unwrap_or_else(|e| panic!("{}: {e}", rules.display()));
+    let f = scaffold(
+        ONE_STEP,
+        "\n[guards]\ndir = \"guards\"\n\n[pyramid.target]\nunit = [0, 100]\n",
+        &[(".stapel/config/test-kinds/cargo.toml", &rules)],
+    );
+    let dir = f.repo.path();
+    common::build_grammar(dir, &path, &home);
+    commit(dir, "initial");
+    change(
+        dir,
+        &format!("{REFACTOR_COMMIT}\n\nhistory: the split is a tidy"),
+        &[],
+    );
+    close(dir);
+    std::fs::write(&f.log, "").unwrap();
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("CARGO_BUILD_JOBS", "2")
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let line = last_line(dir);
+    let names = in_order(&line, &["pyramid", "ticket_kind", "history", "end"]);
+    assert_eq!(names.last().map(String::as_str), Some("end"), "{line}");
+
+    // Case 2: a closed ticket past the limits: `end` stands before `steps_truncated` and after
+    // `history_truncated`; `project_truncated` and `guards_truncated` stand far before it.
+    let mut extra = format!(
+        "project = [{}]\n",
+        (0..21).map(|i| format!("'true # {i}'")).collect::<Vec<_>>().join(", ")
+    );
+    extra.push_str("\n[guards]\ndir = \"guards\"\n");
+    for i in 0..21 {
+        extra.push_str(&format!(
+            "\n[[guards.check]]\nname = \"g{i}\"\ncommand = 'true'\n"
+        ));
+    }
+    let mut plan = String::from("Route: full, auto.\n");
+    for n in 1..=201 {
+        plan.push_str(&format!("\n{n}. Refactor: part {n} (AC-1)."));
+    }
+    let f = fixture(&plan, &extra, &[]);
+    let dir = f.repo.path();
+    for n in 1..=201 {
+        let subject = if n <= 21 {
+            format!("ABC-1 step {n} refactor: part {n}\n\nhistory: reason {n}")
+        } else {
+            format!("ABC-1 step {n} refactor: part {n}")
+        };
+        change(dir, &subject, &[]);
+    }
+    close(dir);
+    let (code, text) = check(&f, &["--level", "head"]);
+    assert_eq!(code, 0, "{text}");
+    let line = last_line(dir);
+    let names = in_order(
+        &line,
+        &[
+            "project_truncated",
+            "guards_truncated",
+            "ticket_kind",
+            "history",
+            "history_truncated",
+            "end",
+            "steps_truncated",
+        ],
+    );
+    assert_eq!(&names[names.len() - 3..], ["history_truncated", "end", "steps_truncated"], "{line}");
+
+    // Case 3: the record of a Refactor ticket under junit.
+    let repo = junit_fixture(&[
+        ("__tests__/x.test.ts", "it(\"keep\", () => {});\n"),
+        ("out/all.xml", &cases(&["keep"])),
+    ]);
+    change(
+        repo.dir(),
+        &format!("{REFACTOR_COMMIT}\n\nhistory: the split is a tidy"),
+        &[("src/index.ts", "export const one = 2;\n")],
+    );
+    let (code, text) = junit_check(&repo);
+    assert_eq!(code, 0, "{text}");
+    let line = last_line(repo.dir());
+    let names = in_order(&line, &["runner", "ticket_kind", "before", "lost", "old_tests", "history"]);
+    assert!(!names.iter().any(|n| n == "cargo"), "{line}");
 }

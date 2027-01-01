@@ -23,7 +23,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout};
+
+use crate::git::Git;
 
 /// The commits of one range in order, with the paths each one touches.
 struct Walk {
@@ -147,13 +149,9 @@ fn full_id(id: &str) -> bool {
 
 impl Reader {
     fn start(&self) -> Option<(Child, ChildStdin, BufReader<ChildStdout>)> {
-        let mut child = Command::new("git")
+        let mut child = Git::at(&self.root)
             .args(["cat-file", "--batch"])
-            .current_dir(&self.root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+            .batch()
             .ok()?;
         let stdin = child.stdin.take()?;
         let out = BufReader::new(child.stdout.take()?);
@@ -373,13 +371,12 @@ fn settings(kind: Kind) -> Vec<&'static str> {
 /// commits with their parents and the names `git diff --name-only --no-renames -z` gives for each,
 /// joined, each name followed by a NUL.
 fn read_names_walk(root: &Path, spec: &str, single: bool) -> Option<Walk> {
-    let out = Command::new("git")
+    let out = Git::at(root)
         .args(settings(Kind::Names))
         .args(["log", "--no-show-signature", "--name-only", "--no-renames", "-z"])
         .args(["--first-parent", "--diff-merges=first-parent", "--format=%H %P"])
         .args(if single { &["-1"][..] } else { &[][..] })
-        .arg(spec)
-        .current_dir(root)
+        .args([spec])
         .output()
         .ok()?;
     if !out.status.success() {
@@ -418,7 +415,7 @@ fn read_names_walk(root: &Path, spec: &str, single: bool) -> Option<Walk> {
 /// The first-parent range `from..head` in one `git log`: ids, messages and raw changes with `-M`,
 /// read as `kind` says.
 fn read_walk(root: &Path, from: &str, head: &str, kind: Kind) -> Option<Walk> {
-    let out = Command::new("git")
+    let out = Git::at(root)
         .args(settings(kind))
         .args(["log", "--no-show-signature"])
         .args(if kind == Kind::Touch { &["--ignore-submodules=none"][..] } else { &[][..] })
@@ -434,7 +431,6 @@ fn read_walk(root: &Path, from: &str, head: &str, kind: Kind) -> Option<Walk> {
             "--format=%H%x00%P%x00%B",
             &format!("{from}..{head}"),
         ])
-        .current_dir(root)
         .output()
         .ok()?;
     if !out.status.success() {
@@ -507,7 +503,7 @@ fn read_walk(root: &Path, from: &str, head: &str, kind: Kind) -> Option<Walk> {
 
 /// The first parent of `sha` and its raw changes against it, from one `git log`.
 fn read_info(root: &Path, sha: &str, kind: Kind) -> Info {
-    let out = Command::new("git")
+    let out = Git::at(root)
         .args(settings(kind))
         .args([
             "log",
@@ -523,7 +519,6 @@ fn read_info(root: &Path, sha: &str, kind: Kind) -> Info {
             "--format=%P%x00%B%x00",
             sha,
         ])
-        .current_dir(root)
         .output()
         .ok()?;
     if !out.status.success() {

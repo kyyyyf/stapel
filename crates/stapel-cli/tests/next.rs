@@ -2820,3 +2820,82 @@ fn page_before_confirm() {
     std::fs::write(&page, bytes).unwrap();
     assert_eq!(action(dir), WRITE_PAGE);
 }
+
+// STP-87 AC-7: the Frame of `next`, `inbox` and the risk tags is a Heading of level 3 with the title
+// `Frame`.
+#[test]
+fn frame_by_the_one_rule() {
+    /// `stapel next` names `write-frame` for this Description.
+    fn next_wants_a_frame(description: &str) -> bool {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", description);
+        action(dir) == format!("next: write-frame — {TICKET}")
+    }
+    /// `stapel inbox` lists the confirmation for this Description (it counts as framed).
+    fn inbox_sees_a_frame(description: &str) -> bool {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Description", description);
+        set_plan(dir, "Route: light, pinned.\n\n1. One (AC-1).");
+        set_spec(dir);
+        commit_all(dir, &[], "base");
+        common::git_in(dir, &["checkout", "-q", "-b", "ABC-1"]);
+        stapel(dir).arg("inbox").assert().code(0);
+        common::read(dir, ".stapel/inbox.md").contains("### ABC-1 confirmation")
+    }
+    /// The number of reviewers of `stapel review start ABC-1 --round 1` for this Description.
+    fn reviewers(description: &str) -> usize {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        set_spec(dir);
+        commit_all(dir, &[], "initial");
+        let base = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        let mut state = state_json(dir, "ABC-1");
+        state["base"] = serde_json::json!(base);
+        write_state(dir, &state);
+        commit_all(dir, &[("code.txt", "one\n")], "ABC-1 step 1 GREEN: code");
+        set_section(dir, "ABC-1", "Description", description);
+        set_plan(dir, "Route: full, auto.\n\n1. One (AC-1).");
+        commit_all(dir, &[], "ticket");
+        let out = stapel(dir)
+            .args(["review", "start", "ABC-1", "--round", "1"])
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with("reviewer: "))
+            .count()
+    }
+
+    let tags = "\n\n**Risk tags:** `data`.\n";
+    // (name, the Description, whether it has the Frame)
+    let cases = [
+        ("a heading", "### Frame\n\nThe problem.", true),
+        ("after one blank", " ### Frame\n\nThe problem.", true),
+        ("with a closing run", "### Frame ###\n\nThe problem.", true),
+        ("level four", "#### Frame\n\nThe problem.", false),
+        ("in a Fence", "```\n### Frame\n\nThe problem.\n```", false),
+        ("in a Comment", "<!--\n### Frame\n-->\n\nThe problem.", false),
+        ("after four blanks", "    ### Frame\n\nThe problem.", false),
+    ];
+    let mut bad: Vec<String> = Vec::new();
+    for (name, description, framed) in cases {
+        if next_wants_a_frame(description) == framed {
+            bad.push(format!("next, {name}: write-frame is {}", !framed));
+        }
+        if inbox_sees_a_frame(description) != framed {
+            bad.push(format!("inbox, {name}: the confirmation is {}", !framed));
+        }
+        let want = if framed { 3 } else { 1 };
+        let got = reviewers(&format!("{description}{tags}"));
+        if got != want {
+            bad.push(format!("risk tags, {name}: {got} reviewers, want {want}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

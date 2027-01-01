@@ -127,7 +127,7 @@ pub fn test_binary_path() -> PathBuf {
 /// The library of the grammar `package` for the running test executable; panics with the
 /// error of [`library_for`].
 pub fn grammar_library(package: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("the test executable has a path");
+    let exe = test_binary_path();
     library_for(&exe, package).unwrap_or_else(|e| panic!("{e}"))
 }
 

@@ -1046,7 +1046,7 @@ fn is_machine_path(root: &Path, path: &Path) -> bool {
         .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
         .collect();
     match parts.as_slice() {
-        [a, b, _, f] if a == ".stapel" && b == "tickets" => crate::worktree::MACHINE_FILES
+        [a, b, _, f] if a == ".stapel" && b == "tickets" => crate::machine_files::MACHINE_FILES
             .iter()
             .any(|m| m.to_lowercase() == *f),
         [a, f] => a == ".stapel" && f == "process-ledger.jsonl",

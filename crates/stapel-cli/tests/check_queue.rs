@@ -6,6 +6,8 @@
 
 mod common;
 
+use common::{commit, write};
+
 use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -32,17 +34,6 @@ fn git(dir: &Path, args: &[&str]) {
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
 }
 
 /// A repository with a one-crate workspace, ticket ABC-1 and one passing step, all committed, and
@@ -900,6 +891,172 @@ fn late_refusal_frees_all() {
         commit(dir, "ABC-1: no pin");
         next(dir, &home, tmp, Some(&with_node), &format!("after the pin {pin}"));
     }
+}
+
+// STP-87 AC-21 (X2-3): a check that is refused after the check copy was made frees the cargo slot first,
+// then the copy, then the lock of the check. The order is seen at the moment of the removal: a wrapper
+// named `git` is first on `PATH` of the check, and at `worktree remove` it starts this test binary
+// again, which tests the lock and the slots with `try_lock`, notes the answer and ends; then the
+// wrapper runs the real git. Two refusals: the cargo that fails at `--version` (the locals of the
+// preparation decide the order) and a Node pin of another version (the fields of `Prepared` decide it).
+// The checks run with a `HOME` and a `TMPDIR` of their own, so the test holds in an agent shell.
+#[test]
+fn late_refusal_frees_in_order() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // The probe: it writes `<removed path> lock=<held|free> slot=<held|free>` to the note file.
+    if let Ok(note) = std::env::var("STP87_PROBE_NOTE") {
+        let lock = PathBuf::from(std::env::var("STP87_PROBE_LOCK").unwrap());
+        let slots = PathBuf::from(std::env::var("STP87_PROBE_SLOTS").unwrap());
+        let removed = std::env::var("STP87_PROBE_REMOVED").unwrap();
+        let file = std::fs::OpenOptions::new().read(true).write(true).open(&lock).unwrap();
+        let lock_free = file.try_lock().is_ok();
+        let mut slot_free = true;
+        if let Ok(entries) = std::fs::read_dir(&slots) {
+            for entry in entries.flatten() {
+                let file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(entry.path())
+                    .unwrap();
+                slot_free &= file.try_lock().is_ok();
+            }
+        }
+        let mut notes = std::fs::OpenOptions::new().create(true).append(true).open(note).unwrap();
+        writeln!(
+            notes,
+            "{removed} lock={} slot={}",
+            if lock_free { "free" } else { "held" },
+            if slot_free { "free" } else { "held" }
+        )
+        .unwrap();
+        std::process::exit(0);
+    }
+
+    /// One `stapel check ABC-1 --level head` of `dir` with the wrapper first on `PATH`, followed by
+    /// `path`. Returns the exit code, the text and the notes of the probe, one line for each removal.
+    fn go(dir: &Path, home: &Path, tmp: &Path, path: &str) -> (Option<i32>, String, Vec<String>) {
+        let wrapper = tempfile::tempdir().unwrap();
+        let note = wrapper.path().join("notes");
+        let real = path
+            .split(':')
+            .map(|p| Path::new(p).join("git"))
+            .find(|p| p.is_absolute() && p.is_file())
+            .expect("a git on PATH");
+        let exe = stapel_testkit::test_binary_path();
+        let script = wrapper.path().join("git");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\n\
+                 if [ \"$1\" = worktree ] && [ \"$2\" = remove ]; then\n\
+                 \tfor last; do :; done\n\
+                 \tSTP87_PROBE_REMOVED=\"$last\" '{exe}' --exact late_refusal_frees_in_order --test-threads=1 >/dev/null 2>&1 \
+                 || echo \"probe failed\" >> '{note}'\n\
+                 fi\n\
+                 exec '{real}' \"$@\"\n",
+                exe = exe.display(),
+                note = note.display(),
+                real = real.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = Command::new(assert_cmd::cargo::cargo_bin("stapel"))
+            .args(["check", "ABC-1", "--level", "head"])
+            .current_dir(dir)
+            .env("HOME", home)
+            .env("TMPDIR", tmp)
+            .env("PATH", format!("{}:{path}", wrapper.path().display()))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "GIT_CEILING_DIRECTORIES",
+                std::env::temp_dir().canonicalize().unwrap(),
+            )
+            .env("STP87_PROBE_NOTE", &note)
+            .env("STP87_PROBE_LOCK", lock_path(dir))
+            .env("STP87_PROBE_SLOTS", home.join(".cache/stapel"))
+            .env_remove("STAPEL_CARGO_LOCK_HELD")
+            .env_remove(STALE_MARK)
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            .env_remove("CLAUDE_CODE_EXECPATH")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let notes = std::fs::read_to_string(&note).unwrap_or_default();
+        (out.status.code(), text, notes.lines().map(String::from).collect())
+    }
+
+    /// At each removal the lock was held and the slot was free, the last removal is that of the check
+    /// copy, and the cargo slot was taken at all (its folder is there).
+    fn in_order(notes: &[String], tmp: &Path, home: &Path, text: &str, what: &str) {
+        assert!(!notes.is_empty(), "{what}: no removal seen: {text}");
+        let tmp_canon = tmp.canonicalize().unwrap();
+        for note in notes {
+            assert!(note.ends_with(" lock=held slot=free"), "{what}: {notes:?}: {text}");
+        }
+        let (copy, _) = notes.last().unwrap().split_once(' ').unwrap();
+        assert!(
+            Path::new(copy).starts_with(tmp) || Path::new(copy).starts_with(&tmp_canon),
+            "{what}: the last removal is the check copy: {notes:?}"
+        );
+        assert!(
+            Path::new(copy)
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("stapel-check-")),
+            "{what}: {notes:?}"
+        );
+        assert!(home.join(".cache/stapel").is_dir(), "{what}: the slot was never taken");
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let homes = tempfile::tempdir().unwrap();
+    let path = std::env::var("PATH").unwrap_or_default();
+
+    // A cargo that fails at `--version`: refused after the slot and the copy were made.
+    let fx = fixture();
+    let dir = fx.dir();
+    set_cargo(&fx, "/usr/bin/false");
+    let home = homes.path().join("cargo");
+    std::fs::create_dir_all(&home).unwrap();
+    let (code, text, notes) = go(dir, &home, tmp.path(), &path);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("/usr/bin/false"), "{text}");
+    in_order(&notes, tmp.path(), &home, &text, "a cargo that fails");
+    assert_lock_free(dir);
+
+    // A Node pin of another version: refused after the header lines.
+    let bin = tempfile::tempdir().unwrap();
+    let node = bin.path().join("node");
+    std::fs::write(&node, "#!/bin/sh\necho v20.11.1\n").unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let repo = common::junit_repo();
+    let dir = repo.dir();
+    write(dir, ".nvmrc", "18\n");
+    commit(dir, "setup: the pin");
+    write(
+        dir,
+        "__tests__/x.test.ts",
+        "it(\"one\", () => { /* needs src/ok.ts */ });\n",
+    );
+    commit(dir, "ABC-1 step 1 RED: one");
+    write(dir, "src/ok.ts", "export const ok = 1;\n");
+    commit(dir, "ABC-1 step 1 GREEN: one");
+    let home = homes.path().join("pin");
+    std::fs::create_dir_all(&home).unwrap();
+    let with_node = format!("{}:{path}", bin.path().display());
+    let (code, text, notes) = go(dir, &home, tmp.path(), &with_node);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("does not match the pin 18"), "{text}");
+    in_order(&notes, tmp.path(), &home, &text, "a Node pin");
+    assert_lock_free(dir);
 }
 
 // AC-11 (X1-4): at the moment when git removes the check copy, the lock of the check is still held and

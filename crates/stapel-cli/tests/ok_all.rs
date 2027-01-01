@@ -2,18 +2,9 @@
 
 mod common;
 
-use common::{git_config, repo_with_ticket, set_section, snapshot, stapel, state_json};
+use common::{git_config, golden, repo_with_ticket, set_section, snapshot, stapel, state_json};
 use predicates::prelude::PredicateBooleanExt;
 use std::path::Path;
-
-fn golden(name: &str) -> String {
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name),
-    )
-    .unwrap()
-}
 
 /// Replaces every `sha256:` plus 12 hex digits with `sha256:HASH`.
 fn normalize(text: &str) -> String {

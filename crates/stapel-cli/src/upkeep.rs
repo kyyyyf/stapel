@@ -28,9 +28,8 @@ fn fault(reason: impl std::fmt::Display) -> Fail {
 
 /// The tracked files of the repository.
 fn tracked(top: &Path) -> Result<Vec<String>, Fail> {
-    let out = std::process::Command::new("git")
+    let out = stapel_core::git::Git::at(top)
         .args(["ls-files", "-z", "--cached"])
-        .current_dir(top)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     if !out.status.success() {

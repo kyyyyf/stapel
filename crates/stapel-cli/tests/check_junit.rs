@@ -2,19 +2,8 @@
 
 mod common;
 
-use common::{JunitRepo, git_in, junit_repo, set_section, stapel};
+use common::{JunitRepo, commit_in as commit, git_in, junit_repo, outcome, set_section, stapel, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git_in(dir, &["add", "-A"]);
-    git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 fn stdout(dir: &Path, args: &[&str]) -> (i32, String) {
     let out = stapel(dir).args(args).output().unwrap();
@@ -32,17 +21,6 @@ static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn check(repo: &JunitRepo) -> (i32, String) {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     stdout(repo.dir(), &["check", "ABC-1"])
-}
-
-/// The outcome printed for a label: the word after `<label>: `.
-fn outcome<'a>(text: &'a str, label: &str) -> &'a str {
-    let prefix = format!("{label}: ");
-    text.lines()
-        .find_map(|l| l.strip_prefix(&prefix))
-        .unwrap_or_else(|| panic!("no line for {label}:\n{text}"))
-        .split([' ', ':'])
-        .next()
-        .unwrap()
 }
 
 // AC-9: the step tests of a junit RED are its added or changed test calls.

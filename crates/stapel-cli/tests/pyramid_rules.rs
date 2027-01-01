@@ -3,24 +3,12 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{git_repo, shipped_rules, stapel, write};
 use std::path::Path;
 
 const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
 
-/// The shipped rule file, read at run time so that the asset is no build input of this test.
-fn shipped_rules() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
 use stapel_testkit::fake_cargo_path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The level of each test file in the output of `stapel pyramid --list`.
 fn levels_by_file(dir: &Path, home: &Path) -> Vec<(String, String)> {

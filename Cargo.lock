@@ -835,10 +835,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stapel-mcp"
-version = "0.1.0"
-
-[[package]]
 name = "stapel-testkit"
 version = "0.1.0"
 dependencies = [

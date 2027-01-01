@@ -3,39 +3,10 @@
 
 mod common;
 
-use common::{read, stapel};
+use common::{commit, golden_checked as golden, last_record, read, stapel, write};
 use std::path::{Path, PathBuf};
 
 use stapel_testkit::fake_cargo_path;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A repository with the ticket ABC-1 and one passing step, a target, and tests of three kinds: the test
 /// of the step and one more of the level `unit`, one of the level `system`, and two with no level (a
@@ -143,16 +114,6 @@ fn fixture() -> Fixture {
     }
 }
 
-/// The last `check` record of ticket ABC-1.
-fn last_record(dir: &Path) -> serde_json::Value {
-    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
-    let line = text
-        .lines()
-        .rfind(|l| l.contains("\"kind\":\"check\""))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
-}
-
 // AC-10: the pyramid field of the check record holds the count of tests with no level next to `counts`.
 #[test]
 fn record_no_level() {
@@ -197,13 +158,6 @@ fn standin(folder: &Path) -> PathBuf {
     path
 }
 
-/// The golden file `name`.
-fn golden(name: &str) -> String {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden")
-        .join(name);
-    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-}
 
 // AC-11: the release suite ends with the flag lines of the golden file.
 #[test]

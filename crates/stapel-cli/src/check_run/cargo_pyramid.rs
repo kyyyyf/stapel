@@ -14,14 +14,14 @@ pub(super) fn build(
     lock: &Option<crate::cargo::CargoLock>,
     deadline: std::time::Instant,
 ) -> Result<bool, Fail> {
-    let mut cmd = std::process::Command::new(cargo);
+    let mut cmd = stapel_core::child::command(cargo);
     cmd.args(["test", "--workspace", "--locked", "--no-run"])
         .current_dir(top);
     if let Some(jobs) = check.jobs {
         cmd.arg("-j").arg(jobs.to_string());
     }
     if lock.is_some() {
-        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        crate::cargo::mark_held(&mut cmd);
     }
     let to_stderr = crate::out::stderr_duplicate()
         .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
@@ -78,7 +78,7 @@ pub(super) fn run_targets(
             break;
         }
         let names: Vec<&str> = members.iter().map(|t| t.libtest.as_str()).collect();
-        let mut cmd = std::process::Command::new(cargo);
+        let mut cmd = stapel_core::child::command(cargo);
         cmd.args(["test", "--locked"]).current_dir(top);
         if let Some(jobs) = check.jobs {
             cmd.arg("-j").arg(jobs.to_string());
@@ -95,7 +95,7 @@ pub(super) fn run_targets(
         }
         cmd.arg("--exact").args(&names);
         if lock.is_some() {
-            cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+            crate::cargo::mark_held(&mut cmd);
         }
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())

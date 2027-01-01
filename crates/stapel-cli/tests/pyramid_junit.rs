@@ -3,16 +3,10 @@
 
 mod common;
 
-use common::{git_in, stapel, stapel_repo};
+use common::{git_in, stapel, stapel_repo, write};
 use std::path::Path;
 
 use stapel_testkit::fake_cargo_path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The rule file of a junit fixture: one level and one technique, each for every test.
 const JUNIT_RULES: &str = "levels = [\"unit\"]\n\

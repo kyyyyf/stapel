@@ -2,30 +2,9 @@
 
 mod common;
 
-use common::{read, stapel};
+use common::{git_in as git, outcome, read, stapel, write};
 use std::path::Path;
 use tempfile::TempDir;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 fn commit(dir: &Path, message: &str) {
     git(dir, &["add", "-A"]);
@@ -128,16 +107,6 @@ fn history(dir: &Path) -> String {
     )
 }
 
-/// The outcome printed for a label.
-fn outcome<'a>(text: &'a str, label: &str) -> &'a str {
-    let prefix = format!("{label}: ");
-    text.lines()
-        .find_map(|l| l.strip_prefix(&prefix))
-        .unwrap_or_else(|| panic!("no line for {label}:\n{text}"))
-        .split([' ', ':'])
-        .next()
-        .unwrap()
-}
 
 /// The notes after the line of a step.
 fn notes<'a>(text: &'a str, label: &str) -> Vec<&'a str> {

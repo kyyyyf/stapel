@@ -1,7 +1,38 @@
 //! The brief of one Plan step (STP-21): the parts a builder reads, assembled from `ticket.md`.
 
+use crate::markdown::{Scanned, is_marker, is_row, scan, table_cells, tables};
 use crate::next::step_label;
 use crate::ticket::{Lookup, find, parse};
+
+/// The lines of `text` by the Markdown rule, as `str::lines` counts them (no empty last line after
+/// the last line break).
+fn scanned(text: &str) -> Vec<Scanned> {
+    let mut lines = scan(text);
+    if lines.last().is_some_and(|l| l.line.is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
+/// The cells of a row by the Table rule, trimmed; empty when the line is no row.
+fn row_cells(line: &str) -> Vec<&str> {
+    table_cells(line)
+        .map(|cells| cells.into_iter().map(str::trim).collect())
+        .unwrap_or_default()
+}
+
+/// Whether the line has at most three blanks before its first other character.
+pub fn within_three_blanks(line: &str) -> bool {
+    line.len() - line.trim_start_matches(' ').len() <= 3
+}
+
+/// The `n` of a criterion row `| AC-<n> |` after at most three blanks.
+pub fn criterion_row(line: &str) -> Option<u64> {
+    if !within_three_blanks(line) {
+        return None;
+    }
+    row_number(line.trim_start_matches(' '))
+}
 
 /// The brief of step `step` (`2`, `2c`) of ticket `key`, from the text of its `ticket.md`.
 /// `plan_title` is the title of the configured `plan` section; `base` is the base of `state.json`.
@@ -82,7 +113,7 @@ pub fn assemble(
         }
     }
     if let Lookup::Found(test_plan) = find(&sections, "Test plan") {
-        let lines: Vec<&str> = test_plan.lines().collect();
+        let lines = scanned(test_plan);
         let parts = [
             ("Cases", cases_part(&lines, step, &tests)),
             ("Inputs", subsection_part(&lines, "Inputs", &tests)),
@@ -124,12 +155,12 @@ fn backticked(text: &str) -> impl Iterator<Item = &str> {
 /// The test names a criterion row (its last cell) or a row of the cases table names.
 fn known_tests(spec: &str, test_plan: &str) -> Vec<String> {
     let mut known: Vec<String> = Vec::new();
-    for line in spec.lines().filter(|l| l.starts_with('|')) {
-        if let Some(last) = cells(line).last() {
+    for line in scanned(spec).iter().filter(|l| is_row(l)) {
+        if let Some(last) = row_cells(&line.line).last() {
             known.extend(backticked(last).map(str::to_string));
         }
     }
-    let lines: Vec<&str> = test_plan.lines().collect();
+    let lines = scanned(test_plan);
     let table = table_part(&lines, 0, true, |_| true);
     known.extend(backticked(&table).map(str::to_string));
     known
@@ -275,14 +306,6 @@ fn findings_part(item: &str, findings: &str, step: &str) -> Result<String, Strin
     Ok(lines.join("\n"))
 }
 
-/// The cells of a table row, trimmed.
-pub fn cells(line: &str) -> Vec<&str> {
-    let line = line.trim();
-    let line = line.strip_prefix('|').unwrap_or(line);
-    let line = line.strip_suffix('|').unwrap_or(line);
-    line.split('|').map(str::trim).collect()
-}
-
 /// Whether the cell holds a backticked name equal to one of `tests`.
 fn names_a_test(cell: &str, tests: &[String]) -> bool {
     cell.split('`')
@@ -300,61 +323,57 @@ fn has_step_label(text: &str, step: &str) -> bool {
     })
 }
 
-/// The table that starts at the first `|` line from `from` (before a heading when
-/// `stop_at_heading`): its header row, its
-/// separator and the rows that `take` accepts; empty when there is no table or no row is taken.
+/// The first Table from `from` (before a heading when `stop_at_heading`): its header row, its
+/// separator and the rows that `take` accepts; empty when there is no Table or no row is taken.
 fn table_part(
-    lines: &[&str],
+    lines: &[Scanned],
     from: usize,
     stop_at_heading: bool,
     take: impl Fn(&str) -> bool,
 ) -> String {
-    let Some(first) = (from..lines.len())
-        .take_while(|&i| !(stop_at_heading && lines[i].starts_with('#')))
-        .find(|&i| lines[i].starts_with('|'))
-    else {
+    let limit = (from..lines.len())
+        .find(|&i| stop_at_heading && lines[i].heading.is_some())
+        .unwrap_or(lines.len());
+    let Some(table) = tables(&lines[from..limit]).first().copied() else {
         return String::new();
     };
-    let block: Vec<&str> = lines[first..]
+    let (first, end) = (from + table.start, from + table.end);
+    let rows: Vec<&str> = lines[first + 2..end]
         .iter()
-        .copied()
-        .take_while(|l| l.starts_with('|'))
+        .map(|l| l.line.as_str())
+        .filter(|l| take(l))
         .collect();
-    let separator = block
-        .get(1)
-        .is_some_and(|l| l.contains('-') && l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')));
-    if !separator {
-        return String::new();
-    }
-    let rows: Vec<&str> = block[2..].iter().copied().filter(|l| take(l)).collect();
     if rows.is_empty() {
         return String::new();
     }
-    let mut out = vec![block[0], block[1]];
+    let mut out = vec![lines[first].line.as_str(), lines[first + 1].line.as_str()];
     out.extend(rows);
     out.join("\n")
 }
 
 /// The Cases part: the first table of the Test plan before its first `###` heading, the rows that name a step test or whose first
 /// cell has `step <step>` as whole words.
-fn cases_part(lines: &[&str], step: &str, tests: &[String]) -> String {
+fn cases_part(lines: &[Scanned], step: &str, tests: &[String]) -> String {
     table_part(lines, 0, true, |row| {
-        let cells = cells(row);
+        let cells = row_cells(row);
         cells.iter().any(|c| names_a_test(c, tests))
             || cells.first().is_some_and(|c| has_step_label(c, step))
     })
 }
 
 /// The part of the table under the heading `### <title>`: the rows whose last cell names a step test.
-fn subsection_part(lines: &[&str], title: &str, tests: &[String]) -> String {
+fn subsection_part(lines: &[Scanned], title: &str, tests: &[String]) -> String {
     let Some(heading) = lines.iter().position(|l| {
-        l.strip_prefix("### ")
-            .is_some_and(|t| t.trim().eq_ignore_ascii_case(title))
+        l.heading
+            .as_ref()
+            .is_some_and(|(level, t)| *level == 3 && t.eq_ignore_ascii_case(title))
     }) else {
         return String::new();
     };
     table_part(lines, heading + 1, true, |row| {
-        cells(row).last().is_some_and(|c| names_a_test(c, tests))
+        row_cells(row)
+            .last()
+            .is_some_and(|c| names_a_test(c, tests))
     })
 }
 
@@ -424,12 +443,12 @@ fn uses(text: &str, name: &str) -> bool {
 
 /// The terms of the Spec: each `**<name>**:` of the list between the line `Terms:` and the first
 /// table line, with its text up to the next such name.
-fn spec_terms(lines: &[&str]) -> Vec<Term> {
+fn spec_terms(lines: &[&str], rows: &[bool]) -> Vec<Term> {
     let Some(start) = lines.iter().position(|l| l.trim() == "Terms:") else {
         return Vec::new();
     };
     let end = (start + 1..lines.len())
-        .find(|&i| lines[i].starts_with('|'))
+        .find(|&i| rows[i])
         .unwrap_or(lines.len());
     // Each name with its line, the start of its text and the start of its mark.
     let mut marks: Vec<(usize, String, usize, usize)> = Vec::new();
@@ -492,10 +511,15 @@ fn spec_terms(lines: &[&str]) -> Vec<Term> {
 /// The Terms part: the terms the printed criterion rows use, and the terms those terms use,
 /// printed as written in the Spec, in Spec order, each line once; empty when no term is used.
 fn terms_part(spec: &str, rows: &str) -> String {
-    let lines: Vec<&str> = spec.lines().collect();
-    let terms = spec_terms(&lines);
+    let scanned = scanned(spec);
+    let lines: Vec<&str> = scanned.iter().map(|l| l.line.as_str()).collect();
+    let row_at: Vec<bool> = scanned.iter().map(is_row).collect();
+    let terms = spec_terms(&lines, &row_at);
     let mut used = vec![false; terms.len()];
-    let row_lines: Vec<&str> = rows.lines().filter(|l| row_number(l).is_some()).collect();
+    let row_lines: Vec<&str> = rows
+        .lines()
+        .filter(|l| criterion_row(l).is_some())
+        .collect();
     let mut texts = vec![normal(&row_lines.join("\n"))];
     // Terms that count as printed whose text and lines are not followed yet.
     let mut pending: Vec<usize> = Vec::new();
@@ -605,10 +629,12 @@ fn criteria_part(item: &str, spec: &str, step: &str) -> Result<Criteria, String>
             tests: Vec::new(),
         });
     }
-    let lines: Vec<&str> = spec.lines().collect();
-    let rows: Vec<(u64, &str)> = lines
+    let lines = scanned(spec);
+    let rows: Vec<(u64, usize)> = lines
         .iter()
-        .filter_map(|l| row_number(l).map(|n| (n, *l)))
+        .enumerate()
+        .filter(|(_, l)| is_row(l))
+        .filter_map(|(i, l)| criterion_row(&l.line).map(|n| (n, i)))
         .collect();
     for &(n, m) in &named {
         if n > m {
@@ -626,34 +652,28 @@ fn criteria_part(item: &str, spec: &str, step: &str) -> Result<Criteria, String>
             i += 1;
         }
     }
-    let is_separator = |l: &str| {
-        l.starts_with('|')
-            && l.contains('-')
-            && l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
-    };
     let mut out: Vec<&str> = Vec::new();
-    // The table that holds the criterion rows: the block of `|` lines around the first row.
-    if let Some(first) = lines.iter().position(|l| row_number(l).is_some()) {
-        let mut top = first;
-        while top > 0 && lines[top - 1].starts_with('|') {
-            top -= 1;
-        }
-        if let Some(sep) = (top..first).find(|&i| is_separator(lines[i])) {
-            if sep > top {
-                out.push(lines[sep - 1]);
-            }
-            out.push(lines[sep]);
+    // The table that holds the criterion rows: its header and separator, when the first row
+    // stands under them.
+    if let Some(&(_, first)) = rows.first() {
+        if let Some(table) = tables(&lines)
+            .into_iter()
+            .find(|t| t.start + 2 <= first && first < t.end)
+        {
+            out.push(&lines[table.start].line);
+            out.push(&lines[table.start + 1].line);
         }
     }
     let mut seen: Vec<u64> = Vec::new();
     let mut tests: Vec<String> = Vec::new();
-    for (n, line) in &rows {
+    for (n, at) in &rows {
         if seen.contains(n) || !named.iter().any(|&(a, b)| a <= *n && *n <= b) {
             continue;
         }
         seen.push(*n);
+        let line = lines[*at].line.as_str();
         out.push(line);
-        let cell = line.trim_end().trim_end_matches('|').rsplit('|').next();
+        let cell = table_cells(line).and_then(|cells| cells.last().copied());
         for (k, part) in cell.unwrap_or("").split('`').enumerate() {
             let name = part.trim();
             if k % 2 == 1 && name.contains("::") && !tests.iter().any(|t| t == name) {
@@ -691,23 +711,15 @@ fn step_item(plan: &str, key: &str, step: &str) -> Result<String, String> {
     Ok(item.join("\n"))
 }
 
-/// Whether the line is an ATX heading.
-fn is_heading(line: &str) -> bool {
-    let rest = line.trim_start_matches(' ');
-    let hashes = rest.bytes().take_while(|b| *b == b'#').count();
-    line.len() - rest.len() <= 3
-        && (1..=6).contains(&hashes)
-        && rest[hashes..].starts_with([' ', '\t'])
-}
-
 /// The lines of the `### Frame` subsection of a Description up to the next heading, without each
 /// paragraph that starts with `**Prior art.**` or `**Size.**`, trimmed; empty when there is none.
 pub fn frame_of(description: &str) -> String {
     let mut kept: Vec<&str> = Vec::new();
     let mut skipping = false;
     let mut paragraph_start = true;
-    let frame = frame_lines(description);
-    let blocks = block_ranges(&frame);
+    let scanned_frame = frame_lines(description);
+    let frame: Vec<&str> = scanned_frame.iter().map(|l| l.line.as_str()).collect();
+    let blocks = block_ranges(&scanned_frame);
     let mut hidden = vec![false; frame.len()];
     for (begin, end) in blocks {
         for h in &mut hidden[begin..=end] {
@@ -740,27 +752,32 @@ pub fn frame_of(description: &str) -> String {
 }
 
 /// The lines of the `### Frame` subsection of a Description up to the next heading.
-fn frame_lines(description: &str) -> Vec<&str> {
-    let mut lines = description.lines().skip_while(|l| {
-        !(is_heading(l)
-            && l.trim()
-                .trim_start_matches('#')
-                .trim()
-                .eq_ignore_ascii_case("frame"))
-    });
-    lines.next();
-    lines.take_while(|l| !is_heading(l)).collect()
+fn frame_lines(description: &str) -> Vec<Scanned> {
+    let lines = scanned(description);
+    let Some(start) = lines.iter().position(|l| {
+        l.heading
+            .as_ref()
+            .is_some_and(|(_, title)| title.eq_ignore_ascii_case("frame"))
+    }) else {
+        return Vec::new();
+    };
+    lines[start + 1..]
+        .iter()
+        .take_while(|l| l.heading.is_none())
+        .cloned()
+        .collect()
 }
 
 /// The places the brief names (STP-62): the place lines of the one block of the Frame that the step
 /// names, with the command line; `None` when the brief has no part. `extensions` are the extensions
 /// that a language adapter owns.
 fn places_part(description: &str, item: &str, extensions: &[&str]) -> Option<String> {
-    let frame = frame_lines(description);
-    let blocks = block_ranges(&frame);
+    let scanned_frame = frame_lines(description);
+    let blocks = block_ranges(&scanned_frame);
     let [(begin, end)] = blocks[..] else {
         return None;
     };
+    let frame: Vec<&str> = scanned_frame.iter().map(|l| l.line.as_str()).collect();
     let inner = &frame[begin + 1..end];
     let places: Vec<(&str, &str)> = inner
         .iter()
@@ -839,37 +856,14 @@ fn quoted(path: &str) -> String {
 
 /// The blocks of `frame`: pairs of the begin line and the end line index. A block is whole unindented
 /// markers, the begin first and an end after it; other marker lines stay.
-fn block_ranges(frame: &[&str]) -> Vec<(usize, usize)> {
-    // A marker line inside a code fence is no marker.
-    let mut open: Option<(u8, usize)> = None;
-    let fenced: Vec<bool> = frame
-        .iter()
-        .map(|line| {
-            let rest = line.trim_start_matches(' ');
-            let ch = rest.bytes().next().unwrap_or(0);
-            let run = rest.bytes().take_while(|b| *b == ch).count();
-            let marks = line.len() - rest.len() <= 3 && (ch == b'`' || ch == b'~') && run >= 3;
-            match open {
-                None if marks && !(ch == b'`' && rest[run..].contains('`')) => {
-                    open = Some((ch, run));
-                    true
-                }
-                None => false,
-                Some((c, n)) => {
-                    if marks && ch == c && run >= n && rest[run..].trim().is_empty() {
-                        open = None;
-                    }
-                    true
-                }
-            }
-        })
-        .collect();
+fn block_ranges(frame: &[Scanned]) -> Vec<(usize, usize)> {
+    // A marker line inside a Fence or a Comment of several lines is no marker.
     let mut blocks = Vec::new();
     let mut i = 0;
     while i < frame.len() {
-        if frame[i] == "<!-- stapel:places:begin -->" && !fenced[i] {
+        if is_marker(&frame[i], "<!-- stapel:places:begin -->") {
             if let Some(k) = (i + 1..frame.len())
-                .find(|&k| frame[k] == "<!-- stapel:places:end -->" && !fenced[k])
+                .find(|&k| is_marker(&frame[k], "<!-- stapel:places:end -->"))
             {
                 blocks.push((i, k));
                 i = k + 1;

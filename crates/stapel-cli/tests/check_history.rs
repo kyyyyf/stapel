@@ -2,64 +2,9 @@
 
 mod common;
 
-use common::{read, stapel};
+use common::{commit_dated as commit, edit, git_in as git, outcome, read, stapel, write};
 use std::path::Path;
 use tempfile::TempDir;
-
-fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).unwrap()
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-/// Commits everything with fixed author, committer and dates, so commit ids repeat.
-fn commit(dir: &Path, message: &str) {
-    let n = std::process::Command::new("git")
-        .args(["rev-list", "--count", "--all"])
-        .current_dir(dir)
-        .output()
-        .map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .trim()
-                .parse::<u32>()
-                .unwrap_or(0)
-        })
-        .unwrap_or(0);
-    let date = format!("2026-01-01T00:{:02}:{:02}Z", n / 60, n % 60);
-    git(dir, &["add", "-A"]);
-    let out = std::process::Command::new("git")
-        .args(["commit", "-q", "--allow-empty", "-m", message])
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .env("GIT_AUTHOR_DATE", &date)
-        .env("GIT_COMMITTER_DATE", &date)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
 
 const LIB: &str = "pub fn add(a: u32, b: u32) -> u32 {\n    a + b\n}\n";
 
@@ -121,13 +66,6 @@ fn add_test(dir: &Path, file: &str, name: &str, body: &str) {
     );
 }
 
-/// Replaces text in a file.
-fn edit(dir: &Path, rel: &str, from: &str, to: &str) {
-    let old = read(dir, rel);
-    assert!(old.contains(from), "{rel} has no {from:?}");
-    write(dir, rel, &old.replacen(from, to, 1));
-}
-
 /// One full `stapel check` at a time, with two build jobs: every run builds with cargo, and many
 /// at once exhaust the machine's memory.
 static CARGO: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -152,16 +90,6 @@ fn check(dir: &Path) -> (i32, String) {
     (out.status.code().unwrap_or(-1), text)
 }
 
-/// The outcome printed for a label: the word after `<label>: `.
-fn outcome<'a>(text: &'a str, label: &str) -> &'a str {
-    let prefix = format!("{label}: ");
-    text.lines()
-        .find_map(|l| l.strip_prefix(&prefix))
-        .unwrap_or_else(|| panic!("no line for {label}:\n{text}"))
-        .split([' ', ':'])
-        .next()
-        .unwrap()
-}
 
 /// Commit ids replaced by `<sha>`, so golden files hold no ids.
 fn without_ids(text: &str) -> String {

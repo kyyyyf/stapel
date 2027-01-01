@@ -5,18 +5,12 @@
 
 mod common;
 
-use common::{git_in, set_section, stapel, stapel_repo};
-use std::path::{Path, PathBuf};
+use common::{git_in, set_section, stapel, stapel_repo, write};
+use std::path::PathBuf;
 
 #[test]
 fn pack_lists_unnamed() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     // The fixture: `tests/t.rs` and `tests/u.rs` both reach `src/b.rs`; the Plan step 1 of ABC-1 names
     // `t::first` in its test list.
@@ -97,12 +91,6 @@ fn pack_lists_unnamed() {
 #[test]
 fn all_or_none_named() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The section `## Blast radius` of the pack of round 1 and the round folder, for a ticket whose Plan
     /// is `plan`; `tests/t.rs` and `tests/u.rs` both reach `src/b.rs`.
@@ -204,12 +192,6 @@ fn all_or_none_named() {
 #[test]
 fn no_list() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The section `## Blast radius` of round 1 and whether `unnamed.md` exists, for a ticket whose Plan
     /// names no test and whose diff changes `files`; with `no_rust` the Rust library is removed first.
@@ -314,12 +296,6 @@ fn no_list() {
 fn name_forms() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     /// The text of `unnamed.md` of round 1, or `None` when there is none, for a ticket whose Plan is
     /// `plan` and whose Spec table names `spec_test`. The package `crates/stapel-cli` has `tests/t.rs`;
     /// `tests/w.test.ts` imports `web/s.ts`; the diff reaches both.
@@ -421,12 +397,6 @@ fn name_forms() {
 fn script_stem_names_nothing() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     /// The text of `unnamed.md` of round 1, or `None` when there is none, for a ticket whose Plan is
     /// `plan`. The package `crates/stapel-cli` has `tests/t.rs`; `tests/w.test.ts` imports `web/s.ts`;
     /// the diff reaches both.
@@ -505,12 +475,6 @@ fn script_stem_names_nothing() {
 fn unit_lines() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     /// The text of `unnamed.md` of round 1, or `None` when there is none, for a ticket whose Plan names
     /// `name` in its test list. `src/c.rs` has an inline test module and uses `src/a.rs`; `tests/c.rs`
     /// exists only when `with_file` is true; the diff changes `src/a.rs`.
@@ -586,12 +550,6 @@ fn unit_lines() {
 #[test]
 fn unnamed_limit() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The tail of the section `## Blast radius` of round 1 from the count line on, and the text of
     /// `unnamed.md`, for five unnamed test files `tests/t1.rs` to `tests/t5.rs` that reach `src/b.rs`
@@ -697,12 +655,6 @@ fn unnamed_limit() {
 #[test]
 fn lint_warns() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The stdout, the stderr and the exit code of `stapel lint ABC-1` for the fixture of AC-1 (`tests/t.rs`
     /// and `tests/u.rs` reach `src/b.rs`; the Plan names `t::first`), with the key line `key` of the
@@ -817,12 +769,6 @@ fn lint_warns() {
 fn lint_after_merge() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     let repo = stapel_repo();
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
@@ -897,12 +843,6 @@ fn lint_after_merge() {
 #[test]
 fn lint_radius_unknown() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The stdout, the stderr and the exit code of `stapel lint ABC-1` for a ticket whose diff changes
     /// `src/b.rs`, which `tests/u.rs` reaches; `mode` is `"no_rust"` (the Rust library removed) or
@@ -1002,12 +942,6 @@ fn lint_radius_unknown() {
 #[test]
 fn lint_without_radius() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The stdout, the stderr and the exit code of `stapel lint ABC-1` for the fixture of AC-1; `mode`
     /// is `"open"`, `"closed"` (the `state.json` holds a closed record) or `"no_base"` (the `state.json`
@@ -1141,12 +1075,6 @@ fn agents_read_unnamed() {
 fn unit_segment_next_to_name() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     /// The unit lines of the text of `unnamed.md` of round 1 (empty when there is none), for a ticket
     /// whose Plan names `name` in its test list. `src/c.rs` and `src/pkg.rs` have inline test modules
     /// and use `src/a.rs`; the diff changes `src/a.rs`.
@@ -1221,12 +1149,6 @@ fn unit_segment_next_to_name() {
 fn unit_name_beside_test_file() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     /// The text of `unnamed.md` of round 1, or `None` when there is none, for a ticket whose Plan names
     /// `name` in its test list. `src/c.rs` has an inline test module and uses `src/a.rs`; `tests/c.rs`
     /// uses `src/a.rs`; the diff changes `src/a.rs`, so both files are in the radius.
@@ -1294,12 +1216,6 @@ fn unit_name_beside_test_file() {
 #[test]
 fn pack_base_remote_branch() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     let repo = stapel_repo();
     let scratch = tempfile::tempdir().unwrap();
@@ -1394,12 +1310,6 @@ fn pack_base_remote_branch() {
 fn pack_base_fallback() {
     use stapel_testkit::fake_cargo_path;
 
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
     let repo = stapel_repo();
     let scratch = tempfile::tempdir().unwrap();
     let home = scratch.path().join("home");
@@ -1492,12 +1402,6 @@ fn pack_base_fallback() {
 #[test]
 fn lint_stdout_unchanged() {
     use stapel_testkit::fake_cargo_path;
-
-    fn write(dir: &Path, rel: &str, text: &str) {
-        let path = dir.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
 
     /// The stdout, the stderr and the exit code of `stapel lint ABC-1` for the fixture of AC-1 (the files
     /// `t.rs` and `u.rs` of the tests of the package `crates/stapel-cli` reach `src/b.rs` and hold a test

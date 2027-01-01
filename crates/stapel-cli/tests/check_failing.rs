@@ -2,37 +2,8 @@
 
 mod common;
 
-use common::{read, stapel};
+use common::{commit, last_record, read, stapel, write};
 use std::path::Path;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A repository with a one-crate workspace, ticket ABC-1 and one passing step, all committed.
 fn repo_with_a_step() -> tempfile::TempDir {
@@ -74,16 +45,6 @@ fn repo_with_a_step() -> tempfile::TempDir {
     );
     commit(dir, "ABC-1 step 1 GREEN: two");
     repo
-}
-
-/// The last record of the ticket's `runs.jsonl`.
-fn last_record(dir: &Path) -> serde_json::Value {
-    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
-    let line = text
-        .lines()
-        .rfind(|l| l.contains("\"kind\":\"check\""))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
 }
 
 /// A `[check] cargo` stand-in: a whole-suite run (`--workspace`) prints the file `canned` as real cargo
@@ -848,6 +809,81 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; 
     assert_eq!(record["suite"]["passed"], 1, "{record}");
     assert_eq!(record["suite"]["failed"], 2, "{record}");
     assert_eq!(record["suite"]["ignored"], 0, "{record}");
+    let targets: Vec<&str> = record["slowest"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|o| o["target"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(targets, ["two", "one"], "{record}");
+}
+
+// STP-87 AC-15: two failing files in one cargo run of the suite (a run of the suite has no `--no-fail-fast`, but
+// a canned output can hold both, and the last Closing list then names a test whose result line the first
+// reading did skip: a failing file was lost). The first Message of the first file holds a nested run with its
+// own failing name, its list and its summary. The lines `failing:` and `slowest:`, the counts and the record
+// come from the Own lines only, and the output is read to the same result each time.
+#[test]
+fn lost_file_with_a_nested_run() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let cargo = canned_cargo(scripts.path());
+    configure(dir, &cargo);
+    let output = "\
+     Running tests/one.rs (target/debug/deps/one-0123abcd)
+
+running 3 tests
+test a ... FAILED
+test fine ... ok
+test other ... ok
+
+failures:
+
+---- a stdout ----
+running 1 test
+test inner ... FAILED
+
+failures:
+
+---- inner stdout ----
+nested boom
+
+failures:
+    inner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.00s
+
+
+failures:
+    a
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+     Running tests/two.rs (target/debug/deps/two-0123abcd)
+
+running 2 tests
+test b ... FAILED
+test ok2 ... ignored
+
+failures:
+
+---- b stdout ----
+boom
+
+
+failures:
+    b
+
+test result: FAILED. 0 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.00s
+";
+    let (lines, record) = check_with(dir, scripts.path(), output, 101);
+    assert_eq!(after_suite(&lines), Some("failing: one a, two b"), "{lines:?}");
+    let slowest = lines.iter().find(|l| l.starts_with("slowest: "));
+    assert_eq!(slowest.map(String::as_str), Some("slowest: two 2.00 s, one 1.00 s"), "{lines:?}");
+    assert_eq!(record["suite"]["outcome"], "fail", "{record}");
+    assert_eq!(record["suite"]["failing"], serde_json::json!(["one a", "two b"]), "{record}");
+    assert_eq!(record["suite"]["passed"], 2, "{record}");
+    assert_eq!(record["suite"]["failed"], 2, "{record}");
+    assert_eq!(record["suite"]["ignored"], 1, "{record}");
     let targets: Vec<&str> = record["slowest"]
         .as_array()
         .map(|a| a.iter().filter_map(|o| o["target"].as_str()).collect())

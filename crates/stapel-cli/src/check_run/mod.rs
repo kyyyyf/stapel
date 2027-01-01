@@ -1,5 +1,6 @@
 //! The runs of a check that depend on the runner of `[check]`: one implementation for cargo and one
-//! for junit. What both share (the deadline, the log, the judgment of a step) stays in `check.rs`.
+//! for junit. What both share stays in `check.rs` and the files of `check/`: the deadline and the
+//! `Runner` in `check.rs`, the log in `check/log.rs` and the judgment of a step in `check/steps.rs`.
 
 mod cargo;
 mod cargo_pyramid;

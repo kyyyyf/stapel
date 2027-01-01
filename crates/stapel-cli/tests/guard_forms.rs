@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{git_repo, initialized_repo, stapel};
 use predicates::str::contains;
 use serde_json::json;
 use std::path::Path;
@@ -12,15 +12,6 @@ const DENY: i32 = 2;
 const PUSH_TEXT: &str = "git push is not allowed for agents";
 const CARGO_TEXT: &str = "cargo runs only through `stapel cargo`";
 const SUBAGENT_TEXT: &str = "subagents run only these git commands";
-
-fn initialized_repo() -> tempfile::TempDir {
-    let repo = git_repo();
-    stapel(repo.path())
-        .args(["init", "--prefix", "ABC"])
-        .assert()
-        .success();
-    repo
-}
 
 fn bash(dir: &Path, command: &str, agent: Option<&str>) -> assert_cmd::assert::Assert {
     let mut payload = json!({

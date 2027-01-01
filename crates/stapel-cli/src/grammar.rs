@@ -4,7 +4,7 @@
 use crate::fail::Fail;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 /// The grammar libraries of the code index.
 #[derive(clap::Args)]
@@ -93,9 +93,8 @@ pub fn pinned_version(library_name: &str) -> String {
 /// The git common folder of the current folder, made absolute.
 pub fn common_dir() -> Result<PathBuf, Fail> {
     let cwd = std::env::current_dir().map_err(|e| Fail::failed(format!("no current folder: {e}")))?;
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(&cwd)
         .args(["rev-parse", "--git-common-dir"])
-        .current_dir(&cwd)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     if !out.status.success() {
@@ -222,13 +221,13 @@ fn build_one(lib: &Library, grammars: &Path, folder: &Path) -> Result<bool, Fail
     }
 
     let target = dir.join("target");
-    let mut cargo = Command::new("cargo");
+    let mut cargo = stapel_core::child::command("cargo");
     cargo
         .args(["build", "--release", "--locked", "--target-dir"])
         .arg(&target)
         .current_dir(dir);
     if lock.is_some() {
-        cargo.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        crate::cargo::mark_held(&mut cargo);
     }
     let output = cargo.output();
     drop(lock);

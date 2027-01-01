@@ -2,20 +2,11 @@
 
 mod common;
 
-use common::{repo_with_ticket, stapel};
+use common::{golden, grant_files, repo_with_ticket, stapel, target_text, write as put};
 use serde_json::{Value, json};
 use std::path::Path;
 
 const TARGET: &str = ".stapel/tickets/ABC-1/findings.jsonl";
-
-fn golden(name: &str) -> String {
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name),
-    )
-    .unwrap()
-}
 
 fn base() -> Value {
     json!({
@@ -30,12 +21,6 @@ fn base() -> Value {
         "catchable_at": "code",
         "fate": "patch",
     })
-}
-
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 fn line(v: &Value) -> String {
@@ -71,10 +56,6 @@ fn refused(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stdout)
     );
     String::from_utf8(out.stderr).unwrap()
-}
-
-fn target_text(dir: &Path) -> Option<String> {
-    std::fs::read_to_string(dir.join(TARGET)).ok()
 }
 
 // ---- AC-1 ----
@@ -1002,10 +983,6 @@ fn dialog_golden(name: &str) -> String {
 fn dialog_text(reason: &str, replaced: &str) -> String {
     let token = common::token_of(replaced);
     format!("{reason}\n{}\n", replaced.replace(&token, "<token>"))
-}
-
-fn grant_files(dir: &Path) -> usize {
-    std::fs::read_dir(common::grants_dir(dir)).map_or(0, |d| d.count())
 }
 
 /// A command run in an agent's shell: `CLAUDECODE` is set.

@@ -100,17 +100,12 @@ fn test_files_at(
 /// joined and the child is waited for on every path.
 fn blobs_of(root: &Path, shas: &[&str]) -> Result<Vec<Vec<u8>>, String> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
     if shas.is_empty() {
         return Ok(Vec::new());
     }
-    let mut child = Command::new("git")
+    let mut child = stapel_core::git::Git::at(root)
         .args(["cat-file", "--batch"])
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .batch()
         .map_err(|e| format!("git: {e}"))?;
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();

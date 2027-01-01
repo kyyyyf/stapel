@@ -18,7 +18,7 @@ names are provisional; the exact paths will appear at the RED step.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | Developer · builds the `stapel` binary · with the single command `cargo build --release` from the root · on a clean copy of the repository; the workspace has exactly seven packages from `CLAUDE.md`, five of them empty library stubs. | `cli::workspace_has_seven_members`, `cli::version_prints_package_version`, `cli::stub_packages_are_empty` |
+| AC-1 | Developer · builds the `stapel` binary · with the single command `cargo build --release` from the root · on a clean copy of the repository; the workspace has exactly seven packages from `CLAUDE.md`, five of them empty library stubs. | `cli::workspace_has_seven_members`, `cli::version_prints_package_version`, `stub_packages_are_empty` |
 | AC-2 | Developer · runs `stapel init` · at the root of a git repository without `.stapel/` · and gets `.stapel/stapel.toml`, `.stapel/tickets/` (with `.gitkeep`, so that the folder gets into git), `.stapel/allowlist.toml`, the line `/.stapel/index/` in `.gitignore`, `.claude/settings.json` and the git hook `pre-push` (AC-13); the command prints every created or appended file and exits with code 0. | `init::creates_layout_in_empty_repo`, `init::creates_layout_at_repo_root_from_subdir`, `init::appends_to_existing_gitignore` |
 | AC-3 | `stapel-core` · reads the `stapel.toml` created by `init`, · without errors · and sees in it the sections `spec, design, proof, plan, review, summary`, the six roles from `docs/PLAN.md` §5 and the key rule `tickets.key` with the prefix given at `init`. | `core::config::default_config_roundtrips`, `core::config::default_config_has_roles_and_sections`, `core::config::config_rejects_missing_ticket_key` |
 | AC-4 | Developer · runs `stapel init` again · in an already initialized repository · and no file changes: the contents and the modification time are the same; the command prints "already set up" and exits with code 0. | `init::second_run_changes_nothing` |
@@ -167,7 +167,7 @@ The tool fills in the result; in phase 0 the orchestrator does, from the output 
 
 | Criterion or risk | Test | Result |
 |---|---|---|
-| AC-1 | `cli::workspace_has_seven_members`, `cli::version_prints_package_version`, `cli::stub_packages_are_empty` | pass (`cargo test --workspace`, local, 87cfbcf) |
+| AC-1 | `cli::workspace_has_seven_members`, `cli::version_prints_package_version`, `stub_packages_are_empty` | pass (`cargo test --workspace`, local, 87cfbcf) |
 | AC-2 | `init::creates_layout_in_empty_repo`, `init::creates_layout_at_repo_root_from_subdir`, `init::appends_to_existing_gitignore` | pass (`cargo test --workspace`, local, 87cfbcf) |
 | AC-3 | `core::config::default_config_roundtrips`, `core::config::default_config_has_roles_and_sections`, `core::config::config_rejects_missing_ticket_key` | pass (`cargo test --workspace`, local, 87cfbcf) |
 | AC-4, R-3 | `init::second_run_changes_nothing` | pass (`cargo test --workspace`, local, 87cfbcf) |

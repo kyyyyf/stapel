@@ -5,7 +5,7 @@ use crate::fail::Fail;
 use crate::grammar::{common_dir, hex, pinned_version, write_replacing};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 /// Rebuild the code index of this working tree and print the counts.
 #[derive(clap::Args)]
@@ -145,7 +145,7 @@ fn load(adapter: &stapel_index::Adapter) -> Result<Loaded, Fail> {
 
 /// The top folder of the working tree.
 pub(crate) fn toplevel()-> Result<PathBuf, Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::here()
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
@@ -159,9 +159,8 @@ pub(crate) fn toplevel()-> Result<PathBuf, Fail> {
 
 /// Tracked files present in the tree and untracked files git does not ignore.
 fn file_list(top: &Path) -> Result<Vec<String>, Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(top)
         .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-        .current_dir(top)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     if !out.status.success() {

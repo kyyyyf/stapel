@@ -4,16 +4,10 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{git_repo, stapel, write};
 use std::path::Path;
 
 use stapel_testkit::fake_cargo_path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The stored imports of `file`, as a list of paths.
 fn imports_of(dir: &Path, file: &str) -> Vec<String> {

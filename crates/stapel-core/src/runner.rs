@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use crate::child::{self, kill_group, kill_tree, own_group};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -249,84 +250,6 @@ fn collect(
     )
 }
 
-#[cfg(unix)]
-fn own_group(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    cmd.process_group(0);
-}
-
-#[cfg(not(unix))]
-fn own_group(_cmd: &mut Command) {}
-
-#[cfg(unix)]
-fn kill_group(pid: u32) {
-    let _ = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{pid}")])
-        .stderr(Stdio::null())
-        .status();
-}
-
-#[cfg(not(unix))]
-fn kill_group(_pid: u32) {}
-
-/// Kills `pid` and every process it started, nested process groups included, except stapel's own
-/// group (STP-35 AC-3). The table of processes is read again until no new descendant shows up,
-/// since a process may fork while it is killed.
-#[cfg(unix)]
-fn kill_tree(pid: u32) {
-    let own = std::process::id();
-    let mut seen: Vec<(u32, u32)> = Vec::new();
-    for _ in 0..5 {
-        let Ok(out) = Command::new("ps")
-            .args(["-A", "-o", "pid=,ppid=,pgid="])
-            .stderr(Stdio::null())
-            .output()
-        else {
-            break;
-        };
-        let table: Vec<(u32, u32, u32)> = String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .filter_map(|l| {
-                let mut f = l.split_whitespace().map(|w| w.parse::<u32>().ok());
-                Some((f.next()??, f.next()??, f.next()??))
-            })
-            .collect();
-        let own_group = table.iter().find(|r| r.0 == own).map(|r| r.2);
-        let mut tree = vec![pid];
-        let mut i = 0;
-        while i < tree.len() {
-            let parent = tree[i];
-            for r in table.iter().filter(|r| r.1 == parent) {
-                if !tree.contains(&r.0) {
-                    tree.push(r.0);
-                }
-            }
-            i += 1;
-        }
-        let found: Vec<(u32, u32)> = table
-            .iter()
-            .filter(|r| tree.contains(&r.0) && r.0 != own && Some(r.2) != own_group)
-            .map(|r| (r.0, r.2))
-            .collect();
-        let grew = found.iter().any(|f| !seen.contains(f));
-        for (p, g) in &found {
-            let _ = Command::new("kill")
-                .args(["-KILL", "--", &p.to_string(), &format!("-{g}")])
-                .stderr(Stdio::null())
-                .status();
-            if !seen.contains(&(*p, *g)) {
-                seen.push((*p, *g));
-            }
-        }
-        if !grew {
-            break;
-        }
-    }
-}
-
-#[cfg(not(unix))]
-fn kill_tree(_pid: u32) {}
-
 /// The variable that a running `stapel check` sets to the path of its held check lock, so that a
 /// check started inside the run is refused and does not wait for it (STP-79 AC-19).
 pub const CHECK_LOCK_MARK: &str = "STAPEL_CHECK_LOCK_HELD";
@@ -461,7 +384,7 @@ pub fn run_program(
 
 /// A command with an empty environment plus the allow-listed variables of the caller.
 fn allowed_env_command(program: &Path) -> Command {
-    let mut cmd = Command::new(program);
+    let mut cmd = child::command(program);
     cmd.env_clear();
     for name in ENV_ALLOW {
         if let Some(mut value) = std::env::var_os(name) {
@@ -502,29 +425,30 @@ fn run_child_watched(
     let err = read_capped(err);
     let err_so_far = Arc::clone(&err.0);
     let deadline = Instant::now() + timeout;
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => {
-                timed_out = true;
-                kill_tree(child.id());
-                kill_group(child.id());
-                let _ = child.kill();
-                break child.wait().ok();
+    let waited = child::wait_loop(
+        &mut child,
+        deadline,
+        Duration::from_millis(50),
+        || {
+            if let Some(w) = watch
+                && w.last.get().elapsed() >= w.every
+            {
+                w.last.set(Instant::now());
+                let text = err_so_far.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                (w.report)(&String::from_utf8_lossy(&text));
             }
-            Ok(None) => {
-                if let Some(w) = watch
-                    && w.last.get().elapsed() >= w.every
-                {
-                    w.last.set(Instant::now());
-                    let text = err_so_far.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    (w.report)(&String::from_utf8_lossy(&text));
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => return Err(format!("waiting for {what}: {e}")),
-        }
+        },
+        |child| {
+            kill_tree(child.id());
+            kill_group(child.id());
+            let _ = child.kill();
+        },
+        false,
+    )
+    .map_err(|e| format!("waiting for {what}: {e}"))?;
+    let (status, timed_out) = match waited {
+        child::Waited::Exited(status) => (Some(status), false),
+        child::Waited::Stopped(status) => (status, true),
     };
     // Children of the test that outlive it would keep the pipes open; the group goes too.
     kill_group(child.id());

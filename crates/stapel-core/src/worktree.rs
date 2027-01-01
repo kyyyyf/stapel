@@ -5,16 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-/// Files of a ticket that tools write; their changes do not make a tree dirty or a check stale.
-pub const MACHINE_FILES: [&str; 7] = [
-    "merge-request.md",
-    "report.md",
-    "state.json",
-    "decisions.jsonl",
-    "findings.jsonl",
-    "runs.jsonl",
-    "tokens.jsonl",
-];
+use crate::machine_files::MACHINE_FILES;
 
 /// Removes the target folder of a check (STP-48): a folder with its content, a link or a file as such;
 /// a missing path is done. A link is never followed.

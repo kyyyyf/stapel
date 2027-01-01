@@ -984,10 +984,8 @@ fn against_head(root: &Path, config: &Config, p: &Prepared) -> String {
         .strip_prefix(root)
         .map(|d| d.join("ticket.md"))
         .unwrap_or_default();
-    let out = std::process::Command::new("git")
-        .arg("show")
-        .arg(format!("HEAD:{}", rel.display()))
-        .current_dir(root)
+    let out = crate::git::Git::at(root)
+        .args(["show".to_string(), format!("HEAD:{}", rel.display())])
         .output();
     let Some(out) = out.ok().filter(|o| o.status.success()) else {
         return "not in HEAD".into();

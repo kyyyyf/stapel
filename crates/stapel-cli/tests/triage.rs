@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, stapel};
+use common::{repo_with_ticket, stapel, write as put};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -21,12 +21,6 @@ fn base() -> Value {
         "catchable_at": "code",
         "fate": "patch",
     })
-}
-
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 /// A line with the importer insert before its last `}`, trailing whitespace removed.

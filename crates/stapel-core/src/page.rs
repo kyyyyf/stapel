@@ -2,7 +2,7 @@
 //! section (folded past the tenth), the Frame, the criteria and the Decisions with their changed
 //! lines, the line that counts lines over the limit, and the answer line.
 
-use crate::brief::row_number;
+use crate::brief::{row_number, within_three_blanks};
 use crate::config::Config;
 use crate::confirm::Prepared;
 use crate::stage::{Reason, freshness, latest};
@@ -443,7 +443,11 @@ fn logical_lines(text: &str, with_rows: bool) -> (Vec<String>, Vec<String>) {
         } else if s.heading.is_some() {
             flush(&mut cur, &mut out);
             out.push(line.to_string());
-        } else if with_rows && !s.in_block && row_number(line).is_some() {
+        } else if with_rows
+            && !s.in_block
+            && within_three_blanks(&s.line)
+            && row_number(line).is_some()
+        {
             flush(&mut cur, &mut out);
             rows.push(line.to_string());
         } else {

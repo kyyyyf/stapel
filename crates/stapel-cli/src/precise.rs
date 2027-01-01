@@ -4,16 +4,15 @@
 
 use crate::fail::Fail;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The languages in the order of their runs.
 const LANGUAGES: [&str; 2] = ["rust", "typescript"];
 
 /// The full commit id of `HEAD` in `top`.
 fn head(top: &Path) -> Result<String, Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(top)
         .args(["rev-parse", "--verify", "-q", "HEAD^{commit}"])
-        .current_dir(top)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -37,7 +36,7 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
         .collect();
     let stderr = crate::out::stderr_duplicate()
         .map_err(|e| format!("precise {language}: cannot reach stderr: {e}"))?;
-    let status = Command::new(&words[0])
+    let status = stapel_core::child::command(&words[0])
         .args(&words[1..])
         .current_dir(top)
         .stdin(Stdio::null())
@@ -85,7 +84,7 @@ pub struct Stored {
 
 /// The paths that `git` prints with `-z` for `args` in `top`.
 fn git_paths(top: &Path, args: &[&str]) -> Option<Vec<String>> {
-    let out = Command::new("git").args(args).current_dir(top).output().ok()?;
+    let out = stapel_core::git::Git::at(top).args(args).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -126,9 +125,8 @@ fn load_changed(
     commit: &str,
     precise: stapel_index::scip::Precise,
 ) -> Option<Stored> {
-    let known = Command::new("git")
+    let known = stapel_core::git::Git::at(top)
         .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
-        .current_dir(top)
         .output()
         .is_ok_and(|o| o.status.success());
     let mut changed = std::collections::BTreeSet::new();

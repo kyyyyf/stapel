@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{commit, git_identity as git, repo_with_ticket, set_section, stapel, write};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -15,35 +15,6 @@ const SPEC: &str = "| № | Criterion | Test |\n|---|---|---|\n\
                     | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
 
 const LIB: &str = "pub fn add(a: u32, b: u32) -> u32 {\n    a + b\n}\n";
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// A refactor ticket ABC-1 with the Plan `plan`, in a one-crate cargo workspace, all committed and
 /// every section confirmed.

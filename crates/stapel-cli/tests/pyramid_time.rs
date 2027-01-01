@@ -3,24 +3,12 @@
 
 mod common;
 
-use common::{git_in, stapel, stapel_repo};
+use common::{git_in, golden_checked as golden, shipped_rules, stapel, stapel_repo, write};
 use std::path::{Path, PathBuf};
 
 const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
 
-/// The shipped rule file, read at run time so that the asset is no build input of this test.
-fn shipped_rules() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
 use stapel_testkit::fake_cargo_path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The `[check] cargo` stand-in in `folder`: it appends its arguments to `folder/log`; while the file
 /// `folder/fail-build` exists it prints a line on stderr and exits 101 on `--no-run`. In a run, the first
@@ -126,12 +114,6 @@ fn fixture(scratch: &Path, extra: &str) -> (tempfile::TempDir, PathBuf, PathBuf)
     (repo, home, cargo)
 }
 
-fn golden(name: &str) -> String {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden")
-        .join(name);
-    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-}
 
 #[test]
 fn no_run_without_the_flag() {

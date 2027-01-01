@@ -74,9 +74,8 @@ impl TestId {
 }
 
 pub fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::Git::at(root)
         .args(args)
-        .current_dir(root)
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
@@ -278,11 +277,6 @@ pub fn parse_changes(raw: &[u8]) -> Result<Vec<Change>, String> {
         i += 1 + n;
     }
     Ok(out)
-}
-
-/// The step tests of a RED commit: test functions whose text it adds or changes.
-pub fn step_tests(root: &Path, red: &str) -> Result<Vec<TestId>, String> {
-    crate::runners::cargo::step_tests(root, red)
 }
 
 /// The package name in `crates/<dir>/Cargo.toml` at a commit.

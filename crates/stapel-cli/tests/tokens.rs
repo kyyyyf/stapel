@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, stapel};
+use common::{golden, repo_with_ticket, stapel};
 use predicates::str::contains;
 use std::path::Path;
 
@@ -394,15 +394,6 @@ proptest::proptest! {
 }
 
 // ---- AC-4: the report ----
-
-fn golden(name: &str) -> String {
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name),
-    )
-    .unwrap()
-}
 
 /// ABC-1 with measured, estimated and imported records.
 fn ticket_with_records() -> tempfile::TempDir {

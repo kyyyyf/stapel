@@ -53,7 +53,6 @@ needed technical terms stay as they are; a longer sentence is allowed when split
 ```text
 crates/stapel-core    tickets, state facts, section hashes, checks, decision log, the PreToolUse guard
 crates/stapel-index   index: language adapters, blast radius
-crates/stapel-mcp     MCP server for the agent
 crates/stapel-lsp     LSP server for Zed
 crates/stapel-cli     the `stapel` binary
 docs/                 plan, phases, decisions

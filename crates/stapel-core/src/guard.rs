@@ -5,6 +5,7 @@
 //! Claude Code has set `CLAUDECODE`, however the push was started.
 
 use crate::config::Config;
+use crate::machine_files::MACHINE_FILES;
 use crate::shell_writes::{Dir, Nested, NestedKind, cd_target, is_open_path, runs_shell};
 use serde::Deserialize;
 use std::os::unix::fs::MetadataExt;
@@ -215,17 +216,6 @@ pub fn stapel_root(start: &Path) -> Option<PathBuf> {
         .find(|dir| dir.join(".stapel/stapel.toml").is_file())
         .map(Path::to_path_buf)
 }
-
-/// Files under `.stapel/tickets/<key>/` that only `stapel` itself writes.
-const MACHINE_FILES: [&str; 7] = [
-    "merge-request.md",
-    "report.md",
-    "state.json",
-    "decisions.jsonl",
-    "findings.jsonl",
-    "runs.jsonl",
-    "tokens.jsonl",
-];
 
 const PUSH_REASON: &str =
     "git push is not allowed for agents: the human or the orchestrator pushes after review";
@@ -908,9 +898,8 @@ fn in_hooks_dir(root: &Path, target: &Path) -> bool {
     let hooks = match cached {
         Some(hooks) => hooks,
         None => {
-            let hooks = std::process::Command::new("git")
+            let hooks = crate::git::Git::at(root)
                 .args(["rev-parse", "--git-path", "hooks"])
-                .current_dir(root)
                 .output()
                 .ok()
                 .filter(|out| out.status.success())

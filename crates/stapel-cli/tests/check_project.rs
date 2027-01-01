@@ -2,17 +2,10 @@
 
 mod common;
 
-use common::{read, stapel, stapel_repo};
+use common::{
+    add_to_check, commit, git_identity as git, last_record, read, stapel, stapel_repo, write,
+};
 use std::path::Path;
-
-/// Adds a `[check]` section with the lines to the repository's `stapel.toml`.
-fn add_to_check(dir: &Path, lines: &str) {
-    let text = format!(
-        "{}\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n{lines}\n",
-        read(dir, ".stapel/stapel.toml")
-    );
-    std::fs::write(dir.join(".stapel/stapel.toml"), text).unwrap();
-}
 
 /// Exit code and the text of stderr of `stapel check`.
 fn check(dir: &Path) -> (i32, String) {
@@ -46,35 +39,6 @@ fn refuses_an_empty_command() {
 }
 
 // ---- AC-2, AC-4, AC-5, AC-14: running the commands ----
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A repository with a one-crate workspace, ticket ABC-1 and one passing step, all committed; the
 /// fake cargo is its `[check] cargo`, `timeout` its time limit and `extra` more `[check]` lines.
@@ -158,16 +122,6 @@ fn run(dir: &Path, args: &[&str]) -> (i32, String) {
             String::from_utf8_lossy(&out.stderr)
         ),
     )
-}
-
-/// The last check record of the ticket's `runs.jsonl`.
-fn last_record(dir: &Path) -> serde_json::Value {
-    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
-    let line = text
-        .lines()
-        .rfind(|l| l.contains("\"kind\":\"check\""))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
 }
 
 // AC-2, AC-14: the commands run in order in the check copy, after the suite; the record lists them,

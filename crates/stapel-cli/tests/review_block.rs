@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, stapel};
+use common::{repo_with_ticket, stapel, write as put};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -10,12 +10,6 @@ const TICKET: &str = ".stapel/tickets/ABC-1/ticket.md";
 const FINDINGS: &str = ".stapel/tickets/ABC-1/findings.jsonl";
 const BEGIN: &str = "<!-- stapel:review:begin -->";
 const END: &str = "<!-- stapel:review:end -->";
-
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 fn finding(id: &str, stage: &str, round: u32, role: &str, severity: &str, fate: &str) -> String {
     json!({

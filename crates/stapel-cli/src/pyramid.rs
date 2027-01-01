@@ -334,9 +334,8 @@ fn default_check() -> stapel_core::config::Check {
 
 /// Starts `cmd` in its own process group, so that a kill reaches what cargo started.
 pub(crate) fn spawn_in_group(cmd: &mut std::process::Command) -> Result<std::process::Child, Fail> {
-    use std::os::unix::process::CommandExt;
-    cmd.process_group(0)
-        .spawn()
+    stapel_core::child::own_group(cmd);
+    cmd.spawn()
         .map_err(|e| Fail::refused(format!("pyramid: cargo did not start: {e}")))
 }
 
@@ -346,22 +345,21 @@ pub(crate) fn wait_or_kill(
     child: &mut std::process::Child,
     deadline: std::time::Instant,
 ) -> Option<std::process::ExitStatus> {
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            _ => {
-                let _ = std::process::Command::new("kill")
-                    .args(["-KILL", "--", &format!("-{}", child.id())])
-                    .stderr(std::process::Stdio::null())
-                    .status();
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
+    use stapel_core::child::{Waited, kill_group, wait_loop};
+    let waited = wait_loop(
+        child,
+        deadline,
+        std::time::Duration::from_millis(20),
+        || {},
+        |child| {
+            kill_group(child.id());
+            let _ = child.kill();
+        },
+        true,
+    );
+    match waited {
+        Ok(Waited::Exited(status)) => Some(status),
+        _ => None,
     }
 }
 

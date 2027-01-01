@@ -336,7 +336,7 @@ pub fn git_in(dir: &Path, args: &[&str]) -> String {
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    String::from_utf8(out.stdout).unwrap_or_else(|e| panic!("git {args:?}: stdout is not UTF-8: {e}"))
 }
 
 /// Writes `spec` confirmation time `at` into the `state.json` of `key` in `dir`; none removes every
@@ -500,4 +500,222 @@ pub fn junit_repo() -> JunitRepo {
 /// The grants folder inside the git directory of `dir`.
 pub fn grants_dir(dir: &Path) -> std::path::PathBuf {
     dir.join(".git/stapel/grants")
+}
+
+/// The number of files in the grants folder of `dir`; none when the folder is not there.
+pub fn grant_files(dir: &Path) -> usize {
+    std::fs::read_dir(grants_dir(dir)).map_or(0, |d| d.count())
+}
+
+/// Writes `text` to `rel` under `dir`, with the folders above it.
+pub fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// Replaces the first `from` in `rel` under `dir` by `to`; panics when `from` is not there.
+pub fn edit(dir: &Path, rel: &str, from: &str, to: &str) {
+    let old = read(dir, rel);
+    assert!(old.contains(from), "{rel} has no {from:?}");
+    write(dir, rel, &old.replacen(from, to, 1));
+}
+
+/// Runs git in `dir` with a fixed author and committer and without the global configuration;
+/// panics with the error text of git when it fails.
+pub fn git_identity(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "test-user")
+        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
+        .env("GIT_COMMITTER_NAME", "test-user")
+        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Commits everything in `dir` with `git_identity`, empty commits allowed.
+pub fn commit(dir: &Path, message: &str) {
+    git_identity(dir, &["add", "-A"]);
+    git_identity(dir, &["commit", "-q", "--allow-empty", "-m", message]);
+}
+
+/// Commits everything in `dir` with `git_in`, empty commits allowed.
+pub fn commit_in(dir: &Path, message: &str) {
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
+}
+
+/// Commits everything with fixed author, committer and dates, so commit ids repeat.
+pub fn commit_dated(dir: &Path, message: &str) {
+    let n = std::process::Command::new("git")
+        .args(["rev-list", "--count", "--all"])
+        .current_dir(dir)
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .parse::<u32>()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0);
+    let date = format!("2026-01-01T00:{:02}:{:02}Z", n / 60, n % 60);
+    git_in(dir, &["add", "-A"]);
+    let out = std::process::Command::new("git")
+        .args(["commit", "-q", "--allow-empty", "-m", message])
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "test-user")
+        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
+        .env("GIT_COMMITTER_NAME", "test-user")
+        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_DATE", &date)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// The last `check` record of ticket `ABC-1` in `dir`.
+pub fn last_record(dir: &Path) -> serde_json::Value {
+    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
+    let line = text
+        .lines()
+        .rfind(|l| l.contains("\"kind\":\"check\""))
+        .unwrap();
+    serde_json::from_str(line).unwrap()
+}
+
+/// Appends a `[check]` table with the runner `cargo` and `lines` to the `stapel.toml` of `dir`.
+pub fn add_to_check(dir: &Path, lines: &str) {
+    let text = format!(
+        "{}\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n{lines}\n",
+        read(dir, ".stapel/stapel.toml")
+    );
+    std::fs::write(dir.join(".stapel/stapel.toml"), text).unwrap();
+}
+
+/// A `fake cargo` that logs its arguments into `log` and then runs the fake cargo of `scripts/real`;
+/// returns its path.
+pub fn recording_fake(scripts: &Path, log: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(scripts.join("real")).unwrap();
+    let real = fake_cargo(&scripts.join("real"));
+    let path = scripts.join("cargo");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> {}\nexec {real} \"$@\"\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// `stapel grammar build` in `dir` with `PATH` and `HOME` given; it must succeed.
+pub fn build_grammar(dir: &Path, path: &str, home: &Path) {
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", path)
+        .env("HOME", home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+}
+
+/// The text of the golden file `name`.
+pub fn golden(name: &str) -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/golden")
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// The text of the golden file `name`; the panic names the file.
+pub fn golden_checked(name: &str) -> String {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+/// The text of the shipped `cargo.toml` of the test kinds.
+pub fn shipped_rules() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The standard output of a finished command.
+pub fn stdout_of(out: assert_cmd::assert::Assert) -> String {
+    String::from_utf8(out.get_output().stdout.clone()).unwrap()
+}
+
+/// The word after `label: ` on the first line that starts with it.
+pub fn outcome<'a>(text: &'a str, label: &str) -> &'a str {
+    let prefix = format!("{label}: ");
+    text.lines()
+        .find_map(|l| l.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("no line for {label}:\n{text}"))
+        .split([' ', ':'])
+        .next()
+        .unwrap()
+}
+
+/// A git repository with `stapel init --prefix ABC` done and the starter description kept.
+pub fn initialized_repo() -> TempDir {
+    let repo = git_repo();
+    stapel(repo.path())
+        .args(["init", "--prefix", "ABC"])
+        .assert()
+        .success();
+    repo
+}
+
+/// The top of the workspace.
+pub fn root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The text of the findings file of `ABC-1` in `dir`; none when it is not there.
+pub fn target_text(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(".stapel/tickets/ABC-1/findings.jsonl")).ok()
+}
+
+/// A capability file `id` with one requirement, `id-1`.
+pub fn capability(id: &str) -> String {
+    format!(
+        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
+    )
+}
+
+/// Whether the hook `pre-tool-use` lets a `Write` of `src/x.rs` in `dir` pass.
+pub fn write_allowed(dir: &Path) -> bool {
+    let payload = serde_json::json!({
+        "session_id": "test",
+        "hook_event_name": "PreToolUse",
+        "cwd": dir,
+        "tool_name": "Write",
+        "tool_input": { "file_path": dir.join("src/x.rs"), "content": "x" },
+    });
+    let out = stapel(dir)
+        .args(["hook", "pre-tool-use"])
+        .write_stdin(payload.to_string())
+        .output()
+        .unwrap();
+    out.status.code() == Some(0)
 }

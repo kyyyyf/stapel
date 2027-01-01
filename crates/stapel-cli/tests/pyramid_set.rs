@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{git_in, stapel};
+use common::{git_in, stapel, write};
 use std::path::Path;
 
 /// A shipped data file, read at run time so that the asset is no build input of this test.
@@ -13,12 +13,6 @@ fn shipped(rel: &str) -> String {
 }
 
 use stapel_testkit::fake_cargo_path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// A repository with ticket ABC-1, `[check]` and `[guards] dir` in `stapel.toml` and no `[pyramid]`,
 /// a library crate of three tests, the shipped target data, and everything committed.

@@ -2,14 +2,8 @@
 
 mod common;
 
-use common::{git_config, git_in, stapel, stapel_repo};
+use common::{git_config, git_in, stapel, stapel_repo, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The path of the ticket `ABC-1` as a Delta finding names it.
 const TICKET: &str = ".stapel/tickets/ABC-1/ticket.md";
@@ -773,4 +767,48 @@ fn commented_delta() {
     let spec: Vec<&str> = text.lines().filter(|l| l.starts_with("spec:") && !l.starts_with("spec: docs/spec:")).collect();
     assert!(spec.is_empty(), "{text}");
     assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+// AC-11 (STP-87): the line that the page shows for a REMOVED requirement is the line that the close writes
+// into `## Removed`, also when the tree heading ends with a run of `#` or with blanks.
+#[test]
+fn page_of_a_removed_title() {
+    let mut failed = Vec::new();
+    for (name, heading) in [
+        ("a closing run of #", "## BBB-1 — Gone ##"),
+        ("trailing blanks", "## BBB-1 — Gone   "),
+        ("a run of # and blanks", "##  BBB-1 — Gone ##  "),
+    ] {
+        let description = "### Spec delta\n\n#### REMOVED BBB-1\n";
+        let repo = page_repo(description);
+        let dir = repo.path();
+        write(
+            dir,
+            "docs/spec/bbb.md",
+            &format!("---\nid: BBB\n---\n\n# BBB title\n\n{heading}\n\nWhen asked, the tool does old.\nMark: read\n\n## Out of scope\n\nNothing.\n"),
+        );
+        // What the merge really gives.
+        let files = stapel_core::spec_delta::working_files(dir, "docs/spec").unwrap();
+        let delta = stapel_core::spec_delta::read(description);
+        let merged = stapel_core::spec_delta::merge(&delta, &files, "docs/spec", "ABC-1");
+        let text = merged
+            .iter()
+            .find(|(p, _)| p == "docs/spec/bbb.md")
+            .map(|(_, t)| t.clone())
+            .unwrap_or_default();
+        let written = text
+            .lines()
+            .find(|l| l.starts_with("- BBB-1"))
+            .unwrap_or("")
+            .to_string();
+        if written != "- BBB-1 — Gone — removed in ABC-1" {
+            failed.push(format!("{name}: the merge gives {written:?}"));
+        }
+        let page = delta_part(&page_of(dir));
+        let shown = format!("\n+ {written}\n");
+        if written.is_empty() || !page.contains(&shown) {
+            failed.push(format!("{name}: the page does not show the written line {written:?}:\n{page}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
