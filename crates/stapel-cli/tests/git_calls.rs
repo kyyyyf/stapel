@@ -9,8 +9,22 @@
 
 mod common;
 
-use common::{commit, git_config, read, set_section, stapel, write};
+use common::{commit, git_config, read, set_section, write};
 use std::path::{Path, PathBuf};
+
+/// `common::stapel` with the `GIT_` variables of the shell that runs the test taken away, and `GIT_EDITOR`
+/// set to `true` (the golden files were made with it), so the result is the same in an agent shell, in CI
+/// and in a plain terminal. The two variables that `common::stapel` sets stay.
+fn stapel(dir: &Path) -> assert_cmd::Command {
+    let mut cmd = common::stapel(dir);
+    for (key, _) in std::env::vars() {
+        if key.starts_with("GIT_") && key != "GIT_CEILING_DIRECTORIES" && key != "GIT_CONFIG_GLOBAL" {
+            cmd.env_remove(key);
+        }
+    }
+    cmd.env("GIT_EDITOR", "true");
+    cmd
+}
 
 /// The script `git`: appends one record to `$SPY_LOG`; with `$SPY_FAIL` it fails with two lines and the
 /// code 128, else it starts the real git `$SPY_REAL` with the same arguments.

@@ -870,7 +870,7 @@ fn one_place_for_each_rule() {
 fn no_fence_read_by_bytes() {
     const HOME: &str = "crates/stapel-core/src/markdown.rs";
     const RULE: &str = "a Fence is read by its bytes, and a list of prefixes is made, only in markdown.rs";
-    /// An allowed line: its file, a text that the line holds, and the reason. Each entry allows one line;
+    /// An allowed line: its file, the whole text of the code line (trimmed), and the reason. Each entry allows one line;
     /// an entry that matches no line fails the test.
     struct Line {
         file: &'static str,
@@ -903,7 +903,7 @@ fn no_fence_read_by_bytes() {
                 let hit = allowed
                     .iter()
                     .enumerate()
-                    .find(|(i, a)| !used[*i] && a.file == file && code.contains(a.text));
+                    .find(|(i, a)| !used[*i] && a.file == file && code.trim() == a.text);
                 match hit {
                     Some((i, _)) => used[i] = true,
                     None => out.push(format!("{file}:{}: {RULE}: {}", n + 1, line.trim())),
@@ -962,8 +962,12 @@ fn no_fence_read_by_bytes() {
         }
     }
     // An allowed line passes once; a second line of the same file does not; a line that is gone fails.
-    let allowed = [Line { file: plain, text: "[\"- \", \"#\"]", reason: "the list of the round id" }];
-    let line = "if [\"- \", \"#\"].iter().any(|p| s.starts_with(p)) {}\n";
+    let allowed = [Line {
+        file: plain,
+        text: "if [\"- \", \"#\"].iter().any(|p| s.starts_with(p)) {}",
+        reason: "the list of the round id",
+    }];
+    let line = "    if [\"- \", \"#\"].iter().any(|p| s.starts_with(p)) {}\n";
     let found = problems(&file(plain, line), &allowed);
     if !found.is_empty() {
         failures.push(format!("the allowed line: {found:?}"));
@@ -980,11 +984,17 @@ fn no_fence_read_by_bytes() {
     if found.len() != 2 {
         failures.push(format!("a line of another file: {found:?}"));
     }
+    // A longer line that holds the allowed text is not the allowed line: it breaks the rule, and the entry is gone.
+    let longer = "if [\"- \", \"#\"].iter().any(|p| s.starts_with(p)) {} else { more() }\n";
+    let found = problems(&file(plain, longer), &allowed);
+    if found.len() != 2 || !found[0].starts_with(&format!("{plain}:1: {RULE}")) || !found[1].contains("is gone") {
+        failures.push(format!("a longer line that holds the allowed text: {found:?}"));
+    }
 
     // The source of this repository.
     let lines = [Line {
         file: "crates/stapel-core/src/contract.rs",
-        text: "[\"- \", \"* \", \"|\", \"#\"].iter()",
+        text: "if [\"- \", \"* \", \"|\", \"#\"].iter().any(|p| start.starts_with(p)) {",
         reason: "the list that cuts the rest of the Spec for the round id",
     }];
     let found = problems(&source(&root()), &lines);
