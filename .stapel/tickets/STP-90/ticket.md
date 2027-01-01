@@ -136,7 +136,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 | Category | Cases | Tests |
 |---|---|---|
 | Result | `GIT_DIR`; `GIT_WORK_TREE`; both; all four; in the main checkout and in a linked worktree; each `--level` with all four | `check_git_variables::same_result` |
-| State | the same cases of the variables | `check_git_variables::nothing_moves` |
+| State | the same cases | `check_git_variables::nothing_moves` |
 | Another repository | each variable alone; all four; the second repository has an ignored file, commits and an index | `check_git_variables::another_repository` |
 | Odd values | each variable empty; each with a missing path | `check_git_variables::empty_or_missing` |
 | Reading options | each variable alone; all four | `check_git_variables::list_and_history` |
