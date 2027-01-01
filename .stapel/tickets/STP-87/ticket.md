@@ -520,7 +520,7 @@ Comparison (2027-01-01), the binary of the base of the build against the one of 
 Found in the build, older than this ticket and not repaired, because the Contract keeps the calls of git: with `GIT_WORK_TREE` in the environment the calls in the check copy get it too, and `stapel check` gives a false
 `no-red`. The binary of the base does the same. It may also run `git checkout --force` and `git clean -fdx` on the real work tree; that was not tried. It needs a ticket of its own. Round 2 read the code and says that the real tree can change.
 
-The small cargo and junit repositories of the Proof section: their comparison of `stapel check` waits for the person, because the hook keeps agents from the one and the other needs trust. Rounds 1 to 3 and the merge round are in the table below; the full check ran at level `head` with the suite before and after the ticket.
+The small cargo and junit repositories of the Proof section: the person ran the comparison of `stapel check` on 2027-01-01, old program against the program of step 18. For each repository 13 output files are the same and 0 differ; the runs hold a step that passes, one that is `not-green` and one that is `unverified`. Rounds 1 to 3 and the merge round are in the table below; the full check ran at level `head` with the suite before and after the ticket.
 
 
 <!-- stapel:review:begin -->
