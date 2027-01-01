@@ -556,3 +556,76 @@ fn commands_have_one_form() {
     let real = found(MAIN, &text);
     assert!(real.is_empty(), "{} lines break the form of a command:\n{}", real.len(), real.join("\n"));
 }
+
+// STP-87 AC-25 (X2-4 of STP-86): `fn main` of `main.rs` holds the parse of the command line and the dispatch
+// and nothing else, and `struct Cli` holds only the field `command`. The rule is tried on made-up texts first
+// and then on `main.rs` of this repository.
+#[test]
+fn main_only_dispatches() {
+    const PARSE: &str = "let cli = Cli::parse();";
+    fn found(file: &str, text: &str) -> Vec<String> {
+        let lines: Vec<String> = text.lines().map(|l| code_of(l, false)).collect();
+        let mut out = Vec::new();
+        let mut report = |n: usize, rule: &str| {
+            out.push(format!("{file}:{}: {rule}: {}", n + 1, text.lines().nth(n).unwrap_or("").trim()));
+        };
+        let cli = block(&lines, |l| items(l).iter().any(|(k, n)| *k == "struct" && n == "Cli"));
+        for n in cli {
+            let code = lines[n].trim();
+            if !code.is_empty() && code != "#[command(subcommand)]" && code != "command: Command," {
+                report(n, "`struct Cli` holds only the field `command`");
+            }
+        }
+        let body = block(&lines, |l| items(l).iter().any(|(k, n)| *k == "fn" && n == "main"));
+        let dispatch = block(&lines, |l| l.contains("match ") && l.ends_with(".command {"));
+        // The match line stands just before its arms and its closing brace just after.
+        let (open, close) = match (dispatch.first(), dispatch.last()) {
+            (Some(first), Some(last)) => (Some(first - 1), Some(last + 1)),
+            _ => (None, None),
+        };
+        for n in body {
+            let code = lines[n].trim();
+            let inside = dispatch.contains(&n) || Some(n) == open || Some(n) == close;
+            if !code.is_empty() && code != PARSE && !inside {
+                report(n, "`fn main` holds only the parse and the dispatch");
+            }
+        }
+        out
+    }
+    let made = |cli: &str, before: &str, after: &str| {
+        format!(
+            "struct Cli {{\n    #[command(subcommand)]\n    command: Command,\n{cli}}}\n\
+             fn main() -> ExitCode {{\n{before}    let cli = Cli::parse();\n    match cli.command {{\n\
+             \x20       Command::Init(args) => init::command(args),\n    }}\n{after}}}\n"
+        )
+    };
+
+    // The form of `main.rs` passes, also with the same text in a line comment.
+    let clean = made("", "", "");
+    assert!(found(MAIN, &clean).is_empty(), "{:?}", found(MAIN, &clean));
+    let comments = made("    // pub verbose: bool,\n", "    // run();\n", "    // after();\n");
+    assert!(found(MAIN, &comments).is_empty(), "{:?}", found(MAIN, &comments));
+    assert!(found(MAIN, "").is_empty());
+
+    // Each made-up form that breaks the rule is one problem, with the file, the line and the rule.
+    for (text, line, rule) in [
+        (made("", "    run();\n", ""), 6, "`fn main` holds only"),
+        (made("", "", "    run();\n"), 10, "`fn main` holds only"),
+        (made("    verbose: bool,\n", "", ""), 4, "`struct Cli` holds only"),
+        (made("    #[arg(long)]\n    verbose: bool,\n", "", ""), 4, "`struct Cli` holds only"),
+    ] {
+        let problems = found(MAIN, &text);
+        assert!(!problems.is_empty(), "{text}");
+        assert!(problems[0].starts_with(&format!("{MAIN}:{line}: ")), "{problems:?}");
+        assert!(problems.iter().all(|p| p.contains(rule)), "{problems:?}");
+    }
+    let named = found(MAIN, &made("", "    run();\n", ""));
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(named[0].ends_with(": run();"), "{named:?}");
+
+    // `main.rs` of this repository.
+    let top = root();
+    let text = std::fs::read_to_string(top.join(MAIN)).unwrap();
+    let real = found(MAIN, &text);
+    assert!(real.is_empty(), "{} lines are code beside the dispatch:\n{}", real.len(), real.join("\n"));
+}
