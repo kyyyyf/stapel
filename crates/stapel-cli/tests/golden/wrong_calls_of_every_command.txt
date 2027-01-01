@@ -1,0 +1,721 @@
+=== stapel init extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel init [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel new a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel new [OPTIONS] <TITLE>
+
+For more information, try '--help'.
+
+=== stapel ok a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected value 'extra' for '<KEY> [SECTION]...' found; no more were expected
+
+Usage: stapel ok <KEY> [SECTION]...
+
+For more information, try '--help'.
+
+=== stapel page a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel page [KEY]
+
+For more information, try '--help'.
+
+=== stapel status a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel status [KEY]
+
+For more information, try '--help'.
+
+=== stapel trust extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel trust
+
+For more information, try '--help'.
+
+=== stapel next a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel next [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel inbox extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel inbox
+
+For more information, try '--help'.
+
+=== stapel answer a a a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel answer <KEY> <ID> <FATE> <NOTE>
+
+For more information, try '--help'.
+
+=== stapel brief a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel brief <KEY> <STEP>
+
+For more information, try '--help'.
+
+=== stapel places a a extra ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel depends a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel depends [KEY]
+
+For more information, try '--help'.
+
+=== stapel export a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel export [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel close --reason v a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel close --reason <REASON> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: the subcommand 'extra' cannot be used with '[KEY]'
+
+Usage: stapel tokens [KEY]
+       stapel tokens <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel tokens add --role v a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel tokens add [OPTIONS] --role <ROLE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens import-records a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel tokens import-records <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel tokens session a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel tokens session <TRANSCRIPT>
+
+For more information, try '--help'.
+
+=== stapel tokens measure a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel tokens measure <FILE>
+
+For more information, try '--help'.
+
+=== stapel tokens import --role v a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel tokens import [OPTIONS] --role <ROLE> <TRANSCRIPT> [KEY]
+
+For more information, try '--help'.
+
+=== stapel check a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel check [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel lint a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel lint [KEY]
+
+For more information, try '--help'.
+
+=== stapel grammar extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+Usage: stapel grammar <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel grammar build extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel grammar build
+
+For more information, try '--help'.
+
+=== stapel index extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel index [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel pyramid extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+Usage: stapel pyramid [OPTIONS]
+       stapel pyramid <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel pyramid propose extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel pyramid propose [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel pyramid set --reason v extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel pyramid set [OPTIONS] --reason <REASON>
+
+For more information, try '--help'.
+
+=== stapel pyramid accept --reason v a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel pyramid accept --reason <REASON> [KEY]
+
+For more information, try '--help'.
+
+=== stapel q extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+Usage: stapel q <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel q symbol a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel q symbol [OPTIONS] <NAME>
+
+For more information, try '--help'.
+
+=== stapel q refs a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel q refs [OPTIONS] <NAME>
+
+For more information, try '--help'.
+
+=== stapel q tests a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel q tests [OPTIONS] <PATH>
+
+For more information, try '--help'.
+
+=== stapel q impact a extra ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: not a git working tree
+
+=== stapel lsp extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel lsp
+
+For more information, try '--help'.
+
+=== stapel suite a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel suite <NAME>
+
+For more information, try '--help'.
+
+=== stapel findings extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+  tip: a similar subcommand exists: 'triage'
+
+Usage: stapel findings <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel findings import a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel findings import <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel findings triage a a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel findings triage <FILE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel review extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+Usage: stapel review <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel review start a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel review start [OPTIONS] [KEY]
+
+For more information, try '--help'.
+
+=== stapel ledger extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+Usage: stapel ledger <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel ledger add --kind v --note v a extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel ledger add [OPTIONS] --kind <KIND> --note <NOTE> [KEY]
+
+For more information, try '--help'.
+
+=== stapel ledger rules extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel ledger rules [OPTIONS]
+
+For more information, try '--help'.
+
+=== stapel hook extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unrecognized subcommand 'extra'
+
+Usage: stapel hook <COMMAND>
+
+For more information, try '--help'.
+
+=== stapel hook pre-tool-use extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel hook pre-tool-use
+
+For more information, try '--help'.
+
+=== stapel hook post-tool-use extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel hook post-tool-use
+
+For more information, try '--help'.
+
+=== stapel hook session-start extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel hook session-start
+
+For more information, try '--help'.
+
+=== stapel hook subagent-stop extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel hook subagent-stop
+
+For more information, try '--help'.
+
+=== stapel hook stop extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel hook stop
+
+For more information, try '--help'.
+
+=== stapel hook session-end extra ===
+exit: 2
+--- stdout ---
+--- stderr ---
+error: unexpected argument 'extra' found
+
+Usage: stapel hook session-end
+
+For more information, try '--help'.
+
+=== stapel ok ABC-1 spec ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel ok spec ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel page ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel page ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel status ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel status ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel close ABC-1 --reason r ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel close --reason r ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens add ABC-1 --role builder --input 1 --output 1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens add --role builder --input 1 --output 1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens import-records nofile.jsonl ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens import-records nofile.jsonl ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens session nofile.jsonl ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens measure nofile.jsonl ===
+exit: 2
+--- stdout ---
+--- stderr ---
+stapel: nofile.jsonl: missing
+
+=== stapel tokens import nofile.jsonl --role builder ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== stapel tokens import nofile.jsonl ABC-1 --role builder ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+
+=== [repo] stapel ok ABC-1 spec ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel ok spec ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no open ticket; name one, e.g. stapel status <KEY>
+
+=== [repo] stapel page ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel page ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no open ticket; name one, e.g. stapel status <KEY>
+
+=== [repo] stapel status ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel status ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no open ticket; name one, e.g. stapel status <KEY>
+
+=== [repo] stapel close ABC-1 --reason r ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel close --reason r ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no open ticket; name one, e.g. stapel status <KEY>
+
+=== [repo] stapel tokens ===
+exit: 0
+--- stdout ---
+--- stderr ---
+
+=== [repo] stapel tokens ABC-1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel tokens add ABC-1 --role builder --input 1 --output 1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel tokens add --role builder --input 1 --output 1 ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: no open ticket; name one, e.g. stapel status <KEY>
+
+=== [repo] stapel tokens import-records nofile.jsonl ===
+exit: 2
+--- stdout ---
+--- stderr ---
+stapel: no open ticket; name one, e.g. stapel status <KEY>
+
+=== [repo] stapel tokens import-records nofile.jsonl ABC-1 ===
+exit: 2
+--- stdout ---
+--- stderr ---
+stapel: no ticket ABC-1 in .stapel/tickets
+
+=== [repo] stapel tokens session nofile.jsonl ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: nofile.jsonl: No such file or directory (os error 2)
+
+=== [repo] stapel tokens measure nofile.jsonl ===
+exit: 2
+--- stdout ---
+--- stderr ---
+stapel: nofile.jsonl: missing
+
+=== [repo] stapel tokens import nofile.jsonl --role builder ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: nofile.jsonl: No such file or directory (os error 2)
+
+=== [repo] stapel tokens import nofile.jsonl ABC-1 --role builder ===
+exit: 1
+--- stdout ---
+--- stderr ---
+stapel: nofile.jsonl: No such file or directory (os error 2)
+

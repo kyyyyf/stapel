@@ -431,3 +431,206 @@ fn wrong_calls() {
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
 }
+
+// STP-86 AC-9 (X2-5, R2-2): one argument too many for every command and subcommand, and the calls of
+// the commands that refuse by themselves, with the stream, the exit code and the text of today as one
+// golden file. The commands come from the help text, so that a new one cannot be left out: the call of
+// each is the `Usage:` line with a word for each key, folder and value, and one more word at the end.
+// A command that takes any number of words still gets one; `cargo` is left out, it runs the cargo of
+// the machine. The calls of the second part run in a bare folder and in a stapel repository that has
+// no ticket.
+#[test]
+fn wrong_calls_of_every_command() {
+    use std::process::Output;
+
+    fn stapel(dir: &Path, home: &Path, args: &[String]) -> Output {
+        Command::cargo_bin("stapel")
+            .unwrap()
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", home)
+            .env("NO_COLOR", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+            .env_remove("COLUMNS")
+            .env_remove("LINES")
+            .env_remove("CLICOLOR_FORCE")
+            .env_remove("STAPEL_ASSUME_TTY")
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("CLAUDECODE")
+            .env_remove("CLAUDE_CODE_ENTRYPOINT")
+            .env_remove("CLAUDE_CODE_EXECPATH")
+            .write_stdin("")
+            .output()
+            .unwrap()
+    }
+
+    /// The names under `Commands:` of a help text, without the generated `help`.
+    fn names_in(help: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut inside = false;
+        for line in help.lines() {
+            if line == "Commands:" {
+                inside = true;
+                continue;
+            }
+            if inside {
+                if line.trim().is_empty() {
+                    break;
+                }
+                let name = line.split_whitespace().next().unwrap();
+                if name != "help" {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names
+    }
+
+    /// The call with one argument too many that the `Usage:` line of `help` gives for `path`.
+    fn call_of(path: &[String], help: &str) -> Vec<String> {
+        let usage = help
+            .lines()
+            .find_map(|l| l.strip_prefix("Usage: stapel"))
+            .unwrap_or_else(|| panic!("no Usage line for {path:?}: {help}"));
+        let mut words: Vec<&str> = usage.split_whitespace().skip(path.len()).collect();
+        let mut call = path.to_vec();
+        if words.contains(&"<COMMAND>") {
+            // A command with subcommands gets a word that is none of them.
+            call.push("extra".to_string());
+            return call;
+        }
+        words.reverse();
+        while let Some(word) = words.pop() {
+            if word == "[OPTIONS]" {
+                continue;
+            }
+            if word.starts_with('-') {
+                // A needed option and its value.
+                call.push(word.to_string());
+                let value = words.pop().unwrap_or_else(|| panic!("no value for {word}: {usage}"));
+                assert!(value.starts_with('<'), "{word} {value}: {usage}");
+                call.push("v".to_string());
+                continue;
+            }
+            call.push("a".to_string());
+        }
+        call.push("extra".to_string());
+        call
+    }
+
+    /// Every command path below `path`, depth first, in the order of the help text.
+    fn crawl(dir: &Path, home: &Path, path: &[String], found: &mut Vec<(Vec<String>, String)>) {
+        let mut args = path.to_vec();
+        args.push("--help".to_string());
+        let out = stapel(dir, home, &args);
+        assert_eq!(out.status.code(), Some(0), "{path:?}");
+        let help = String::from_utf8(out.stdout).unwrap();
+        found.push((path.to_vec(), help.clone()));
+        for name in names_in(&help) {
+            let mut next = path.to_vec();
+            next.push(name);
+            crawl(dir, home, &next, found);
+        }
+    }
+
+    let bare = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(repo.path())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(git.status.success());
+    // `ok` and `close` name the person from the git configuration of the repository.
+    let name = std::process::Command::new("git")
+        .args(["config", "user.name", "test-user"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    assert!(name.status.success());
+    let init = stapel(repo.path(), home.path(), &["init".into(), "--prefix".into(), "ABC".into()]);
+    assert_eq!(init.status.code(), Some(0), "{}", String::from_utf8_lossy(&init.stderr));
+    let before = std::fs::read_dir(repo.path()).unwrap().count();
+    let home_before = std::fs::read_dir(home.path()).unwrap().count();
+
+    // Part one: one argument too many for every command and subcommand of the help text.
+    let mut found = Vec::new();
+    crawl(bare.path(), home.path(), &[], &mut found);
+    let mut calls: Vec<(&Path, Vec<String>)> = Vec::new();
+    let mut skipped = 0;
+    for (path, help) in &found {
+        if path.is_empty() || path == &["cargo".to_string()] {
+            skipped += 1;
+            continue;
+        }
+        calls.push((bare.path(), call_of(path, help)));
+    }
+    assert_eq!(skipped, 2, "the top command and `cargo` are the only ones left out");
+    assert!(calls.len() >= 50, "{} calls", calls.len());
+
+    // Part two: the commands that refuse by themselves get a key that is no ticket, a bare folder and a
+    // file that is not there.
+    let words = |line: &str| -> Vec<String> { line.split_whitespace().map(String::from).collect() };
+    let refusals = [
+        "ok ABC-1 spec",
+        "ok spec",
+        "page ABC-1",
+        "page",
+        "status ABC-1",
+        "status",
+        "close ABC-1 --reason r",
+        "close --reason r",
+        "tokens",
+        "tokens ABC-1",
+        "tokens add ABC-1 --role builder --input 1 --output 1",
+        "tokens add --role builder --input 1 --output 1",
+        "tokens import-records nofile.jsonl",
+        "tokens import-records nofile.jsonl ABC-1",
+        "tokens session nofile.jsonl",
+        "tokens measure nofile.jsonl",
+        "tokens import nofile.jsonl --role builder",
+        "tokens import nofile.jsonl ABC-1 --role builder",
+    ];
+    for dir in [bare.path(), repo.path()] {
+        for line in refusals {
+            calls.push((dir, words(line)));
+        }
+    }
+
+    let shown = [
+        (bare.path().canonicalize().unwrap().to_string_lossy().into_owned(), "<bare>"),
+        (bare.path().to_string_lossy().into_owned(), "<bare>"),
+        (repo.path().canonicalize().unwrap().to_string_lossy().into_owned(), "<repo>"),
+        (repo.path().to_string_lossy().into_owned(), "<repo>"),
+        (home.path().canonicalize().unwrap().to_string_lossy().into_owned(), "<home>"),
+        (home.path().to_string_lossy().into_owned(), "<home>"),
+    ];
+    let mut text = String::new();
+    for (dir, args) in &calls {
+        let out = stapel(dir, home.path(), args);
+        let mut stdout = String::from_utf8(out.stdout).unwrap();
+        let mut stderr = String::from_utf8(out.stderr).unwrap();
+        for (path, name) in &shown {
+            stdout = stdout.replace(path.as_str(), name);
+            stderr = stderr.replace(path.as_str(), name);
+        }
+        text.push_str(&format!(
+            "=== {}stapel {} ===\nexit: {}\n--- stdout ---\n{stdout}--- stderr ---\n{stderr}\n",
+            if *dir == repo.path() { "[repo] " } else { "" },
+            args.join(" "),
+            out.status.code().map_or("signal".to_string(), |c| c.to_string()),
+        ));
+    }
+    let golden = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/wrong_calls_of_every_command.txt"),
+    )
+    .unwrap_or_default();
+    assert_eq!(text, golden, "actual:\n{text}");
+    // Nothing was written outside the stapel repository that `init` made.
+    assert_eq!(std::fs::read_dir(bare.path()).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(repo.path()).unwrap().count(), before);
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), home_before);
+}

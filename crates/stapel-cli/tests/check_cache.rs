@@ -1674,3 +1674,246 @@ fn a_cached_step_failing_at_head_runs_whole() {
         .count();
     assert_eq!(runs, 4, "the HEAD probe, then RED, GREEN and HEAD: {text}");
 }
+
+// STP-86 AC-2 (R2-4): `stapel next` and `stapel close` read the check line as `stapel status` does.
+// Each odd record of `odd_records` is put into a ticket whose steps are done, with the Review text
+// written; the line of `stapel status` is the one that the record gives, and `next` and `close`
+// must act on it: a pass at HEAD lets the close through, any other line refuses it with the line.
+#[test]
+fn odd_records_for_next_and_close() {
+    use serde_json::json;
+
+    const SUMMARY: &str = "next: write-summary — .stapel/tickets/ABC-1/ticket.md";
+    const RUN_HEAD: &str = "next: run-check — stapel check ABC-1 --level head";
+    const FIX: &str = "next: fix-check — .stapel/tickets/ABC-1/runs.jsonl";
+    const GATE: &str =
+        "stapel: the close needs a check of level head or full; run stapel check ABC-1 --level head";
+
+    /// A confirmed ticket with both steps done, the Review text written and the check configured,
+    /// all committed; returns the repository and its HEAD.
+    fn done() -> (TempDir, String) {
+        let repo = common::repo_with_ticket();
+        let dir = repo.path();
+        common::set_section(dir, "ABC-1", "Description", "### Frame\n\nThe problem.");
+        common::set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n\
+             | AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |",
+        );
+        common::set_section(
+            dir,
+            "ABC-1",
+            "Plan",
+            "Route: full, auto.\n\n1. One (AC-1).\n2. Two (AC-1).",
+        );
+        let toml = read(dir, ".stapel/stapel.toml");
+        write(
+            dir,
+            ".stapel/stapel.toml",
+            &format!(
+                "{toml}\n[check]\nrunner = \"cargo\"\ntimeout_secs = 900\npoints = [\"close\"]\n"
+            ),
+        );
+        for s in ["spec", "design", "proof", "plan"] {
+            stapel(dir).args(["ok", s]).assert().success();
+        }
+        commit(dir, "initial");
+        for n in [1, 2] {
+            write(
+                dir,
+                &format!("crates/tiny/tests/t{n}.rs"),
+                "#[test]\nfn t() {\n    assert!(true);\n}\n",
+            );
+            commit(dir, &format!("ABC-1 step {n} RED: test"));
+            write(dir, &format!("crates/tiny/src/s{n}.rs"), "// code\n");
+            commit(dir, &format!("ABC-1 step {n} GREEN: code"));
+        }
+        common::set_section(dir, "ABC-1", "Review", "Reviewed: no findings.");
+        commit(dir, "ABC-1: review");
+        let head = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        (repo, head)
+    }
+    /// The bytes of a file of these lines.
+    fn text_of(lines: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for line in lines {
+            out.extend_from_slice(line);
+            out.push(b'\n');
+        }
+        out
+    }
+    fn json_line(v: &serde_json::Value) -> Vec<u8> {
+        v.to_string().into_bytes()
+    }
+    fn long_line(v: &serde_json::Value) -> Vec<u8> {
+        let mut v = v.clone();
+        v["pad"] = serde_json::json!("x".repeat(70_000));
+        v.to_string().into_bytes()
+    }
+    fn sized(v: &serde_json::Value, n: usize) -> Vec<u8> {
+        let mut v = v.clone();
+        v["pad"] = serde_json::json!("");
+        let have = v.to_string().len();
+        v["pad"] = serde_json::json!("x".repeat(n - have));
+        v.to_string().into_bytes()
+    }
+    fn bytes_line() -> Vec<u8> {
+        vec![b'{', 0xff, 0xfe, b'}']
+    }
+    fn lines_of(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = stapel(dir).args(args).output().unwrap();
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    }
+
+    let mut failed: Vec<String> = Vec::new();
+    let a40 = "a".repeat(40);
+    let rec_in = |head: &str, id: &str, extra: serde_json::Value| -> serde_json::Value {
+        let mut v = json!({"v": 1, "kind": "check", "id": id, "ticket": "ABC-1",
+            "head": head, "result": "pass", "level": "head"});
+        for (k, x) in extra.as_object().unwrap() {
+            if x.is_null() && k.starts_with('-') {
+                v.as_object_mut().unwrap().remove(&k[1..]);
+            } else {
+                v[k] = x.clone();
+            }
+        }
+        v
+    };
+    // The kinds of the outcome that a record gives: a pass at HEAD, a pass of level `steps`, a fail
+    // at HEAD, no record and a stale or unknown record.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Line {
+        Pass,
+        Steps,
+        Fail,
+        None,
+        Stale,
+    }
+    // Each case: its name, a builder of the lines from the HEAD, and the line that it gives.
+    let cases: Vec<(&'static str, Box<dyn Fn(&str) -> Vec<Vec<u8>>>, Line)> = {
+        let a = a40.clone();
+        let older = move |h: &str| rec_in(h, "c-old", json!({}));
+        let gone = {
+            let a = a.clone();
+            move |h: &str, extra: serde_json::Value| {
+                let mut m = json!({"head": a});
+                for (k, x) in extra.as_object().unwrap() {
+                    m[k] = x.clone();
+                }
+                rec_in(h, "c-new", m)
+            }
+        };
+        let rec = move |h: &str, extra: serde_json::Value| rec_in(h, "c-new", extra);
+        let mut v: Vec<(&'static str, Box<dyn Fn(&str) -> Vec<Vec<u8>>>, Line)> = Vec::new();
+        macro_rules! case {
+            ($name:expr, $line:expr, |$h:ident| $lines:expr) => {
+                v.push(($name, Box::new(move |$h: &str| $lines), $line));
+            };
+        }
+        let (o, g, r) = (older.clone(), gone.clone(), rec.clone());
+        case!("no file", Line::None, |_h| vec![]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("no v: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"-v": null})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("v 2: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"v": 2})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("v 1 as text: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"v": "1"})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("70000 bytes: not taken", Line::Pass, |h| vec![json_line(&o2(h)), long_line(&g2(h, json!({})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("65535 bytes: taken", Line::Stale, |h| vec![json_line(&o2(h)), sized(&g2(h, json!({})), 65_535)]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("65536 bytes: not taken", Line::Pass, |h| vec![json_line(&o2(h)), sized(&g2(h, json!({})), 65_536)]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("a byte that is no UTF-8 after: the line before is taken", Line::Stale, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({}))), bytes_line()]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("a byte that is no UTF-8 before", Line::Stale, |h| vec![bytes_line(), json_line(&o2(h)), json_line(&g2(h, json!({})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("an id of 64 digits is taken", Line::Stale, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"head": "b".repeat(64)})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("an id of 41 digits is not", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"head": "b".repeat(41)})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("an id of 39 digits is not", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"head": "b".repeat(39)})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("an id with a letter that is no digit is not", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"head": format!("{}g", "b".repeat(39))})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("head that is no text: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"head": 5})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("result that is no pass or fail: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"result": "PASS"})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("result that is no text: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"result": 1})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("no result: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"-result": null})))]);
+        let (o2, r2) = (o.clone(), r.clone());
+        case!("a fail is taken", Line::Fail, |h| vec![json_line(&o2(h)), json_line(&r2(h, json!({"result": "fail"})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("another kind: not taken", Line::Pass, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"kind": "decision"})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("another ticket field: taken", Line::Stale, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"ticket": "ABC-2"})))]);
+        let (o2, g2) = (o.clone(), g.clone());
+        case!("no id: taken", Line::Stale, |h| vec![json_line(&o2(h)), json_line(&g2(h, json!({"-id": null})))]);
+        let r2 = r.clone();
+        case!("no level: full", Line::Pass, |h| vec![json_line(&r2(h, json!({"-level": null})))]);
+        let r2 = r.clone();
+        case!("level steps", Line::Steps, |h| vec![json_line(&r2(h, json!({"level": "steps"})))]);
+        let r2 = r.clone();
+        case!("an unknown level: full", Line::Pass, |h| vec![json_line(&r2(h, json!({"level": "Steps"})))]);
+        let r2 = r.clone();
+        case!("an empty level: full", Line::Pass, |h| vec![json_line(&r2(h, json!({"level": ""})))]);
+        let r2 = r.clone();
+        case!("a level that is no text: full", Line::Pass, |h| vec![json_line(&r2(h, json!({"level": 1})))]);
+        let r2 = r.clone();
+        case!("level full", Line::Pass, |h| vec![json_line(&r2(h, json!({"level": "full"})))]);
+        let r2 = r.clone();
+        case!("a plan hash that is no text: as no hash", Line::Pass, |h| vec![json_line(&r2(h, json!({"plan_hash": 5})))]);
+        v
+    };
+
+    for (name, build, line) in &cases {
+        let (repo, head) = done();
+        let dir = repo.path();
+        write(
+            dir,
+            ".stapel/tickets/ABC-1/runs.jsonl",
+            &String::from_utf8_lossy(&text_of(&build(&head))),
+        );
+        let (code, out, err) = lines_of(dir, &["next"]);
+        let next = out.lines().find(|l| l.starts_with("next: ")).unwrap_or("(no next line)");
+        let want_next = match line {
+            Line::Pass => SUMMARY,
+            Line::Fail => FIX,
+            _ => RUN_HEAD,
+        };
+        if code != Some(0) || next != want_next {
+            failed.push(format!("next: {name}: exit {code:?}, {next}: {err}\n  want: {want_next}"));
+        }
+        let (code, out, err) = lines_of(dir, &["close", "ABC-1", "--reason", "merged"]);
+        let status = lines_of(dir, &["status", "ABC-1"]).1;
+        let status_line = status.lines().find(|l| l.starts_with("check:")).unwrap_or("").to_string();
+        match line {
+            Line::Pass => {
+                if code != Some(0) {
+                    failed.push(format!("close: {name}: exit {code:?}: {out}{err}"));
+                }
+            }
+            Line::Steps => {
+                if code != Some(1) || !err.contains(GATE) {
+                    failed.push(format!("close: {name}: exit {code:?}: {err}\n  want: {GATE}"));
+                }
+            }
+            _ => {
+                let want = format!("close needs a current passing check ({status_line})");
+                if code != Some(1) || !err.contains(&want) {
+                    failed.push(format!("close: {name}: exit {code:?}: {err}\n  want: {want}"));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{} cases differ:\n{}", failed.len(), failed.join("\n"));
+}
