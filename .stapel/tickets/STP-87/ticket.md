@@ -41,7 +41,7 @@ STP-81 (the settings of git in `git_read.rs`), STP-85 (D4-1, X4-3, X1-5, R4-2), 
 the code review, step 1 (the helpers) goes into a ticket of its own by a new decision of the person. Route: full, auto (risk tags).
 
 <!-- stapel:places:begin -->
-- places: 55 indexed, 0 unknown, 4 new, 1 not indexed
+- places: 58 indexed, 0 unknown, 0 new, 0 not indexed
 - place: crates/stapel-cli/src/cargo.rs
 - place: crates/stapel-cli/src/check_run/cargo_pyramid.rs
 - place: crates/stapel-cli/src/check_run/cargo.rs
@@ -67,19 +67,19 @@ the code review, step 1 (the helpers) goes into a ticket of its own by a new dec
 - place: crates/stapel-cli/src/tokens.rs
 - place: crates/stapel-cli/src/upkeep.rs
 - place: crates/stapel-core/src/brief.rs
-- new: crates/stapel-core/src/child.rs
+- place: crates/stapel-core/src/child.rs
 - place: crates/stapel-core/src/contract.rs
 - place: crates/stapel-core/src/dialog.rs
 - place: crates/stapel-core/src/git_read.rs
-- new: crates/stapel-core/src/git.rs
+- place: crates/stapel-core/src/git.rs
 - place: crates/stapel-core/src/grant.rs
 - place: crates/stapel-core/src/guard.rs
 - place: crates/stapel-core/src/identity.rs
 - place: crates/stapel-core/src/inbox.rs
 - place: crates/stapel-core/src/lib.rs
 - place: crates/stapel-core/src/libtest.rs
-- new: crates/stapel-core/src/machine_files.rs
-- new: crates/stapel-core/src/markdown.rs
+- place: crates/stapel-core/src/machine_files.rs
+- place: crates/stapel-core/src/markdown.rs
 - place: crates/stapel-core/src/next.rs
 - place: crates/stapel-core/src/page.rs
 - place: crates/stapel-core/src/parallel.rs
@@ -94,15 +94,13 @@ the code review, step 1 (the helpers) goes into a ticket of its own by a new dec
 - place: crates/stapel-core/src/trust.rs
 - place: crates/stapel-core/src/worktree.rs
 - place: crates/stapel-lsp/src/lib.rs
-- place: crates/stapel-mcp/Cargo.toml
-- place: crates/stapel-mcp/src/lib.rs
 - place: crates/stapel-cli/src/check/suite.rs
 - place: crates/stapel-cli/src/check/steps.rs
 - place: crates/stapel-cli/src/check/record.rs
 - place: crates/stapel-cli/src/before.rs
 - place: crates/stapel-cli/src/check_run/mod.rs
 - place: crates/stapel-testkit/src/lib.rs
-- radius: 49 dependent, 1 unit, 55 test, 71 system
+- radius: 49 dependent, 1 unit, 59 test, 72 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -116,7 +114,7 @@ system crates/stapel-cli/tests/cargo_lock.rs
 test crates/stapel-cli/tests/check.rs
 test crates/stapel-cli/tests/check_cache.rs
 test crates/stapel-cli/tests/check_failing.rs
-system crates/stapel-cli/tests/check_guards.rs
+test crates/stapel-cli/tests/check_guards.rs
 system crates/stapel-cli/tests/check_history.rs
 system crates/stapel-cli/tests/check_history_reason.rs
 system crates/stapel-cli/tests/check_junit.rs
@@ -141,12 +139,12 @@ system crates/stapel-cli/tests/decisions.rs
 test crates/stapel-cli/tests/depends.rs
 test crates/stapel-cli/tests/e2e_cargo.rs
 system crates/stapel-cli/tests/export.rs
+system crates/stapel-cli/tests/fixtures.rs
 system crates/stapel-cli/tests/flow.rs
+test crates/stapel-cli/tests/git_calls.rs
 system crates/stapel-cli/tests/grammar_build.rs
-test crates/stapel-cli/tests/grammar_library.rs
-test crates/stapel-cli/tests/grammar_load.rs
 ```
-- left out: 136 of 176 lines
+- left out: 141 of 181 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -202,7 +200,7 @@ Terms:
 | AC-21 | WHEN a check has project commands, guards, the pyramid guard and a target point THE lines stand in this order; WHEN it is refused after the check copy was made THE slot, the copy and the lock are freed in this order, as today. | `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order` |
 | AC-22 | WHEN a check record has two neighbour fields of the order of STP-86 THE order holds for each pair, and `stapel next` and `stapel close` refuse the odd records that `stapel status` refuses, as today. | `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close` |
 | AC-23 | WHEN a command or a subcommand gets one argument too many, or a command that refuses by itself gets a wrong key or folder, THE text, the stream and the exit code stay as today. | `cli::wrong_calls_of_every_command` |
-| AC-24 | IF a ticket has more than 200 steps THEN the check computes no key for the steps that the record leaves out; the output and the record stay as today. | `check::record_caps_long_lists` |
+| AC-24 | IF a ticket has more than 200 steps THEN the check computes no key for the record of the steps that it leaves out (a cached step still looks up its key); the output and the record stay as today. | `check::record_caps_long_lists` |
 | AC-25 | IF `main.rs` has code beside the dispatch in `fn main`, or a field beside the command in `struct Cli`, THEN a test fails and prints the line. | `source_layout::main_only_dispatches` |
 
 **Changes.** Every change of behaviour of this ticket. What is not here stays byte by byte.
@@ -227,7 +225,7 @@ Terms:
 | the merge and the hash of a requirement | as a tree file, but `#` alone and a tab after `#` also make a heading | the Terms |
 | the spec delta | a heading needs the first column; `#` alone is a heading | the Terms; `### Spec delta` with a blank before it is a fault |
 | every reader that uses `ticket::scan` | `#` at the end of a title goes away also with no blank before it | it stays |
-| `stapel check` of a ticket with more than 200 steps | it asks git for the key of each step | only for the first 200; the output and the record are the same |
+| `stapel check` of a ticket with more than 200 steps | it asks git for the key of each step for the record | only for the first 200; the output and the record are the same |
 
 **Layout.** The Source test gets these rules. It reads the code of a line without its line comment; an allowed line is named with its file, its text and a
 reason, and an allowed line that is gone fails the test, as in STP-86.
@@ -261,7 +259,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 Step 1 runs each changed target. The full suite runs in `stapel check`. Before each GREEN and each commit `refactor:` also `ticket_drift` (the ticket lint) and `fixtures` (the private-data test).
 
 Old tests that change, each with a line `history:`: `cli::workspace_has_seven_members` (the list of the members), `cli::no_empty_crates` (it stays and
-names the crate `mcp` too), the old test function `stub_packages_are_empty` in `cli.rs` (it reads only `crates/stapel-mcp/src/lib.rs` and goes away with it), and the allowed lines of `runner_names::only_runner_modules_name_junit` that start cargo. `source_layout::shared_files_stay_small` of STP-86 changes too: its allowed lines `"runs.jsonl",` of `guard.rs` and `worktree.rs` become one line of `machine_files.rs`. In step 1 the helpers leave their files, and no test function changes. The other old
+names the crate `mcp` too), the old test function `stub_packages_are_empty` in `cli.rs` (it reads only the `lib.rs` of the crate `stapel-mcp` and goes away with it), and the allowed lines of `runner_names::only_runner_modules_name_junit` that start cargo. `source_layout::shared_files_stay_small` of STP-86 changes too: its allowed lines `"runs.jsonl",` of `guard.rs` and `worktree.rs` become one line of `machine_files.rs`. In step 1 the helpers leave their files, and no test function changes. The other old
 tests that a criterion names are guards: they pass before and after and do not change, also `spec_delta::delta_placement`, which expects the fault for two blanks after `###`. New cases go only into the new tests. Another
 old test that must change is a sign of a change that the table Changes does not name: the builder stops and reports it.
 
@@ -470,7 +468,8 @@ Route: full (tags `guard`, `data`, `interface`), auto. STP-86 is closed and merg
 12. The source keeps it so (AC-17, AC-18, AC-19; tests `hook::machine_files_of_each_reader`, `source_layout::one_place_for_each_rule`, `cli::no_empty_crates`, `cli::workspace_has_seven_members`): first a commit
     `STP-87 step 12 coverage:` with the test in `crates/stapel-cli/tests/hook.rs`; then RED in `crates/stapel-cli/tests/source_layout.rs` and
     `crates/stapel-cli/tests/cli.rs`; it fails, because the list of the machine files stands twice and the crate is there. GREEN, with a line `history:` for the allowed lines of `runs.jsonl` in `crates/stapel-cli/tests/source_layout.rs`, in `crates/stapel-core/src/machine_files.rs`, `crates/stapel-core/src/lib.rs`,
-    `crates/stapel-core/src/guard.rs`, `crates/stapel-core/src/worktree.rs`, `crates/stapel-core/src/records.rs`, `Cargo.lock` and `CLAUDE.md`, and without `crates/stapel-mcp/Cargo.toml` and `crates/stapel-mcp/src/lib.rs`.
+    `crates/stapel-core/src/guard.rs`, `crates/stapel-core/src/worktree.rs`, `crates/stapel-core/src/records.rs`, `Cargo.lock` and `CLAUDE.md`, and without the folder of the crate `stapel-mcp`. The closed tickets STP-1 and STP-39
+    keep the name of the removed test without its module, so that the ticket lint does not look for it.
 
 ## Review
 

@@ -123,7 +123,7 @@ Terms:
 | AC-12 | WHEN a button run ends THE server publishes the diagnostics of every open `ticket.md` again, read from disk state after the run. | `lsp::diagnostics_after_ok` |
 | AC-13 | IF `stapel.toml` or `state.json` of an open `ticket.md` in a ticket folder cannot be read or parsed (a `stapel.toml` that is missing or does not load included; a `state.json` without `schema_version` counts as no state and is not logged) THEN the server publishes no diagnostic for it, sends one `window/logMessage` of type Error naming the file and the cause until the file reads again, and serves the next message. | `lsp::bad_state_is_logged`, `lsp::folder_not_a_key_and_missing_config` |
 | AC-14 | WHEN the files of `editors/zed/` are read THE `extension.toml` declares the language server `stapel` for the language `Markdown`, `src/lib.rs` starts `worktree.which("stapel")` with the one argument `lsp` and returns `stapel not found on PATH` when there is none, and `cargo metadata --no-deps --manifest-path editors/zed/Cargo.toml` loads; the behaviour in Zed is the stand of Proof. | `lsp::the_zed_extension_starts_stapel_lsp` |
-| AC-15 | WHEN `cargo metadata` lists the workspace THE members are `stapel-core`, `stapel-index`, `stapel-mcp`, `stapel-lsp` and `stapel-cli`; `stapel-agent` and `stapel-forge` are gone, and the stub check covers `stapel-index` and `stapel-mcp` only. | `cli::no_empty_crates`, `cli::workspace_has_seven_members`, `cli::stub_packages_are_empty` |
+| AC-15 | WHEN `cargo metadata` lists the workspace THE members are `stapel-core`, `stapel-index`, `stapel-mcp`, `stapel-lsp` and `stapel-cli`; `stapel-agent` and `stapel-forge` are gone, and the stub check covers `stapel-index` and `stapel-mcp` only. | `cli::no_empty_crates`, `cli::workspace_has_seven_members`, `stub_packages_are_empty` |
 
 ### Guarantees
 
@@ -176,7 +176,7 @@ ticket_drift`.
 | After a run | an open `ticket.md` with waiting sections, then `stapel.ok` from its `page.md`: the waiting diagnostics are gone | `lsp::diagnostics_after_ok` |
 | Bad state | a malformed `state.json` logged once over two changes; a `stapel.toml` that does not load; after each, a code action request on a good document is served | `lsp::bad_state_is_logged` |
 | Zed | `editors/zed/extension.toml` names the server `stapel` for `Markdown`; `src/lib.rs` uses `worktree.which("stapel")`, the argument `lsp` and the error text; `cargo metadata --no-deps` loads its `Cargo.toml` | `lsp::the_zed_extension_starts_stapel_lsp` |
-| Workspace | `cargo metadata` members; the folders of the crates `stapel-agent` and `stapel-forge` absent; the stub check over `index` and `mcp` | `cli::no_empty_crates`, `cli::workspace_has_seven_members`, `cli::stub_packages_are_empty` |
+| Workspace | `cargo metadata` members; the folders of the crates `stapel-agent` and `stapel-forge` absent; the stub check over `index` and `mcp` | `cli::no_empty_crates`, `cli::workspace_has_seven_members`, `stub_packages_are_empty` |
 | Review round 1 fixes | a code action request with `only: ["source.fixAll"]` on a current `page.md` and on `ticket.md`: no button; an open `ticket.md` with waiting diagnostics whose `state.json` is deleted, then rewritten as `{}`, then restored as a bad file twice: an empty list once each time, and the bad file logged again; `didClose` after `state.json` is gone: an empty list; a confirmed text with CRLF line ends and one changed line: one Hint on that line; a confirmed text of exactly 5000 lines with a final line end: Hints still computed | `lsp::no_buttons_under_a_kind_filter`, `lsp::diagnostics_cleared_when_the_state_goes`, `lsp::crlf_confirmed_text` |
 | Review round 1 coverage | `didSave` after `stapel ok` from a terminal: the waiting diagnostics are gone; `stapel lsp extra`: exit 2; `stapel.ok` in an agent shell on a current page; `stapel.ok` with a number as the second argument and with three arguments; a bad argument in an agent shell: `InvalidParams`; the page regenerated after the offer and sent as `didChange`: refused by the hash | `lsp::save_refreshes_diagnostics`, `lsp::refusals_beyond_the_first_cases`, `lsp::ok_refused_after_a_reloaded_page` |
 | Review round 2 | a section of 5001 lines changed twice: one Warning; shortened under the limit and lengthened again: a second Warning; the `initialize` answer has `openClose: true` and `save`; an open `ticket.md` whose key template in `stapel.toml` changes so its folder is no key: an empty list once; a root without `stapel.toml`: one Error log line naming it | `lsp::long_section_warns_once`, `lsp::capabilities_name_open_close_and_save`, `lsp::folder_not_a_key_and_missing_config` |
@@ -240,7 +240,7 @@ and the server runs its own executable, so a test needs such a child).
 - F-4: `crates/stapel-lsp` holds only a doc comment; the crates `stapel-agent` and `stapel-forge` held
   only a doc comment and are named in `cli::workspace_has_seven_members` (STP-1).
 - F-5: the workspace members are `crates/*`; a crate under `editors/` is outside it.
-- F-6: `cli::stub_packages_are_empty` asserts that `src/lib.rs` of agent, index, forge, mcp and lsp holds
+- F-6: `stub_packages_are_empty` asserts that `src/lib.rs` of agent, index, forge, mcp and lsp holds
   only comments.
 - F-7: `repo::load` in `stapel-cli` reads `.stapel/stapel.toml` with `Config::parse_at`;
   `page.rs::marked_diff` uses `similar::TextDiff`.
@@ -265,7 +265,7 @@ and the server runs its own executable, so a test needs such a child).
 - 2026-11-23, agent: in an agent shell the buttons are still offered and their run is refused with a
   message, so that the person learns why nothing happens.
 - 2026-11-23, agent: `cli::workspace_has_seven_members` keeps its name (STP-1 names it); its list becomes
-  five members, and `cli::stub_packages_are_empty` covers index and mcp, in the GREEN of step 1 with a
+  five members, and `stub_packages_are_empty` covers index and mcp, in the GREEN of step 1 with a
   `history:` line; the new test `cli::no_empty_crates` is the RED. Step 2's GREEN drops lsp from the stub
   check with a `history:` line.
 - 2026-11-23, agent (SR1-1): the `ok` button carries the offered hash as a second argument, so the run
@@ -321,7 +321,7 @@ Notes of the build, dated 2026-11-23, agent.
 | AC-12 | `lsp::diagnostics_after_ok` |
 | AC-13 | `lsp::bad_state_is_logged`, `lsp::folder_not_a_key_and_missing_config` |
 | AC-14 | `lsp::the_zed_extension_starts_stapel_lsp`, and the stand below |
-| AC-15 | `cli::no_empty_crates`, `cli::workspace_has_seven_members`, `cli::stub_packages_are_empty` |
+| AC-15 | `cli::no_empty_crates`, `cli::workspace_has_seven_members`, `stub_packages_are_empty` |
 
 Stand (item 6): Zed with the dev extension of `editors/zed/` and `stapel` on `PATH`, opened on a ticket of
 this repository; the Review section records the Zed version, the buttons seen, one `stapel status` run and
@@ -336,11 +336,11 @@ No `ok` button exists before step 7; until then a valid `stapel.ok` run gets the
 
 1. Empty crates (AC-15; test `cli::no_empty_crates`, which fails at the RED because the folders exist):
    the GREEN removes the crates `stapel-agent` and `stapel-forge`, updates `Cargo.lock`, the layout of
-   `CLAUDE.md`, the list of `cli::workspace_has_seven_members` and of `cli::stub_packages_are_empty`
+   `CLAUDE.md`, the list of `cli::workspace_has_seven_members` and of `stub_packages_are_empty`
    (message line `history: the two empty crates are removed`). Must not change: the other crates.
 2. Lifecycle (AC-1; tests `lsp::initialize_and_shutdown`, `lsp::exit_without_shutdown`): the RED adds
    `tests/lsp.rs` with its client helper; the GREEN adds the dependencies, `stapel_lsp::run`, the
-   subcommand `lsp`; `cli::stub_packages_are_empty` already leaves lsp out after step 1. Must not change:
+   subcommand `lsp`; `stub_packages_are_empty` already leaves lsp out after step 1. Must not change:
    the other subcommands.
 3. Buttons (AC-2, AC-3; tests `lsp::buttons_on_ticket_documents`, `lsp::nothing_for_other_documents`):
    the GREEN keeps the open buffers, classifies the URI and answers code actions. Must not change: the
