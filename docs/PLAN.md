@@ -162,7 +162,8 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
 
 - 5.4 a new dependency only through a dialog, in `Cargo.toml`, `package.json` and `pyproject.toml` (ledger
   2026-12-22: narrowed to the dialog, taken after 5.15); a dependency named on the confirmed page asks no
-  second time (3b-6).
+  second time (3b-6). `report.md` of a close lists the new dependencies of the ticket and says which of them
+  the confirmed Frame names; the close does not stop on them (ledger 2027-01-01).
 - 5.4a the public API snapshot (ledger 2026-12-22: split from 5.4, taken in phase 7): computed from the index
   and kept in the guards folder; a change of it is a ratchet failure until the person confirms it.
 - 5.8a the second security review (ledger 2026-12-22; in question, without a place): the same review
