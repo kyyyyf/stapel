@@ -28,7 +28,7 @@ through `GIT_DIR`: the check refuses it. The other commands of `stapel`: as toda
 
 **Prior art.** STP-87 (`Git::without_git_variables` for `stapel depends`; the test of the git calls, which leaves `check` out of its run with `GIT_WORK_TREE`).
 
-**Size.** About 20 source lines and 250 test lines; 1 Plan step. Route: full, auto (risk tag).
+**Size.** About 20 source lines and 700 test lines; 2 Plan steps. Route: full, auto (risk tag).
 
 <!-- stapel:places:begin -->
 - places: 2 indexed, 0 unknown, 0 new, 0 not indexed
@@ -91,6 +91,8 @@ system crates/stapel-cli/tests/grammar_build.rs
 - 2027-01-01: Assumption (agent): `GIT_COMMON_DIR` is dropped although the trial showed no damage with the right folder in it; with another repository in it the check would read foreign commits.
 - 2027-01-01: Decision (agent): `core.worktree` through `GIT_CONFIG_COUNT` stays not promised. In the trial it named the real worktree, and the check passed with no damage, because the check copy is a linked worktree.
 - 2027-01-01: Decision (agent): a repository that git finds only through `GIT_DIR` is refused from now on. Until now the check of such a repository moved its `HEAD` or cleaned its files.
+- 2027-01-01: Decision (agent): after code review round 1 a step 2 with tests only closes the gaps: the refusal in `pre-commit`, and a stricter look at the git folder and the ticket folder (AC-9, AC-10).
+- 2027-01-01: Decision (agent): when the folder with no `.git` lies inside another repository, that one is the repository of the folder, as for every git command; AC-7 says so.
 
 ## Spec
 
@@ -109,11 +111,13 @@ Terms:
 | AC-4 | WHEN a Repository variable names another repository THE `stapel check --list` and `stapel check --history` print what they print without it. | `check_git_variables::list_and_history` |
 | AC-5 | WHEN a `post-commit` or `pre-push` hook starts `stapel check` THE check passes and leaves the State of the repository as it was. | `check_git_variables::from_a_git_hook` |
 | AC-6 | WHEN `stapel check` calls git THE call has none of the Repository variables. The calls of the other commands stay as today. | `git_calls::calls_match_the_golden` |
-| AC-7 | IF git finds the repository only through `GIT_DIR` THEN `stapel check` exits 2, its message holds `not a git repository`, and nothing changes. | `check_git_variables::only_through_git_dir` |
+| AC-7 | IF git finds the repository only through `GIT_DIR` and no folder above is one THEN `stapel check` exits 2, its message holds `not a git repository`, and nothing changes. | `check_git_variables::only_through_git_dir` |
+| AC-9 | IF a `pre-commit` hook starts `stapel check` THEN the check exits 2, its message holds `uncommitted changes`, and the State of the repository stays as it was. | `check_git_variables::refused_in_pre_commit` |
+| AC-10 | WHEN all four Repository variables name the repository THE `stapel check` with each of its options leaves every branch, the settings and the list of worktrees in the git folder, and the files of the ticket folder, as they were, without the records of a check. | `check_git_variables::git_folder_and_ticket_stay` |
 
 ### Guarantees
 
-- **Promised:** item 1 by AC-1, AC-3, AC-4, AC-6, AC-7 and AC-8; item 2 by AC-2, AC-3, AC-6 and AC-8; item 3 by AC-5.
+- **Promised:** item 1 by AC-1, AC-3, AC-4, AC-6, AC-7 and AC-8; item 2 by AC-2, AC-3, AC-6, AC-8 and AC-10; item 3 by AC-5 and AC-9.
 - **Not promised:** the Frame's list.
 - **After the merge:** nothing to run in a project.
 
@@ -139,13 +143,15 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 | Hook | `post-commit` in the main checkout and in a linked worktree; `pre-push` in a linked worktree; the variables of F-6 are asserted | `check_git_variables::from_a_git_hook` |
 | Calls | each old command; `check` and `check --list` with all four | `git_calls::calls_match_the_golden` |
 | No repository | `.stapel/` and no `.git`; `GIT_DIR` names the git folder; `LC_ALL=C` | `check_git_variables::only_through_git_dir` |
+| Refused hook | `pre-commit` of `git commit` with a staged change and of `git commit -a` with a changed file; in the main checkout and in a linked worktree | `check_git_variables::refused_in_pre_commit` |
+| Strict State | no option, each `--level`, `--list`, `--history`; `refs/`, `packed-refs`, `HEAD`, `config`, `worktrees/`; each file of the ticket folder but the machine files, `ticket.md` without its generated block | `check_git_variables::git_folder_and_ticket_stay` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
 | system | golden | `git_calls::calls_match_the_golden` |
-| system | example | `check_git_variables::same_result`, `check_git_variables::nothing_moves`, `check_git_variables::another_repository`, `check_git_variables::empty_or_missing`, `check_git_variables::list_and_history`, `check_git_variables::from_a_git_hook`, `check_git_variables::only_through_git_dir` |
+| system | example | `check_git_variables::same_result`, `check_git_variables::nothing_moves`, `check_git_variables::another_repository`, `check_git_variables::empty_or_missing`, `check_git_variables::list_and_history`, `check_git_variables::from_a_git_hook`, `check_git_variables::only_through_git_dir`, `check_git_variables::refused_in_pre_commit`, `check_git_variables::git_folder_and_ticket_stay` |
 
 ### Inputs
 
@@ -211,6 +217,8 @@ because the other commands would change without a need; a refusal, because a hoo
 | AC-5 | `check_git_variables::from_a_git_hook` |
 | AC-6 | `git_calls::calls_match_the_golden` |
 | AC-7 | `check_git_variables::only_through_git_dir` |
+| AC-9 | `check_git_variables::refused_in_pre_commit` |
+| AC-10 | `check_git_variables::git_folder_and_ticket_stay` |
 
 Before the close the person runs the script of the trial again with the new binary; each case must give `pass` and no change.
 
@@ -222,6 +230,8 @@ Route: full (tag `data`), auto.
    `check_git_variables::empty_or_missing`, `check_git_variables::list_and_history`, `check_git_variables::from_a_git_hook`, `check_git_variables::only_through_git_dir`, `git_calls::calls_match_the_golden`): RED in
    `crates/stapel-cli/tests/check_git_variables.rs` (new), `crates/stapel-cli/tests/git_calls.rs` and `crates/stapel-cli/tests/golden/git_calls.txt`;
    GREEN in `crates/stapel-core/src/git.rs` and `crates/stapel-cli/src/check.rs`.
+2. Tests only, after code review round 1 (AC-9, AC-10; tests `check_git_variables::refused_in_pre_commit`, `check_git_variables::git_folder_and_ticket_stay`): one commit `step 2 coverage:` that adds only these two
+   test functions, with their helpers inside them, to `crates/stapel-cli/tests/check_git_variables.rs`, with a line `history:`.
 
 ## Review
 
@@ -236,6 +246,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 3 | 5 | 0 | no-change 2, patch 7 |
 | spec-review | 2 | external | 0 | 0 | 2 | 0 | patch 2 |
+| code-review | 1 | drift, external, reviewer | 0 | 1 | 10 | 0 | defer 2, no-change 3, patch 6 |
 | dependency | STP-88:fae4c2da:7e443f88 | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-89:7061b6f1:7e443f88 | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
