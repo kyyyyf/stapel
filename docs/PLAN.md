@@ -43,7 +43,7 @@ ship is built step by step before it is launched.
 The process is the skill `stapel init` installs: a ticket with a Frame, a promise, criteria written as
 tests, a plan of RED and GREEN steps, a spec review, builders per step, a drift review, code review rounds
 with findings and fates, and a close that needs a passing `stapel check`. Tickets build in parallel in worktrees.
-On top of it the closed tickets up to STP-85, built:
+On top of it the closed tickets up to STP-87, built:
 
 - the check with levels, a step cache and the time of each stage, for the cargo and junit runners, and the
   workflows that run it in CI with the `stapel` of `main` and run every test after a push to `main` (3.2, 3.2c, 3.2e,
@@ -65,6 +65,8 @@ On top of it the closed tickets up to STP-85, built:
   and after, with a reason for each changed old test and the names of the lost tests (5.15a);
 - one interface of a runner with cargo and junit behind it, a test that refuses the name of a runner in another source file, and one
   reader of the libtest output (5.15b);
+- small files for the stages of the check, the config and the commands (5.15c), and one rule for headings, tables, fences and comments in every
+  command, one wrapper for git and one for child processes, with a test on the source that keeps them so (5.15d);
 - the page of a ticket, the inbox, and `stapel-lsp` with its buttons and highlights (3.1, 3c.1 to 3c.3);
 - the elaboration skill for work larger than one ticket (4.1);
 - the format and the lint of the spec tree, the links from criteria and tests to it, and the spec delta on the
@@ -89,7 +91,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 5.15, the refactoring before the languages; 5.4, the dialog for a new dependency; 5.9, any Rust project;
+1. 5.15e, the check with `GIT_WORK_TREE`, the last part of 5.15; 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
 2. 6.4a, no lost line of the spec delta; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
 3. 5.11, the rest of the comparison on a foreign repository.
@@ -210,18 +212,13 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
 - 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged except the one Markdown rule of 5.15d:
-  - 5.15d one reader of Markdown tables, headings and fences with one rule for all commands (ledger 2026-12-31;
-    XR5-4 and XR5-5 of STP-71; XRP-1, XRP-2, CRP-1 to CRP-3, CRN-1, CRN-4 and XRN-5 of STP-73), one wrapper for git
-    and one for child processes, one list of the machine files, the test helpers with three or more equal copies in
-    `tests/common`, a test on the source that keeps it so, and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
-    From STP-85 (ledger 2026-12-31): `step_tests` with no caller (D4-1), two comments of the reader (X4-3), and its memory and
-    repeated reads (X1-5, R4-2).
-    From STP-86 (ledger 2027-01-01): the missing tests of the order of the guards, of a late refusal, of the layout of `main.rs`, of wrong calls,
-    of the record order and of odd records (X2-2 to X2-6, R2-1, R2-2, R2-4); three comments (R1-3, XM-1); no git calls for steps that the record
-    leaves out (R2-3); one lookup of the test binary in `stapel-testkit` (R4-1); a test that no other file takes the lines of `runs.jsonl` apart (X1-8).
+  - 5.15e the check with `GIT_WORK_TREE` in the environment (ledger 2027-01-01; the next ticket, before 5.4 and 5.9a): `stapel check` gives a false
+    `no-red`, and by the code its `git checkout --force` and `git clean -fdx` of the check copy can work on the real tree, so edits and ignored
+    files can be lost. First a trial on a copy of a repository, then the repair, for the other variables of git that move a command to
+    another tree or index too. Until then `stapel check` does not run from a git hook.
 
-  5.15a, the kind `refactor`, 5.15b, the interface of a runner, and 5.15c, the check by its stages, are closed (STP-83, STP-85, STP-86). 5.15d is a
-  ticket of this kind. Until 5.9 the reviewer looks at each change of `stapel-testkit` in it, because the check asks for no reason there.
+  5.15a, the kind `refactor`, 5.15b, the interface of a runner, 5.15c, the check by its stages, and 5.15d, one reader of Markdown and one wrapper for
+  git, are closed (STP-83, STP-85, STP-86, STP-87).
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).
@@ -319,6 +316,9 @@ stapel runs in, not only this one.
 - 6.4a no lost line of the spec delta (ledger 2026-12-22; taken right before 6.2; ledger 2026-12-31: the one heading and
   fence rule moved to 5.15d): a line of the delta that no block takes, such as the text under a `##### ` heading, gives a
   finding; today the close drops it with no message. Takes the deferred finding XRP-3 of STP-73.
+  From STP-87 (ledger 2027-01-01): a criterion row after a tab (D1-1, D3-1), a places marker in a Fence (X2-3), two labels of the risk tags in one
+  Frame (X3-3), a lone carriage return (X2-6), what the tests on the source do not see (D1-2, XM-1), the missing tests X1-5, X1-7, D2-1 and D3-2,
+  and `git_calls` in a bare test run and with a translated git (X3-1, X3-2).
 - 6.5 the direct edit of the tree (ledger 2026-12-22: narrowed to the hash and the notice): stapel keeps the
   hash of each requirement as of its last merged delta; a requirement edited by hand is shown by the lint and
   the SessionStart hook as changed without a ticket. `stapel new --from-spec` and the kind `spec-edit` wait for
@@ -374,8 +374,8 @@ checked by `stapel check` (principle 2) and makes an agent decision cheap to ove
   the table); the forbidden symbols are written to `clippy.toml` (`disallowed-methods`, `-types`,
   `-macros`) and "only crate X may use crate Y" to the `bans` of `cargo-deny`, each when the project uses
   that tool; the cycles inside a crate through `cargo modules dependencies --acyclic` when it is installed,
-  else `incomplete`. The pilot table: `stapel-core` and the grammars at the bottom, `stapel-index`,
-  `stapel-lsp` and `stapel-mcp` above them, `stapel-cli` at the top.
+  else `incomplete`. The pilot table: `stapel-core` and the grammars at the bottom, `stapel-index` and
+  `stapel-lsp` above them, `stapel-cli` at the top.
 - 7.4 the baseline: the violations of the first run are frozen in the guards folder as a ratchet (5.1);
   only a new violation fails the check, and a frozen violation that is gone is removed from the baseline
   with a `history:` line. `stapel architecture propose` reads the current graph and proposes the table of

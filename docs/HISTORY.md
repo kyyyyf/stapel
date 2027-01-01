@@ -1099,6 +1099,10 @@ documents, not the orchestrator).
   check record, the config is split by its sections, and each command is in its module, so `main.rs` went from 659 lines to 121. Two tests keep
   these files small. The old and the new binary gave equal output on 45 closed tickets and on a small cargo and a small junit repository. The build
   took 16 steps in place of 12; four rounds of code review and the merge round had five MEDIUM and no HIGH, all about tests and proof.
+- 5.15d one reader of Markdown, one wrapper for git and one for child processes (STP-87): every command reads headings, fences, comments and tables
+  by one rule, the seven machine files stand in one list, the test files share their helpers, and the empty crate `stapel-mcp` is gone. The old and
+  the new binary gave equal output on 79 tickets, but for the criteria with a bar in backticks in the packs of `stapel depends`, and on a small cargo
+  and a small junit repository. The build took 18 steps in place of 12; three rounds of code review and the merge round had six MEDIUM and no HIGH.
 - Outside the plan, two red tests of CI (STP-84): the reader of the pyramid note accepts brackets, and the guard test leaves
   `/dev/fd` on macOS and on Linux.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and
