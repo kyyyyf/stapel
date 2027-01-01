@@ -493,3 +493,55 @@ fn refactor_step_is_built() {
     assert_eq!(code, 1, "{lines:?} {err}");
     assert_eq!(lines, ["ABC-1 names x::gone_one, which does not exist"]);
 }
+
+/// The lint of an open ticket `ABC-1` with the text `text` and a RED and a GREEN of its step 1.
+fn open_step_lint(text: &str) -> (i32, Vec<String>, String) {
+    let repo = cargo_repo(&["here"]);
+    let dir = repo.path();
+    ticket(dir, "ABC-1", text, false);
+    commit(dir, "base");
+    commit(dir, "ABC-1 step 1 RED: first");
+    commit(dir, "ABC-1 step 1 GREEN: first");
+    lint(dir, &["ABC-1"])
+}
+
+// STP-87 AC-4: a table, a line `## Plan` and a line `## Description` in a Fence or a Comment are Block
+// lines: they name no test, open no section Plan and start no line count. `## Plan ##` is the Heading.
+#[test]
+fn block_lines_name_no_test() {
+    // A closed ticket: the tables in a Fence and in a Comment name no test, the real one does.
+    let repo = cargo_repo(&["here"]);
+    let dir = repo.path();
+    let text = "# ABC-1\n\n## Proof\n\n```\n| Criterion | Claim | Tests |\n|---|---|---|\n| AC-1 | a | `x::fenced_gone` |\n```\n\n\
+        <!--\n| Criterion | Claim | Tests |\n|---|---|---|\n| AC-2 | b | `x::commented_gone` |\n-->\n\n\
+        | Criterion | Claim | Tests |\n|---|---|---|\n| AC-3 | c | `x::real_gone` |\n";
+    ticket(dir, "ABC-1", text, true);
+    commit(dir, "base");
+    let (code, lines, err) = lint(dir, &["ABC-1"]);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1 names x::real_gone, which does not exist"]);
+
+    // An open ticket: a `## Plan` in a Fence and in a Comment is no section; the real one is read.
+    let text = "# ABC-1\n\n```\n## Plan\n\n1. Fake (test `x::fenced_gone`): `a.rs`.\n```\n\n\
+        <!--\n## Plan\n\n1. Fake (test `x::commented_gone`): `a.rs`.\n-->\n\n\
+        ## Plan\n\n1. Real (test `x::here`): `a.rs`.\n";
+    let (code, lines, err) = open_step_lint(text);
+    assert_eq!((code, lines), (0, vec!["lint: ABC-1 clean".to_string()]), "{err}");
+
+    // `## Plan ##` is the Heading of level 2 `Plan`.
+    let text = "# ABC-1\n\n## Plan ##\n\n1. First (test `x::gone_closed`): `a.rs`.\n";
+    let (code, lines, err) = open_step_lint(text);
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, ["ABC-1 names x::gone_closed, which does not exist"]);
+
+    // The line of a delta finding counts from the Heading, not from a line in a Fence.
+    let repo = cargo_repo(&["here"]);
+    let dir = repo.path();
+    let text = "# ABC-1\n\n```\n## Description\n```\n\n## Description\n\n### Spec delta\n\n#### x\n";
+    ticket(dir, "ABC-1", text, false);
+    commit(dir, "base");
+    let out = stapel(dir).args(["lint", "ABC-1"]).output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let want = "spec: .stapel/tickets/ABC-1/ticket.md:11: bad delta block: #### x";
+    assert!(stdout.lines().any(|l| l == want), "{stdout}");
+}

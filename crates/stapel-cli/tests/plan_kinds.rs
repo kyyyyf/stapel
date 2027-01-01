@@ -1104,3 +1104,127 @@ fn two_departing_levels() {
         ]
     );
 }
+
+// STP-87 AC-5: the Test plan, the Kinds table and a pyramid Decision follow the Terms: a bar in backticks
+// splits no cell, a table has at most three blanks before it and a separator, and a Block line (a Fence
+// of four backticks holding a line of three, a Comment) hides its lines.
+#[test]
+fn kinds_by_the_one_rule() {
+    let repo = stapel_repo();
+    let dir = repo.path();
+    set_target(dir);
+    git_config(dir, "user.email", "test-user.invalid");
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    let text = "# ABC-1\n\n## Test plan\n\n\
+        | Category | Cases | Tests |\n|---|---|---|\n| Bar | `a|b` | `x::bar` |\n| Done | ok | `x::kept` |\n\n\
+        \x20  | Category | Cases | Tests |\n\x20  |---|---|---|\n\x20  | Blanks | three | `x::blanks` |\n\n\
+        | Category | Cases | Tests |\n| NoSepOne | n | `x::nosepone` |\n| NoSepTwo | n | `x::nosep` |\n\n\
+        ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n| unit | example | `x::kept` |\n\n\
+        ````\n```\n| Category | Cases | Tests |\n|---|---|---|\n| Fenced | f | `x::fenced` |\n````\n";
+    ticket(dir, "ABC-1", text);
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(
+        lines,
+        [
+            "ABC-1: x::bar has no kind in the Kinds table",
+            "ABC-1: x::blanks has no kind in the Kinds table",
+        ]
+    );
+
+    // A Kinds table with no separator is no table.
+    let text = "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n| One | a | `x::one` |\n\n\
+        ### Kinds\n\n| Level | Technique | Tests |\n| unit | example | `x::one` |\n";
+    ticket(dir, "ABC-1", text);
+    let (code, lines, err) = lint(dir, "ABC-1");
+    assert_eq!(code, 1, "{lines:?} {err}");
+    assert_eq!(lines, [MISSING]);
+
+    // A Decision in a Comment and in a Fence of four backticks is no Decision.
+    let scratch = tempfile::tempdir().unwrap();
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let path = fake_cargo_path(&scratch.path().join("bin"));
+    let repo = stapel_repo();
+    let dir = repo.path();
+    git_config(dir, "user.email", "test-user.invalid");
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    let mut units = String::new();
+    for i in 0..7 {
+        units.push_str(&format!("// stapel: level=unit\n#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/u.rs", &units);
+    let mut systems = String::new();
+    for i in 0..3 {
+        systems.push_str(&format!("// stapel: level=system\n#[test]\nfn sys_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/tests/s.rs", &systems);
+    write(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 7\ncomponent = 0\nlibrary-api = 0\nsystem = 3\ne2e = 0\n",
+    );
+    let toml = dir.join(".stapel/stapel.toml");
+    let mut config = std::fs::read_to_string(&toml).unwrap();
+    config.push_str(
+        "\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n\n[guards]\ndir = \"guards\"\n\n\
+         [pyramid.target]\nunit = [70, 100]\n",
+    );
+    std::fs::write(&toml, config).unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "base"]);
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", &path)
+        .env("HOME", &home)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+    let departs = "ABC-1: level unit moves away from its target: distance 11.7 after the ticket, \
+                   0.0 before; add a dated Decision (pyramid, unit) with its reason";
+    let decision = "- 2026-12-08: Decision (pyramid, unit): the system tests are needed\n";
+    for extra in [
+        format!("<!--\n{decision}-->\n"),
+        format!("````\n```\n{decision}````\n"),
+    ] {
+        let text = format!(
+            "# ABC-1\n\n## Test plan\n\n| Category | Cases | Tests |\n|---|---|---|\n\
+             | One | a | `ghost::s1`, `ghost::s2` |\n\n\
+             ### Kinds\n\n| Level | Technique | Tests |\n|---|---|---|\n\
+             | system | example | `ghost::s1`, `ghost::s2` |\n\n{extra}"
+        );
+        ticket(dir, "ABC-1", &text);
+        let out = stapel(dir)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &home)
+            .output()
+            .unwrap();
+        let lines = without_spec_line(
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(String::from)
+                .collect(),
+            out.status.code(),
+        );
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{extra:?} {lines:?} {err}");
+        assert_eq!(lines, [departs], "{extra:?}");
+    }
+}
