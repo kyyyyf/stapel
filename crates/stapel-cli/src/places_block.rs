@@ -1,6 +1,6 @@
 //! The places block of the Frame (STP-60): where the Frame is in `ticket.md` and how a block is put into it.
 
-use stapel_core::markdown::{Blocks, Scanned};
+use stapel_core::markdown::{Blocks, Scanned, is_marker};
 
 pub const BEGIN: &str = "<!-- stapel:places:begin -->";
 pub const END: &str = "<!-- stapel:places:end -->";
@@ -17,11 +17,6 @@ fn read(text: &str) -> Vec<(usize, usize, Scanned)> {
             (at, offset, blocks.next(line.trim_end_matches(['\n', '\r'])))
         })
         .collect()
-}
-
-/// Whether the line is the whole `marker`, outside a Fence and a Comment of several lines.
-fn is_marker(line: &Scanned, marker: &str) -> bool {
-    !line.inside && line.line == marker
 }
 
 /// The byte range of the Frame in `text`: from the line after the Heading titled `Frame` (in any case)

@@ -24,6 +24,11 @@ pub fn scan(text: &str) -> Vec<Scanned> {
     scan_state(text).0
 }
 
+/// Whether the scanned line is the whole `marker`, outside a Fence and a Comment of several lines.
+pub fn is_marker(line: &Scanned, marker: &str) -> bool {
+    !line.inside && line.line == marker
+}
+
 /// The cells of a table line by the Row rule (STP-73), not trimmed: `None` when the line has more than
 /// three leading blanks or does not then start with `|`. A `|` splits the line, except inside a
 /// backticked span (a run of backticks up to the next run of the same length; a run with no closing run

@@ -1,6 +1,6 @@
 //! The brief of one Plan step (STP-21): the parts a builder reads, assembled from `ticket.md`.
 
-use crate::markdown::{Scanned, is_row, is_table_separator, row_run_end, scan, table_cells, tables};
+use crate::markdown::{Scanned, is_marker, is_row, scan, table_cells, tables};
 use crate::next::step_label;
 use crate::ticket::{Lookup, find, parse};
 
@@ -323,25 +323,21 @@ fn has_step_label(text: &str, step: &str) -> bool {
     })
 }
 
-/// The table that starts at the first `|` line from `from` (before a heading when
-/// `stop_at_heading`): its header row, its
-/// separator and the rows that `take` accepts; empty when there is no table or no row is taken.
+/// The first Table from `from` (before a heading when `stop_at_heading`): its header row, its
+/// separator and the rows that `take` accepts; empty when there is no Table or no row is taken.
 fn table_part(
     lines: &[Scanned],
     from: usize,
     stop_at_heading: bool,
     take: impl Fn(&str) -> bool,
 ) -> String {
-    let Some(first) = (from..lines.len())
-        .take_while(|&i| !(stop_at_heading && lines[i].heading.is_some()))
-        .find(|&i| is_row(&lines[i]))
-    else {
+    let limit = (from..lines.len())
+        .find(|&i| stop_at_heading && lines[i].heading.is_some())
+        .unwrap_or(lines.len());
+    let Some(table) = tables(&lines[from..limit]).first().copied() else {
         return String::new();
     };
-    let end = row_run_end(lines, first);
-    if end - first < 2 || !is_table_separator(&lines[first + 1].line) {
-        return String::new();
-    }
+    let (first, end) = (from + table.start, from + table.end);
     let rows: Vec<&str> = lines[first + 2..end]
         .iter()
         .map(|l| l.line.as_str())
@@ -721,9 +717,9 @@ pub fn frame_of(description: &str) -> String {
     let mut kept: Vec<&str> = Vec::new();
     let mut skipping = false;
     let mut paragraph_start = true;
-    let owned = frame_lines(description);
-    let frame: Vec<&str> = owned.iter().map(String::as_str).collect();
-    let blocks = block_ranges(&frame);
+    let scanned_frame = frame_lines(description);
+    let frame: Vec<&str> = scanned_frame.iter().map(|l| l.line.as_str()).collect();
+    let blocks = block_ranges(&scanned_frame);
     let mut hidden = vec![false; frame.len()];
     for (begin, end) in blocks {
         for h in &mut hidden[begin..=end] {
@@ -756,7 +752,7 @@ pub fn frame_of(description: &str) -> String {
 }
 
 /// The lines of the `### Frame` subsection of a Description up to the next heading.
-fn frame_lines(description: &str) -> Vec<String> {
+fn frame_lines(description: &str) -> Vec<Scanned> {
     let lines = scanned(description);
     let Some(start) = lines.iter().position(|l| {
         l.heading
@@ -768,7 +764,7 @@ fn frame_lines(description: &str) -> Vec<String> {
     lines[start + 1..]
         .iter()
         .take_while(|l| l.heading.is_none())
-        .map(|l| l.line.clone())
+        .cloned()
         .collect()
 }
 
@@ -776,12 +772,12 @@ fn frame_lines(description: &str) -> Vec<String> {
 /// names, with the command line; `None` when the brief has no part. `extensions` are the extensions
 /// that a language adapter owns.
 fn places_part(description: &str, item: &str, extensions: &[&str]) -> Option<String> {
-    let owned = frame_lines(description);
-    let frame: Vec<&str> = owned.iter().map(String::as_str).collect();
-    let blocks = block_ranges(&frame);
+    let scanned_frame = frame_lines(description);
+    let blocks = block_ranges(&scanned_frame);
     let [(begin, end)] = blocks[..] else {
         return None;
     };
+    let frame: Vec<&str> = scanned_frame.iter().map(|l| l.line.as_str()).collect();
     let inner = &frame[begin + 1..end];
     let places: Vec<(&str, &str)> = inner
         .iter()
@@ -860,37 +856,14 @@ fn quoted(path: &str) -> String {
 
 /// The blocks of `frame`: pairs of the begin line and the end line index. A block is whole unindented
 /// markers, the begin first and an end after it; other marker lines stay.
-fn block_ranges(frame: &[&str]) -> Vec<(usize, usize)> {
-    // A marker line inside a code fence is no marker.
-    let mut open: Option<(u8, usize)> = None;
-    let fenced: Vec<bool> = frame
-        .iter()
-        .map(|line| {
-            let rest = line.trim_start_matches(' ');
-            let ch = rest.bytes().next().unwrap_or(0);
-            let run = rest.bytes().take_while(|b| *b == ch).count();
-            let marks = line.len() - rest.len() <= 3 && (ch == b'`' || ch == b'~') && run >= 3;
-            match open {
-                None if marks && !(ch == b'`' && rest[run..].contains('`')) => {
-                    open = Some((ch, run));
-                    true
-                }
-                None => false,
-                Some((c, n)) => {
-                    if marks && ch == c && run >= n && rest[run..].trim().is_empty() {
-                        open = None;
-                    }
-                    true
-                }
-            }
-        })
-        .collect();
+fn block_ranges(frame: &[Scanned]) -> Vec<(usize, usize)> {
+    // A marker line inside a Fence or a Comment of several lines is no marker.
     let mut blocks = Vec::new();
     let mut i = 0;
     while i < frame.len() {
-        if frame[i] == "<!-- stapel:places:begin -->" && !fenced[i] {
+        if is_marker(&frame[i], "<!-- stapel:places:begin -->") {
             if let Some(k) = (i + 1..frame.len())
-                .find(|&k| frame[k] == "<!-- stapel:places:end -->" && !fenced[k])
+                .find(|&k| is_marker(&frame[k], "<!-- stapel:places:end -->"))
             {
                 blocks.push((i, k));
                 i = k + 1;
