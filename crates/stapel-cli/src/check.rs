@@ -115,6 +115,8 @@ pub struct Args {
 /// Runs `stapel check`.
 pub fn command(args: Args) -> ExitCode {
     let Args { key, list, history, level } = args;
+    // SAFETY: `main` has started no thread yet, and no git call has run.
+    unsafe { stapel_core::git::drop_repository_variables() };
     run(key.as_deref(), list, history, level.as_deref())
 }
 
