@@ -4,5 +4,64 @@
   "title": "stapel check works only in its own copy when GIT_ variables are set",
   "base": "9268c8b3dbac8b87cab25e1344a1477f837643c0",
   "base_branch": "main",
-  "confirmations": []
+  "confirmations": [
+    {
+      "section": "description",
+      "by": "kyyyyf",
+      "at": "2027-01-01T18:15:51Z",
+      "hash": "sha256:fdab7f16f63f1472dc748990f7b2520522f59dfde64668e39b5945ca56b251d3",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Source: `docs/PLAN.md`, phase 5, item 5.15e (ledger 2027-01-01). Git sets such variables for its hooks, and a person can export them.\n\n### Frame\n\n**Problem.** `stapel check` passes its `GIT_` variables to every git call, also to `git checkout --force` and `git clean -fdx` of the\ncheck copy. Git then works on the real tree: ignored files are lost, the branch is left with a detached `HEAD`; the check gives a false `no-red`.\n\n**Plan item:** 5.15e.\n\n**Risk tags:** `data` (files, the branch).\n\n**Non-goals.** A change in another command; a message about the variables.\n\n**Promise (closed list).**\n\n1. `stapel check`, with each of its options, works on the repository of the folder it runs in, whatever `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` say.\n   Its result is the result without them.\n2. With these variables set, `stapel check` changes no file, no branch, no `HEAD` and no index entry of the repository, or of the one that a variable names,\n   other than the records it writes today.\n3. `stapel check` can run from a git hook on a clean tree: `post-commit`, `pre-push`. In `pre-commit` the staged change is refused as today.\n\n**Not promised.** The other variables of git, such as `GIT_OBJECT_DIRECTORY`, `GIT_NAMESPACE` and `GIT_CONFIG_COUNT`: they reach git as today. A repository that git finds only\nthrough `GIT_DIR`: the check refuses it. The other commands of `stapel`: as today.\n\n**Prior art.** STP-87 (`Git::without_git_variables` for `stapel depends`; the test of the git calls, which leaves `check` out of its run with `GIT_WORK_TREE`).\n\n**Size.** About 20 source lines and 250 test lines; 1 Plan step. Route: full, auto (risk tag).\n\n<!-- stapel:places:begin -->\n- places: 2 indexed, 0 unknown, 0 new, 0 not indexed\n- place: crates/stapel-core/src/git.rs\n- place: crates/stapel-cli/src/check.rs\n- radius: 95 dependent, 1 unit, 19 test, 107 system\n\n```\nunit crates/stapel-cli/src/table_props.rs\nsystem crates/stapel-cli/tests/answer.rs\nsystem crates/stapel-cli/tests/answer_permit.rs\nsystem crates/stapel-cli/tests/attention.rs\nsystem crates/stapel-cli/tests/brief.rs\nsystem crates/stapel-cli/tests/brief_places.rs\nsystem crates/stapel-cli/tests/build_permit.rs\nsystem crates/stapel-cli/tests/cargo_lock.rs\nsystem crates/stapel-cli/tests/check.rs\ntest crates/stapel-cli/tests/check_cache.rs\nsystem crates/stapel-cli/tests/check_failing.rs\nsystem crates/stapel-cli/tests/check_guards.rs\nsystem crates/stapel-cli/tests/check_history.rs\nsystem crates/stapel-cli/tests/check_history_reason.rs\nsystem crates/stapel-cli/tests/check_junit.rs\nsystem crates/stapel-cli/tests/check_levels.rs\nsystem crates/stapel-cli/tests/check_node.rs\nsystem crates/stapel-cli/tests/check_project.rs\nsystem crates/stapel-cli/tests/check_queue.rs\nsystem crates/stapel-cli/tests/check_spec.rs\nsystem crates/stapel-cli/tests/check_target_change.rs\ntest crates/stapel-cli/tests/check_times.rs\nsystem crates/stapel-cli/tests/cli.rs\nsystem crates/stapel-cli/tests/cli_config.rs\nsystem crates/stapel-cli/tests/close.rs\nsystem crates/stapel-cli/tests/close_agent.rs\ntest crates/stapel-cli/tests/close_delta.rs\nsystem crates/stapel-cli/tests/close_ledger.rs\nsystem crates/stapel-cli/tests/close_report.rs\nsystem crates/stapel-cli/tests/closed_pipe.rs\nsystem crates/stapel-cli/tests/contract.rs\ntest crates/stapel-cli/tests/criteria_review.rs\nsystem crates/stapel-cli/tests/decisions.rs\nsystem crates/stapel-cli/tests/depends.rs\nsystem crates/stapel-cli/tests/e2e_cargo.rs\nsystem crates/stapel-cli/tests/export.rs\nsystem crates/stapel-cli/tests/fixtures.rs\nsystem crates/stapel-cli/tests/flow.rs\nsystem crates/stapel-cli/tests/git_calls.rs\nsystem crates/stapel-cli/tests/grammar_build.rs\n```\n- left out: 182 of 222 lines\n<!-- stapel:places:end -->\n\n### Decisions\n\n- 2027-01-01: Decision (person): this defect is a ticket of its own, before 5.4 and 5.9a (ledger, STP-87).\n- 2027-01-01: Decision (agent): the trial ran on small new repositories (Design, Facts). `GIT_DIR` alone is a defect too: the check passes and leaves `HEAD` detached.\n- 2027-01-01: Decision (agent): `stapel new` stays out. The trial showed no change of the repository with `GIT_DIR`, with `GIT_WORK_TREE` beside it, or with `GIT_INDEX_FILE`.\n- 2027-01-01: Decision (agent): the check drops the variables and does not refuse. A git hook sets some of them by itself, and the folder already names the repository.\n- 2027-01-01: Decision (agent): no message. In a hook the line would come at each run, and nobody has to act on it.\n- 2027-01-01: Assumption (agent): `GIT_COMMON_DIR` is dropped although the trial showed no damage with the right folder in it; with another repository in it the check would read foreign commits.\n- 2027-01-01: Decision (agent): `core.worktree` through `GIT_CONFIG_COUNT` stays not promised. In the trial it named the real worktree, and the check passed with no damage, because the check copy is a linked worktree.\n- 2027-01-01: Decision (agent): a repository that git finds only through `GIT_DIR` is refused from now on. Until now the check of such a repository moved its `HEAD` or cleaned its files.",
+      "via": "grant"
+    },
+    {
+      "section": "spec",
+      "by": "kyyyyf",
+      "at": "2027-01-01T18:15:51Z",
+      "hash": "sha256:f930842921b0c5ac74a3425688d195741123ea69a5a5783061ee702e76c01bac",
+      "normal_form": 1,
+      "depends_on": {},
+      "text": "Terms:\n\n- **Repository variables**: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR`.\n- **State of a repository**: its files with their content (ignored files too), its `HEAD`, its branches and the entries of its index (`git ls-files --stage`). Left out are only the records of a check:\n  the machine files of the ticket folder, the generated block of `ticket.md`, and the folder `stapel/` of the git folder.\n\n| № | Criterion | Test |\n|---|---|---|\n| AC-1 | WHEN Repository variables name the repository of the folder THE `stapel check` gives the exit code and the results of a run without them. | `check_git_variables::same_result` |\n| AC-2 | WHEN Repository variables name the repository of the folder THE `stapel check` leaves the State of a repository as it was. | `check_git_variables::nothing_moves` |\n| AC-3 | WHEN a Repository variable names another repository THE `stapel check` judges the ticket of its own folder and leaves the State of both repositories as it was. | `check_git_variables::another_repository` |\n| AC-8 | WHEN a Repository variable is empty or names a missing path THE `stapel check` gives the result of a run without it and does not create the path. | `check_git_variables::empty_or_missing` |\n| AC-4 | WHEN a Repository variable names another repository THE `stapel check --list` and `stapel check --history` print what they print without it. | `check_git_variables::list_and_history` |\n| AC-5 | WHEN a `post-commit` or `pre-push` hook starts `stapel check` THE check passes and leaves the State of the repository as it was. | `check_git_variables::from_a_git_hook` |\n| AC-6 | WHEN `stapel check` calls git THE call has none of the Repository variables. The calls of the other commands stay as today. | `git_calls::calls_match_the_golden` |\n| AC-7 | IF git finds the repository only through `GIT_DIR` THEN `stapel check` exits 2, its message holds `not a git repository`, and nothing changes. | `check_git_variables::only_through_git_dir` |\n\n### Guarantees\n\n- **Promised:** item 1 by AC-1, AC-3, AC-4, AC-6, AC-7 and AC-8; item 2 by AC-2, AC-3, AC-6 and AC-8; item 3 by AC-5.\n- **Not promised:** the Frame's list.\n- **After the merge:** nothing to run in a project.",
+      "via": "grant"
+    },
+    {
+      "section": "design",
+      "by": "kyyyyf",
+      "at": "2027-01-01T18:15:51Z",
+      "hash": "sha256:64ccf11c7344870cb4185be74c945d936383cecafb113771147ee01c5ceea0ac",
+      "normal_form": 1,
+      "depends_on": {
+        "spec": "sha256:f930842921b0c5ac74a3425688d195741123ea69a5a5783061ee702e76c01bac"
+      },
+      "text": "### Facts\n\n- F-1: the trial of 2027-01-01 with the binary of `d050680a`, one new repository for each case, the check in a linked worktree:\n\n| Variables | Result of the check | Damage |\n|---|---|---|\n| none | pass | none |\n| `GIT_DIR` | pass | `HEAD` detached |\n| `GIT_WORK_TREE` | `no-red`, exit 1 | the ignored file is lost |\n| `GIT_DIR`, `GIT_WORK_TREE` | `no-red`, exit 1 | both |\n| `GIT_INDEX_FILE`, `GIT_COMMON_DIR` or `GIT_OBJECT_DIRECTORY` with the right path; `core.worktree` through `GIT_CONFIG_COUNT` with the path of the worktree | pass | none |\n\n- F-2: every start of git goes through `Git::command` in `crates/stapel-core/src/git.rs`; a check makes 106 calls in the fixture of `git_calls`, most of them through `steps::git`, which other commands share.\n- F-3: the runs of cargo and of project commands in a check get only an allowed list of variables (`allowed_env_command` in `crates/stapel-core/src/runner.rs`), so only git calls are affected. The programs that get the whole environment start only in `stapel pyramid --time`.\n- F-4: the check already sets two variables of its own process while it has one thread (`crates/stapel-cli/src/check/prepare.rs`).\n- F-5: only `stapel check` makes a check copy and cleans it.\n- F-6: the variables that git gives to a hook (tried on 2027-01-01): `post-commit` in the main checkout gets `GIT_INDEX_FILE=.git/index`, in a linked worktree `GIT_DIR` and `GIT_INDEX_FILE` with full paths;\n  `pre-push` gets `GIT_DIR` in a linked worktree and neither in the main checkout. The hook of the test writes its variables to a file, and the remote is a local folder.\n\n### The change\n\n`crates/stapel-core/src/git.rs` gets one function that removes the Repository variables from the environment of the process. `command` in `crates/stapel-cli/src/check.rs` calls it first, before the first git\ncall and before any thread, so no later call can miss it. `without_git_variables` keeps its three variables for its callers.\n\nRejected: `without_git_variables` on the calls of the copy only, because the calls in the repository would still read another repository or index; the same drop in `Git::command` for every command,\nbecause the other commands would change without a need; a refusal, because a hook could not run the check.",
+      "via": "grant"
+    },
+    {
+      "section": "proof",
+      "by": "kyyyyf",
+      "at": "2027-01-01T18:15:51Z",
+      "hash": "sha256:319fdb8f12d87c940c30334b4a5fa3f742c4b775e0725d1265f0408aeb6072f8",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:64ccf11c7344870cb4185be74c945d936383cecafb113771147ee01c5ceea0ac",
+        "spec": "sha256:f930842921b0c5ac74a3425688d195741123ea69a5a5783061ee702e76c01bac"
+      },
+      "text": "| Criterion | Tests |\n|---|---|\n| AC-1 | `check_git_variables::same_result` |\n| AC-2 | `check_git_variables::nothing_moves` |\n| AC-3 | `check_git_variables::another_repository` |\n| AC-8 | `check_git_variables::empty_or_missing` |\n| AC-4 | `check_git_variables::list_and_history` |\n| AC-5 | `check_git_variables::from_a_git_hook` |\n| AC-6 | `git_calls::calls_match_the_golden` |\n| AC-7 | `check_git_variables::only_through_git_dir` |\n\nBefore the close the person runs the script of the trial again with the new binary; each case must give `pass` and no change.",
+      "via": "grant"
+    },
+    {
+      "section": "plan",
+      "by": "kyyyyf",
+      "at": "2027-01-01T18:15:51Z",
+      "hash": "sha256:09d515f2b4c8ddece214bf922fdc975a42016581d23defe3aff38b1f8facafc2",
+      "normal_form": 1,
+      "depends_on": {
+        "design": "sha256:64ccf11c7344870cb4185be74c945d936383cecafb113771147ee01c5ceea0ac",
+        "spec": "sha256:f930842921b0c5ac74a3425688d195741123ea69a5a5783061ee702e76c01bac"
+      },
+      "text": "Route: full (tag `data`), auto.\n\n1. The check drops the Repository variables (AC-1 to AC-8; tests `check_git_variables::same_result`, `check_git_variables::nothing_moves`, `check_git_variables::another_repository`,\n   `check_git_variables::empty_or_missing`, `check_git_variables::list_and_history`, `check_git_variables::from_a_git_hook`, `check_git_variables::only_through_git_dir`, `git_calls::calls_match_the_golden`): RED in\n   `crates/stapel-cli/tests/check_git_variables.rs` (new), `crates/stapel-cli/tests/git_calls.rs` and `crates/stapel-cli/tests/golden/git_calls.txt`;\n   GREEN in `crates/stapel-core/src/git.rs` and `crates/stapel-cli/src/check.rs`.",
+      "via": "grant"
+    }
+  ]
 }
