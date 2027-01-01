@@ -516,3 +516,111 @@ fn only_through_git_dir() {
     assert_eq!(refs, std::fs::read_to_string(gitdir.join("packed-refs")).unwrap_or_default());
     assert_eq!(index, std::fs::read(gitdir.join("index")).unwrap());
 }
+
+// AC-9: a `pre-commit` hook of a real `git commit` that starts `stapel check` gets a refusal (exit 2,
+// `uncommitted changes`), and the State of the repository is as it was when the check ends.
+#[test]
+fn refused_in_pre_commit() {
+    // (in a linked worktree, `git commit -a` with a changed file instead of a staged change)
+    for (linked, all) in [(false, false), (false, true), (true, false), (true, true)] {
+        let f = fixture(linked);
+        write(&f.top, "crates/tiny/src/lib.rs", "pub fn one() {}\npub fn two() {}\npub fn three() {}\n");
+        let start: Vec<&str> = if all {
+            vec!["commit", "-q", "-a", "-m", "a change"]
+        } else {
+            git_in(&f.top, &["add", "crates/tiny/src/lib.rs"]);
+            vec!["commit", "-q", "-m", "a change"]
+        };
+        let out = run_hook(&f, "pre-commit", &start);
+        let read_out = |file: &str| std::fs::read_to_string(out.path().join(file)).unwrap_or_default();
+        let context = format!("linked {linked}, commit -a {all}");
+        assert_eq!(read_out("code").trim(), "2", "{context}: {}{}", read_out("stdout"), read_out("stderr"));
+        assert!(read_out("stderr").contains("uncommitted changes"), "{context}: {}", read_out("stderr"));
+        let vars = read_out("vars");
+        assert!(vars.lines().any(|l| l.starts_with("GIT_INDEX_FILE=")), "{context}: no GIT_INDEX_FILE in\n{vars}");
+        assert_eq!(read_out("before"), read_out("after"), "{context}");
+    }
+}
+
+// AC-10: with all four variables naming the own repository, each option of the check leaves the branches,
+// `packed-refs`, the `HEAD` files, the settings, the list of worktrees and the files of the ticket folder as
+// they were, in the main checkout and in a linked worktree.
+#[test]
+fn git_folder_and_ticket_stay() {
+    /// The files that a check must not change, with their content: everything under `refs/`, `packed-refs`,
+    /// the `HEAD` of the repository and of the worktree, `config`, the names in `worktrees/`, and the files
+    /// of the ticket folder but its records of a check, with `ticket.md` without its generated block.
+    fn kept(top: &Path) -> Vec<(String, Vec<u8>)> {
+        fn walk(base: &Path, dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                let rel = format!("{prefix}{}", path.strip_prefix(base).unwrap().display());
+                if path.is_dir() {
+                    walk(base, &path, prefix, out);
+                } else if !rel.ends_with("runs.jsonl") {
+                    let bytes = std::fs::read(&path).unwrap();
+                    out.push((rel.clone(), common::without_review_block_of(&rel, bytes)));
+                }
+            }
+        }
+        let gitdir = PathBuf::from(value_of(top, "GIT_DIR"));
+        let shared = PathBuf::from(value_of(top, "GIT_COMMON_DIR"));
+        let mut out = Vec::new();
+        walk(&shared, &shared.join("refs"), "git/", &mut out);
+        for (name, path) in [
+            ("packed-refs", shared.join("packed-refs")),
+            ("HEAD", shared.join("HEAD")),
+            ("worktree HEAD", gitdir.join("HEAD")),
+            ("config", shared.join("config")),
+        ] {
+            out.push((format!("git/{name}"), std::fs::read(path).unwrap_or_default()));
+        }
+        if let Ok(entries) = std::fs::read_dir(shared.join("worktrees")) {
+            for entry in entries {
+                out.push((format!("git/worktrees/{}", entry.unwrap().file_name().to_string_lossy()), Vec::new()));
+            }
+        }
+        let tickets = top.join(".stapel/tickets/ABC-1");
+        walk(&tickets, &tickets, "ticket/", &mut out);
+        out.sort();
+        out
+    }
+    /// Fails with the names of the entries of `kept` that differ.
+    #[track_caller]
+    fn same(before: &[(String, Vec<u8>)], after: &[(String, Vec<u8>)], context: &str) {
+        let mut diff = String::new();
+        for (name, bytes) in before {
+            match after.iter().find(|(n, _)| n == name) {
+                None => diff.push_str(&format!("gone: {name}\n")),
+                Some((_, now)) if now != bytes => diff.push_str(&format!(
+                    "changed: {name}: {:?} became {:?}\n",
+                    String::from_utf8_lossy(bytes).chars().take(120).collect::<String>(),
+                    String::from_utf8_lossy(now).chars().take(120).collect::<String>()
+                )),
+                _ => {}
+            }
+        }
+        for (name, _) in after.iter().filter(|(n, _)| !before.iter().any(|(b, _)| b == n)) {
+            diff.push_str(&format!("new: {name}\n"));
+        }
+        assert!(diff.is_empty(), "{context}:\n{diff}");
+    }
+    let every_option: [&[&str]; 6] =
+        [&[], &["--level", "steps"], &["--level", "head"], &["--level", "full"], &["--list"], &["--history"]];
+    for linked in PLACES {
+        let options: &[&[&str]] = if linked { &every_option[..1] } else { &every_option };
+        // One repository for all the runs of a place: no run may change what is kept.
+        let f = fixture(linked);
+        let vars = variables_of(&f.top, &VARIABLES);
+        for with_variables in [false, true] {
+            for args in options {
+                let before = kept(&f.top);
+                let done = check(&f.top, args, if with_variables { &vars } else { &[] });
+                let context = format!("linked {linked}, variables {with_variables}, args {args:?}");
+                assert_eq!(done.code, 0, "{context}: {}{}", done.stdout, done.stderr);
+                same(&before, &kept(&f.top), &context);
+            }
+        }
+    }
+}
