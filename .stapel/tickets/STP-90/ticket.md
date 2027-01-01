@@ -236,6 +236,8 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 3 | 5 | 0 | no-change 2, patch 7 |
 | spec-review | 2 | external | 0 | 0 | 2 | 0 | patch 2 |
+| dependency | STP-88:fae4c2da:7e443f88 | depends | 0 | 0 | 1 | 0 | open 1 |
+| dependency | STP-89:7061b6f1:7e443f88 | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
