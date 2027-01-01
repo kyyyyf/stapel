@@ -276,7 +276,7 @@ old test that must change is a sign of a change that the table Changes does not 
 | Places | the cases of the Brief Frame; a marker in a Comment of several lines; the second run changes nothing | `places::frame_by_the_one_rule` |
 | Frame of the other readers | `### Frame` after one blank, with `###` at the end, in a Fence; `#### Frame`; the risk tags of each | `next::frame_by_the_one_rule` |
 | Rows of the Contract | a changed criterion with three and with four blanks before its row: the criteria review and the page | `contract::indented_rows` |
-| Criteria of a pack | a bar in backticks; 3 and 4 blanks; a fenced row, refused by `review start`; risk tags with `#tag` | `review::criteria_by_the_one_rule` |
+| Criteria of a pack | a bar in backticks; 3 and 4 blanks; a fenced row; risk tags with `#tag` | `review::criteria_by_the_one_rule` |
 | Tree | the row "a tree file"; a text or a mark only in a Comment | `spec_tree::lines_by_the_one_rule` |
 | Tree, open Comment | in a requirement, after `## Out of scope`, in the last line; a Comment that opens in a Fence (no finding) | `spec_tree::comment_not_closed` |
 | Delta | one blank before `### Spec delta`, before `### Decisions` after the Delta and before `#### ADDED`; `#` alone in a block; a tab after `####` | `spec_delta_read::indented_headings` |
