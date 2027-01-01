@@ -5,11 +5,11 @@ use std::path::Path;
 
 // STP-44 adds the grammar wrapper crate.
 // STP-77 adds the crate for tests.
-const MEMBERS: [&str; 8] = [
+// STP-87 removes the crate `stapel-mcp`.
+const MEMBERS: [&str; 7] = [
     "stapel-testkit",
     "stapel-core",
     "stapel-index",
-    "stapel-mcp",
     "stapel-lsp",
     "stapel-cli",
     "stapel-grammar-rust",
@@ -20,7 +20,7 @@ const MEMBERS: [&str; 8] = [
 #[test]
 fn no_empty_crates() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in ["agent", "forge"] {
+    for name in ["agent", "forge", "mcp"] {
         assert!(
             !root.join(format!("crates/stapel-{name}")).exists(),
             "crates/stapel-{name} still exists"
@@ -73,23 +73,6 @@ fn version_prints_package_version() {
         .assert()
         .success()
         .stdout(format!("stapel {}\n", env!("CARGO_PKG_VERSION")));
-}
-
-// AC-1: the five packages beyond core and cli are stubs with a doc comment only.
-#[test]
-fn stub_packages_are_empty() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // STP-44 fills stapel-index.
-    for name in ["mcp"] {
-        let lib = root.join(format!("crates/stapel-{name}/src/lib.rs"));
-        let text = std::fs::read_to_string(&lib).unwrap();
-        assert!(
-            text.lines()
-                .all(|l| l.trim().is_empty() || l.starts_with("//")),
-            "{} has code",
-            lib.display()
-        );
-    }
 }
 
 // STP-86 AC-9: the `--help` text of `stapel`, of each command and of each subcommand, in the order of

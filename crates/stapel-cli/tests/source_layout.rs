@@ -629,3 +629,228 @@ fn main_only_dispatches() {
     let real = found(MAIN, &text);
     assert!(real.is_empty(), "{} lines are code beside the dispatch:\n{}", real.len(), real.join("\n"));
 }
+
+// STP-87 AC-18: the table Layout. Each rule names a text that stands in one place of `crates/*/src`, the
+// files where it may stand, and the allowed lines. The rules read the code of a line (`code_of`, strings
+// kept), so the same text in a line comment breaks none. The test is tried on made-up files first, with
+// each rule broken once, and then on this repository. A problem names the file, the line and the rule.
+#[test]
+fn one_place_for_each_rule() {
+    /// A rule: its name, whether a code line holds its text (the second argument says that the file
+    /// imports `path_in` from `check_record`), and whether a file may hold it.
+    struct Rule {
+        name: &'static str,
+        text: fn(&str, bool) -> bool,
+        home: fn(&str) -> bool,
+    }
+    /// An allowed line of a rule: its file, a text that the line holds, and the reason. Each entry
+    /// allows one line; an entry that matches no line fails the test.
+    struct Line {
+        rule: usize,
+        file: &'static str,
+        text: &'static str,
+        reason: &'static str,
+    }
+    fn no_word_before(code: &str, at: usize) -> bool {
+        !code[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_')
+    }
+    fn command_new(code: &str, _: bool) -> bool {
+        code.match_indices("Command::new(").any(|(i, _)| no_word_before(code, i))
+    }
+    fn git_program(code: &str, _: bool) -> bool {
+        code.contains("command(\"git\"") || code.contains("new(\"git\"")
+    }
+    fn bar(code: &str, _: bool) -> bool {
+        ["split('|')", "starts_with('|')", "strip_prefix('|')"].iter().any(|t| code.contains(t))
+    }
+    fn heading_or_fence(code: &str, _: bool) -> bool {
+        ["starts_with(", "strip_prefix("].iter().any(|call| {
+            code.match_indices(call).any(|(i, _)| {
+                let rest = code[i + call.len()..].trim_start_matches('&');
+                let Some(rest) = rest.strip_prefix(['"', '\'']) else { return false };
+                ["#", "```", "~~~"].iter().any(|t| rest.starts_with(t))
+            })
+        })
+    }
+    fn comment_marks(code: &str, _: bool) -> bool {
+        code.contains("\"<!--\"") || code.contains("\"-->\"")
+    }
+    fn report_list(code: &str, _: bool) -> bool {
+        matches!(code.trim(), "\"report.md\"," | "\"merge-request.md\",")
+    }
+    fn step_tests(code: &str, _: bool) -> bool {
+        code.contains("fn step_tests")
+    }
+    fn path_in(code: &str, imports: bool) -> bool {
+        code.contains("check_record::path_in(")
+            || (imports
+                && code.match_indices("path_in(").any(|(i, _)| no_word_before(code, i)))
+    }
+    const RULES: [Rule; 8] = [
+        Rule { name: "`Command::new(` stands only in child.rs", text: command_new, home: |f| f == "crates/stapel-core/src/child.rs" },
+        Rule { name: "`\"git\"` as a program stands only in git.rs", text: git_program, home: |f| f == "crates/stapel-core/src/git.rs" },
+        Rule { name: "a bar of a table is read only in markdown.rs", text: bar, home: |f| f == "crates/stapel-core/src/markdown.rs" },
+        Rule { name: "a heading or a fence is read only in markdown.rs", text: heading_or_fence, home: |f| f == "crates/stapel-core/src/markdown.rs" },
+        Rule { name: "the marks of a comment are read only in markdown.rs", text: comment_marks, home: |f| f == "crates/stapel-core/src/markdown.rs" },
+        Rule { name: "the list of machine files stands only in machine_files.rs", text: report_list, home: |f| f == "crates/stapel-core/src/machine_files.rs" },
+        Rule { name: "`fn step_tests` stands only in the runner modules", text: step_tests, home: |f| f.starts_with("crates/stapel-core/src/runners/") },
+        Rule { name: "the check record path is made only in check_record.rs", text: path_in, home: |f| f == "crates/stapel-core/src/check_record.rs" },
+    ];
+    const READING: &str = "`reading_of_run(` has its definition and one call";
+
+    /// The files and lines that break a rule, and the allowed lines that are gone.
+    fn problems(files: &[(String, String)], allowed: &[Line]) -> Vec<String> {
+        let mut used = vec![false; allowed.len()];
+        let mut out = Vec::new();
+        let mut calls = 0;
+        for (file, text) in files {
+            // A `use` statement, up to its `;`, that names `check_record` and `path_in`.
+            let mut imports = false;
+            let mut statement = String::new();
+            for line in text.lines() {
+                let code = code_of(line, true);
+                if statement.is_empty() && (code.trim_start().starts_with("use ") || code.trim_start().starts_with("pub use ")) {
+                    statement = code.clone();
+                } else if !statement.is_empty() {
+                    statement.push_str(&code);
+                }
+                if !statement.is_empty() && code.contains(';') {
+                    imports |= statement.contains("check_record") && statement.contains("path_in");
+                    statement.clear();
+                }
+            }
+            for (n, line) in text.lines().enumerate() {
+                let code = code_of(line, true);
+                for (r, rule) in RULES.iter().enumerate() {
+                    if !(rule.text)(&code, imports) || (rule.home)(file) {
+                        continue;
+                    }
+                    let hit = allowed
+                        .iter()
+                        .enumerate()
+                        .find(|(i, a)| !used[*i] && a.rule == r && a.file == file && code.contains(a.text));
+                    match hit {
+                        Some((i, _)) => used[i] = true,
+                        None => out.push(format!("{file}:{}: {}: {}", n + 1, rule.name, line.trim())),
+                    }
+                }
+                if code.contains("reading_of_run(") && !code.contains("fn reading_of_run(") {
+                    calls += 1;
+                    if calls > 1 {
+                        out.push(format!("{file}:{}: {READING}: {}", n + 1, line.trim()));
+                    }
+                }
+            }
+        }
+        for a in allowed {
+            let i = allowed.iter().position(|b| std::ptr::eq(a, b)).unwrap();
+            if !used[i] {
+                out.push(format!("{}: the allowed line `{}` ({}) of the rule `{}` is gone", a.file, a.text, a.reason, RULES[a.rule].name));
+            }
+        }
+        out
+    }
+
+    let file = |name: &str, text: &str| vec![(name.to_string(), text.to_string())];
+    let none: &[Line] = &[];
+    let plain = "crates/x/src/a.rs";
+    // Each rule broken once in a file of no rule, then the same text in a line comment, which is allowed.
+    let broken = [
+        (0, "let c = Command::new(\"ls\");\n"),
+        (0, "let c = std::process::Command::new(\"ls\");\n"),
+        (1, "let c = child::command(\"git\");\n"),
+        (2, "let cells = line.split('|');\n"),
+        (2, "if line.starts_with('|') {}\n"),
+        (2, "let r = line.strip_prefix('|');\n"),
+        (3, "if line.starts_with(\"# \") {}\n"),
+        (3, "let r = line.strip_prefix(\"```\");\n"),
+        (3, "if line.starts_with(\"~~~\") {}\n"),
+        (3, "if line.starts_with('#') {}\n"),
+        (4, "let open = \"<!--\";\n"),
+        (4, "let close = \"-->\";\n"),
+        (5, "    \"report.md\",\n"),
+        (5, "    \"merge-request.md\",\n"),
+        (6, "fn step_tests() {}\n"),
+    ];
+    for (r, text) in broken {
+        let found = problems(&file(plain, text), none);
+        assert_eq!(found.len(), 1, "{text}: {found:?}");
+        assert!(found[0].starts_with(&format!("{plain}:1: {}", RULES[r].name)), "{found:?}");
+        let comment = format!("// {text}/// {text}let a = 1; // {text}");
+        assert!(problems(&file(plain, &comment), none).is_empty(), "{comment}");
+        // The home of the rule may hold the text.
+        let home = match r {
+            0 => "crates/stapel-core/src/child.rs",
+            1 => "crates/stapel-core/src/git.rs",
+            2..=4 => "crates/stapel-core/src/markdown.rs",
+            5 => "crates/stapel-core/src/machine_files.rs",
+            _ => "crates/stapel-core/src/runners/cargo.rs",
+        };
+        assert!(problems(&file(home, text), none).is_empty(), "{home}: {text}");
+    }
+    // Text that is no text of a rule.
+    for text in [
+        "let c = ProjectCommand::new(&a, b);\n",
+        "let c = my_Command::new(a);\n",
+        "if name == \"git\" {}\n",
+        "let g = \"git\";\n",
+        "let a = line.split('\\t');\n",
+        "let a = line.starts_with(\"x\");\n",
+        "let a = x.strip_prefix(\"a#\");\n",
+        "let a = \"<!-- x -->\";\n",
+        "let a = [\"report.md\", \"b\"];\n",
+        "let a = path_in(dir);\n",
+    ] {
+        assert!(problems(&file(plain, text), none).is_empty(), "{text}");
+    }
+    // `reading_of_run(`: the definition and one call are fine, a second call is not.
+    let def = "fn reading_of_run(s: &str) {}\n";
+    let call = "let r = reading_of_run(s);\n";
+    assert!(problems(&file(plain, &format!("{def}{call}")), none).is_empty());
+    let found = problems(&file(plain, &format!("{def}{call}{call}")), none);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with(&format!("{plain}:3: {READING}")), "{found:?}");
+    assert!(problems(&file(plain, &format!("{def}// {call}")), none).is_empty());
+    // `path_in(`: a call is no problem until the file imports it from `check_record`.
+    let import = "use stapel_core::check_record::{\n    Record,\n    path_in,\n};\n";
+    let use_other = "use std::path::Path;\n";
+    assert!(problems(&file(plain, &format!("{use_other}let p = path_in(d);\n")), none).is_empty());
+    let found = problems(&file(plain, &format!("{import}let p = path_in(d);\n")), none);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with(&format!("{plain}:5: {}", RULES[7].name)), "{found:?}");
+    assert_eq!(problems(&file(plain, "let p = check_record::path_in(d);\n"), none).len(), 1);
+
+    // An allowed line passes once; a second line of the same file does not; a line that is gone fails.
+    let allowed = [Line { rule: 3, file: plain, text: "starts_with(\"# \")", reason: "a comment of TOML" }];
+    let line = "if t.starts_with(\"# \") {}\n";
+    assert!(problems(&file(plain, line), &allowed).is_empty());
+    assert_eq!(problems(&file(plain, &format!("{line}{line}")), &allowed).len(), 1);
+    let gone = problems(&file(plain, "let a = 1;\n"), &allowed);
+    assert_eq!(gone.len(), 1, "{gone:?}");
+    assert!(gone[0].contains("is gone") && gone[0].starts_with(plain), "{gone:?}");
+    assert_eq!(problems(&file("crates/x/src/b.rs", line), &allowed).len(), 2);
+
+    // The source of this repository.
+    let lines = [
+        (3, "crates/stapel-cli/src/init.rs", "marker.strip_prefix(\"# stapel: \")", "the mark of a file that `stapel init` wrote"),
+        (3, "crates/stapel-cli/src/init.rs", "starts_with('#')", "a comment of a settings file"),
+        (3, "crates/stapel-cli/src/init.rs", "bare.starts_with(\"# stapel:\")", "the mark of a file that `stapel init` wrote"),
+        (3, "crates/stapel-cli/src/init.rs", "marker?.strip_prefix(\"# stapel: \")", "the mark of a file that `stapel init` wrote"),
+        (3, "crates/stapel-core/src/records.rs", "!t.is_empty() && !t.starts_with('#')", "a comment of TOML"),
+        (3, "crates/stapel-core/src/records.rs", "!t.trim().is_empty() && !t.starts_with('#')", "a comment of TOML"),
+        (3, "crates/stapel-core/src/junit.rs", "strip_prefix(\"#x\")", "a character reference of XML"),
+        (3, "crates/stapel-core/src/junit.rs", "strip_prefix('#')", "a character reference of XML"),
+        (3, "crates/stapel-core/src/review_block.rs", "strip_prefix(\"## Review\\n\")", "the text that the block wrote itself"),
+        (3, "crates/stapel-index/src/lib.rs", "strip_prefix(\"#[\")", "a Rust attribute"),
+        (4, "crates/stapel-core/src/junit.rs", "skip_to(r, \"-->\", \"a comment\")", "a comment of XML"),
+        (7, "crates/stapel-cli/src/check/record.rs", "record.append(&path_in(parts.ticket_dir))", "it appends the record"),
+    ]
+    .map(|(rule, file, text, reason)| Line { rule, file, text, reason });
+    let found = problems(&source(&root()), &lines);
+    assert!(
+        found.is_empty(),
+        "{} lines break a rule of the layout:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
