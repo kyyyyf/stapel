@@ -30,6 +30,33 @@ fn identity(root: &Path) -> Result<String, String> {
     Ok(by)
 }
 
+/// Confirm a section, `stapel ok [KEY] <section>`, or every waiting section, `stapel ok KEY`.
+/// Only a person confirms.
+#[derive(clap::Args)]
+pub struct Args {
+    /// One argument: a section id, else a ticket key. Two: the ticket key and the section id.
+    #[arg(num_args = 1..=2, required = true, value_names = ["KEY", "SECTION"])]
+    args: Vec<String>,
+    /// One-time grant from the permission dialog; set by the guard, never by hand.
+    #[arg(long, hide = true)]
+    grant: Option<String>,
+}
+
+/// Runs `stapel ok`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { args, grant } = args;
+    let first = args.first().map(String::as_str);
+    if let Some(refusal) = crate::fail::branch_refusal(first, args.len() == 1) {
+        return refusal;
+    }
+    let result = match args.as_slice() {
+        [arg] => run_one(arg, grant.as_deref()),
+        [key, section] => run(Some(key), section, grant.as_deref()),
+        _ => unreachable!("clap limits the arguments"),
+    };
+    crate::fail::finish(result.map_err(crate::fail::Fail::from))
+}
+
 /// `stapel ok ARG`: a section id, else a ticket key (STP-17 AC-5).
 pub fn run_one(arg: &str, grant: Option<&str>) -> Result<(), String> {
     match repo::open().and_then(|(root, config)| target(&root, &config, arg)) {

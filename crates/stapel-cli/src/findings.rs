@@ -8,6 +8,61 @@ use stapel_core::journal::append_all;
 use stapel_core::records::{FindingsPlan, importer_json, plan_findings, with_importer};
 use stapel_core::triage::plan_triage;
 use std::path::Path;
+use std::process::ExitCode;
+
+/// Review findings kept in a ticket's findings.jsonl.
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Append every record of a JSON lines file to the ticket's findings.jsonl, all or nothing.
+    Import {
+        /// A regular UTF-8 file of JSON lines.
+        file: String,
+        /// The ticket key; without it, the only open ticket.
+        key: Option<String>,
+    },
+    /// Append triage records (a fate and more for a finding id) to the ticket's findings.jsonl, all
+    /// or nothing.
+    Triage {
+        /// A regular UTF-8 file of JSON lines.
+        file: String,
+        /// The ticket key; without it, the only open ticket.
+        key: Option<String>,
+    },
+}
+
+/// Runs `stapel findings`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Action::Import { file, key } => crate::fail::finish(import(&file, key.as_deref())),
+        Action::Triage { file, key } => crate::fail::finish(triage(&file, key.as_deref())),
+    }
+}
+
+/// Answer a finding that waits for the person: append a person's triage record.
+#[derive(clap::Args)]
+pub struct AnswerArgs {
+    /// The ticket key.
+    key: String,
+    /// The finding id.
+    id: String,
+    /// The fate: `patch`, `bad_plan`, `defer` or `no-change`.
+    fate: String,
+    /// The note; it may start with `-`.
+    #[arg(allow_hyphen_values = true)]
+    note: String,
+}
+
+/// Runs `stapel answer`.
+pub fn answer_command(args: AnswerArgs) -> ExitCode {
+    let AnswerArgs { key, id, fate, note } = args;
+    crate::fail::finish(answer(&key, &id, &fate, &note))
+}
 
 /// The dependency stops of the ticket after its records changed (STP-27 AC-22). A stop that cannot
 /// be written is reported; the records stay.

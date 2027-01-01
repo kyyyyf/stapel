@@ -1,0 +1,592 @@
+=== stapel --help ===
+Carries a development ticket from description to merge
+
+Usage: stapel <COMMAND>
+
+Commands:
+  init      Prepare this repository: create .stapel/ and install Claude Code hooks
+  new       Create a ticket: a folder with ticket.md and state.json
+  ok        Confirm a section, `stapel ok [KEY] <section>`, or every waiting section, `stapel ok KEY`. Only a person confirms
+  page      Write the page of the waiting sections of a ticket to `.stapel/tickets/<KEY>/page.md`
+  status    Show whose decision a ticket waits for and which confirmations went stale
+  trust     Trust the commands of `.stapel/stapel.toml` for this clone; an agent needs the permission dialog
+  next      Name the next action of a ticket from the facts on disk. Writes nothing
+  inbox     Write `.stapel/inbox.md`: the decisions that wait for the person
+  answer    Answer a finding that waits for the person: append a person's triage record
+  brief     Print the brief of one Plan step to a builder. Writes nothing
+  places    Write the places a ticket changes and their blast radius into the Frame
+  depends   Write the dependency review pack of a ticket against each earlier parallel ticket
+  export    Write the branch `export/<KEY>`: the ticket's commits without the process files
+  close     Close a ticket: its confirmations stop permitting code writes. Only a person closes
+  tokens    The token journal: record model calls and show totals by role
+  check     Check that every step's tests failed at its RED commit and pass at its GREEN commit and HEAD
+  lint      Report the tests a ticket names that do not exist and the step tests no ticket names
+  cargo     Run `cargo` under the machine-wide cargo lock; agents run cargo only this way
+  grammar   The grammar libraries of the code index
+  index     Rebuild the code index of this working tree and print the counts
+  pyramid   Count the tests of this working tree per level and per technique, by the rule file `.stapel/config/test-kinds/cargo.toml`
+  q         Ask the code index of this working tree
+  lsp       Run the language server for an editor on standard input and output
+  suite     Run the member tests of a named suite of `.stapel/stapel.toml` (`[suites.<name>]`)
+  findings  Review findings kept in a ticket's findings.jsonl
+  review    The code review rounds of a ticket
+  ledger    The process ledger kept in .stapel/process-ledger.jsonl
+  hook      Hook entry points called by Claude Code; not meant to be run by hand
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+=== stapel init --help ===
+Prepare this repository: create .stapel/ and install Claude Code hooks
+
+Usage: stapel init [OPTIONS]
+
+Options:
+      --prefix <PREFIX>  Ticket key prefix, 2 to 8 uppercase Latin letters (STP gives STP-1, STP-2, ...). Asked interactively when omitted
+      --local            Keep the process files out of the shared history (first run only)
+  -h, --help             Print help
+=== stapel new --help ===
+Create a ticket: a folder with ticket.md and state.json
+
+Usage: stapel new [OPTIONS] <TITLE>
+
+Arguments:
+  <TITLE>  The ticket title
+
+Options:
+      --tracker <TRACKER>  Link to the ticket in an external tracker
+  -h, --help               Print help
+=== stapel ok --help ===
+Confirm a section, `stapel ok [KEY] <section>`, or every waiting section, `stapel ok KEY`. Only a person confirms
+
+Usage: stapel ok <KEY> [SECTION]...
+
+Arguments:
+  <KEY> [SECTION]...  One argument: a section id, else a ticket key. Two: the ticket key and the section id
+
+Options:
+  -h, --help  Print help
+=== stapel page --help ===
+Write the page of the waiting sections of a ticket to `.stapel/tickets/<KEY>/page.md`
+
+Usage: stapel page [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+  -h, --help  Print help
+=== stapel status --help ===
+Show whose decision a ticket waits for and which confirmations went stale
+
+Usage: stapel status [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+  -h, --help  Print help
+=== stapel trust --help ===
+Trust the commands of `.stapel/stapel.toml` for this clone; an agent needs the permission dialog
+
+Usage: stapel trust
+
+Options:
+  -h, --help  Print help
+=== stapel next --help ===
+Name the next action of a ticket from the facts on disk. Writes nothing
+
+Usage: stapel next [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+      --json  Print the action as one JSON line
+  -h, --help  Print help
+=== stapel inbox --help ===
+Write `.stapel/inbox.md`: the decisions that wait for the person
+
+Usage: stapel inbox
+
+Options:
+  -h, --help  Print help
+=== stapel answer --help ===
+Answer a finding that waits for the person: append a person's triage record
+
+Usage: stapel answer <KEY> <ID> <FATE> <NOTE>
+
+Arguments:
+  <KEY>   The ticket key
+  <ID>    The finding id
+  <FATE>  The fate: `patch`, `bad_plan`, `defer` or `no-change`
+  <NOTE>  The note; it may start with `-`
+
+Options:
+  -h, --help  Print help
+=== stapel brief --help ===
+Print the brief of one Plan step to a builder. Writes nothing
+
+Usage: stapel brief <KEY> <STEP>
+
+Arguments:
+  <KEY>   The ticket key
+  <STEP>  The Plan step, such as `2` or `2c`
+
+Options:
+  -h, --help  Print help
+=== stapel places --help ===
+Write the places a ticket changes and their blast radius into the Frame
+
+Usage: stapel places <KEY> <PATH>...
+
+Arguments:
+  <KEY>      The ticket key
+  <PATH>...  The paths the ticket changes, from the current folder; a path that starts with `-` needs `--`
+
+Options:
+  -h, --help  Print help
+=== stapel depends --help ===
+Write the dependency review pack of a ticket against each earlier parallel ticket
+
+Usage: stapel depends [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the branch ticket
+
+Options:
+  -h, --help  Print help
+=== stapel export --help ===
+Write the branch `export/<KEY>`: the ticket's commits without the process files
+
+Usage: stapel export [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the current branch
+
+Options:
+      --onto <ONTO>  The ref the commits are taken onto
+  -h, --help         Print help
+=== stapel close --help ===
+Close a ticket: its confirmations stop permitting code writes. Only a person closes
+
+Usage: stapel close --reason <REASON> [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+      --reason <REASON>  Why the ticket is done
+  -h, --help             Print help
+=== stapel tokens --help ===
+The token journal: record model calls and show totals by role
+
+Usage: stapel tokens [KEY]
+       stapel tokens <COMMAND>
+
+Commands:
+  add             Record one model call: measured counts, or an estimate
+  import-records  Append every record of a JSON lines file to the ticket's tokens.jsonl, all or nothing
+  session         Record the session totals of a Claude Code transcript's last cost-state line
+  measure         Print the tokens and the attention numbers of a main transcript; writes nothing
+  import          Record the measured usage of a Claude Code transcript (main or subagent file)
+  help            Print this message or the help of the given subcommand(s)
+
+Arguments:
+  [KEY]  The ticket key for the report; without it, every ticket
+
+Options:
+  -h, --help  Print help
+=== stapel tokens add --help ===
+Record one model call: measured counts, or an estimate
+
+Usage: stapel tokens add [OPTIONS] --role <ROLE> [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+      --role <ROLE>
+      --model <MODEL>              The model; defaults to the role's model in stapel.toml
+      --input <INPUT>
+      --output <OUTPUT>
+      --cache-read <CACHE_READ>
+      --cache-write <CACHE_WRITE>
+      --estimate <ESTIMATE>
+      --step <STEP>
+      --note <NOTE>
+  -h, --help                       Print help
+=== stapel tokens import-records --help ===
+Append every record of a JSON lines file to the ticket's tokens.jsonl, all or nothing
+
+Usage: stapel tokens import-records <FILE> [KEY]
+
+Arguments:
+  <FILE>  A regular UTF-8 file of JSON lines
+  [KEY]   The ticket key; without it, the only open ticket
+
+Options:
+  -h, --help  Print help
+=== stapel tokens session --help ===
+Record the session totals of a Claude Code transcript's last cost-state line
+
+Usage: stapel tokens session <TRANSCRIPT>
+
+Arguments:
+  <TRANSCRIPT>
+
+Options:
+  -h, --help  Print help
+=== stapel tokens measure --help ===
+Print the tokens and the attention numbers of a main transcript; writes nothing
+
+Usage: stapel tokens measure <FILE>
+
+Arguments:
+  <FILE>  A main transcript of Claude Code
+
+Options:
+  -h, --help  Print help
+=== stapel tokens import --help ===
+Record the measured usage of a Claude Code transcript (main or subagent file)
+
+Usage: stapel tokens import [OPTIONS] --role <ROLE> <TRANSCRIPT> [KEY]
+
+Arguments:
+  <TRANSCRIPT>
+  [KEY]         The ticket key; without it, the only open ticket
+
+Options:
+      --role <ROLE>
+      --since <SINCE>  Count messages from this time (YYYY-MM-DDTHH:MM:SSZ)
+      --until <UNTIL>  Count messages before this time (YYYY-MM-DDTHH:MM:SSZ)
+  -h, --help           Print help
+=== stapel check --help ===
+Check that every step's tests failed at its RED commit and pass at its GREEN commit and HEAD
+
+Usage: stapel check [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+      --list           Print the steps, their commits and their tests without running anything
+      --history        Print the outcomes history alone gives, without cargo; other steps read `needs-run`
+      --level <LEVEL>  How much to run: steps, head or full; the flag wins over `[check] level`
+  -h, --help           Print help
+=== stapel lint --help ===
+Report the tests a ticket names that do not exist and the step tests no ticket names
+
+Usage: stapel lint [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the branch ticket or the only open ticket
+
+Options:
+  -h, --help  Print help
+=== stapel cargo --help ===
+Run `cargo` under the machine-wide cargo lock; agents run cargo only this way
+
+Usage: stapel cargo [ARGS]...
+
+Arguments:
+  [ARGS]...  The arguments of `cargo`, passed as given
+
+Options:
+  -h, --help  Print help
+=== stapel grammar --help ===
+The grammar libraries of the code index
+
+Usage: stapel grammar <COMMAND>
+
+Commands:
+  build  Build the Rust grammar library into the grammar folder of the git common folder
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+=== stapel grammar build --help ===
+Build the Rust grammar library into the grammar folder of the git common folder
+
+Usage: stapel grammar build
+
+Options:
+  -h, --help  Print help
+=== stapel index --help ===
+Rebuild the code index of this working tree and print the counts
+
+Usage: stapel index [OPTIONS]
+
+Options:
+      --precise  Run the SCIP indexers of `[precise]` and store their indexes with the commit of HEAD
+  -h, --help     Print help
+=== stapel pyramid --help ===
+Count the tests of this working tree per level and per technique, by the rule file `.stapel/config/test-kinds/cargo.toml`
+
+Usage: stapel pyramid [OPTIONS]
+       stapel pyramid <COMMAND>
+
+Commands:
+  propose  Print the pyramid target that fits the kind of project; writes no file
+  set      Write the proposed pyramid target into `.stapel/stapel.toml` and record the decision
+  accept   Accept the pyramid that the newest check run of a ticket made worse; the person's decision
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --list  First print one line per test: level, technique, path:line and name
+      --time  Run the tests of each level and technique and print the run time of each
+  -h, --help  Print help
+=== stapel pyramid propose --help ===
+Print the pyramid target that fits the kind of project; writes no file
+
+Usage: stapel pyramid propose [OPTIONS]
+
+Options:
+      --kind <KIND>  `program`, `library`, `service` or `ui`; without it the kind is detected
+  -h, --help         Print help
+=== stapel pyramid set --help ===
+Write the proposed pyramid target into `.stapel/stapel.toml` and record the decision
+
+Usage: stapel pyramid set [OPTIONS] --reason <REASON>
+
+Options:
+      --kind <KIND>      `program`, `library`, `service` or `ui`; without it the kind is detected
+      --reason <REASON>  Why this target fits; not empty
+      --grant <GRANT>    One-time grant from the permission dialog; set by the guard, never by hand
+  -h, --help             Print help
+=== stapel pyramid accept --help ===
+Accept the pyramid that the newest check run of a ticket made worse; the person's decision
+
+Usage: stapel pyramid accept --reason <REASON> [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the branch ticket
+
+Options:
+      --reason <REASON>  Why the pyramid is accepted; not empty
+  -h, --help             Print help
+=== stapel q --help ===
+Ask the code index of this working tree
+
+Usage: stapel q <COMMAND>
+
+Commands:
+  symbol  Print `path:line kind name` for each definition named exactly NAME
+  refs    Print `path:line text` for each source line that holds a reference named exactly NAME
+  tests   Print the tests of the Rust file PATH in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`
+  impact  Print `dependent <path>` for each Rust file that depends on the Rust files PATH, then their tests in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+=== stapel q symbol --help ===
+Print `path:line kind name` for each definition named exactly NAME
+
+Usage: stapel q symbol [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  The name; after `--` it may start with a dash
+
+Options:
+      --json  Print one JSON array of {path, line, kind, name} instead of lines
+  -h, --help  Print help
+=== stapel q refs --help ===
+Print `path:line text` for each source line that holds a reference named exactly NAME
+
+Usage: stapel q refs [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  The name; after `--` it may start with a dash
+
+Options:
+      --json  Print one JSON array of {path, line, text} instead of lines
+  -h, --help  Print help
+=== stapel q tests --help ===
+Print the tests of the Rust file PATH in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`
+
+Usage: stapel q tests [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  A Rust file, relative to the current folder
+
+Options:
+      --json  Print one JSON array of {kind, path, line} instead of lines
+  -h, --help  Print help
+=== stapel q impact --help ===
+Print `dependent <path>` for each Rust file that depends on the Rust files PATH, then their tests in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`
+
+Usage: stapel q impact [OPTIONS] <PATHS>...
+
+Arguments:
+  <PATHS>...  Rust files, relative to the current folder
+
+Options:
+      --json     Print one JSON array of {kind, path, line} instead of lines
+      --precise  Give the dependents through the symbols of the stored precise index
+  -h, --help     Print help
+=== stapel lsp --help ===
+Run the language server for an editor on standard input and output
+
+Usage: stapel lsp
+
+Options:
+  -h, --help  Print help
+=== stapel suite --help ===
+Run the member tests of a named suite of `.stapel/stapel.toml` (`[suites.<name>]`)
+
+Usage: stapel suite <NAME>
+
+Arguments:
+  <NAME>  One of `ticket`, `push`, `release`, `schedule`
+
+Options:
+  -h, --help  Print help
+=== stapel findings --help ===
+Review findings kept in a ticket's findings.jsonl
+
+Usage: stapel findings <COMMAND>
+
+Commands:
+  import  Append every record of a JSON lines file to the ticket's findings.jsonl, all or nothing
+  triage  Append triage records (a fate and more for a finding id) to the ticket's findings.jsonl, all or nothing
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+=== stapel findings import --help ===
+Append every record of a JSON lines file to the ticket's findings.jsonl, all or nothing
+
+Usage: stapel findings import <FILE> [KEY]
+
+Arguments:
+  <FILE>  A regular UTF-8 file of JSON lines
+  [KEY]   The ticket key; without it, the only open ticket
+
+Options:
+  -h, --help  Print help
+=== stapel findings triage --help ===
+Append triage records (a fate and more for a finding id) to the ticket's findings.jsonl, all or nothing
+
+Usage: stapel findings triage <FILE> [KEY]
+
+Arguments:
+  <FILE>  A regular UTF-8 file of JSON lines
+  [KEY]   The ticket key; without it, the only open ticket
+
+Options:
+  -h, --help  Print help
+=== stapel review --help ===
+The code review rounds of a ticket
+
+Usage: stapel review <COMMAND>
+
+Commands:
+  start  Prepare one code review round of a ticket, or the pack of its spec review
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+=== stapel review start --help ===
+Prepare one code review round of a ticket, or the pack of its spec review
+
+Usage: stapel review start [OPTIONS] [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it the ticket of the current branch
+
+Options:
+      --round <ROUND>  The round: a whole number of 1 or more, or `merge`; needed with `--stage code`
+      --stage <STAGE>  `code` (the default), `spec` or `criteria` [possible values: code, spec, criteria]
+  -h, --help           Print help
+=== stapel ledger --help ===
+The process ledger kept in .stapel/process-ledger.jsonl
+
+Usage: stapel ledger <COMMAND>
+
+Commands:
+  add    Append one record to the process ledger
+  rules  Count, per rule and ticket, the findings inside the promise; writes nothing
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+=== stapel ledger add --help ===
+Append one record to the process ledger
+
+Usage: stapel ledger add [OPTIONS] --kind <KIND> --note <NOTE> [KEY]
+
+Arguments:
+  [KEY]  The ticket key; without it, the only open ticket
+
+Options:
+      --kind <KIND>      `finding`, `catches` or `decision`
+      --note <NOTE>      The note; not empty
+      --answer <ANSWER>  The number of a question the person answered in a question dialog; `--kind decision` only
+  -h, --help             Print help
+=== stapel ledger rules --help ===
+Count, per rule and ticket, the findings inside the promise; writes nothing
+
+Usage: stapel ledger rules [OPTIONS]
+
+Options:
+      --last <LAST>  How many of the newest tickets get a column; default 5
+  -h, --help         Print help
+=== stapel hook --help ===
+Hook entry points called by Claude Code; not meant to be run by hand
+
+Usage: stapel hook <COMMAND>
+
+Commands:
+  pre-tool-use   Decide on a tool call: exit 0 allows it, exit 2 blocks it with the reason on stderr
+  post-tool-use  After a commit in a Bash call: exit 2 with the history faults on stderr, else silent
+  session-start  At session start: the skill line and `stapel next` in a stapel repository, else silent
+  subagent-stop  When a subagent stops: its token records into the ticket's journal; silent, exit 0
+  stop           When a turn ends: the main transcript's token records, at most every 10 minutes; silent, exit 0
+  session-end    When a session ends: the rest of the main transcript's token records; silent, exit 0
+  help           Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+=== stapel hook pre-tool-use --help ===
+Decide on a tool call: exit 0 allows it, exit 2 blocks it with the reason on stderr
+
+Usage: stapel hook pre-tool-use
+
+Options:
+  -h, --help  Print help
+=== stapel hook post-tool-use --help ===
+After a commit in a Bash call: exit 2 with the history faults on stderr, else silent
+
+Usage: stapel hook post-tool-use
+
+Options:
+  -h, --help  Print help
+=== stapel hook session-start --help ===
+At session start: the skill line and `stapel next` in a stapel repository, else silent
+
+Usage: stapel hook session-start
+
+Options:
+  -h, --help  Print help
+=== stapel hook subagent-stop --help ===
+When a subagent stops: its token records into the ticket's journal; silent, exit 0
+
+Usage: stapel hook subagent-stop
+
+Options:
+  -h, --help  Print help
+=== stapel hook stop --help ===
+When a turn ends: the main transcript's token records, at most every 10 minutes; silent, exit 0
+
+Usage: stapel hook stop
+
+Options:
+  -h, --help  Print help
+=== stapel hook session-end --help ===
+When a session ends: the rest of the main transcript's token records; silent, exit 0
+
+Usage: stapel hook session-end
+
+Options:
+  -h, --help  Print help

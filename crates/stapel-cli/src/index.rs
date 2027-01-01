@@ -5,7 +5,87 @@ use crate::fail::Fail;
 use crate::grammar::{common_dir, hex, pinned_version, write_replacing};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode};
+
+/// Rebuild the code index of this working tree and print the counts.
+#[derive(clap::Args)]
+pub struct Args {
+    /// Run the SCIP indexers of `[precise]` and store their indexes with the commit of HEAD.
+    #[arg(long)]
+    precise: bool,
+}
+
+/// Runs `stapel index`.
+pub fn command(args: Args) -> ExitCode {
+    if args.precise {
+        crate::fail::finish(toplevel().and_then(|top| crate::precise::run(&top)))
+    } else {
+        crate::fail::finish(run())
+    }
+}
+
+/// Ask the code index of this working tree.
+#[derive(clap::Args)]
+pub struct QueryArgs {
+    #[command(subcommand)]
+    action: QueryAction,
+}
+
+#[derive(clap::Subcommand)]
+enum QueryAction {
+    /// Print `path:line kind name` for each definition named exactly NAME.
+    Symbol {
+        /// The name; after `--` it may start with a dash.
+        name: String,
+        /// Print one JSON array of {path, line, kind, name} instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print `path:line text` for each source line that holds a reference named exactly NAME.
+    Refs {
+        /// The name; after `--` it may start with a dash.
+        name: String,
+        /// Print one JSON array of {path, line, text} instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the tests of the Rust file PATH in path and line order: `unit <path>:<line>` or `unit <path>`,
+    /// `test <path>` and `system <path>`.
+    Tests {
+        /// A Rust file, relative to the current folder.
+        path: String,
+        /// Print one JSON array of {kind, path, line} instead of lines.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print `dependent <path>` for each Rust file that depends on the Rust files PATH, then their tests
+    /// in path and line order: `unit <path>:<line>` or `unit <path>`, `test <path>` and `system <path>`.
+    Impact {
+        /// Rust files, relative to the current folder.
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// Print one JSON array of {kind, path, line} instead of lines.
+        #[arg(long)]
+        json: bool,
+        /// Give the dependents through the symbols of the stored precise index.
+        #[arg(long)]
+        precise: bool,
+    },
+}
+
+/// Runs `stapel q`.
+pub fn query_command(args: QueryArgs) -> ExitCode {
+    match args.action {
+        QueryAction::Symbol { name, json } => crate::fail::finish(symbol(&name, json)),
+        QueryAction::Refs { name, json } => crate::fail::finish(refs(&name, json)),
+        QueryAction::Tests { path, json } => crate::fail::finish(tests(&path, json)),
+        QueryAction::Impact {
+            paths,
+            json,
+            precise,
+        } => crate::fail::finish(impact(&paths, json, precise)),
+    }
+}
 use stapel_core::rust_tests;
 
 /// The state of one library that failed in a run: the reason its files are skipped, which a query prints.

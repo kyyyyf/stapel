@@ -568,3 +568,349 @@ fn messages_of_the_runner_keys() {
         assert_eq!(e, message, "{rows:?}");
     }
 }
+
+// STP-86 AC-8: when two sections have a fault, the message names the one that the checks reach first:
+// `guard.always_writable`, then `editor`, `precise`, `ci`, `cargo`, `spec`, `review`, `process`,
+// `guards`, `worktree`, `tickets`, `sections`, `build`, `roles`, `check`, and last `[check] cargo`
+// against the disk. Every pair of faults gives the message of the earlier one; each fault alone gives
+// its whole message; a wrong type in each section gives its whole message.
+#[test]
+fn first_fault_of_two() {
+    struct Fault {
+        name: &'static str,
+        /// Text of the starter file that is replaced, once, by the new text.
+        swaps: Vec<(&'static str, &'static str)>,
+        /// A row that is added to the table of this name at the end of the file.
+        rows: Vec<(&'static str, &'static str)>,
+        message: &'static str,
+    }
+
+    fn fault(
+        name: &'static str,
+        swaps: &[(&'static str, &'static str)],
+        rows: &[(&'static str, &'static str)],
+        message: &'static str,
+    ) -> Fault {
+        Fault {
+            name,
+            swaps: swaps.to_vec(),
+            rows: rows.to_vec(),
+            message,
+        }
+    }
+
+    /// The starter file of the prefix ABC with the faults put in.
+    fn render(faults: &[&Fault]) -> String {
+        let mut text = default_toml("ABC");
+        let mut tables: Vec<(&str, Vec<&str>)> = Vec::new();
+        for f in faults {
+            for (from, to) in &f.swaps {
+                assert!(text.contains(from), "{}: the starter file has no `{from}`", f.name);
+                text = text.replacen(from, to, 1);
+            }
+            for (table, row) in &f.rows {
+                match tables.iter_mut().find(|(t, _)| t == table) {
+                    Some((_, rows)) => rows.push(row),
+                    None => tables.push((table, vec![row])),
+                }
+            }
+        }
+        for (table, rows) in tables {
+            text.push_str(&format!("\n[{table}]\n{}\n", rows.join("\n")));
+        }
+        text
+    }
+
+    let root = std::path::Path::new("/");
+    let load = |faults: &[&Fault]| Config::parse_at(&render(faults), root).expect_err("a fault was accepted");
+
+    // The faults in the order of the checks; the last one lives on the disk, not in the text.
+    let order = [
+        fault(
+            "guard.always_writable",
+            &[("always_writable = [\".stapel/\", \"docs/\"]", "always_writable = [\".stapel/\", \"/etc/\"]")],
+            &[],
+            "guard.always_writable: \"/etc/\" is not valid: use a relative path inside the repository without . and .., e.g. docs/",
+        ),
+        fault(
+            "editor",
+            &[],
+            &[("editor", "open = \"zed\"")],
+            "editor.open must be a command with {path} in an argument",
+        ),
+        fault(
+            "precise",
+            &[],
+            &[("precise", "cobol = \"x\"")],
+            "precise.cobol is not a language: use rust or typescript",
+        ),
+        fault(
+            "ci",
+            &[],
+            &[("ci", "install = \"\"")],
+            "ci.install must be a non-empty command on one line",
+        ),
+        fault(
+            "cargo",
+            &[],
+            &[("cargo", "slots = 0")],
+            "cargo.slots must be a whole number from 1 to 16",
+        ),
+        fault(
+            "spec",
+            &[],
+            &[("spec", "dir = \"/abs\"")],
+            "spec.dir must be a relative folder inside the repository",
+        ),
+        fault(
+            "review",
+            &[],
+            &[("review", "radius_lines = 20000")],
+            "review.radius_lines must be a whole number from 0 to 10000",
+        ),
+        fault(
+            "process",
+            &[],
+            &[("process", "dialogs = \"x\"")],
+            "process.dialogs must be all, close or spec: x",
+        ),
+        fault(
+            "guards",
+            &[],
+            &[("guards", "dir = \"src\"")],
+            "guards.dir src is a folder that agents write: name a folder of its own, such as guards",
+        ),
+        fault(
+            "worktree",
+            &[],
+            &[("worktree", "setup = \" \"")],
+            "worktree.setup is empty: name a shell command",
+        ),
+        fault(
+            "tickets",
+            &[("key = \"ABC-{n}\"", "key = \"ABC\"")],
+            &[],
+            "tickets.key \"ABC\" has no {n} for the ticket number",
+        ),
+        fault(
+            "sections",
+            &[("id = \"design\"", "id = \"SPEC\"")],
+            &[],
+            "sections: duplicate id \"SPEC\"",
+        ),
+        fault(
+            "build",
+            &[(
+                "requires = [\"description\", \"spec\", \"design\", \"proof\"]",
+                "requires = []",
+            )],
+            &[],
+            "build.requires is empty: name the sections the build needs",
+        ),
+        fault(
+            "roles",
+            &[("[roles]\n", "[roles]\n\"\" = \"x\"\n")],
+            &[],
+            "roles:  must be 1 to 64 bytes without control characters",
+        ),
+        fault(
+            "check",
+            &[],
+            &[("check", "level = \"fast\"")],
+            "check.level must be steps, head or full: fast",
+        ),
+        fault(
+            "check.cargo on the disk",
+            &[],
+            &[("check", "cargo = \"relative\"")],
+            "check.cargo \"relative\" is not an absolute path",
+        ),
+    ];
+
+    let mut bad: Vec<String> = Vec::new();
+    for f in &order {
+        let got = load(&[f]);
+        if got != f.message {
+            bad.push(format!("{} alone: got `{got}`, want `{}`", f.name, f.message));
+        }
+    }
+    for (i, first) in order.iter().enumerate() {
+        for second in &order[i + 1..] {
+            let got = load(&[second, first]);
+            if got != first.message {
+                bad.push(format!(
+                    "{} with {}: got `{got}`, want `{}`",
+                    first.name, second.name, first.message
+                ));
+            }
+            let got = load(&[first, second]);
+            if got != first.message {
+                bad.push(format!(
+                    "{} then {}: got `{got}`, want `{}`",
+                    first.name, second.name, first.message
+                ));
+            }
+        }
+    }
+
+    // A wrong type in each section: the whole message of today.
+    let kinds = [
+        fault(
+            "tickets",
+            &[("key = \"ABC-{n}\"", "key = 5")],
+            &[],
+            "TOML parse error at line 5, column 7\n  |\n5 | key = 5\n  |       ^\ninvalid type: integer `5`, expected a string\n",
+        ),
+        fault(
+            "sections",
+            &[("[[sections]]\nid = \"description\"", "[[sections]]\nid = 5")],
+            &[],
+            "TOML parse error at line 10, column 6\n   |\n10 | id = 5\n   |      ^\ninvalid type: integer `5`, expected a string\n",
+        ),
+        fault(
+            "models",
+            &[("author   = { provider = \"claude-code\", model = \"claude-opus-5-5\" }", "author = 5")],
+            &[],
+            "TOML parse error at line 49, column 10\n   |\n49 | author = 5\n   |          ^\ninvalid type: integer `5`, expected struct ModelBinding\n",
+        ),
+        fault(
+            "guard",
+            &[("always_writable = [\".stapel/\", \"docs/\"]", "always_writable = \".stapel/\"")],
+            &[],
+            "TOML parse error at line 71, column 19\n   |\n71 | always_writable = \".stapel/\"\n   |                   ^^^^^^^^^^\ninvalid type: string \".stapel/\", expected a sequence\n",
+        ),
+        fault(
+            "build",
+            &[(
+                "requires = [\"description\", \"spec\", \"design\", \"proof\"]",
+                "requires = \"spec\"",
+            )],
+            &[],
+            "TOML parse error at line 67, column 12\n   |\n67 | requires = \"spec\"\n   |            ^^^^^^\ninvalid type: string \"spec\", expected a sequence\n",
+        ),
+        fault(
+            "roles",
+            &[("stapel-drift = \"drift\"", "stapel-drift = 5")],
+            &[],
+            "TOML parse error at line 60, column 16\n   |\n60 | stapel-drift = 5\n   |                ^\ninvalid type: integer `5`, expected a string\n",
+        ),
+        fault(
+            "check",
+            &[],
+            &[("check", "timeout_secs = \"900\"")],
+            "TOML parse error at line 74, column 16\n   |\n74 | timeout_secs = \"900\"\n   |                ^^^^^\ninvalid type: string \"900\", expected u64\n",
+        ),
+        fault(
+            "repository",
+            &[],
+            &[("repository", "history = 5")],
+            "TOML parse error at line 74, column 11\n   |\n74 | history = 5\n   |           ^\nwanted string or table\n",
+        ),
+        fault(
+            "process",
+            &[],
+            &[("process", "dialogs = 5")],
+            "TOML parse error at line 74, column 11\n   |\n74 | dialogs = 5\n   |           ^\ninvalid type: integer `5`, expected a string\n",
+        ),
+        fault(
+            "worktree",
+            &[],
+            &[("worktree", "setup = 5")],
+            "TOML parse error at line 74, column 9\n   |\n74 | setup = 5\n   |         ^\ninvalid type: integer `5`, expected a string\n",
+        ),
+        fault(
+            "review",
+            &[],
+            &[("review", "radius_lines = \"x\"")],
+            "review.radius_lines must be a whole number from 0 to 10000",
+        ),
+        fault(
+            "guards",
+            &[],
+            &[("guards", "dir = 5")],
+            "TOML parse error at line 74, column 7\n   |\n74 | dir = 5\n   |       ^\ninvalid type: integer `5`, expected a string\n",
+        ),
+        fault(
+            "cargo",
+            &[],
+            &[("cargo", "slots = \"x\"")],
+            "cargo.slots must be a whole number from 1 to 16",
+        ),
+        fault(
+            "pyramid",
+            &[("# The stapel process", "pyramid = 5\n# The stapel process")],
+            &[],
+            "TOML parse error at line 1, column 11\n  |\n1 | pyramid = 5\n  |           ^\ninvalid type: integer `5`, expected struct Pyramid\n",
+        ),
+        fault(
+            "editor",
+            &[],
+            &[("editor", "open = 5")],
+            "editor.open must be a command with {path} in an argument",
+        ),
+        fault(
+            "precise",
+            &[],
+            &[("precise", "rust = 5")],
+            "precise.rust must be a string",
+        ),
+        fault(
+            "spec",
+            &[],
+            &[("spec", "dir = 5")],
+            "spec.dir must be a relative folder inside the repository",
+        ),
+        fault(
+            "ci",
+            &[],
+            &[("ci", "install = 5")],
+            "ci.install must be a non-empty command on one line",
+        ),
+        fault(
+            "ci check_install",
+            &[],
+            &[("ci", "install = \"sh i.sh\"\ncheck_install = 5")],
+            "ci.check_install must be a non-empty command on one line",
+        ),
+    ];
+    for f in &kinds {
+        let got = load(&[f]);
+        if got != f.message {
+            bad.push(format!("type {}: got `{got}`", f.name));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// STP-86 AC-8: the starter text for a repository with cargo and for one without it, whole, and the
+// plain default text, are as today.
+#[test]
+fn starter_text() {
+    let golden = |name: &str| {
+        std::fs::read_to_string(format!(
+            "{}/tests/golden/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    };
+    let cargo = starter_toml("ABC", true);
+    assert_eq!(cargo, golden("starter_cargo.txt"), "actual:\n{cargo}");
+    let other = starter_toml("ABC", false);
+    assert_eq!(other, golden("starter_no_cargo.txt"), "actual:\n{other}");
+
+    // The default text is the start of both; the prefix is put in each place of the key.
+    let plain = default_toml("ABC");
+    assert!(cargo.starts_with(&plain) && other.starts_with(&plain));
+    assert!(plain.contains("key = \"ABC-{n}\"") && !plain.contains("@PREFIX@"));
+    assert_eq!(default_toml("QX"), plain.replace("ABC-{n}", "QX-{n}"));
+
+    // Each starter text loads; the one with cargo has the `[check]`, the other has none.
+    let config = Config::parse(&cargo).unwrap();
+    let check = config.check.unwrap();
+    assert_eq!((check.runner.as_str(), check.timeout_secs), ("cargo", 3600));
+    assert_eq!(config.process.unwrap().dialogs, "spec");
+    assert_eq!(config.spec.and_then(|s| s.dir).unwrap().as_str(), Some("docs/spec"));
+    let config = Config::parse(&other).unwrap();
+    assert!(config.check.is_none());
+    assert_eq!(config.process.unwrap().dialogs, "spec");
+}

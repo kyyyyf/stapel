@@ -16,6 +16,19 @@ use std::process::Command;
 /// The most bytes of one named file in a pack.
 const FILE_LIMIT: u64 = 64 * 1024;
 
+/// Write the dependency review pack of a ticket against each earlier parallel ticket.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the branch ticket.
+    key: Option<String>,
+}
+
+/// Runs `stapel depends`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { key } = args;
+    crate::fail::finish(run(key.as_deref()))
+}
+
 pub fn run(key: Option<&str>) -> Result<(), Fail> {
     let (root, _config) = repo::open().map_err(Fail::failed)?;
     match_branch(&root, key).map_err(Fail::refused)?;

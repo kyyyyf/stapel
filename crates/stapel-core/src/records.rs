@@ -2,6 +2,7 @@
 //! lines to append and their hash. The CLI and the guard's dialog call the same functions, so the
 //! dialog refuses what the command refuses.
 
+use crate::check_record::CheckRecord;
 use crate::journal::{self, Entry, MAX_LINE};
 use crate::tickets::{Status, Ticket, resolve};
 use serde_json::{Map, Value};
@@ -571,62 +572,6 @@ pub struct AcceptPlan {
     pub record: LedgerRecord,
 }
 
-/// The outcome of the pyramid guard of a check record whose only failed part is that guard with the
-/// outcome `worse` or `removed` (STP-57 AC-13); none for any other record.
-pub fn pyramid_only(run: &Map<String, Value>) -> Option<&str> {
-    if run.get("result").and_then(Value::as_str) != Some("fail") {
-        return None;
-    }
-    if run.get("level").and_then(Value::as_str) == Some("steps") {
-        return None;
-    }
-    if ["steps_truncated", "project_truncated", "guards_truncated"]
-        .iter()
-        .any(|k| run.get(*k).is_some_and(|v| v != &Value::Bool(false)))
-    {
-        return None;
-    }
-    let outcome_of = |v: &Value| v.get("outcome").and_then(Value::as_str).map(String::from);
-    let all = |field: &str, good: &dyn Fn(&str) -> bool| match run.get(field) {
-        None => true,
-        Some(Value::Array(items)) => items
-            .iter()
-            .all(|i| outcome_of(i).is_some_and(|o| good(&o))),
-        Some(_) => false,
-    };
-    let suite = run.get("suite").and_then(outcome_of);
-    if !suite.is_some_and(|s| s == "pass" || s == "skipped")
-        || !all("steps", &crate::outcomes::passing)
-        || !all("project", &|o| o == "pass" || o == "skipped")
-        || !all("guards", &|o| o == "pass")
-    {
-        return None;
-    }
-    // A Refactor ticket (STP-83 AC-28): the before run passed, the Lost tests were compared and
-    // none is lost, and no changed old test lacks a Reason.
-    let empty_list = |v: Option<&Value>| v.and_then(Value::as_array).is_some_and(Vec::is_empty);
-    if let Some(before) = run.get("before") {
-        let passed = matches!(
-            before.get("outcome").and_then(Value::as_str),
-            Some("pass" | "cached")
-        );
-        if !passed || !empty_list(run.get("lost")) {
-            return None;
-        }
-    } else if run.get("lost").is_some_and(|l| !empty_list(Some(l))) {
-        return None;
-    }
-    if let Some(old) = run.get("old_tests")
-        && old.get("unexplained").and_then(Value::as_u64) != Some(0)
-    {
-        return None;
-    }
-    match run.get("pyramid")?.get("outcome")?.as_str()? {
-        o @ ("worse" | "removed") => Some(o),
-        _ => None,
-    }
-}
-
 /// Whether the ledger has an accept decision of `key` for the check run `id` (STP-57 AC-12): kind
 /// `decision`, the ticket, and a note that starts byte for byte with `pyramid accepted: check <id>: `.
 pub fn accepted(root: &Path, key: &str, id: &str) -> bool {
@@ -654,36 +599,30 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
     if reason.trim().is_empty() {
         return Err("--reason must not be empty".into());
     }
-    journal::read(&ticket.dir.join("runs.jsonl"))?;
-    let newest = crate::checkstate::newest_record(&ticket.dir.join("runs.jsonl"));
+    CheckRecord::strict(&ticket.dir)?;
+    let newest = crate::checkstate::newest_record(&ticket.dir);
     let Some(run) = newest else {
         return Err(format!("no check run of {} to accept", ticket.key));
     };
     let id = run
-        .get("id")
-        .and_then(Value::as_str)
+        .id()
         .ok_or_else(|| format!("the newest check run of {} has no id", ticket.key))?
         .to_string();
-    let Some(outcome) = pyramid_only(&run) else {
+    let Some(outcome) = run.pyramid_only() else {
         return Err(format!(
             "check {id} of {} does not fail only in the pyramid guard with the outcome worse or \
              removed; there is nothing to accept",
             ticket.key
         ));
     };
-    let mut worse: Vec<String> = run
-        .get("pyramid")
-        .and_then(|p| p.get("worse"))
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect())
-        .unwrap_or_default();
+    let mut worse: Vec<String> = run.pyramid_worse();
     if outcome == "removed" {
         worse = vec!["baseline removed".to_string()];
     }
     if accepted(root, &ticket.key, &id) {
         return Err(format!("check {id} of {} is accepted already", ticket.key));
     }
-    let head = run.get("head").and_then(Value::as_str).unwrap_or_default();
+    let head = run.head().unwrap_or_default();
     let now = crate::steps::git_text(root, &["rev-parse", "HEAD"]).unwrap_or_default();
     if now.trim() != head {
         let short = |s: &str| s.chars().take(7).collect::<String>();
@@ -698,16 +637,7 @@ pub fn plan_accept(root: &Path, key: Option<&str>, reason: &str) -> Result<Accep
         .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
     let config = crate::config::Config::parse_at(&text, root)
         .map_err(|e| format!(".stapel/stapel.toml: {e}"))?;
-    let counts: Vec<(String, u64)> = run
-        .get("pyramid")
-        .and_then(|p| p.get("counts"))
-        .and_then(Value::as_object)
-        .map(|c| {
-            c.iter()
-                .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let counts: Vec<(String, u64)> = run.pyramid_counts().unwrap_or_default();
     if counts.is_empty() {
         return Err(format!("check {id} of {} has no pyramid counts", ticket.key));
     }

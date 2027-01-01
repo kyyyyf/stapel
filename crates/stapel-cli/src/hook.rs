@@ -6,6 +6,41 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+/// Hook entry points called by Claude Code; not meant to be run by hand.
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Decide on a tool call: exit 0 allows it, exit 2 blocks it with the reason on stderr.
+    PreToolUse,
+    /// After a commit in a Bash call: exit 2 with the history faults on stderr, else silent.
+    PostToolUse,
+    /// At session start: the skill line and `stapel next` in a stapel repository, else silent.
+    SessionStart,
+    /// When a subagent stops: its token records into the ticket's journal; silent, exit 0.
+    SubagentStop,
+    /// When a turn ends: the main transcript's token records, at most every 10 minutes; silent, exit 0.
+    Stop,
+    /// When a session ends: the rest of the main transcript's token records; silent, exit 0.
+    SessionEnd,
+}
+
+/// Runs `stapel hook`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Action::PreToolUse => pre_tool_use(),
+        Action::PostToolUse => post_tool_use(),
+        Action::SessionStart => session_start(),
+        Action::SubagentStop => subagent_stop(),
+        Action::Stop => stop(),
+        Action::SessionEnd => session_end(),
+    }
+}
+
 /// Claude Code blocks the tool call on this exit code and shows stderr to the agent.
 const DENY: u8 = 2;
 

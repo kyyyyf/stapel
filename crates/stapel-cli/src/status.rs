@@ -6,6 +6,22 @@ use stapel_core::ticket::{parse, read};
 use stapel_core::tickets::{Status, resolve};
 use std::process::ExitCode;
 
+/// Show whose decision a ticket waits for and which confirmations went stale.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket key; without it, the only open ticket.
+    key: Option<String>,
+}
+
+/// Runs `stapel status`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> ExitCode {
+    let Args { key } = args;
+    match run(key.as_deref()) {
+        Ok(code) => code,
+        Err(message) => crate::fail::finish(Err(crate::fail::Fail::from(message))),
+    }
+}
+
 pub fn run(key: Option<&str>) -> Result<ExitCode, String> {
     let (root, config) = repo::open()?;
     let ticket = resolve(&root, key)?;

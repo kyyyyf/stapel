@@ -14,7 +14,45 @@ use stapel_core::tickets::{Status, resolve};
 use stapel_core::triage::whole_round;
 use stapel_core::worktree::dirty_paths;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, ExitCode};
+
+/// The code review rounds of a ticket.
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Prepare one code review round of a ticket, or the pack of its spec review.
+    Start {
+        /// The round: a whole number of 1 or more, or `merge`; needed with `--stage code`.
+        #[arg(
+            long,
+            allow_hyphen_values = true,
+            required_unless_present = "stage",
+            required_if_eq("stage", "code")
+        )]
+        round: Option<Round>,
+        /// `code` (the default), `spec` or `criteria`.
+        #[arg(long, value_enum)]
+        stage: Option<Stage>,
+        /// The ticket key; without it the ticket of the current branch.
+        key: Option<String>,
+    },
+}
+
+/// Runs `stapel review`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Action::Start { key, round, stage } => crate::fail::finish(start(
+            key.as_deref(),
+            stage.unwrap_or(Stage::Code),
+            round,
+        )),
+    }
+}
 
 /// The stage of `review start`: a code review round or the pack of the spec review.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]

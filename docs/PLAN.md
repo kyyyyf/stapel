@@ -206,19 +206,18 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
 - 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged except the one Markdown rule of 5.15d:
-  - 5.15c `check.rs` split into the preparation, the steps, the suite, the guards and the record, and the
-    check record as one type that its writer and its readers share; `config.rs` split by the sections of
-    `stapel.toml`, and each command registered in its own module and not in `main.rs`, because parallel
-    tickets meet in these files (of 31 tickets 14 changed `main.rs`, 13 `config.rs`, 11 `check.rs`);
   - 5.15d one reader of Markdown tables, headings and fences with one rule for all commands (ledger 2026-12-31;
     XR5-4 and XR5-5 of STP-71; XRP-1, XRP-2, CRP-1 to CRP-3, CRN-1, CRN-4 and XRN-5 of STP-73), one wrapper for git
     and one for child processes, one list of the machine files, the test helpers with three or more equal copies in
     `tests/common`, a test on the source that keeps it so, and the empty crate `stapel-mcp` removed (no MCP server, 5.3).
     From STP-85 (ledger 2026-12-31): `step_tests` with no caller (D4-1), two comments of the reader (X4-3), and its memory and
     repeated reads (X1-5, R4-2).
+    From STP-86 (ledger 2027-01-01): the missing tests of the order of the guards, of a late refusal, of the layout of `main.rs`, of wrong calls,
+    of the record order and of odd records (X2-2 to X2-6, R2-1, R2-2, R2-4); three comments (R1-3, XM-1); no git calls for steps that the record
+    leaves out (R2-3); one lookup of the test binary in `stapel-testkit` (R4-1); a test that no other file takes the lines of `runs.jsonl` apart (X1-8).
 
-  5.15a, the kind `refactor`, and 5.15b, the interface of a runner, are closed (STP-83, STP-85). 5.15c and 5.15d are tickets of this kind,
-  5.15c first. Until 5.9 the reviewer looks at each change of `stapel-testkit` in them, because the check asks for no reason there.
+  5.15a, the kind `refactor`, 5.15b, the interface of a runner, and 5.15c, the check by its stages, are closed (STP-83, STP-85, STP-86). 5.15d is a
+  ticket of this kind. Until 5.9 the reviewer looks at each change of `stapel-testkit` in it, because the check asks for no reason there.
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).

@@ -6,6 +6,22 @@ use stapel_core::state::{State, save};
 use stapel_core::tickets::{key_number, next_key, tickets_dir};
 use std::path::{Path, PathBuf};
 
+/// Create a ticket: a folder with ticket.md and state.json.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The ticket title.
+    title: String,
+    /// Link to the ticket in an external tracker.
+    #[arg(long)]
+    tracker: Option<String>,
+}
+
+/// Runs `stapel new`; a plain error text exits 1 through `fail::finish`.
+pub fn command(args: Args) -> std::process::ExitCode {
+    let Args { title, tracker } = args;
+    crate::fail::finish(run(&title, tracker.as_deref()))
+}
+
 pub fn run(title: &str, tracker: Option<&str>) -> Result<(), Fail> {
     create(title, tracker).map_err(|e| match e {
         Refusal::Refused(m) => Fail::refused(m),

@@ -1,8 +1,8 @@
 //! Whether a ticket's newest check is current (STP-4 AC-6): the `check:` line of `status`, the
 //! close gate and the close dialog.
 
+use crate::check_record::CheckRecord;
 use crate::config::Config;
-use crate::journal::{Entry, read};
 use crate::steps::git;
 use crate::worktree::{dirty_paths, is_machine_file};
 use std::path::Path;
@@ -105,29 +105,9 @@ fn baseline_equals_counts(
     })
 }
 
-/// Whether a check record has a full commit id in `head` and a `result` of pass or fail.
-pub fn well_formed(m: &serde_json::Map<String, serde_json::Value>) -> bool {
-    let head = m.get("head").and_then(|h| h.as_str());
-    let result = m.get("result").and_then(|r| r.as_str());
-    head.is_some_and(|h| {
-        (h.len() == 40 || h.len() == 64) && h.bytes().all(|b| b.is_ascii_hexdigit())
-    }) && matches!(result, Some("pass" | "fail"))
-}
-
-/// The newest well-formed check record of the journal `runs`, the one `current` judges.
-pub fn newest_record(runs: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
-    read(runs)
-        .unwrap_or_default()
-        .into_iter()
-        .rev()
-        .find_map(|(_, e)| match e {
-            Entry::V1(m)
-                if m.get("kind").and_then(|k| k.as_str()) == Some("check") && well_formed(&m) =>
-            {
-                Some(m)
-            }
-            _ => None,
-        })
+/// The newest well-formed check record of the ticket folder `dir`, the one `current` judges.
+pub fn newest_record(dir: &Path) -> Option<CheckRecord> {
+    CheckRecord::newest_well_formed(dir)
 }
 
 /// The newest well-formed check record of a ticket, judged against the working tree.
@@ -146,55 +126,39 @@ pub fn current_skipping(
     if config.check.is_none() {
         return CheckLine::NotConfigured;
     }
-    let last = read(&ticket_dir.join("runs.jsonl"))
+    let last = CheckRecord::strict(ticket_dir)
         .unwrap_or_default()
         .into_iter()
         .rev()
-        .find_map(|(_, e)| match e {
-            Entry::V1(m) if m.get("kind").and_then(|k| k.as_str()) == Some("check") => {
-                // Well-formed: a full commit id and a result of pass or fail.
-                let head = m.get("head")?.as_str()?.to_string();
-                let result = m.get("result")?.as_str()?.to_string();
-                let full = (head.len() == 40 || head.len() == 64)
-                    && head.bytes().all(|b| b.is_ascii_hexdigit());
-                let plan = m
-                    .get("plan_hash")
-                    .and_then(|p| p.as_str())
-                    .map(String::from);
-                // A record without `level` was written before levels and counts as `full`.
-                let level = match m.get("level").and_then(|l| l.as_str()) {
-                    Some(l @ ("steps" | "head" | "full")) => l.to_string(),
-                    _ => "full".to_string(),
-                };
-                let counts = m
-                    .get("pyramid")
-                    .and_then(|p| p.get("counts"))
-                    .and_then(|c| c.as_object())
-                    .map(|c| {
-                        c.iter()
-                            .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
-                            .collect::<std::collections::BTreeMap<String, u64>>()
-                    });
-                // A failed run whose only failed part is the pyramid guard and that has an accept
-                // decision of this ticket counts as a pass (STP-57 AC-12).
-                let accepted = result == "fail"
-                    && crate::records::pyramid_only(&m).is_some()
-                    && m.get("id").and_then(|i| i.as_str()).is_some_and(|id| {
-                        ticket_dir
-                            .file_name()
-                            .is_some_and(|k| crate::records::accepted(root, &k.to_string_lossy(), id))
-                    });
-                // The baseline-only exception holds for a run that wrote the baseline or an accepted one.
-                let wrote = m
-                    .get("pyramid")
-                    .and_then(|p| p.get("wrote"))
-                    .and_then(|w| w.as_bool())
-                    == Some(true);
-                let counts = counts.filter(|_| accepted || (result == "pass" && wrote));
-                (full && (result == "pass" || result == "fail"))
-                    .then_some((head, result, plan, level, counts, accepted))
-            }
-            _ => None,
+        .find_map(|m| {
+            // Well-formed: a full commit id and a result of pass or fail.
+            let head = m.head()?.to_string();
+            let result = m.result()?.to_string();
+            let full = (head.len() == 40 || head.len() == 64)
+                && head.bytes().all(|b| b.is_ascii_hexdigit());
+            let plan = m.plan_hash().map(String::from);
+            // A record without `level` was written before levels and counts as `full`.
+            let level = match m.level() {
+                Some(l @ ("steps" | "head" | "full")) => l.to_string(),
+                _ => "full".to_string(),
+            };
+            let counts = m
+                .pyramid_counts()
+                .map(|c| c.into_iter().collect::<std::collections::BTreeMap<String, u64>>());
+            // A failed run whose only failed part is the pyramid guard and that has an accept
+            // decision of this ticket counts as a pass (STP-57 AC-12).
+            let accepted = result == "fail"
+                && m.pyramid_only().is_some()
+                && m.id().is_some_and(|id| {
+                    ticket_dir
+                        .file_name()
+                        .is_some_and(|k| crate::records::accepted(root, &k.to_string_lossy(), id))
+                });
+            // The baseline-only exception holds for a run that wrote the baseline or an accepted one.
+            let wrote = m.pyramid_wrote();
+            let counts = counts.filter(|_| accepted || (result == "pass" && wrote));
+            (full && (result == "pass" || result == "fail"))
+                .then_some((head, result, plan, level, counts, accepted))
         });
     let Some((head, result, recorded_plan, level, recorded_counts, accepted)) = last else {
         return CheckLine::None;

@@ -192,6 +192,20 @@ fn inherit(file: &File) -> Result<(), String> {
     }
 }
 
+/// Run `cargo` under the machine-wide cargo lock; agents run cargo only this way.
+#[derive(clap::Args)]
+pub struct Args {
+    /// The arguments of `cargo`, passed as given.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 0..)]
+    args: Vec<String>,
+}
+
+/// Runs `stapel cargo`.
+pub fn command(args: Args) -> ExitCode {
+    let Args { args } = args;
+    run(&args)
+}
+
 /// `stapel cargo <args>`: runs `cargo <args>` under the cargo lock with the same stdio.
 pub fn run(args: &[String]) -> ExitCode {
     let command = if args.is_empty() {

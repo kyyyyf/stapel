@@ -2,6 +2,7 @@
 //! line and the verdict. `check.rs` starts the run; this file holds what is said about it.
 
 use stapel_core::build_inputs::Bounds;
+use stapel_core::check_record::BeforeRecord;
 use stapel_core::steps::Step;
 use std::path::Path;
 
@@ -237,16 +238,8 @@ impl Before {
     }
 
     /// The field `before` of the check record (STP-83 AC-20).
-    pub(crate) fn json(&self) -> serde_json::Value {
-        let mut value = serde_json::json!({
-            "outcome": self.outcome,
-            "passed": self.counts.0,
-            "failed": self.counts.1,
-            "ignored": self.counts.2,
-            "cached": self.cached,
-        });
-        value["commit"] = serde_json::json!(self.sha);
-        value
+    pub(crate) fn record(&self) -> BeforeRecord {
+        BeforeRecord::new(&self.outcome, self.counts, self.cached, self.sha.as_deref())
     }
 
     /// The warning to print after the line, if any.

@@ -2,7 +2,75 @@
 
 use crate::fail::Fail;
 use crate::index::{FoundTest, Target};
+use stapel_core::check_record::PyramidRecord;
 use crate::test_kinds::{self, Rule};
+use std::process::ExitCode;
+
+/// Count the tests of this working tree per level and per technique, by the rule file
+/// `.stapel/config/test-kinds/cargo.toml`.
+#[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct Args {
+    /// First print one line per test: level, technique, path:line and name.
+    #[arg(long)]
+    list: bool,
+    /// Run the tests of each level and technique and print the run time of each.
+    #[arg(long)]
+    time: bool,
+    #[command(subcommand)]
+    action: Option<Action>,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Print the pyramid target that fits the kind of project; writes no file.
+    Propose {
+        /// `program`, `library`, `service` or `ui`; without it the kind is detected.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Write the proposed pyramid target into `.stapel/stapel.toml` and record the decision.
+    Set {
+        /// `program`, `library`, `service` or `ui`; without it the kind is detected.
+        #[arg(long)]
+        kind: Option<String>,
+        /// Why this target fits; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long)]
+        grant: Option<String>,
+    },
+    /// Accept the pyramid that the newest check run of a ticket made worse; the person's decision.
+    Accept {
+        /// The ticket key; without it, the branch ticket.
+        key: Option<String>,
+        /// Why the pyramid is accepted; not empty.
+        #[arg(long, allow_hyphen_values = true)]
+        reason: String,
+        /// One-time grant from the permission dialog; set by the guard, never by hand.
+        #[arg(long, hide = true)]
+        grant: Option<String>,
+    },
+}
+
+/// Runs `stapel pyramid`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Some(Action::Accept { key, reason, grant }) => {
+            crate::fail::finish(accept(key.as_deref(), &reason, grant.as_deref()))
+        }
+        Some(Action::Propose { kind }) => {
+            crate::fail::finish(crate::upkeep::propose(kind.as_deref()))
+        }
+        Some(Action::Set { kind, reason, grant }) => crate::fail::finish(crate::upkeep::set(
+            kind.as_deref(),
+            &reason,
+            grant.as_deref(),
+        )),
+        None => crate::fail::finish(run(args.list, args.time)),
+    }
+}
 
 /// `stapel pyramid accept [KEY] --reason R [--grant TOKEN]` (STP-57 AC-14). Step 10: the refusal in an
 /// agent's shell and the use of the grant; step 11: the baseline of the run is written first, then the
@@ -593,10 +661,10 @@ pub fn guard(
     base: Option<String>,
     write: Option<&std::path::Path>,
     head: &str,
-) -> (bool, serde_json::Value) {
+) -> (bool, PyramidRecord) {
     let error = |why: String| {
         say!("pyramid: fail: {why}");
-        (false, serde_json::json!({"outcome": "error", "worse": []}))
+        (false, PyramidRecord::bare("error"))
     };
     let runner = match runner_of(copy) {
         Ok(r) => r,
@@ -608,7 +676,7 @@ pub fn guard(
     };
     let ranges = match read_target(copy, &kinds) {
         Ok(Some(r)) => r,
-        Ok(None) => return (true, serde_json::json!({"outcome": "pass", "worse": []})),
+        Ok(None) => return (true, PyramidRecord::bare("pass")),
         Err(e) => return error(e.message),
     };
     let tests = match crate::check_run::for_runner(&runner, None, None).counted_tests(copy, true) {
@@ -616,10 +684,12 @@ pub fn guard(
         Err(e) => return error(e.message),
     };
     let counts = counts_of(&kinds, &tests);
-    let mut counts_json = serde_json::Map::new();
-    for (level, count) in kinds.levels.iter().zip(&counts) {
-        counts_json.insert(level.clone(), serde_json::json!(*count as u64));
-    }
+    let counts_json: Vec<(String, u64)> = kinds
+        .levels
+        .iter()
+        .zip(&counts)
+        .map(|(level, count)| (level.clone(), *count as u64))
+        .collect();
     // The tests with no level (STP-64): the flag of a growing share of them reads this field.
     let no_level = tests.iter().filter(|t| level_for(&kinds, t).is_none()).count() as u64;
     let tolerance = test_kinds::project_table(copy)
@@ -629,10 +699,7 @@ pub fn guard(
         .unwrap_or(5);
     if let Some(reason) = odd {
         say!("pyramid: fail: bad baseline {path}: {reason}");
-        return (
-            false,
-            serde_json::json!({"outcome": "bad-baseline", "worse": []}),
-        );
+        return (false, PyramidRecord::bare("bad-baseline"));
     }
     let in_base = base.is_some();
     // The base commit's baseline with counts above 0 (an unreadable one counts as none).
@@ -644,7 +711,7 @@ pub fn guard(
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
             false,
-            serde_json::json!({"outcome": "removed", "counts": counts_json, "no_level": no_level, "worse": []}),
+            PyramidRecord::bare("removed").with_counts(counts_json.clone(), no_level),
         );
     }
     // No baseline, or a baseline of no tests with a level (AC-18): the pass of AC-5, with the first
@@ -669,7 +736,9 @@ pub fn guard(
         warn_outside(&ranges, &counts);
         (
             true,
-            serde_json::json!({"outcome": "pass", "counts": counts_json, "no_level": no_level, "worse": [], "wrote": wrote}),
+            PyramidRecord::bare("pass")
+                .with_counts(counts_json.clone(), no_level)
+                .with_wrote(wrote),
         )
     };
     let Some(text) = baseline else {
@@ -679,10 +748,7 @@ pub fn guard(
         Ok(b) => b,
         Err(reason) => {
             say!("pyramid: fail: bad baseline {path}: {reason}");
-            return (
-                false,
-                serde_json::json!({"outcome": "bad-baseline", "worse": []}),
-            );
+            return (false, PyramidRecord::bare("bad-baseline"));
         }
     };
     let (sum_now, sum_then): (i128, i128) = (counts.iter().sum(), before.iter().sum());
@@ -691,7 +757,7 @@ pub fn guard(
         say!("pyramid: fail: baseline removed in this ticket: {path}");
         return (
             false,
-            serde_json::json!({"outcome": "removed", "counts": counts_json, "no_level": no_level, "worse": []}),
+            PyramidRecord::bare("removed").with_counts(counts_json.clone(), no_level),
         );
     }
     if sum_then == 0 {
@@ -746,7 +812,10 @@ pub fn guard(
     let outcome = if worse.is_empty() { "pass" } else { "worse" };
     (
         worse.is_empty(),
-        serde_json::json!({"outcome": outcome, "counts": counts_json, "no_level": no_level, "worse": worse, "wrote": wrote}),
+        PyramidRecord::bare(outcome)
+            .with_counts(counts_json, no_level)
+            .with_worse(worse)
+            .with_wrote(wrote),
     )
 }
 

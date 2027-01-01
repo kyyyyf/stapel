@@ -4,7 +4,27 @@
 use crate::fail::Fail;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode};
+
+/// The grammar libraries of the code index.
+#[derive(clap::Args)]
+pub struct Args {
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Build the Rust grammar library into the grammar folder of the git common folder.
+    Build,
+}
+
+/// Runs `stapel grammar`.
+pub fn command(args: Args) -> ExitCode {
+    match args.action {
+        Action::Build => crate::fail::finish(build()),
+    }
+}
 
 /// One grammar library with its built-in files (STP-52).
 struct Library {
