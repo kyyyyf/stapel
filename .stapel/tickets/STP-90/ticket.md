@@ -112,8 +112,8 @@ Terms:
 | AC-5 | WHEN a `post-commit` or `pre-push` hook starts `stapel check` THE check passes and leaves the State of the repository as it was. | `check_git_variables::from_a_git_hook` |
 | AC-6 | WHEN `stapel check` calls git THE call has none of the Repository variables. The calls of the other commands stay as today. | `git_calls::calls_match_the_golden` |
 | AC-7 | IF git finds the repository only through `GIT_DIR` and no folder above is one THEN `stapel check` exits 2, its message holds `not a git repository`, and nothing changes. | `check_git_variables::only_through_git_dir` |
-| AC-9 | IF a `pre-commit` hook starts `stapel check` THEN the check exits 2, its message holds `uncommitted changes`, and the State of the repository stays as it was. | `check_git_variables::refused_in_pre_commit` |
-| AC-10 | WHEN all four Repository variables name the repository THE `stapel check` with each of its options leaves every branch, the settings and the list of worktrees in the git folder, and the files of the ticket folder, as they were, without the records of a check. | `check_git_variables::git_folder_and_ticket_stay` |
+| AC-9 | IF a `pre-commit` hook starts `stapel check` while a tracked file is staged or changed THEN the check exits 2, its message holds `uncommitted changes`, and the State of the repository stays as it was. | `check_git_variables::refused_in_pre_commit` |
+| AC-10 | WHEN all four Repository variables name the repository THE `stapel check` with each of its options leaves every branch, the settings and the list of worktrees in the git folder, and the files of the ticket folder, as they were, apart from the records of a check. | `check_git_variables::git_folder_and_ticket_stay` |
 
 ### Guarantees
 
