@@ -499,6 +499,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 8 | 4 | 0 | patch 12 |
+| criteria-review | c-49e1f378ae36 | external | 0 | 0 | 2 | 0 | open 2 |
 | criteria-review | c-e3900e3640b6 | external | 0 | 2 | 3 | 0 | no-change 2, patch 3 |
 
 Check runs: none
