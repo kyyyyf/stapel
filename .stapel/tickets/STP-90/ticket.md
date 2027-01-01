@@ -120,7 +120,7 @@ Terms:
 ## Test plan
 
 One new file, `crates/stapel-cli/tests/check_git_variables.rs`. Each test makes its own repositories in temporary folders, with the fake cargo of `crates/stapel-cli/tests/common/mod.rs`, and sets the
-variables only on the process it starts; its helper first removes every `GIT_` variable that the test process has, as the helper of `git_calls.rs` does. Each test that expects a passing check first asserts
+variables only on the process it starts; its helper first removes every `GIT_` variable that the test process has, except the two that `common::stapel` sets (`GIT_CEILING_DIRECTORIES`, `GIT_CONFIG_GLOBAL`). Each test that expects a passing check first asserts
 that the same check without the variables passes, so that a broken fixture fails.
 Old test that changes, with its golden file `crates/stapel-cli/tests/golden/git_calls.txt`, in the RED commit: `git_calls::calls_match_the_golden` runs `check` and `check --list` with all four Repository variables.
 For these two commands each call of the run with the variables is compared with the call of the same place in the run without them. An equal call, with none of the four variables, is only counted; another
@@ -134,8 +134,8 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 | Result | `GIT_DIR`; `GIT_WORK_TREE`; both; all four; in the main checkout and in a linked worktree; each `--level` with all four | `check_git_variables::same_result` |
 | State | the same cases of the variables | `check_git_variables::nothing_moves` |
 | Another repository | each variable alone; all four; the second repository has an ignored file, commits and an index | `check_git_variables::another_repository` |
-| Odd values | `GIT_DIR` empty; `GIT_INDEX_FILE` with a missing path | `check_git_variables::empty_or_missing` |
-| Reading options | `GIT_DIR` alone; all four | `check_git_variables::list_and_history` |
+| Odd values | each variable empty; each with a missing path | `check_git_variables::empty_or_missing` |
+| Reading options | each variable alone; all four | `check_git_variables::list_and_history` |
 | Hook | `post-commit` in the main checkout and in a linked worktree; `pre-push` in a linked worktree; the variables of F-6 are asserted | `check_git_variables::from_a_git_hook` |
 | Calls | each old command; `check` and `check --list` with all four | `git_calls::calls_match_the_golden` |
 | No repository | `.stapel/` and no `.git`; `GIT_DIR` names the git folder; `LC_ALL=C` | `check_git_variables::only_through_git_dir` |
@@ -168,7 +168,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 **Review Focus:** a git call before the variables are dropped (`git_calls::calls_match_the_golden`); a `HEAD` that is detached while the check passes (`check_git_variables::nothing_moves`);
 a variable with an empty value or a missing path (`check_git_variables::empty_or_missing`); the own `GIT_INDEX_FILE` of `stapel export` and `stapel review start` (`git_calls::calls_match_the_golden`).
 
-**Author self-check.** Done on 2027-01-01: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the Plan; the Facts come from the code at `9268c8b3` and from the trial. Again after spec review round 1 (9 findings).
+**Author self-check.** Done on 2027-01-01: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the Plan; the Facts come from the code at `9268c8b3` and from the trial. Again after spec review rounds 1 (9 findings) and 2 (2 findings).
 
 ## Design
 
@@ -235,6 +235,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 1 | 3 | 5 | 0 | no-change 2, patch 7 |
+| spec-review | 2 | external | 0 | 0 | 2 | 0 | patch 2 |
 
 Check runs: none
 <!-- stapel:review:end -->
