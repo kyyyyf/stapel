@@ -1749,3 +1749,40 @@ fn pack_marks_a_missing_reason() {
         "{pack}"
     );
 }
+
+// AC-7 (STP-87): the risk tags are the paragraph of the label outside a Fence and a Comment, between the
+// Heading `Frame` and the next Heading.
+#[test]
+fn risk_tags_as_in_the_contract() {
+    use stapel_core::review::frame_tags;
+    let cases: [(&str, &str, Vec<&str>); 4] = [
+        (
+            "a label in a Fence before the real one",
+            "### Frame\n\n```\n**Risk tags:** `security`.\n```\n\n**Risk tags:** `data`.\n",
+            vec!["data"],
+        ),
+        (
+            "a label in a Comment before the real one",
+            "### Frame\n\n<!--\n**Risk tags:** `security`.\n-->\n\n**Risk tags:** `data`.\n",
+            vec!["data"],
+        ),
+        (
+            "a label only below the next Heading",
+            "### Frame\n\nThe problem.\n\n### Decisions\n\n**Risk tags:** `data`.\n",
+            vec![],
+        ),
+        (
+            "a label only in a Fence",
+            "### Frame\n\n```\n**Risk tags:** `data`.\n```\n",
+            vec![],
+        ),
+    ];
+    let mut failed = Vec::new();
+    for (name, text, want) in &cases {
+        let got = frame_tags(text);
+        if got != *want {
+            failed.push(format!("{name}:\n  got  {got:?}\n  want {want:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
