@@ -508,7 +508,11 @@ Comparison (2027-01-01), the binary of the base of the build against the one of 
 - The pack of `stapel depends` for STP-88 against this ticket: one line differs, as the table Changes says: the text of AC-20 no longer ends at a bar in backticks. The pack of code review
   round 1 of this ticket is equal.
 - An earlier comparison of `lint` and `page` in the worktree was worth nothing: each output was the same refusal. It was made again as the first two points say.
+- After the fix steps 13 to 16 the first two comparisons were made again with the binary of step 16 (`7f61887e`): all outputs, pages and packs are equal again.
 - Not compared: `stapel close`.
+
+Found in the build, older than this ticket and not repaired, because the Contract keeps the calls of git: with `GIT_WORK_TREE` in the environment the calls in the check copy get it too, and `stapel check` gives a false
+`no-red`. The binary of the base does the same. It may also run `git checkout --force` and `git clean -fdx` on the real work tree; that was not tried. It needs a ticket of its own.
 
 
 <!-- stapel:review:begin -->
