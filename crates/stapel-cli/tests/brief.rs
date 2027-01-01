@@ -2128,3 +2128,31 @@ fn frame_by_the_one_rule() {
         "**Problem.** Real."
     );
 }
+
+/// STP-87 AC-2: a Fence or a Comment of the Spec that no line closes hides the rest of its own section:
+/// with the Plan in front of the Spec the Plan is found, the criteria after the block are not.
+#[test]
+fn open_block_hides_its_section() {
+    for open in ["```", "<!--"] {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        let text = format!(
+            "# ABC-1\n\n## Plan\n\n1. One. AC-1.\n\n## Spec\n\n{open}\n\n\
+             | № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief::a` |\n\n\
+             ## Design\n\nThe design.\n"
+        );
+        std::fs::write(dir.join(".stapel/tickets/ABC-1/ticket.md"), text).unwrap();
+        let out = stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .get_output()
+            .clone();
+        assert_eq!(out.status.code(), Some(1), "{open} {out:?}");
+        assert_eq!(String::from_utf8(out.stdout.clone()).unwrap(), "", "{open}");
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            "stapel: step 1 names AC-1, which the Spec does not have\n",
+            "{open}"
+        );
+    }
+}
