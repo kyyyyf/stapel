@@ -21,13 +21,17 @@ fn row_cells(line: &str) -> Vec<&str> {
         .unwrap_or_default()
 }
 
+/// Whether the line has at most three blanks before its first other character.
+pub fn within_three_blanks(line: &str) -> bool {
+    line.len() - line.trim_start_matches(' ').len() <= 3
+}
+
 /// The `n` of a criterion row `| AC-<n> |` after at most three blanks.
 fn criterion_row(line: &str) -> Option<u64> {
-    let rest = line.trim_start_matches(' ');
-    if line.len() - rest.len() > 3 {
+    if !within_three_blanks(line) {
         return None;
     }
-    row_number(rest)
+    row_number(line.trim_start_matches(' '))
 }
 
 /// The brief of step `step` (`2`, `2c`) of ticket `key`, from the text of its `ticket.md`.

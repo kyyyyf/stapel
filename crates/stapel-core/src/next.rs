@@ -683,7 +683,7 @@ pub fn decide(f: &Facts) -> Decision {
     let action = if !written(f.sections, "Description")
         || !find(f.sections, "Description")
             .found()
-            .is_some_and(|body| body.lines().any(|l| l.trim_end() == "### Frame"))
+            .is_some_and(|body| crate::markdown::has_heading(body, 3, "Frame"))
     {
         Action::new("write-frame", None, Some(Target::Path(path)))
     } else if let Some(title) = unwritten {

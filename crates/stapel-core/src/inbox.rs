@@ -51,7 +51,7 @@ pub fn waiting_sections(
     let framed = written("Description")
         && find(sections, "Description")
             .found()
-            .is_some_and(|body| body.lines().any(|l| l.trim_end() == "### Frame"));
+            .is_some_and(|body| crate::markdown::has_heading(body, 3, "Frame"));
     let confirmable: Vec<_> = config
         .sections
         .iter()

@@ -99,48 +99,70 @@ pub fn ends_open(text: &str) -> bool {
 fn scan_state(text: &str) -> (Vec<Scanned>, bool) {
     // Lone CR (old Mac editors) ends a line too.
     let text = &text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut out = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    let mut in_comment = false;
+    let mut blocks = Blocks::default();
+    let out = text.split('\n').map(|line| blocks.next(line)).collect();
+    (out, blocks.is_open())
+}
 
-    for line in text.split('\n') {
+/// The state of a reader that takes the lines of a text one after another: whether it stands in a
+/// Fence or in a Comment. `scan` uses it; so does a reader that needs the byte offsets of the lines.
+#[derive(Debug, Default, Clone)]
+pub struct Blocks {
+    fence: Option<(char, usize)>,
+    in_comment: bool,
+}
+
+impl Blocks {
+    /// Takes the next line (without its line break; a `\r` at its end is ignored) and says what it is.
+    pub fn next(&mut self, line: &str) -> Scanned {
         let line_nl = line.strip_suffix('\r').unwrap_or(line);
         let mut in_block = true;
         let mut inside = false;
         let mut comment = false;
-        let heading = if let Some((ch, len)) = fence {
+        let heading = if let Some((ch, len)) = self.fence {
             inside = !closes_fence(line_nl, ch, len);
             if !inside {
-                fence = None;
+                self.fence = None;
             }
             None
-        } else if in_comment {
+        } else if self.in_comment {
             inside = true;
             comment = true;
             if line_nl.contains("-->") {
-                in_comment = false;
+                self.in_comment = false;
             }
             None
         } else if let Some(open) = opens_fence(line_nl) {
-            fence = Some(open);
+            self.fence = Some(open);
             None
         } else if let Some(rest) = indented_at_most_3(line_nl).strip_prefix("<!--") {
-            in_comment = !rest.contains("-->");
+            self.in_comment = !rest.contains("-->");
             comment = true;
             None
         } else {
             in_block = false;
             atx_heading(line_nl)
         };
-        out.push(Scanned {
+        Scanned {
             line: line.to_string(),
             heading,
             in_block,
             inside,
             comment,
-        });
+        }
     }
-    (out, fence.is_some() || in_comment)
+
+    /// Whether a Fence or a Comment is open, that is, no line closed it yet.
+    pub fn is_open(&self) -> bool {
+        self.fence.is_some() || self.in_comment
+    }
+}
+
+/// Whether `text` has a Heading of `level` with the title `title`.
+pub fn has_heading(text: &str, level: usize, title: &str) -> bool {
+    scan(text)
+        .iter()
+        .any(|s| s.heading.as_ref().is_some_and(|(n, t)| *n == level && t == title))
 }
 
 /// The line without up to three leading spaces, or `""` when it is indented four or more.

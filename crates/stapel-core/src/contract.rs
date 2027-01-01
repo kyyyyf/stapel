@@ -217,7 +217,7 @@ fn one_space(text: &str) -> String {
 /// The `AC-<n>` row of a line outside fenced code blocks and HTML comments: its number and its text with
 /// each run of blanks as one space.
 fn criterion_row(line: &crate::ticket::Scanned) -> Option<(u64, String)> {
-    if line.in_block {
+    if line.in_block || !crate::brief::within_three_blanks(&line.line) {
         return None;
     }
     let text = one_space(&line.line);

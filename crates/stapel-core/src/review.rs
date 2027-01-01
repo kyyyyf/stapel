@@ -355,10 +355,16 @@ const KNOWN_TAGS: [&str; 5] = ["security", "guard", "data", "migration", "interf
 /// `**Risk tags` (the label of the Contract part). The paragraph ends at a blank line, a heading line or a line that starts a
 /// new bold label (`**`).
 pub fn frame_tags(description: &str) -> Vec<&'static str> {
-    let lines = description
-        .lines()
-        .skip_while(|l| l.trim_end() != "### Frame")
-        .skip(1)
+    let scanned = crate::markdown::scan(description);
+    let Some(frame) = scanned
+        .iter()
+        .position(|s| s.heading.as_ref().is_some_and(|(n, t)| *n == 3 && t == "Frame"))
+    else {
+        return Vec::new();
+    };
+    let lines = scanned[frame + 1..]
+        .iter()
+        .map(|s| s.line.as_str())
         .skip_while(|l| !l.starts_with(RISK_TAGS_LABEL));
     let mut tags = Vec::new();
     let mut first = true;
