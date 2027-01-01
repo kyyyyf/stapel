@@ -356,19 +356,23 @@ impl Call {
             .find_map(|v| v.strip_prefix(name).and_then(|r| r.strip_prefix('=')))
     }
 
-    /// Whether this call of the run with `GIT_DIR` and `GIT_INDEX_FILE` set is the call `plain` of the run
-    /// without them, with both variables passed on (a call that names its own index keeps it).
-    fn passes_on(&self, plain: &Call) -> bool {
+    /// Whether this call of the run with the variables set is the call `plain` of the run without them, with
+    /// the variables passed on (a call that names its own index keeps it); `tree` is the value of
+    /// `GIT_WORK_TREE` that the run sets.
+    fn passes_on(&self, plain: &Call, tree: Option<&str>) -> bool {
         let others = |c: &Call| -> Vec<String> {
             c.env
                 .iter()
-                .filter(|v| !v.starts_with("GIT_DIR=") && !v.starts_with("GIT_INDEX_FILE="))
+                .filter(|v| {
+                    !v.starts_with("GIT_DIR=") && !v.starts_with("GIT_WORK_TREE=") && !v.starts_with("GIT_INDEX_FILE=")
+                })
                 .cloned()
                 .collect()
         };
         self.base == plain.base
             && others(self) == others(plain)
             && self.var("GIT_DIR") == Some("<repo>/.git")
+            && self.var("GIT_WORK_TREE") == tree
             && self.var("GIT_INDEX_FILE") == Some(plain.var("GIT_INDEX_FILE").unwrap_or("<repo>/.git/index"))
     }
 }
@@ -441,7 +445,9 @@ fn compare_golden(name: &str, actual: &str) {
     assert_eq!(actual, golden, "the golden file {name}");
 }
 
-// AC-12: the calls of git of each command, with `GIT_DIR` and `GIT_INDEX_FILE` set and not set.
+// AC-12: the calls of git of each command, with `GIT_DIR` and `GIT_INDEX_FILE` set and not set, and
+// `GIT_WORK_TREE` with them. `check` runs without `GIT_WORK_TREE`: the variable reaches the calls in the check
+// copy, and the check then gives a false `no-red`, before this ticket too. That defect needs a ticket of its own.
 #[test]
 fn calls_match_the_golden() {
     let spy = spy_dir();
@@ -460,7 +466,8 @@ fn calls_match_the_golden() {
             let dir = repo.path();
             let start = repo.start();
             let real = dir.canonicalize().unwrap();
-            let env: Vec<(&str, String)> = if set {
+            let with_tree = args.first() != Some(&"check");
+            let mut env: Vec<(&str, String)> = if set {
                 vec![
                     ("GIT_DIR", real.join(".git").display().to_string()),
                     ("GIT_INDEX_FILE", real.join(".git/index").display().to_string()),
@@ -468,6 +475,10 @@ fn calls_match_the_golden() {
             } else {
                 Vec::new()
             };
+            if set && with_tree {
+                env.push(("GIT_WORK_TREE", real.display().to_string()));
+            }
+            let tree = with_tree.then_some("<repo>");
             let done = run(&start, args, spy.path(), &env);
             let calls = compact(&normalized(&done.calls, dir));
             let code = done.code.map_or("none".to_string(), |c| c.to_string());
@@ -482,14 +493,14 @@ fn calls_match_the_golden() {
             let same = calls
                 .iter()
                 .enumerate()
-                .filter(|(i, c)| plain.get(*i).is_some_and(|p| c.passes_on(p)))
+                .filter(|(i, c)| plain.get(*i).is_some_and(|p| c.passes_on(p, tree)))
                 .count();
             text.push_str(&format!(
                 "=== {label} | set | exit {code} | {} calls, {same} like the calls above ===\n",
                 calls.len()
             ));
             for (i, call) in calls.iter().enumerate() {
-                if !plain.get(i).is_some_and(|p| call.passes_on(p)) {
+                if !plain.get(i).is_some_and(|p| call.passes_on(p, tree)) {
                     text.push_str(&format!("#{} {}\n", i + 1, call.line()));
                 }
             }

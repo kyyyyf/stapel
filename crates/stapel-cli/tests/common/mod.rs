@@ -336,7 +336,7 @@ pub fn git_in(dir: &Path, args: &[&str]) -> String {
         "git {args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    String::from_utf8(out.stdout).unwrap_or_else(|e| panic!("git {args:?}: stdout is not UTF-8: {e}"))
 }
 
 /// Writes `spec` confirmation time `at` into the `state.json` of `key` in `dir`; none removes every
