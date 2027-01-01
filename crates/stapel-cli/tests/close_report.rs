@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{commit_in as commit, repo_with_ticket, set_section, stapel};
 use std::path::Path;
 
 const FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
@@ -72,12 +72,6 @@ fn ticket_at(level: Option<&str>, description: &str) -> tempfile::TempDir {
     }
     commit(dir, "initial");
     repo
-}
-
-/// Commits everything with `subject`.
-fn commit(dir: &Path, subject: &str) {
-    common::git_in(dir, &["add", "-A"]);
-    common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
 }
 
 /// Changes the Spec to `spec` and has the change reviewed (a LOW record of the Criteria round), so that

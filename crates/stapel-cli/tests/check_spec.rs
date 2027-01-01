@@ -2,26 +2,8 @@
 
 mod common;
 
-use common::{JunitRepo, git_in, junit_repo, stapel};
+use common::{JunitRepo, capability, commit_in as commit, git_in, junit_repo, stapel, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git_in(dir, &["add", "-A"]);
-    git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
-
-/// A capability file of one requirement, marked `read` so that it needs no linked test (STP-71 step 7).
-fn capability(id: &str) -> String {
-    format!(
-        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
-    )
-}
 
 /// A capability file `VER` whose one requirement has no `Mark:` line (STP-71 AC-7).
 fn verified_capability() -> String {

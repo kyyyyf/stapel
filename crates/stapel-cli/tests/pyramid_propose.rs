@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{git_in, stapel, stapel_repo};
+use common::{git_in, golden_checked as golden, stapel, stapel_repo, write};
 use std::path::Path;
 
 /// A shipped data file, read at run time so that the asset is no build input of this test.
@@ -14,18 +14,6 @@ fn shipped(rel: &str) -> String {
 
 use stapel_testkit::fake_cargo_path;
 
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn golden(name: &str) -> String {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden")
-        .join(name);
-    std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-}
 
 #[test]
 fn library_proposal() {

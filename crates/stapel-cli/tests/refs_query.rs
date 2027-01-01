@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{build_grammar, git_repo, stapel, stdout_of};
 use std::path::{Path, PathBuf};
 
 /// The record of the pinned grammar version in `folder`: the one file `rust-<version>.json`.
@@ -22,20 +22,6 @@ fn record_file(folder: &Path) -> PathBuf {
 }
 
 use stapel_testkit::fake_cargo_path;
-
-fn build_grammar(dir: &Path, path: &str, home: &Path) {
-    stapel(dir)
-        .args(["grammar", "build"])
-        .env("PATH", path)
-        .env("HOME", home)
-        .env_remove("STAPEL_CARGO_LOCK_HELD")
-        .assert()
-        .success();
-}
-
-fn stdout_of(out: assert_cmd::assert::Assert) -> String {
-    String::from_utf8(out.get_output().stdout.clone()).unwrap()
-}
 
 #[test]
 fn refs_text() {

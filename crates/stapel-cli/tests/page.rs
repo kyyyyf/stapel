@@ -3,7 +3,7 @@
 mod common;
 
 use common::{
-    git_in, read, repo_with_ticket, set_section, stapel, state_json, two_ticket_worktrees,
+    git_in, golden, read, repo_with_ticket, set_section, stapel, state_json, two_ticket_worktrees,
 };
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -163,15 +163,6 @@ fn add_description_section(dir: &Path) {
 const DESCRIPTION: &str =
     "Source: the chat.\n\n### Frame\n\nframe one\n\nframe two\n\n### Decisions\n\n- d1\n- d2";
 const SPEC: &str = "- term: old\n| AC-1 | first | `t::a` |\n| AC-2 | second | `t::b` |";
-
-fn golden(name: &str) -> String {
-    std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/golden")
-            .join(name),
-    )
-    .unwrap()
-}
 
 fn new_ticket_repo() -> tempfile::TempDir {
     let repo = repo_with_ticket();

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{commit_in as commit, repo_with_ticket, set_section, stapel};
 use std::path::{Path, PathBuf};
 
 /// The file of the Seen reviews in a test repository.
@@ -234,11 +234,6 @@ const NEW_SPEC: &str = "Terms:\n\n- **Thing**: a thing that\n  happens.\n\n\
     | AC-2 | WHEN another thing happens THE command does that. | `next::t_two` |";
 
 const FINDINGS: &str = ".stapel/tickets/ABC-1/findings.jsonl";
-
-fn commit(dir: &Path, subject: &str) {
-    common::git_in(dir, &["add", "-A"]);
-    common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
-}
 
 /// A finding record of the stage `code-review`; `round` is a number or a merge round name.
 fn record(id: &str, round: serde_json::Value) -> serde_json::Value {

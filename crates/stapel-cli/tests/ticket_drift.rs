@@ -8,12 +8,11 @@
 // The STP-4 step 1 RED test passes a cloned String slice; a GREEN commit may not change a RED test.
 #![allow(clippy::cloned_ref_to_slice_refs)]
 
+mod common;
+
+use common::root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// Test files by the module name tickets use: `core::config` for the core's config tests, the file
 /// stem for the rest.

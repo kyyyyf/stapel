@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{git_repo, read, repo_with_ticket, stapel};
+use common::{git_repo, read, repo_with_ticket, stapel, target_text, write as put};
 use predicates::str::contains;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -179,19 +179,9 @@ fn finding(id: &str) -> Value {
     })
 }
 
-fn put(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
 /// The lines as the file text.
 fn text_of(records: &[Value]) -> String {
     records.iter().map(|r| format!("{r}\n")).collect()
-}
-
-fn target_text(dir: &Path) -> Option<String> {
-    std::fs::read_to_string(dir.join(TARGET)).ok()
 }
 
 /// Imports `in.jsonl` and returns the stderr of the exit 2; nothing is on stdout or in the target.

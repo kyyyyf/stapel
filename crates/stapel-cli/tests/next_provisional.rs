@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{git_identity as git, repo_with_ticket, set_section, stapel, write_allowed};
 use std::path::Path;
 
 const BUILD_TWO: &str = "next: build-step step 2 — stapel brief ABC-1 2";
@@ -23,24 +23,6 @@ fn action(dir: &Path) -> String {
     let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("next: ")).collect();
     assert_eq!(lines.len(), 1, "one action line in: {text}");
     lines[0].to_string()
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 /// Commits everything with `subject`.
@@ -108,23 +90,6 @@ fn ticket_with_packs(findings: &str, rounds: &[u32]) -> tempfile::TempDir {
     );
     commit(dir, &[("crates/tiny/src/lib.rs", "// one\n")], "ABC-1 step 1 GREEN: code");
     repo
-}
-
-/// The hook's answer for a Write of `src/x.rs`: whether it is allowed.
-fn write_allowed(dir: &Path) -> bool {
-    let payload = serde_json::json!({
-        "session_id": "test",
-        "hook_event_name": "PreToolUse",
-        "cwd": dir,
-        "tool_name": "Write",
-        "tool_input": { "file_path": dir.join("src/x.rs"), "content": "x" },
-    });
-    let out = stapel(dir)
-        .args(["hook", "pre-tool-use"])
-        .write_stdin(payload.to_string())
-        .output()
-        .unwrap();
-    out.status.code() == Some(0)
 }
 
 fn status_build_line(dir: &Path) -> String {

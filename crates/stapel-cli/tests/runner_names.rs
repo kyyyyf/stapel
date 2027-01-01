@@ -4,7 +4,10 @@
 //! must not hold the word junit (in any case) or the text `"cargo"` in its code, that is, outside a line
 //! comment, unless it is on the list of allowed lines below.
 
-use std::path::{Path, PathBuf};
+mod common;
+
+use common::root;
+use std::path::Path;
 
 /// An allowed line: the file, a text that the line holds, and the reason. Each entry allows exactly one
 /// line; a second line with the same text in the same file is not allowed, and an entry that matches no
@@ -102,10 +105,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "the guard reads a command line that starts the program cargo",
     },
 ];
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// The text of the line outside a line comment: `//` inside a string does not start a comment.
 fn code_of(line: &str) -> String {

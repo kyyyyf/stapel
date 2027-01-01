@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, stapel};
+use common::{grant_files, repo_with_ticket, stapel};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -74,10 +74,6 @@ fn allowed(answer: &Value, command: &str) -> String {
 
 fn ledger(dir: &Path) -> Option<String> {
     std::fs::read_to_string(dir.join(LEDGER)).ok()
-}
-
-fn grant_files(dir: &Path) -> usize {
-    std::fs::read_dir(common::grants_dir(dir)).map_or(0, |d| d.count())
 }
 
 /// The shell of an agent runs `ledger add` with the grant `token`.

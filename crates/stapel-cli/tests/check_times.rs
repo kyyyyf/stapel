@@ -2,37 +2,10 @@
 
 mod common;
 
-use common::{read, stapel, stapel_repo};
+use common::{
+    add_to_check, commit, git_identity as git, read, recording_fake, stapel, stapel_repo, write,
+};
 use std::path::Path;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A repository with a one-crate workspace, ticket ABC-1 and one passing step (a RED, then its
 /// GREEN), all committed. The fake cargo compiles nothing.
@@ -89,24 +62,6 @@ fn repo_with_a_step_and(extra: &[(String, String)]) -> tempfile::TempDir {
     );
     commit(dir, "ABC-1 step 1 GREEN: two");
     repo
-}
-
-/// A `[check] cargo` stand-in that appends the arguments of every run to `log`, then runs the fake.
-fn recording_fake(scripts: &Path, log: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::create_dir_all(scripts.join("real")).unwrap();
-    let real = common::fake_cargo(&scripts.join("real"));
-    let path = scripts.join("cargo");
-    std::fs::write(
-        &path,
-        format!(
-            "#!/bin/sh\necho \"$@\" >> {}\nexec {real} \"$@\"\n",
-            log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path.to_string_lossy().into_owned()
 }
 
 /// Sets `[check] cargo` to `cargo` and adds the `extra` lines to `[check]`; commits it.
@@ -290,14 +245,6 @@ fn refuses_bad_settings() {
     assert!(!err.contains("must be a whole number"), "{err}");
 }
 
-/// Adds a `[check]` section with the lines to the repository's `stapel.toml`.
-fn add_to_check(dir: &Path, lines: &str) {
-    let text = format!(
-        "{}\n[check]\nrunner = \"cargo\"\ntimeout_secs = 3600\n{lines}\n",
-        read(dir, ".stapel/stapel.toml")
-    );
-    std::fs::write(dir.join(".stapel/stapel.toml"), text).unwrap();
-}
 
 /// The `check` records of ABC-1 in `runs.jsonl`.
 fn check_records(dir: &Path) -> Vec<serde_json::Value> {

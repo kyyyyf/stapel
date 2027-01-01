@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{repo_with_ticket, set_section, stapel, write_allowed};
 use std::path::Path;
 
 const FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
@@ -44,23 +44,6 @@ fn unconfirmed_ticket(plan: &str) -> tempfile::TempDir {
     set_section(dir, "ABC-1", "Spec", SPEC);
     set_section(dir, "ABC-1", "Plan", plan);
     repo
-}
-
-/// Whether the guard allows a Write of `src/x.rs`.
-fn write_allowed(dir: &Path) -> bool {
-    let payload = serde_json::json!({
-        "session_id": "test",
-        "hook_event_name": "PreToolUse",
-        "cwd": dir,
-        "tool_name": "Write",
-        "tool_input": { "file_path": dir.join("src/x.rs"), "content": "x" },
-    });
-    let out = stapel(dir)
-        .args(["hook", "pre-tool-use"])
-        .write_stdin(payload.to_string())
-        .output()
-        .unwrap();
-    out.status.code() == Some(0)
 }
 
 /// The lines of `stapel status` that start with `waiting for:` or `build:`.

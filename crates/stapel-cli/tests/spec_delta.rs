@@ -2,14 +2,8 @@
 
 mod common;
 
-use common::{git_config, git_in, stapel, stapel_repo};
+use common::{git_config, git_in, stapel, stapel_repo, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The path of the ticket `ABC-1` as a Delta finding names it.
 const TICKET: &str = ".stapel/tickets/ABC-1/ticket.md";

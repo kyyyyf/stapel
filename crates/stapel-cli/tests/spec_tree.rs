@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{git_config, git_in, stapel, stapel_repo};
+use common::{capability, git_config, git_in, stapel, stapel_repo};
 
 // AC-1: without `[spec]` a broken file in `docs/spec/` changes nothing.
 #[test]
@@ -114,13 +114,6 @@ fn lint_lines(dir: &std::path::Path) -> (i32, Vec<String>) {
         .map(String::from)
         .collect();
     (out.status.code().unwrap_or(-1), lines)
-}
-
-/// A capability file of one requirement, marked `read` so that it needs no linked test (STP-71 step 4).
-fn capability(id: &str) -> String {
-    format!(
-        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
-    )
 }
 
 /// A capability file `VER` whose one requirement has no `Mark:` line and no linked test (STP-71 AC-7).

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{repo_with_ticket, set_section, stapel};
+use common::{commit, repo_with_ticket, set_section, stapel, write};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -41,17 +41,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
 }
 
 /// The full id of `rev`.

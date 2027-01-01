@@ -2,38 +2,9 @@
 
 mod common;
 
-use common::{read, stapel};
+use common::{commit, last_record, read, recording_fake, stapel, write};
 use std::path::Path;
 use tempfile::TempDir;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A repository with a one-crate workspace, ticket ABC-1 and one passing step (a RED, then its
 /// GREEN), all committed. The fake cargo compiles nothing.
@@ -100,16 +71,6 @@ fn check(dir: &Path, args: &[&str]) {
     );
 }
 
-/// The last record of the ticket's `runs.jsonl`.
-fn last_record(dir: &Path) -> serde_json::Value {
-    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
-    let line = text
-        .lines()
-        .rfind(|l| l.contains("\"kind\":\"check\""))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
-}
-
 fn is_hash(v: &serde_json::Value) -> bool {
     v.as_str()
         .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -142,24 +103,6 @@ fn record_fields() {
     assert_eq!(last_record(dir)["level"], "full");
     check(dir, &["--level", "steps"]);
     assert_eq!(last_record(dir)["level"], "steps");
-}
-
-/// A `[check] cargo` stand-in that appends the arguments of every run to `log`, then runs the fake.
-fn recording_fake(scripts: &Path, log: &Path) -> String {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::create_dir_all(scripts.join("real")).unwrap();
-    let real = common::fake_cargo(&scripts.join("real"));
-    let path = scripts.join("cargo");
-    std::fs::write(
-        &path,
-        format!(
-            "#!/bin/sh\necho \"$@\" >> {}\nexec {real} \"$@\"\n",
-            log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path.to_string_lossy().into_owned()
 }
 
 /// Sets `[check] cargo` to `cargo` and commits it.

@@ -2,14 +2,8 @@
 
 mod common;
 
-use common::{read, repo_with_ticket, stapel, stapel_repo};
+use common::{read, repo_with_ticket, stapel, stapel_repo, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The action line of `stapel next` in `dir`.
 fn action(dir: &Path) -> String {

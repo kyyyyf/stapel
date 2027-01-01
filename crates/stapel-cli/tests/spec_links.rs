@@ -3,27 +3,8 @@
 
 mod common;
 
-use common::{git_config, git_in, stapel, stapel_repo};
+use common::{capability, commit_in as commit, git_config, stapel, stapel_repo, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git_in(dir, &["add", "-A"]);
-    git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
-
-/// A capability file of one requirement `<id>-1`, marked `read` so that it needs no linked test
-/// (STP-71 step 4).
-fn capability(id: &str) -> String {
-    format!(
-        "---\nid: {id}\n---\n\n# {id} title\n\n## {id}-1 — Does a thing\n\nWhen asked, the tool does a thing.\nMark: read\n\n## Out of scope\n\nNothing.\n"
-    )
-}
 
 /// STP-71 step 8: a Proof section after the Spec section, with a table `| Criterion | Test |` and an AC
 /// row; it is not a criteria table.

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{bare_dir, git_repo, stapel};
+use common::{bare_dir, git_repo, initialized_repo, stapel};
 use predicates::prelude::*;
 use predicates::str::contains;
 use serde_json::json;
@@ -14,15 +14,6 @@ const DENY: i32 = 2;
 /// The reason the guard gives for bare cargo (STP-27 AC-13).
 const CARGO_TEXT: &str =
     "cargo runs only through `stapel cargo`, which waits for the machine-wide cargo lock";
-
-fn initialized_repo() -> tempfile::TempDir {
-    let repo = git_repo();
-    stapel(repo.path())
-        .args(["init", "--prefix", "ABC"])
-        .assert()
-        .success();
-    repo
-}
 
 fn hook(dir: &Path, tool: &str, input: serde_json::Value) -> assert_cmd::assert::Assert {
     let payload = json!({

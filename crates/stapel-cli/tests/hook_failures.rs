@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{initialized_repo, stapel};
 use predicates::str::contains;
 use serde_json::json;
 use std::io::Write;
@@ -13,15 +13,6 @@ use std::time::{Duration, Instant};
 /// Exit code with which Claude Code blocks a tool call and shows stderr to the agent.
 const DENY: i32 = 2;
 const SLOW_TEXT: &str = "stapel: the check took longer than 8 seconds; the call is denied";
-
-fn initialized_repo() -> tempfile::TempDir {
-    let repo = git_repo();
-    stapel(repo.path())
-        .args(["init", "--prefix", "ABC"])
-        .assert()
-        .success();
-    repo
-}
 
 fn call(dir: &Path, tool: &str, input: serde_json::Value) -> assert_cmd::assert::Assert {
     let payload = json!({

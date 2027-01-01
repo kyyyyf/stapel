@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{git_in, repo_with_ticket, set_section, stapel, stapel_repo};
+use common::{git_in, repo_with_ticket, set_section, stapel, stapel_repo, write};
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use assert_cmd::Command;
@@ -281,12 +281,6 @@ fn file_link(dir: &Path, rel: &str, content: &str) -> tempfile::TempDir {
 const FINDING: &str = "{\"id\":\"F-1\",\"ticket\":\"ABC-1\",\"stage\":\"code-review\",\"round\":1,\
     \"role\":\"reviewer\",\"severity\":\"HIGH\",\"promise\":\"inside\",\"claim\":\"a claim\",\
     \"catchable_at\":\"code\",\"fate\":\"patch\"}\n";
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// A repository whose tree holds the capability `AAA` and the open ticket `ABC-1` whose Description
 /// holds `delta`.

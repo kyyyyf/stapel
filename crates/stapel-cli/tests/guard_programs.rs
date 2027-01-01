@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{git_repo, initialized_repo, stapel};
 use predicates::str::contains;
 use serde_json::json;
 use std::path::Path;
@@ -11,15 +11,6 @@ use std::path::Path;
 /// Exit code with which Claude Code blocks a tool call and shows stderr to the agent.
 const DENY: i32 = 2;
 const HOLDS: &str = "holds files that only stapel or the person writes";
-
-fn initialized_repo() -> tempfile::TempDir {
-    let repo = git_repo();
-    stapel(repo.path())
-        .args(["init", "--prefix", "ABC"])
-        .assert()
-        .success();
-    repo
-}
 
 /// A repository whose `[guards] dir` is `checks`.
 fn repo_with_guards() -> tempfile::TempDir {

@@ -2,16 +2,12 @@
 
 mod common;
 
-use common::{git_in, stapel};
+use common::{git_in, grant_files, stapel};
 use predicates::prelude::PredicateBooleanExt;
 use std::path::Path;
 
 const DENY: i32 = 2;
 const TAIL: &str = "Answer Yes or No; do not choose \"don't ask again\".";
-
-fn grant_files(dir: &Path) -> usize {
-    std::fs::read_dir(common::grants_dir(dir)).map_or(0, |d| d.count())
-}
 
 /// A repository with ticket ABC-1 whose sections are confirmed, a guards folder named in
 /// `stapel.toml`, and everything committed.

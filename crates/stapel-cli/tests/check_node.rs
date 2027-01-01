@@ -2,20 +2,9 @@
 
 mod common;
 
-use common::{JunitRepo, git_in, junit_repo, read, stapel};
+use common::{JunitRepo, commit_in as commit, junit_repo, read, stapel, write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git_in(dir, &["add", "-A"]);
-    git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// One full `stapel check` at a time on the machine.
 static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());

@@ -1,11 +1,10 @@
 //! STP-3 AC-7: fixtures, golden files and test sources carry no private data.
 
-use stapel_core::privacy::has_email;
-use std::path::{Path, PathBuf};
+mod common;
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use common::root;
+use stapel_core::privacy::has_email;
+use std::path::PathBuf;
 
 fn files() -> Vec<PathBuf> {
     // Every crate's tests folder, walked with its subfolders (fixtures, golden, common).

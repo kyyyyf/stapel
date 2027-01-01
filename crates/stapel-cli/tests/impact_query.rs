@@ -4,40 +4,10 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{build_grammar, git_in as git, git_repo, stapel, stdout_of, write};
 use std::path::Path;
 
 use stapel_testkit::fake_cargo_path;
-
-fn build_grammar(dir: &Path, path: &str, home: &Path) {
-    stapel(dir)
-        .args(["grammar", "build"])
-        .env("PATH", path)
-        .env("HOME", home)
-        .env_remove("STAPEL_CARGO_LOCK_HELD")
-        .assert()
-        .success();
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?}");
-}
-
-fn stdout_of(out: assert_cmd::assert::Assert) -> String {
-    String::from_utf8(out.get_output().stdout.clone()).unwrap()
-}
 
 fn stderr_of(out: &assert_cmd::assert::Assert) -> String {
     String::from_utf8(out.get_output().stderr.clone()).unwrap()

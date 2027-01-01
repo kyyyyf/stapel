@@ -2,19 +2,8 @@
 
 mod common;
 
-use common::{git_config, git_in, junit_repo, stapel, stapel_repo};
+use common::{commit_in as commit, git_config, git_in, junit_repo, stapel, stapel_repo, write};
 use std::path::Path;
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git_in(dir, &["add", "-A"]);
-    git_in(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A ticket folder by hand: the text and a `state.json` without a base, closed or open.
 fn ticket(dir: &Path, key: &str, text: &str, closed: bool) {

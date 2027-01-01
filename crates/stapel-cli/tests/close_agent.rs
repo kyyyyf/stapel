@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{grants_dir, hook_bash, repo_with_ticket, set_section, stapel};
+use common::{commit_in as commit, grants_dir, hook_bash, repo_with_ticket, set_section, stapel};
 use std::path::Path;
 
 const FRAME: &str = "### Frame\n\n**Problem.** A problem.\n\n**Plan item:** 1.1.\n\n\
@@ -56,12 +56,6 @@ fn spec_ticket() -> tempfile::TempDir {
     }
     commit(dir, "initial");
     repo
-}
-
-/// Commits everything with `subject`.
-fn commit(dir: &Path, subject: &str) {
-    common::git_in(dir, &["add", "-A"]);
-    common::git_in(dir, &["commit", "-q", "--allow-empty", "-m", subject]);
 }
 
 /// A Seen review of the review folder `name` with the `round:` value `round`, as a reviewer agent that read

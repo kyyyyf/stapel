@@ -4,7 +4,10 @@
 //! starts none). The test is a pure function from files to problems, tried on made-up files first and
 //! then on this repository. Each problem names the file, the line and the rule.
 
-use std::path::{Path, PathBuf};
+mod common;
+
+use common::root;
+use std::path::Path;
 
 const MAIN: &str = "crates/stapel-cli/src/main.rs";
 const CONFIG: &str = "crates/stapel-core/src/config.rs";
@@ -58,10 +61,6 @@ const ALLOWED: &[Allowed] = &[
         reason: "the advice of `stapel next` that names the file",
     },
 ];
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// The text of the line outside a line comment: `//` inside a string does not start a comment. With
 /// `keep_strings` false the text inside a string and inside a character literal is left out.

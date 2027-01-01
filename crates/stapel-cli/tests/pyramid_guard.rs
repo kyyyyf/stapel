@@ -2,39 +2,10 @@
 
 mod common;
 
-use common::{read, stapel};
-use std::path::{Path, PathBuf};
+use common::{commit, git_identity as git, last_record, read, stapel, write};
+use std::path::PathBuf;
 
 use stapel_testkit::fake_cargo_path;
-
-fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_AUTHOR_NAME", "test-user")
-        .env("GIT_AUTHOR_EMAIL", "test-user.invalid")
-        .env("GIT_COMMITTER_NAME", "test-user")
-        .env("GIT_COMMITTER_EMAIL", "test-user.invalid")
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-fn commit(dir: &Path, message: &str) {
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
-}
 
 /// A repository with the ticket ABC-1 and one passing step, the fake cargo as its `[check] cargo` and a
 /// built grammar library, all committed. It holds `units` tests of the level `unit` and `systems` tests of
@@ -170,16 +141,6 @@ fn check(fixture: &Fixture, level: &str) -> (i32, String) {
             String::from_utf8_lossy(&out.stderr)
         ),
     )
-}
-
-/// The last `check` record of ticket ABC-1.
-fn last_record(dir: &Path) -> serde_json::Value {
-    let text = read(dir, ".stapel/tickets/ABC-1/runs.jsonl");
-    let line = text
-        .lines()
-        .rfind(|l| l.contains("\"kind\":\"check\""))
-        .unwrap();
-    serde_json::from_str(line).unwrap()
 }
 
 // AC-3: a worse level fails the check, with a line for it and the field of the record.

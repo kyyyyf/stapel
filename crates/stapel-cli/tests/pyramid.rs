@@ -3,38 +3,15 @@
 
 mod common;
 
-use common::{git_repo, stapel};
+use common::{build_grammar, git_repo, shipped_rules, stapel, write};
 use std::path::Path;
 
 const RULE_FILE: &str = ".stapel/config/test-kinds/cargo.toml";
-
-/// The shipped rule file, as `stapel init` installs it. Read at run time, so that the asset is no
-/// build input of this test (STP-6 AC-4).
-fn shipped_rules() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/config/test-kinds/cargo.toml");
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
 
 /// A fake cargo in `bin` that copies the library cargo built next to the test executable for the crate
 /// of the manifest it runs in into the target folder of the build; returns the `PATH` that has it
 /// first. No test runs a nested build (STP-4).
 use stapel_testkit::fake_cargo_path;
-
-fn build_grammar(dir: &Path, path: &str, home: &Path) {
-    stapel(dir)
-        .args(["grammar", "build"])
-        .env("PATH", path)
-        .env("HOME", home)
-        .env_remove("STAPEL_CARGO_LOCK_HELD")
-        .assert()
-        .success();
-}
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 /// The standard output lines of `stapel pyramid ARGS` that succeeds.
 fn report(dir: &Path, home: &Path, args: &[&str]) -> Vec<String> {

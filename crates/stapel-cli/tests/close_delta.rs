@@ -2,16 +2,10 @@
 
 mod common;
 
-use common::{git_config, stapel};
+use common::{git_config, stapel, write};
 use std::path::Path;
 
 const HASHES: &str = ".stapel/spec-hashes.jsonl";
-
-fn write(dir: &Path, rel: &str, text: &str) {
-    let path = dir.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
 
 const FILES: [&str; 5] = [
     "docs/spec/README.md",
