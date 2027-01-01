@@ -388,3 +388,174 @@ fn fences_of_a_tree_file() {
         assert!(tree.known().contains("A-1") && tree.known().contains("A-2"), "{fence:?}");
     }
 }
+
+/// What `read` makes of a Description text: the Delta line, the blocks (kind, id, text, line) and the
+/// faults (line, message), as one text.
+fn shape(text: &str) -> String {
+    let delta = read(text);
+    let blocks: Vec<(Kind, &str, &str, usize)> = delta
+        .blocks
+        .iter()
+        .map(|b| (b.kind, b.id.as_str(), b.text.as_str(), b.line))
+        .collect();
+    let faults: Vec<(usize, &str)> = delta.faults.iter().map(|f| (f.line, f.message.as_str())).collect();
+    format!("line {:?}; blocks {blocks:?}; faults {faults:?}", delta.line)
+}
+
+// AC-10 (STP-87): the Headings of a Delta follow the Terms: up to three blanks before the `#`, a blank or a
+// tab after them, and no `#` alone. A level 3 line with the words `spec delta` that is not `### Spec delta`
+// is a fault.
+#[test]
+fn indented_headings() {
+    let cases: [(&str, String, String); 8] = [
+        (
+            "one blank before ### Spec delta",
+            "Intro.\n\n ### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n".to_string(),
+            "line None; blocks []; faults [(3, \"bad spec delta heading:  ### Spec delta\")]".to_string(),
+        ),
+        (
+            "one blank before ### Decisions after the Delta",
+            "### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n\n ### Decisions\n\n- x\n".to_string(),
+            "line Some(1); blocks [(Added, \"A-3\", \"Text.\", 3)]; faults []".to_string(),
+        ),
+        (
+            "one blank before #### ADDED",
+            "### Spec delta\n\n #### ADDED A-3 — Third\n\nText.\n\n#### ADDED A-4 — Fourth\n\nMore.\n".to_string(),
+            "line Some(1); blocks [(Added, \"A-3\", \"Text.\", 3), (Added, \"A-4\", \"More.\", 7)]; faults []"
+                .to_string(),
+        ),
+        (
+            "# alone in a block",
+            "### Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n#\nMore text.\n".to_string(),
+            "line Some(1); blocks [(Added, \"A-3\", \"Text.\\n#\\nMore text.\", 3)]; faults []".to_string(),
+        ),
+        (
+            "a tab after ####",
+            "### Spec delta\n\n####\tADDED A-3 — Third\n\nText.\n".to_string(),
+            "line Some(1); blocks [(Added, \"A-3\", \"Text.\", 3)]; faults []".to_string(),
+        ),
+        (
+            "guard: four blanks before #### ADDED are text",
+            "### Spec delta\n\n    #### ADDED A-3 — Third\n\nText.\n".to_string(),
+            "line Some(1); blocks []; faults [(1, \"spec delta has no block\")]".to_string(),
+        ),
+        (
+            "guard: two blanks after ###",
+            "###  Spec delta\n\n#### ADDED A-3 — Third\n\nText.\n".to_string(),
+            "line None; blocks []; faults [(1, \"bad spec delta heading: ###  Spec delta\")]".to_string(),
+        ),
+        (
+            "guard: a heading in a fence",
+            "### Spec delta\n\n#### ADDED A-3 — Third\n\n```\n#\n```\n".to_string(),
+            "line Some(1); blocks [(Added, \"A-3\", \"```\\n#\\n```\", 3)]; faults []".to_string(),
+        ),
+    ];
+    let mut failed = Vec::new();
+    for (name, text, want) in &cases {
+        let got = shape(text);
+        if got != *want {
+            failed.push(format!("{name}:\n  got  {got}\n  want {want}"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+// AC-11 (STP-87): a line that the old readers judged in two ways ends a requirement for the tree check, for
+// `requirement_text` (so for the hash), for MODIFIED, for REMOVED and for an ADDED after it, or for none of
+// them; a merge changes the named requirement and keeps every other line of the file.
+#[test]
+fn one_end_for_all() {
+    // The made-up line and whether it is a Heading by the Terms (it ends the requirement then).
+    let cases: [(&str, bool); 18] = [
+        ("#", false),
+        ("#\tTab title", true),
+        ("  ### Sub", true),
+        ("   ## Sub", true),
+        ("    ### Sub", false),
+        ("###\tSub", true),
+        ("### Sub ###", true),
+        ("## ##", true),
+        ("#######  Seven", false),
+        ("#hashtag", false),
+        ("<!--\n## C-1 — hidden\n-->", false),
+        ("<!-- ## x -->", false),
+        ("```\n## inner\n```", false),
+        ("```a `b`", false),
+        ("```\n## inner\n```\u{a0}", false),
+        ("~~~\n## inner\n~~~ ", false),
+        ("## Sub", true),
+        ("####### x", false),
+    ];
+    let prefix = "---\nid: A\n---\n\n# Alpha\n\n";
+    let head = "## A-1 — First\n\nWhen asked, it works.\n";
+    let entry = "- A-1 — First — removed in STP-1";
+    let modified = read("### Spec delta\n\n#### MODIFIED A-1 — New\n\nNew text.\n");
+    let removed = read("### Spec delta\n\n#### REMOVED A-1\n");
+    let added = read("### Spec delta\n\n#### ADDED A-2 — Second\n\nWhen asked, it adds.\n");
+    let mut failed = Vec::new();
+    for (l, ends) in cases {
+        let text = format!("{prefix}{head}{l}\nMark: read\n\n## Out of scope\n\nNothing.\n");
+        let files = vec![file("docs/spec/a.md", &text)];
+        // The lines after the requirement, when the line ends it and when it does not.
+        let rest_ends = format!("{l}\nMark: read\n\n## Out of scope\n\nNothing.\n");
+        let rest_in = "\n## Out of scope\n\nNothing.\n";
+
+        let mark = spec_tree::read(&files, DIR).capabilities[0].requirements[0].mark;
+        let want_mark = if ends { spec_tree::Mark::Verified } else { spec_tree::Mark::Read };
+        if mark != want_mark {
+            failed.push(format!("{l:?}: the tree check: mark {mark:?}, want {want_mark:?}"));
+        }
+
+        let want_text = if ends {
+            head.trim_end().to_string()
+        } else {
+            format!("{head}{l}\nMark: read")
+        };
+        let got_text = requirement_text(&text, "A-1");
+        if got_text.as_deref() != Some(want_text.as_str()) {
+            failed.push(format!("{l:?}: requirement_text {got_text:?}, want {want_text:?}"));
+        }
+
+        let merged = |delta: &stapel_core::spec_delta::Delta| {
+            merge(delta, &files, DIR, "STP-1").into_iter().next().map(|(_, t)| t)
+        };
+        let wants = [
+            (
+                "MODIFIED",
+                &modified,
+                if ends {
+                    format!("{prefix}## A-1 — New\n\nNew text.\n{rest_ends}")
+                } else {
+                    format!("{prefix}## A-1 — New\n\nNew text.\n{rest_in}")
+                },
+            ),
+            (
+                "REMOVED",
+                &removed,
+                if ends {
+                    format!("{prefix}{l}\nMark: read\n\n## Out of scope\n\nNothing.\n\n## Removed\n\n{entry}\n")
+                } else {
+                    format!("{prefix}## Out of scope\n\nNothing.\n\n## Removed\n\n{entry}\n")
+                },
+            ),
+            (
+                "ADDED",
+                &added,
+                if ends {
+                    format!("{prefix}{head}\n## A-2 — Second\n\nWhen asked, it adds.\n{rest_ends}")
+                } else {
+                    format!(
+                        "{prefix}{head}{l}\nMark: read\n\n## A-2 — Second\n\nWhen asked, it adds.\n{rest_in}"
+                    )
+                },
+            ),
+        ];
+        for (name, delta, want) in wants {
+            let got = merged(delta);
+            if got.as_deref() != Some(want.as_str()) {
+                failed.push(format!("{l:?}: {name} gives\n{got:?}\nwant\n{want:?}"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{} failed:\n{}", failed.len(), failed.join("\n"));
+}

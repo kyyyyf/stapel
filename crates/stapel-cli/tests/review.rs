@@ -1628,6 +1628,103 @@ fn pack_lists_old_tests() {
     assert!(!pack.contains("Changed old tests"), "{pack}");
 }
 
+// AC-20 (STP-87): the criteria of a pack (the review pack and the pack of `stapel depends` share them) are
+// the rows `| AC-<n> |` after at most three blanks, outside a Fence and a Comment, with their cells by the
+// Table rule; the paragraph of the risk tags ends at a Heading, not at each line that starts with `#`.
+#[test]
+fn criteria_by_the_one_rule() {
+    use stapel_core::review::criteria;
+    let head = "| № | Criterion | Test |\n|---|---|---|\n";
+    let mut failed = Vec::new();
+
+    let cases: [(&str, String, Vec<&str>); 8] = [
+        (
+            "a bar in backticks",
+            format!("{head}| AC-1 | The `a|b` bar holds. | `t::a` |\n"),
+            vec!["AC-1: The `a|b` bar holds."],
+        ),
+        (
+            "an escaped bar",
+            format!("{head}| AC-1 | A \\| B. | `t::a` |\n"),
+            vec!["AC-1: A \\| B."],
+        ),
+        (
+            "three blanks",
+            format!("{head}   | AC-2 | Three. | t |\n"),
+            vec!["AC-2: Three."],
+        ),
+        (
+            "four blanks",
+            format!("{head}    | AC-3 | Four. | t |\n"),
+            vec![],
+        ),
+        (
+            "a row in a Fence",
+            format!("{head}```\n| AC-4 | Fenced. | t |\n```\n| AC-5 | Real. | t |\n"),
+            vec!["AC-5: Real."],
+        ),
+        (
+            "a row in a Comment",
+            format!("{head}<!--\n| AC-4 | Hidden. | t |\n-->\n| AC-5 | Real. | t |\n"),
+            vec!["AC-5: Real."],
+        ),
+        (
+            "a row in a Fence that no line closes",
+            format!("| AC-1 | Real. | t |\n```\n| AC-2 | Fenced. | t |\n"),
+            vec!["AC-1: Real."],
+        ),
+        (
+            "plain rows",
+            format!("{head}| AC-1 | One. | t |\n| AC-2 | Two. | t |\n"),
+            vec!["AC-1: One.", "AC-2: Two."],
+        ),
+    ];
+    for (name, spec, want) in &cases {
+        let got = criteria(spec);
+        if got != *want {
+            failed.push(format!("{name}:\n  got  {got:?}\n  want {want:?}"));
+        }
+    }
+
+    // The review pack refuses a Spec whose only row is in a Fence.
+    let repo = built_with_spec(&[]);
+    let dir = repo.path();
+    common::set_section(dir, "ABC-1", "Spec", "```\n| AC-1 | Fenced. | t |\n```");
+    commit_all(dir, "a fenced row");
+    let out = stapel(dir)
+        .args(["review", "start", "ABC-1", "--round", "1"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let refusal = "stapel: the Spec of ABC-1 has no criteria; a review pack needs them\n";
+    if out.status.code() != Some(2) || stderr != refusal {
+        failed.push(format!(
+            "the review pack of a fenced row: code {:?}, stderr {stderr:?}",
+            out.status.code()
+        ));
+    }
+
+    // The risk tags: a line `#tag` does not end the paragraph; a Heading with blanks before it does.
+    let full = "Route: full, auto.";
+    let reviewers = |frame: &str| {
+        reviewer_output(frame, full)
+            .lines()
+            .filter(|l| l.starts_with("reviewer:"))
+            .count()
+    };
+    for (frame, want) in [
+        ("**Risk tags:** none.\n#tag `interface`\n", 3),
+        ("**Risk tags:** none.\n  ### Decisions `interface`\n", 1),
+        ("**Risk tags:** none.\n### Decisions `interface`\n", 1),
+    ] {
+        let got = reviewers(frame);
+        if got != want {
+            failed.push(format!("risk tags {frame:?}: {got} reviewers, want {want}"));
+        }
+    }
+    assert!(failed.is_empty(), "{} cases differ:\n{}", failed.len(), failed.join("\n"));
+}
+
 // AC-24
 #[test]
 fn pack_marks_a_missing_reason() {

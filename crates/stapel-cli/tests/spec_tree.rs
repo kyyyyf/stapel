@@ -554,6 +554,137 @@ fn deep_indent_is_no_fence() {
     assert_eq!(lines, ["spec: docs/spec/ins.md:9: fence not closed"], "{lines:?}");
 }
 
+/// The capability file of `id` with the text `body` after its title; its first line after the title is line 7.
+fn tree_file(id: &str, body: &str) -> String {
+    format!("---\nid: {id}\n---\n\n# T\n\n{body}")
+}
+
+/// Puts each case (file name, capability id, body, findings of the file) in one tree, lints it once and
+/// lists the cases whose findings differ from the wanted ones, each with both lists.
+fn findings_differ(cases: &[(&str, &str, &str, &[&str])]) -> Vec<String> {
+    let texts: Vec<(String, String)> = cases
+        .iter()
+        .map(|(name, id, body, _)| (format!("{name}.md"), tree_file(id, body)))
+        .collect();
+    let files: Vec<(&str, &str)> = texts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let (_, lines) = spec_lines_of(&files);
+    let mut failed = Vec::new();
+    for (name, _, _, want) in cases {
+        let prefix = format!("spec: docs/spec/{name}.md");
+        let got: Vec<&str> = lines
+            .iter()
+            .filter(|l| l.starts_with(&prefix))
+            .map(String::as_str)
+            .collect();
+        if got != *want {
+            failed.push(format!("{name}:\n  got  {got:?}\n  want {want:?}"));
+        }
+    }
+    failed
+}
+
+// AC-8 (STP-87): a tree file reads its headings, Fences and Comments by the one rule: a heading after up to
+// three blanks or with a tab, a line of backticks with a backtick after the opening run opens no Fence, a
+// Fence closes with any white space after it, and a Comment is no text, no mark and no line of Removed.
+#[test]
+fn lines_by_the_one_rule() {
+    let failed = findings_differ(&[
+        (
+            "indent",
+            "IND",
+            "## IND-1 — A\n\nWhen asked, it works.\nMark: read\n\n  ## IND-2 — B\n\nThe tool works.\nMark: read\n\n## Out of scope\n",
+            &[],
+        ),
+        (
+            "cmthead",
+            "CMH",
+            "## CMH-1 — A\n\nWhen asked, it works.\n<!--\n## CMH-2 — hidden\n-->\nMark: read\n\n## Out of scope\n",
+            &[],
+        ),
+        (
+            "cmtext",
+            "CMT",
+            "## CMT-1 — A\n\n<!-- When asked, it works. -->\n\n## Out of scope\n",
+            &[
+                "spec: docs/spec/cmtext.md:7: requirement CMT-1 is verified but no test links to it",
+                "spec: docs/spec/cmtext.md:7: requirement has no text",
+            ],
+        ),
+        (
+            "cmmark",
+            "CMM",
+            "## CMM-1 — A\n\nWhen asked, it works.\n<!--\nMark: read\n-->\n\n## Out of scope\n",
+            &["spec: docs/spec/cmmark.md:7: requirement CMM-1 is verified but no test links to it"],
+        ),
+        (
+            "cmrem",
+            "CMR",
+            "## Out of scope\n\n## Removed\n\n<!--\n- junk\n-->\n- CMR-1 — Old — removed in ABC-1\n",
+            &[],
+        ),
+        (
+            "fenceinfo",
+            "FIN",
+            "## FIN-1 — A\n\nWhen asked, it works.\n```a `b`\nMark: read\n\n## FIN-2 — B\n\nThe tool works.\nMark: read\n\n## Out of scope\n",
+            &[],
+        ),
+        (
+            "nbsp",
+            "NBS",
+            "## NBS-1 — A\n\nWhen asked, it works.\n```\n## NBS-2 — y\n```\u{a0}\nMark: read\n\n## Out of scope\n",
+            &[],
+        ),
+        (
+            "tab",
+            "TAB",
+            "## Out of scope\n\n#\tLate\n",
+            &["spec: docs/spec/tab.md:9: title after a section"],
+        ),
+        // Guards: the old and the new rule agree.
+        ("deep", "DEP", "## Out of scope\n\n    ## Bad\n", &[]),
+        (
+            "closedcm",
+            "CCM",
+            "## CCM-1 — A\n\nWhen asked, it works.\n<!-- note -->\nMark: read\n\n## Out of scope\n",
+            &[],
+        ),
+    ]);
+    assert!(failed.is_empty(), "{} cases differ:\n{}", failed.len(), failed.join("\n"));
+}
+
+// AC-9 (STP-87): a Comment that no line closes is a finding at the line that opens it; a `<!--` in a Fence opens none.
+#[test]
+fn comment_not_closed() {
+    let failed = findings_differ(&[
+        (
+            "inreq",
+            "CNA",
+            "## CNA-1 — A\n\nWhen asked, it works.\n<!--\nMark: read\n\n## Out of scope\n",
+            &[
+                "spec: docs/spec/inreq.md:7: requirement CNA-1 is verified but no test links to it",
+                "spec: docs/spec/inreq.md:10: comment not closed",
+                "spec: docs/spec/inreq.md:13: no Out of scope",
+            ],
+        ),
+        (
+            "afterout",
+            "CNB",
+            "## Out of scope\n\n<!-- open\n\n## Bad\n",
+            &["spec: docs/spec/afterout.md:9: comment not closed"],
+        ),
+        (
+            "lastline",
+            "CNC",
+            "## Out of scope\n\n<!--",
+            &["spec: docs/spec/lastline.md:9: comment not closed"],
+        ),
+        // Guards: no finding.
+        ("infence", "CND", "## Out of scope\n\n```\n<!--\n```\n", &[]),
+        ("closed", "CNE", "## Out of scope\n\n<!-- a\nb -->\n", &[]),
+    ]);
+    assert!(failed.is_empty(), "{} cases differ:\n{}", failed.len(), failed.join("\n"));
+}
+
 // AC-12: the first word of a requirement is `When`, `If`, `While` or `The`; a requirement needs text.
 #[test]
 fn sentence_faults() {
