@@ -144,7 +144,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 | Calls | each old command; `check` and `check --list` with all four | `git_calls::calls_match_the_golden` |
 | No repository | `.stapel/` and no `.git`; `GIT_DIR` names the git folder; `LC_ALL=C` | `check_git_variables::only_through_git_dir` |
 | Refused hook | `pre-commit` of `git commit` with a staged change and of `git commit -a` with a changed file; in the main checkout and in a linked worktree | `check_git_variables::refused_in_pre_commit` |
-| Strict State | no option, each `--level`, `--list`, `--history`; `refs/`, `packed-refs`, `HEAD`, `config`, `worktrees/`; each file of the ticket folder but the machine files, `ticket.md` without its generated block | `check_git_variables::git_folder_and_ticket_stay` |
+| Strict State | no option, each `--level`, `--list`, `--history` in the main checkout; no option in a linked worktree; `refs/`, `packed-refs`, `HEAD`, `config`, `worktrees/`; each file of the ticket folder but the machine files, `ticket.md` without its generated block | `check_git_variables::git_folder_and_ticket_stay` |
 
 ### Kinds
 
@@ -174,7 +174,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 **Review Focus:** a git call before the variables are dropped (`git_calls::calls_match_the_golden`); a `HEAD` that is detached while the check passes (`check_git_variables::nothing_moves`);
 a variable with an empty value or a missing path (`check_git_variables::empty_or_missing`); the own `GIT_INDEX_FILE` of `stapel export` and `stapel review start` (`git_calls::calls_match_the_golden`).
 
-**Author self-check.** Done on 2027-01-01: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the Plan; the Facts come from the code at `9268c8b3` and from the trial. Again after spec review rounds 1 (9 findings) and 2 (2 findings).
+**Author self-check.** Done on 2027-01-01: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the Plan; the Facts come from the code at `9268c8b3` and from the trial. Again after spec review rounds 1 (9 findings) and 2 (2 findings), and after the criteria review of AC-7, AC-9 and AC-10.
 
 ## Design
 
@@ -243,6 +243,9 @@ and the exception in AC-10 was unclear (LOW). Both are repaired; the next round 
 Code review round 1: no defect in the code. One MEDIUM finding, the refusal in `pre-commit` without a test, and the gaps of the compared State are closed by step 2. With the call in `check.rs` taken out,
 `check_git_variables::git_folder_and_ticket_stay` failed with a detached `HEAD`, so it sees the defect.
 
+Code review round 2: no defect in the code and only LOW findings, all about the tests. Two texts of the ticket are repaired. Six findings are deferred as one repair of the test file: the loose refs of the moved git folder in
+`check_git_variables::only_through_git_dir` are not compared (the note of R1-3 said they were), the git folder of the other repository is not compared, and no case of `pre-commit` differs only in the index.
+
 Light runs: 4 tests of `check_queue` fail in the shell of an agent, because the commands are not trusted there, on the old code too (STP-85); they run in `stapel check`. `parallel` and `check_junit` need a case-sensitive `TMPDIR` on this machine and pass there.
 
 <!-- stapel:review:begin -->
@@ -255,6 +258,7 @@ Findings:
 | spec-review | 1 | external | 1 | 3 | 5 | 0 | no-change 2, patch 7 |
 | spec-review | 2 | external | 0 | 0 | 2 | 0 | patch 2 |
 | code-review | 1 | drift, external, reviewer | 0 | 1 | 10 | 0 | defer 2, no-change 3, patch 6 |
+| code-review | 2 | drift, external, reviewer | 0 | 0 | 10 | 0 | defer 6, no-change 2, patch 2 |
 | criteria-review | c-cd6fae27a8bc | external | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-88:fae4c2da:7e443f88 | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-89:7061b6f1:7e443f88 | depends | 0 | 1 | 0 | 0 | no-change 1 |
