@@ -71,9 +71,8 @@ fn branch_ticket_key() -> String {
 fn worktree_path(dir: &std::path::Path) -> PathBuf {
     use sha2::Digest;
     let cwd = std::env::current_dir().unwrap_or_default();
-    let top = Command::new("git")
+    let top = stapel_core::git::Git::at(&cwd)
         .args(["rev-parse", "--show-toplevel"])
-        .current_dir(&cwd)
         .output()
         .ok()
         .filter(|o| o.status.success())

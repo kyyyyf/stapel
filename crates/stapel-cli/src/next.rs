@@ -91,9 +91,8 @@ fn gather(root: &Path, config: &Config, ticket: &Ticket) -> Result<History, Fail
     let covered = match (&line, &last) {
         (CheckLine::Pass(at, _), Some(last)) => git_text(root, &["rev-parse", "--verify", at])
             .is_ok_and(|full| {
-                std::process::Command::new("git")
+                stapel_core::git::Git::at(root)
                     .args(["merge-base", "--is-ancestor", last, full.trim()])
-                    .current_dir(root)
                     .output()
                     .is_ok_and(|o| o.status.success())
             }),

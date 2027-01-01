@@ -14,7 +14,7 @@ use stapel_core::tickets::{Status, resolve};
 use stapel_core::triage::whole_round;
 use stapel_core::worktree::dirty_paths;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 /// The code review rounds of a ticket.
 #[derive(clap::Args)]
@@ -444,7 +444,7 @@ pub fn start(key: Option<&str>, stage: Stage, round: Option<Round>) -> Result<()
 
 /// The output of `git diff` of `base..head` in the form AC-4 pins, with `extra` flags.
 fn diff(root: &Path, extra: &[&str], base: &str, head: &str) -> Result<Vec<u8>, Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["-c", "core.quotepath=false", "diff"])
         .args([
             "--no-color",
@@ -455,8 +455,7 @@ fn diff(root: &Path, extra: &[&str], base: &str, head: &str) -> Result<Vec<u8>, 
             "--dst-prefix=b/",
         ])
         .args(extra)
-        .arg(format!("{base}..{head}"))
-        .current_dir(root)
+        .args([format!("{base}..{head}")])
         .output()
         .map_err(|e| Fail::failed(format!("git diff: {e}")))?;
     if !out.status.success() {
@@ -475,7 +474,7 @@ pub(crate) fn changed_paths(
     base: &str,
     head: &str,
 ) -> Result<(Vec<String>, Vec<String>), Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args([
             "diff",
             "--name-status",
@@ -483,7 +482,6 @@ pub(crate) fn changed_paths(
             "--no-renames",
             &format!("{base}..{head}"),
         ])
-        .current_dir(root)
         .output()
         .map_err(|e| Fail::failed(format!("git diff: {e}")))?;
     if !out.status.success() {
@@ -595,9 +593,8 @@ pub(crate) fn pack_base(
             ]
             .iter()
             .find_map(|reference| {
-                let out = Command::new("git")
+                let out = stapel_core::git::Git::at(root)
                     .args(["merge-base", reference, head])
-                    .current_dir(root)
                     .output()
                     .ok()?;
                 let found = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -714,9 +711,8 @@ fn write_merge_pack(
     };
     // The ticket's diff from its merge base with the base branch, so a later base commit stays out.
     let base_ref = format!("refs/heads/{base_branch}");
-    let found = Command::new("git")
+    let found = stapel_core::git::Git::at(root)
         .args(["merge-base", &base_ref, head])
-        .current_dir(root)
         .output()
         .map_err(|e| Fail::failed(format!("git merge-base: {e}")))?;
     if !found.status.success() {
@@ -839,11 +835,10 @@ fn copy_head(root: &Path, key: &str, label: &str) -> Result<(), Fail> {
     ];
     // `--prefix <value>` as two arguments keeps a path with spaces whole.
     for (name, args) in steps {
-        let out = Command::new("git")
+        let out = stapel_core::git::Git::at(root)
             .args(["-c", "core.autocrlf=false"])
             .args(args)
             .env("GIT_INDEX_FILE", &index)
-            .current_dir(root)
             .output()
             .map_err(|e| Fail::failed(format!("git {name}: {e}")))?;
         if !out.status.success() {

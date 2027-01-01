@@ -11,7 +11,6 @@ use stapel_core::review::criteria;
 use stapel_core::ticket::{Lookup, Section, find, parse, read};
 use stapel_core::tickets::{Status, Ticket, match_branch, resolve};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The most bytes of one named file in a pack.
 const FILE_LIMIT: u64 = 64 * 1024;
@@ -188,13 +187,10 @@ fn base_name(path: &str) -> &str {
 
 /// The stdout of `git args` in `root`; any failure is a failure of the command.
 fn git_out(root: &Path, args: &[&str]) -> Result<Vec<u8>, Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["-c", "core.quotepath=false"])
         .args(args)
-        .current_dir(root)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+        .without_git_variables()
         .output()
         .map_err(|e| Fail::failed(format!("git {}: {e}", args[0])))?;
     if !out.status.success() {
@@ -470,7 +466,7 @@ fn earlier_diff(root: &Path, own: &Ticket, pair: &Pair) -> Result<(String, Strin
         )));
     };
     let range = format!("refs/heads/{base}...refs/heads/{}", pair.branch);
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["-c", "core.quotepath=false", "diff"])
         .args([
             "--no-color",
@@ -480,11 +476,8 @@ fn earlier_diff(root: &Path, own: &Ticket, pair: &Pair) -> Result<(String, Strin
             "--src-prefix=a/",
             "--dst-prefix=b/",
         ])
-        .arg(&range)
-        .current_dir(root)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+        .args([&range])
+        .without_git_variables()
         .output()
         .map_err(|e| Fail::failed(format!("git diff: {e}")))?;
     if !out.status.success() {

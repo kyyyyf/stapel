@@ -636,9 +636,8 @@ fn duration(ms: u64) -> String {
 /// The count of distinct step labels of the ticket among the subjects of every commit reachable
 /// from HEAD, merges followed; `—` when git cannot be read.
 fn step_count(root: &Path, key: &str) -> String {
-    let out = std::process::Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["log", "--format=%s", "HEAD"])
-        .current_dir(root)
         .output();
     let Ok(out) = out else { return "—".into() };
     if !out.status.success() {

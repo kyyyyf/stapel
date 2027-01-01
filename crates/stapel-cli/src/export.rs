@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The paths that `git rm` removes from each tree; the agents are a glob.
 const REMOVE: [&str; 5] = [
@@ -271,16 +271,15 @@ fn git(
     env: &[(&str, OsString)],
     input: &[u8],
 ) -> Result<Vec<u8>, String> {
-    let mut command = Command::new("git");
+    let mut call = stapel_core::git::Git::at(dir).args(args);
+    for (name, value) in env {
+        call = call.env(name, value);
+    }
+    let mut command = call.command();
     command
-        .args(args)
-        .current_dir(dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for (name, value) in env {
-        command.env(name, value);
-    }
     let mut child = command.spawn().map_err(|e| format!("git: {e}"))?;
     let mut stdin = child.stdin.take().expect("piped");
     let bytes = input.to_vec();

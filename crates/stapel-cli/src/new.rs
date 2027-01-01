@@ -170,9 +170,8 @@ fn run_setup(command: &str, worktree: &Path) -> Result<(), Refusal> {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = std::process::Command::new("git")
+    let out = stapel_core::git::Git::at(dir)
         .args(args)
-        .current_dir(dir)
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if out.status.success() {
@@ -200,9 +199,8 @@ fn is_machine_file(path: &str) -> bool {
 
 /// Paths with changes in the tree, machine files left out.
 fn dirty_paths(root: &Path) -> Result<Vec<String>, String> {
-    let out = std::process::Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["status", "--porcelain", "-z", "-uall"])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {
@@ -268,9 +266,8 @@ fn add_worktree(
 /// The full id of HEAD. A repository without commits (an unborn HEAD) has no base; any other git
 /// error is returned.
 fn read_base(root: &std::path::Path) -> Result<Option<String>, String> {
-    let out = std::process::Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["rev-parse", "--verify", "-q", "HEAD"])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if out.status.success() {

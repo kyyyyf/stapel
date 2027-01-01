@@ -11,9 +11,8 @@ use std::process::Command;
 
 /// True when git ignores `rel` in the repository at `root`.
 fn ignored(root: &Path, rel: &str) -> Result<bool, String> {
-    let status = Command::new("git")
+    let status = stapel_core::git::Git::at(root)
         .args(["check-ignore", "-q", "--no-index", "--", rel])
-        .current_dir(root)
         .status()
         .map_err(|e| format!("could not run git: {e}"))?;
     match status.code() {

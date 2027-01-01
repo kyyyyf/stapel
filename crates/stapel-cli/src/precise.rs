@@ -11,9 +11,8 @@ const LANGUAGES: [&str; 2] = ["rust", "typescript"];
 
 /// The full commit id of `HEAD` in `top`.
 fn head(top: &Path) -> Result<String, Fail> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(top)
         .args(["rev-parse", "--verify", "-q", "HEAD^{commit}"])
-        .current_dir(top)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     let id = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -85,7 +84,7 @@ pub struct Stored {
 
 /// The paths that `git` prints with `-z` for `args` in `top`.
 fn git_paths(top: &Path, args: &[&str]) -> Option<Vec<String>> {
-    let out = Command::new("git").args(args).current_dir(top).output().ok()?;
+    let out = stapel_core::git::Git::at(top).args(args).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -126,9 +125,8 @@ fn load_changed(
     commit: &str,
     precise: stapel_index::scip::Precise,
 ) -> Option<Stored> {
-    let known = Command::new("git")
+    let known = stapel_core::git::Git::at(top)
         .args(["cat-file", "-e", &format!("{commit}^{{commit}}")])
-        .current_dir(top)
         .output()
         .is_ok_and(|o| o.status.success());
     let mut changed = std::collections::BTreeSet::new();

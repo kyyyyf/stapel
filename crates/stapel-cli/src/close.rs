@@ -279,10 +279,10 @@ pub fn run(key: Option<&str>, reason: &str, grant: Option<&str>) -> Result<(), S
         // Intent to add: the close commit that `stapel next` names (`git commit <ticket folder>`) takes
         // the new file in. Nothing is undone after this point; a failure of git is a warning.
         added = Some(
-            match std::process::Command::new("git")
+            match stapel_core::git::Git::at(&root)
                 .args(["add", "--intent-to-add", "--"])
-                .arg(&report_rel)
-                .current_dir(&root)
+                .args([&report_rel])
+                .command()
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::piped())

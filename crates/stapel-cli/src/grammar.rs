@@ -93,9 +93,8 @@ pub fn pinned_version(library_name: &str) -> String {
 /// The git common folder of the current folder, made absolute.
 pub fn common_dir() -> Result<PathBuf, Fail> {
     let cwd = std::env::current_dir().map_err(|e| Fail::failed(format!("no current folder: {e}")))?;
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(&cwd)
         .args(["rev-parse", "--git-common-dir"])
-        .current_dir(&cwd)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     if !out.status.success() {

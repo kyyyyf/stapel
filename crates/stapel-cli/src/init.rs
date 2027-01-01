@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use stapel_core::config::{Config, History, starter_toml, validate_prefix};
 use std::io::{BufRead, IsTerminal};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const CONFIG: &str = ".stapel/stapel.toml";
 const ALLOWLIST: &str = "# Reviewer false positives that were decided not to fix.\n";
@@ -967,7 +966,7 @@ struct Step {
 }
 
 fn repo_root() -> Result<PathBuf, String> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::here()
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
@@ -1028,9 +1027,8 @@ fn plan_ignore_index(
 /// The path git prints for `--git-path name`, as written relative to `root` or absolute when it
 /// lies outside `root`.
 fn git_path(root: &Path, name: &str) -> Result<String, String> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["rev-parse", "--git-path", name])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     if !out.status.success() {
@@ -1275,9 +1273,8 @@ fn plan_pre_hook(pre: &mut Vec<Value>) -> (bool, bool) {
 
 /// The Pre-push path: what `git rev-parse --git-path hooks/pre-push` prints, made absolute.
 fn pre_push_path(root: &Path) -> Result<PathBuf, String> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["rev-parse", "--git-path", "hooks/pre-push"])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     if !out.status.success() {
@@ -1314,9 +1311,8 @@ pub(crate) fn stale_local_pre_push(root: &Path) -> Option<String> {
 
 /// The first worktree that `git worktree list --porcelain` names.
 fn main_worktree(root: &Path) -> Option<PathBuf> {
-    let out = Command::new("git")
+    let out = stapel_core::git::Git::at(root)
         .args(["worktree", "list", "--porcelain"])
-        .current_dir(root)
         .output()
         .ok()?;
     if !out.status.success() {

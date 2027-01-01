@@ -63,7 +63,8 @@ impl Git {
         self
     }
 
-    fn command(&self) -> Command {
+    /// The command of the call, for a caller that sets its own streams.
+    pub fn command(&self) -> Command {
         let mut cmd = child::command("git");
         cmd.args(&self.args);
         if let Some(dir) = &self.dir {

@@ -183,9 +183,8 @@ pub(crate) fn refuse_bad_with(top: &Path, rules: Option<&str>) -> Result<(), Fai
 
 /// The list file of the suite `name`: in the git dir of the working tree at `top`.
 fn list_path(top: &Path, name: &str) -> Result<PathBuf, Fail> {
-    let out = std::process::Command::new("git")
+    let out = stapel_core::git::Git::at(top)
         .args(["rev-parse", "--git-dir"])
-        .current_dir(top)
         .output()
         .map_err(|e| Fail::failed(format!("git did not start: {e}")))?;
     if !out.status.success() {
