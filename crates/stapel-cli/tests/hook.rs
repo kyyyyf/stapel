@@ -2338,3 +2338,81 @@ fn denies_stapel_answer() {
     }
     bash(repo.path(), "stapel findings triage f").success();
 }
+
+// STP-87 AC-17: the seven machine files of a ticket folder are read by the guard, the dirty tree of a
+// check, `stapel new` and the file of an import, each with its own rule around the one list.
+#[test]
+fn machine_files_of_each_reader() {
+    use common::{add_to_check, commit};
+
+    fn probe(dir: &Path, rel: &str, body: impl FnOnce()) {
+        let path = dir.join(rel);
+        let before = std::fs::read(&path).ok();
+        // A file that is there keeps valid JSON with one more blank; a new file gets a line.
+        let text = match &before {
+            Some(bytes) => format!("{} ", String::from_utf8_lossy(bytes)),
+            None => "x\n".to_string(),
+        };
+        common::write(dir, rel, &text);
+        body();
+        match before {
+            Some(bytes) => std::fs::write(&path, bytes).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+    }
+    fn guard_denies(dir: &Path, rel: &str) -> bool {
+        let out = write_call(dir, "Write", &dir.join(rel).display().to_string()).get_output().clone();
+        out.status.code() == Some(DENY)
+    }
+    fn import_refused(dir: &Path, rel: &str) -> bool {
+        let mut refused = false;
+        probe(dir, rel, || {
+            let out = stapel(dir).args(["findings", "import", rel]).output().unwrap();
+            refused = String::from_utf8_lossy(&out.stderr).contains("a machine file; it cannot be imported");
+        });
+        refused
+    }
+    fn check_sees_dirty(dir: &Path, rel: &str) -> bool {
+        let mut dirty = false;
+        probe(dir, rel, || {
+            let out = stapel(dir).args(["check", "ABC-1"]).output().unwrap();
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            dirty = text.contains("uncommitted changes outside the machine files");
+        });
+        dirty
+    }
+    fn new_sees_dirty(dir: &Path, rel: &str) -> bool {
+        let mut dirty = false;
+        probe(dir, rel, || {
+            let out = stapel(dir).args(["new", "Probe"]).output().unwrap();
+            dirty = String::from_utf8_lossy(&out.stderr).contains("commit the changes of");
+        });
+        dirty
+    }
+
+    let repo = common::stapel_repo();
+    let dir = repo.path();
+    add_to_check(dir, "");
+    stapel(dir).args(["new", "First"]).assert().success();
+    commit(dir, "base");
+
+    // (path, guard denies, check sees a dirty tree, `new` sees a dirty tree, import refuses)
+    let t = ".stapel/tickets/ABC-1";
+    let mut rows: Vec<(String, bool, bool, bool, bool)> = Vec::new();
+    for f in ["merge-request.md", "report.md", "state.json", "decisions.jsonl", "findings.jsonl", "runs.jsonl", "tokens.jsonl"] {
+        rows.push((format!("{t}/{f}"), true, false, false, true));
+    }
+    // A folder with no `state.json`, so that the upper-case name is its own file on any file system.
+    rows.push((".stapel/tickets/ABC-7/STATE.json".into(), true, true, false, true));
+    rows.push((".stapel/spec-hashes.jsonl".into(), true, true, false, false));
+    rows.push((".stapel/process-ledger.jsonl".into(), true, false, false, true));
+    rows.push((format!("{t}/notes.json"), false, true, false, false));
+    for (rel, guard, check, _, import) in &rows {
+        assert_eq!(guard_denies(dir, rel), *guard, "guard: {rel}");
+        assert_eq!(import_refused(dir, rel), *import, "import: {rel}");
+        assert_eq!(check_sees_dirty(dir, rel), *check, "check: {rel}");
+    }
+    for (rel, _, _, new, _) in &rows {
+        assert_eq!(new_sees_dirty(dir, rel), *new, "new: {rel}");
+    }
+}
