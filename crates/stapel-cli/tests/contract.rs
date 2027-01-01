@@ -1311,3 +1311,74 @@ fn kind_before_a_label_is_read() {
     let text = next_text(dir);
     assert!(!text.contains("contract: kind"), "{text}");
 }
+
+// AC-20
+#[test]
+fn indented_rows() {
+    let plan = "Route: full, auto.\n\n1. One (AC-1).";
+    let old_row = "| AC-1 | WHEN a thing happens THE command does it. | `next::t_one` |";
+    let new_row = "| AC-1 | WHEN a thing happens THE command does it, always. | `next::t_one` |";
+    /// A ticket whose confirmed Spec has the row and whose current Spec has it changed and indented
+    /// by `blanks` blanks.
+    fn changed(plan: &str, blanks: usize, new_row: &str) -> tempfile::TempDir {
+        let repo = spec_ticket(plan);
+        let dir = repo.path();
+        let row = format!("{}{new_row}", " ".repeat(blanks));
+        set_section(dir, "ABC-1", "Spec", &SPEC.replace(SPEC.lines().nth(2).unwrap(), &row));
+        repo
+    }
+    /// The pack of the criteria review.
+    fn pack(dir: &Path) -> String {
+        stapel(dir)
+            .args(["review", "start", "ABC-1", "--stage", "criteria"])
+            .assert()
+            .success();
+        common::read(dir, ".stapel/scratch/review/ABC-1-criteria/pack.md")
+    }
+    /// The page of the waiting Spec.
+    fn page(dir: &Path) -> String {
+        let ignore = dir.join(".gitignore");
+        let mut text = std::fs::read_to_string(&ignore).unwrap_or_default();
+        text.push_str("\n/.stapel/tickets/*/page.md\n");
+        std::fs::write(ignore, text).unwrap();
+        stapel(dir).args(["page", "ABC-1"]).assert().success();
+        common::read(dir, ".stapel/tickets/ABC-1/page.md")
+    }
+    let mut bad: Vec<String> = Vec::new();
+
+    // Three blanks: the row is a criterion.
+    let repo = changed(plan, 3, new_row);
+    let text = pack(repo.path());
+    if !text.contains(&format!("AC-1 old: {old_row}\nAC-1 new: {new_row}\n")) {
+        bad.push(format!("three blanks, the pack:\n{text}"));
+    }
+    let text = page(repo.path());
+    if !text.contains(&format!("-{old_row}\n+{new_row}\n")) {
+        bad.push(format!("three blanks, the page:\n{text}"));
+    }
+
+    // Four blanks: a line of text, no criterion. A new row that is indented so far is no new criterion.
+    let added = "| AC-2 | WHEN another thing happens THE command does that. | `next::t_two` |";
+    let repo = spec_ticket(plan);
+    let dir = repo.path();
+    set_section(dir, "ABC-1", "Spec", &format!("{SPEC}\n    {added}"));
+    let text = pack(dir);
+    if text.contains("AC-2 new:") || !text.contains("## Changed criteria\n\nnone\n") {
+        bad.push(format!("four blanks, the pack names a new criterion:\n{text}"));
+    }
+    let text = page(dir);
+    if text.contains(&format!("+{added}\n")) || !text.contains("spec, other lines: +1 -0") {
+        bad.push(format!("four blanks, the page shows a row:\n{text}"));
+    }
+    // The same line after three blanks is a new criterion.
+    set_section(dir, "ABC-1", "Spec", &format!("{SPEC}\n   {added}"));
+    let text = pack(dir);
+    if !text.contains(&format!("AC-2 old: none\nAC-2 new: {added}\n")) {
+        bad.push(format!("three blanks, a new row, the pack:\n{text}"));
+    }
+    let text = page(dir);
+    if !text.contains(&format!("+{added}\n")) {
+        bad.push(format!("three blanks, a new row, the page:\n{text}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n---\n"));
+}

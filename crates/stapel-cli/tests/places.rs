@@ -1040,3 +1040,102 @@ fn fenced_markers() {
     let frame = &rest[..rest.find("\n## ").unwrap_or(rest.len())];
     assert!(!frame.contains("- place: src/b.rs"), "{frame}");
 }
+
+#[test]
+fn frame_by_the_one_rule() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+    const STALE: &str =
+        "stapel: lint: the places block differs from the index; run stapel places again";
+    const UNREADABLE: &str = "stapel: lint: the places block cannot be read";
+    let fx = Fixture::new(false);
+    set_section(&fx.wt, "ABC-1", "Plan", "Route: full, auto.\n\n1. One. Names AC-1.");
+    let mut bad: Vec<String> = Vec::new();
+    // Puts `description` into the ticket, runs `stapel places`, and checks that the block stands after
+    // `after` (the last line of the Frame) and that the second run and the lint change nothing.
+    let mut case = |name: &str, description: &str, after: &str, whole: usize| {
+        set_section(&fx.wt, "ABC-1", "Description", description);
+        git_in(&fx.wt, &["add", "-A"]);
+        git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: frame", "--allow-empty"]);
+        let run = || {
+            stapel(&fx.wt)
+                .args(["places", "ABC-1", "src/b.rs"])
+                .env("HOME", &fx.home)
+                .assert()
+                .code(0);
+        };
+        run();
+        let first = fx.ticket();
+        if !first.contains(&format!("{after}\n\n{BEGIN}\n")) {
+            bad.push(format!("{name}: the block is not after {after:?}\n{first}"));
+        }
+        let begins = first.lines().filter(|l| *l == BEGIN).count();
+        if begins != whole {
+            bad.push(format!("{name}: {begins} begin lines, want {whole}\n{first}"));
+        }
+        run();
+        if fx.ticket() != first {
+            bad.push(format!("{name}: the second run changed the ticket"));
+        }
+        git_in(&fx.wt, &["add", "-A"]);
+        git_in(&fx.wt, &["commit", "-q", "-m", "ABC-1: places"]);
+        let out = stapel(&fx.wt)
+            .args(["lint", "ABC-1"])
+            .env("HOME", &fx.home)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        if stderr.contains(STALE) || stderr.contains(UNREADABLE) {
+            bad.push(format!("{name}: the lint reads another block\n{stderr}"));
+        }
+    };
+
+    // A `#` line in a Fence and in a Comment ends nothing.
+    case(
+        "heading lines in a Fence and a Comment",
+        "### Frame\n\n**Problem.** The thing.\n\n```\n# x\n```\n\n<!--\n# y\n-->\n\n**Promise.** Last.\n\n### Decisions\n\nNo.",
+        "**Promise.** Last.",
+        1,
+    );
+    // A Heading with two blanks ends it.
+    case(
+        "a Heading with two blanks",
+        "### Frame\n\n**Problem.** The thing.\n\n  ## Next\n\nNot here.",
+        "**Problem.** The thing.",
+        1,
+    );
+    // `#tag` is no Heading.
+    case(
+        "#tag",
+        "### Frame\n\n**Problem.** The thing.\n\n#tag\n\n**Promise.** Last.",
+        "**Promise.** Last.",
+        1,
+    );
+    // A Frame heading in a Fence before the real one starts nothing.
+    case(
+        "Frame heading in a Fence",
+        "```\n### Frame\n**Problem.** Fenced.\n```\n\n### Frame\n\n**Problem.** Real.\n\n### Decisions\n\nNo.",
+        "**Problem.** Real.",
+        1,
+    );
+    // A Frame heading in a Comment, and a title with a closing run.
+    case(
+        "Frame heading in a Comment, closing run",
+        "<!--\n### Frame\n-->\n\n### Frame ###\n\n**Problem.** Real.",
+        "**Problem.** Real.",
+        1,
+    );
+    // A marker in a Comment of several lines is no marker: the block is new, the comment stays.
+    // A marker line holds `-->`, so it closes a Comment: it can only be the last line of one.
+    let comment = format!("<!--\n{BEGIN}\n\n<!--\n{END}");
+    case(
+        "markers in a Comment of several lines",
+        &format!("### Frame\n\n**Problem.** The thing.\n\n{comment}\n\n**Promise.** Last."),
+        "**Promise.** Last.",
+        2,
+    );
+    if !fx.ticket().contains(&comment) {
+        bad.push(format!("the Comment changed:\n{}", fx.ticket()));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n---\n"));
+}
