@@ -25,38 +25,25 @@ fn spans(text: &str) -> Vec<&str> {
 
 /// The cells of a table line.
 fn cells(line: &str) -> Vec<&str> {
-    stapel_core::ticket::table_cells(line).unwrap_or_default()
+    stapel_core::markdown::table_cells(line).unwrap_or_default()
 }
 
 /// Named tests in table rows: backtick text holding `::`, trimmed, in a column headed `Test` or
-/// `Tests`. A block of rows without a separator line has no header and names no test.
+/// `Tests`. Only a Table of the Markdown rule names tests: a run of rows without a separator line has
+/// no header, and a row in a Fence or a Comment is no row.
 fn table_names(text: &str) -> BTreeSet<String> {
+    use stapel_core::markdown::{scan, tables};
     let mut out = BTreeSet::new();
-    let mut block: Vec<&str> = Vec::new();
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        if stapel_core::ticket::is_table_line(line) {
-            block.push(line);
-        }
-        if stapel_core::ticket::is_table_line(line) && lines.get(i + 1).is_some_and(|l| stapel_core::ticket::is_table_line(l)) {
-            continue;
-        }
-        if block.is_empty() {
-            continue;
-        }
-        let headed = block.get(1).is_some_and(|l| stapel_core::ticket::is_table_separator(l));
-        if !headed {
-            block.clear();
-            continue;
-        }
-        let columns: Vec<usize> = cells(block[0])
+    let lines = scan(text);
+    for table in tables(&lines) {
+        let columns: Vec<usize> = cells(&lines[table.start].line)
             .iter()
             .enumerate()
             .filter(|(_, c)| matches!(c.trim(), "Test" | "Tests"))
             .map(|(i, _)| i)
             .collect();
-        for row in &block[2..] {
-            for (at, cell) in cells(row).into_iter().enumerate() {
+        for row in &lines[table.start + 2..table.end] {
+            for (at, cell) in cells(&row.line).into_iter().enumerate() {
                 if !columns.contains(&at) {
                     continue;
                 }
@@ -68,7 +55,6 @@ fn table_names(text: &str) -> BTreeSet<String> {
                 );
             }
         }
-        block.clear();
     }
     out
 }
@@ -94,17 +80,20 @@ fn test_lists(item: &str) -> Vec<&str> {
 /// The items of the Plan section as (step label, text): an item starts with `<n>. ` at the start of
 /// a line and runs to the next one; its label is `step <n>`.
 fn plan_items(text: &str) -> Vec<(String, String)> {
-    let Some(at) = text
-        .match_indices("## Plan\n")
-        .find(|(i, _)| *i == 0 || text.as_bytes()[i - 1] == b'\n')
-        .map(|(i, m)| i + m.len())
+    // The section is the first Heading of level 2 `Plan`, up to the next Heading of level 2.
+    let scanned = stapel_core::markdown::scan(text);
+    let Some(at) = scanned
+        .iter()
+        .position(|l| matches!(&l.heading, Some((2, title)) if title == "Plan"))
     else {
         return Vec::new();
     };
-    let rest = &text[at..];
-    let body = &rest[..rest.find("\n## ").map(|i| i + 1).unwrap_or(rest.len())];
+    let body = scanned[at + 1..]
+        .iter()
+        .take_while(|l| !matches!(l.heading, Some((2, _))))
+        .map(|l| l.line.as_str());
     let mut items: Vec<(String, String)> = Vec::new();
-    for line in body.lines() {
+    for line in body {
         let number = line.split_once(". ").map(|(n, _)| n).filter(|n| {
             let digits = n.trim_end_matches(|c: char| c.is_ascii_lowercase());
             !digits.is_empty()
@@ -384,11 +373,12 @@ fn delta_lines(
     };
     // The Delta is read from the normal form of the body, as the ok and the close read it; the body
     // starts on the line after the heading of the section, and the normal form drops its leading blanks.
-    let heading = format!("## {}", title.trim().to_lowercase());
     let leading = body.lines().take_while(|l| l.trim().is_empty()).count();
-    let offset = text
-        .lines()
-        .position(|l| l.trim().to_lowercase() == heading)
+    let offset = stapel_core::markdown::scan(text)
+        .iter()
+        .position(|l| {
+            matches!(&l.heading, Some((2, t)) if t.trim().eq_ignore_ascii_case(title.trim()))
+        })
         .map_or(0, |i| i + 1)
         + leading;
     let body = stapel_core::hash::normal_form(body);
