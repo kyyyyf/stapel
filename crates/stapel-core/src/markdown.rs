@@ -175,11 +175,55 @@ fn atx_heading(line: &str) -> Option<(usize, String)> {
         return None;
     }
     let title = rest.trim_matches([' ', '\t']);
-    let without_closing = title.trim_end_matches('#').trim_end_matches([' ', '\t']);
-    let title = if without_closing.is_empty() {
-        title
+    if title.is_empty() {
+        return None;
+    }
+    // A closing run of `#` goes away only after a blank or a tab; a title of only `#` stays.
+    let before_run = title.trim_end_matches('#');
+    let title = if before_run.ends_with([' ', '\t']) {
+        before_run.trim_end_matches([' ', '\t'])
     } else {
-        without_closing
+        title
     };
-    (!title.is_empty()).then(|| (level, title.to_string()))
+    Some((level, title.to_string()))
+}
+
+/// A table of scanned lines: the header at `start`, the separator under it, the rows up to `end`
+/// (exclusive).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Table {
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Whether the scanned line starts a table row: no Block line, and a table line by `table_cells`.
+pub fn is_row(line: &Scanned) -> bool {
+    !line.in_block && is_table_line(&line.line)
+}
+
+/// The run of row lines that starts at `from`, as the end of the run (`from` when `lines[from]` is no row).
+pub fn row_run_end(lines: &[Scanned], from: usize) -> usize {
+    let mut end = from;
+    while end < lines.len() && is_row(&lines[end]) {
+        end += 1;
+    }
+    end
+}
+
+/// The tables of scanned lines: each maximal run of row lines whose second line is a separator.
+pub fn tables(lines: &[Scanned]) -> Vec<Table> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let end = row_run_end(lines, at);
+        if end == at {
+            at += 1;
+            continue;
+        }
+        if end - at >= 2 && is_table_separator(&lines[at + 1].line) {
+            out.push(Table { start: at, end });
+        }
+        at = end;
+    }
+    out
 }
