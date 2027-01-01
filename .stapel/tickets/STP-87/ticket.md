@@ -178,10 +178,10 @@ Terms:
 | № | Criterion | Test |
 |---|---|---|
 | AC-1 | WHEN a section of `ticket.md` is read THE headings, fences and comments follow the Terms: `## C#` has the title `C#`, `## Spec ##` the title `Spec`. | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants` |
-| AC-2 | WHEN `stapel brief` reads the criteria, the terms and the tables of the Test plan THE rows, the cells and the end of a table follow the Terms. | `brief::tables_by_the_one_rule`, `brief::prints_the_brief` |
+| AC-2 | WHEN `stapel brief` reads the criteria, the terms and the tables of the Test plan THE rows, the cells and the end of a table follow the Terms. | `brief::tables_by_the_one_rule`, `brief::open_block_hides_its_section`, `brief::prints_the_brief` |
 | AC-3 | WHEN `stapel brief` prints the Frame THE Frame starts and ends at a Heading; a `#` line in a Fence or a Comment does not end it. | `brief::frame_by_the_one_rule` |
-| AC-4 | WHEN `stapel lint` collects the tests that a ticket names THE tables and the bounds of the section Plan follow the Terms. | `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule` |
-| AC-5 | WHEN the Test plan, the table Kinds or a pyramid Decision is read THE section, the table and the Block lines follow the Terms; a table with no separator is no table. | `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing` |
+| AC-4 | WHEN `stapel lint` collects the tests that a ticket names THE tables and the bounds of the section Plan follow the Terms. | `lint::block_lines_name_no_test`, `lint::open_block_hides_its_section`, `lint::table_cells_by_one_rule` |
+| AC-5 | WHEN the Test plan, the table Kinds or a pyramid Decision is read THE section, the table and the Block lines follow the Terms; a table with no separator is no table. | `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::open_block_hides_its_section`, `plan_kinds::kinds_table_missing` |
 | AC-6 | WHEN `stapel places` or the lint looks for the Frame and the markers THE Frame has the bounds that `stapel brief` prints, and a marker in a Fence or in a Comment of several lines is no marker. | `places::frame_by_the_one_rule`, `places::fenced_markers` |
 | AC-7 | WHEN `stapel next`, `stapel inbox` or a review looks for `### Frame` or its risk tags THE Heading of level 3 with the title `Frame` counts, as in the Contract. | `next::frame_by_the_one_rule` |
 | AC-20 | WHEN the Contract, the page or a pack reads the criteria THE row `\| AC-<n> \|` counts after at most three blanks; in a pack its cells follow the Terms. | `contract::indented_rows`, `review::criteria_by_the_one_rule` |
@@ -271,6 +271,7 @@ old test that must change is a sign of a change that the table Changes does not 
 | Brief Frame | `# x` in a Fence and in a Comment; a Heading with two blanks; a Frame heading in a Fence before the real one | `brief::frame_by_the_one_rule` |
 | Lint | a table and a line `## Plan` in a Fence and in a Comment; `## Plan ##`; a delta finding below a fenced `## Description` | `lint::block_lines_name_no_test` |
 | Kinds | a bar in backticks; three blanks; a Fence of four backticks with a line of three; no separator; a Decision in a Comment | `plan_kinds::kinds_by_the_one_rule` |
+| Open block | a Fence and a Comment that no line closes, before the criteria with the Plan in front of the Spec, before a table of tests, and before the table of the planned tests and Kinds: the row "that no line closes" of Changes | `brief::open_block_hides_its_section`, `lint::open_block_hides_its_section`, `plan_kinds::open_block_hides_its_section` |
 | Places | the cases of the Brief Frame; a marker in a Comment of several lines; the second run changes nothing | `places::frame_by_the_one_rule` |
 | Frame of the other readers | `### Frame` after one blank, with `###` at the end, in a Fence; `#### Frame`; the risk tags of each | `next::frame_by_the_one_rule` |
 | Rows of the Contract | a changed criterion with three and with four blanks before its row: the criteria review and the page | `contract::indented_rows` |
@@ -298,7 +299,7 @@ old test that must change is a sign of a change that the table Changes does not 
 | Level | Technique | Tests |
 |---|---|---|
 | system | golden | `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `brief::prints_the_brief`, `check_history::prints_the_full_check_form`, `cli::wrong_calls_of_every_command` |
-| system | example | `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`, `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule`, `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing`, `places::frame_by_the_one_rule`, `places::fenced_markers`, `next::frame_by_the_one_rule`, `contract::indented_rows`, `review::criteria_by_the_one_rule`, `hook::machine_files_of_each_reader`, `refactor_suite::lost_test`, `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks`, `spec_tree::comment_not_closed`, `spec_delta::delta_placement`, `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`, `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`, `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current`, `refactor::changed_old_test_needs_a_reason`, `precise::indexer_failures`, `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order`, `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close`, `check::record_caps_long_lists` |
+| system | example | `brief::open_block_hides_its_section`, `lint::open_block_hides_its_section`, `plan_kinds::open_block_hides_its_section`, `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`, `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule`, `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing`, `places::frame_by_the_one_rule`, `places::fenced_markers`, `next::frame_by_the_one_rule`, `contract::indented_rows`, `review::criteria_by_the_one_rule`, `hook::machine_files_of_each_reader`, `refactor_suite::lost_test`, `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks`, `spec_tree::comment_not_closed`, `spec_delta::delta_placement`, `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`, `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`, `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current`, `refactor::changed_old_test_needs_a_reason`, `precise::indexer_failures`, `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order`, `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close`, `check::record_caps_long_lists` |
 | library-api | example | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`, `spec_delta_read::reads_and_merges`, `source_layout::one_place_for_each_rule`, `source_layout::main_only_dispatches`, `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
 
 ### Inputs
@@ -400,10 +401,10 @@ interface; a test that forbids equal test helpers, because the person chose the 
 | Criterion | Tests |
 |---|---|
 | AC-1 | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants` |
-| AC-2 | `brief::tables_by_the_one_rule`, `brief::prints_the_brief` |
+| AC-2 | `brief::tables_by_the_one_rule`, `brief::open_block_hides_its_section`, `brief::prints_the_brief` |
 | AC-3 | `brief::frame_by_the_one_rule` |
-| AC-4 | `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule` |
-| AC-5 | `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing` |
+| AC-4 | `lint::block_lines_name_no_test`, `lint::open_block_hides_its_section`, `lint::table_cells_by_one_rule` |
+| AC-5 | `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::open_block_hides_its_section`, `plan_kinds::kinds_table_missing` |
 | AC-6 | `places::frame_by_the_one_rule`, `places::fenced_markers` |
 | AC-7 | `next::frame_by_the_one_rule` |
 | AC-8 | `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks` |
@@ -470,6 +471,9 @@ Route: full (tags `guard`, `data`, `interface`), auto. STP-86 is closed and merg
     `crates/stapel-cli/tests/cli.rs`; it fails, because the list of the machine files stands twice and the crate is there. GREEN, with a line `history:` for the allowed lines of `runs.jsonl` in `crates/stapel-cli/tests/source_layout.rs`, in `crates/stapel-core/src/machine_files.rs`, `crates/stapel-core/src/lib.rs`,
     `crates/stapel-core/src/guard.rs`, `crates/stapel-core/src/worktree.rs`, `crates/stapel-core/src/records.rs`, `Cargo.lock` and `CLAUDE.md`, and without the folder of the crate `stapel-mcp`. The closed tickets STP-1 and STP-39
     keep the name of the removed test without its module, so that the ticket lint does not look for it.
+
+After step 12 the commits `STP-87 step 4 coverage:` and `STP-87 step 5 coverage:` add the three tests `open_block_hides_its_section` of `brief.rs`, `lint.rs` and `plan_kinds.rs`: the build of steps 4 and 5 had no case
+in which the old and the new reader differ on a block that no line closes.
 
 ## Review
 
