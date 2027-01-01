@@ -29,11 +29,9 @@ pub struct Seen {
 
 /// The file `stapel/reviews.jsonl` in the common git folder of the repository at `root`.
 pub fn seen_file(root: &Path) -> Option<PathBuf> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::Git::at(root)
         .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-        .current_dir(root)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .quiet()
         .output()
         .ok()?;
     if !out.status.success() {
@@ -80,11 +78,9 @@ fn folder_of(path: &str) -> Option<&str> {
 /// The canonical top folder and the canonical common git folder of the checkout at `dir`.
 fn checkout_of(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let git = |arg: &str| -> Option<PathBuf> {
-        let out = std::process::Command::new("git")
+        let out = crate::git::Git::at(dir)
             .args(["rev-parse", "--path-format=absolute", arg])
-            .current_dir(dir)
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .quiet()
             .output()
             .ok()?;
         if !out.status.success() {

@@ -132,14 +132,9 @@ impl Ticket {
 /// path is no UTF-8 text blob.
 fn batch_at_head(root: &Path, paths: &[String; 2]) -> Option<(Option<String>, Option<String>)> {
     use std::io::{BufRead, BufReader, Read, Write};
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("git")
+    let mut child = crate::git::Git::at(root)
         .args(["cat-file", "--batch"])
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .batch()
         .ok()?;
     let mut stdin = child.stdin.take()?;
     let request: String = paths.iter().map(|p| format!("HEAD:./{p}\n")).collect();

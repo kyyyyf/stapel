@@ -908,9 +908,8 @@ fn in_hooks_dir(root: &Path, target: &Path) -> bool {
     let hooks = match cached {
         Some(hooks) => hooks,
         None => {
-            let hooks = std::process::Command::new("git")
+            let hooks = crate::git::Git::at(root)
                 .args(["rev-parse", "--git-path", "hooks"])
-                .current_dir(root)
                 .output()
                 .ok()
                 .filter(|out| out.status.success())

@@ -74,9 +74,8 @@ impl TestId {
 }
 
 pub fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::Git::at(root)
         .args(args)
-        .current_dir(root)
         .output()
         .map_err(|e| format!("git: {e}"))?;
     if !out.status.success() {

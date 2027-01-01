@@ -28,9 +28,8 @@ pub struct Facts {
 }
 
 pub fn grants_dir(root: &Path) -> Result<PathBuf, String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::Git::at(root)
         .args(["rev-parse", "--git-path", "stapel/grants"])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     if !out.status.success() {

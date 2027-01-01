@@ -6,15 +6,12 @@
 use crate::state::State;
 use crate::tickets::{Status, Ticket, branch_ticket};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use crate::git::Git;
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git")
+    let out = Git::at(root)
         .args(args)
-        .current_dir(root)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
+        .without_git_variables()
         .output()
         .ok()?;
     out.status
@@ -886,14 +883,13 @@ pub fn trial_merges(root: &Path) -> Vec<Trial> {
         } else {
             (other.key.clone(), own.key.clone())
         };
-        let out = Command::new("git")
+        let out = Git::at(root)
             .args(["merge-tree", "--write-tree", "--name-only", "--no-messages"])
-            .arg(format!("refs/heads/{own_branch}"))
-            .arg(format!("refs/heads/{other_branch}"))
-            .current_dir(root)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
+            .args([
+                format!("refs/heads/{own_branch}"),
+                format!("refs/heads/{other_branch}"),
+            ])
+            .without_git_variables()
             .output();
         let out = match out {
             Ok(out) => out,

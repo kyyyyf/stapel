@@ -23,9 +23,8 @@ pub fn in_agent_shell() -> bool {
 
 /// `git config user.name` read in `root`, trimmed; an error when unset or blank.
 pub fn user_name(root: &Path) -> Result<String, String> {
-    let out = std::process::Command::new("git")
+    let out = crate::git::Git::at(root)
         .args(["config", "user.name"])
-        .current_dir(root)
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
