@@ -4,7 +4,7 @@
 
 use crate::fail::Fail;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// The languages in the order of their runs.
 const LANGUAGES: [&str; 2] = ["rust", "typescript"];
@@ -36,7 +36,7 @@ fn run_one(top: &Path, store: &Path, language: &str, command: &str, commit: &str
         .collect();
     let stderr = crate::out::stderr_duplicate()
         .map_err(|e| format!("precise {language}: cannot reach stderr: {e}"))?;
-    let status = Command::new(&words[0])
+    let status = stapel_core::child::command(&words[0])
         .args(&words[1..])
         .current_dir(top)
         .stdin(Stdio::null())

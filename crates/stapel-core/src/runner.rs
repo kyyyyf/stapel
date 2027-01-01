@@ -425,29 +425,30 @@ fn run_child_watched(
     let err = read_capped(err);
     let err_so_far = Arc::clone(&err.0);
     let deadline = Instant::now() + timeout;
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() >= deadline => {
-                timed_out = true;
-                kill_tree(child.id());
-                kill_group(child.id());
-                let _ = child.kill();
-                break child.wait().ok();
+    let waited = child::wait_loop(
+        &mut child,
+        deadline,
+        Duration::from_millis(50),
+        || {
+            if let Some(w) = watch
+                && w.last.get().elapsed() >= w.every
+            {
+                w.last.set(Instant::now());
+                let text = err_so_far.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                (w.report)(&String::from_utf8_lossy(&text));
             }
-            Ok(None) => {
-                if let Some(w) = watch
-                    && w.last.get().elapsed() >= w.every
-                {
-                    w.last.set(Instant::now());
-                    let text = err_so_far.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    (w.report)(&String::from_utf8_lossy(&text));
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => return Err(format!("waiting for {what}: {e}")),
-        }
+        },
+        |child| {
+            kill_tree(child.id());
+            kill_group(child.id());
+            let _ = child.kill();
+        },
+        false,
+    )
+    .map_err(|e| format!("waiting for {what}: {e}"))?;
+    let (status, timed_out) = match waited {
+        child::Waited::Exited(status) => (Some(status), false),
+        child::Waited::Stopped(status) => (status, true),
     };
     // Children of the test that outlive it would keep the pipes open; the group goes too.
     kill_group(child.id());

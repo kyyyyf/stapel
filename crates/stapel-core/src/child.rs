@@ -5,9 +5,10 @@
 //! `command`; the runner starts its program and the tools `kill` and `ps` the same way.
 
 use std::ffi::OsStr;
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus};
 #[cfg(unix)]
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 /// A command for `program`, in the group of `stapel`, with no argument, folder or variable set.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
@@ -23,6 +24,42 @@ pub fn own_group(cmd: &mut Command) {
 
 #[cfg(not(unix))]
 pub fn own_group(_cmd: &mut Command) {}
+
+/// How `wait_loop` ended.
+pub enum Waited {
+    /// The child ended by itself.
+    Exited(ExitStatus),
+    /// `stop` ran, at the deadline or after an error of `try_wait` that `stop_on_error` took; the
+    /// status is the one of the wait after it, if the wait gave one.
+    Stopped(Option<ExitStatus>),
+}
+
+/// The one waiting loop: looks at `child` every `pause` until it ends or `deadline` comes. At the
+/// deadline it calls `stop` and waits for the child. `each_pause` runs before each pause. An error of
+/// `try_wait` is returned as an error, or with `stop_on_error` stops the child like the deadline.
+pub fn wait_loop(
+    child: &mut Child,
+    deadline: Instant,
+    pause: Duration,
+    mut each_pause: impl FnMut(),
+    stop: impl FnOnce(&mut Child),
+    stop_on_error: bool,
+) -> std::io::Result<Waited> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(Waited::Exited(status)),
+            Ok(None) if Instant::now() < deadline => {
+                each_pause();
+                std::thread::sleep(pause);
+            }
+            Err(e) if !stop_on_error => return Err(e),
+            _ => {
+                stop(child);
+                return Ok(Waited::Stopped(child.wait().ok()));
+            }
+        }
+    }
+}
 
 /// Sends the kill signal to the process group `pid`.
 #[cfg(unix)]

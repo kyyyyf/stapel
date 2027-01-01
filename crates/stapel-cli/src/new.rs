@@ -151,7 +151,7 @@ fn run_setup(command: &str, worktree: &Path) -> Result<(), Refusal> {
     let stdout = stderr
         .try_clone()
         .map_err(|e| failed(format!("could not start: {e}")))?;
-    let status = std::process::Command::new("sh")
+    let status = stapel_core::child::command("sh")
         .args(["-c", command])
         .current_dir(worktree)
         .stdin(std::process::Stdio::null())

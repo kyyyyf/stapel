@@ -936,7 +936,7 @@ fn rewrite_inbox(docs: &HashMap<Uri, String>, params: &ExecuteCommandParams) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let ran = std::process::Command::new(exe)
+    let ran = stapel_core::child::command(exe)
         .arg("inbox")
         .current_dir(&root)
         .stdin(std::process::Stdio::null())
@@ -974,7 +974,7 @@ fn run_button(connection: &Connection, doc: &TicketDoc, args: &[String], label: 
             return;
         }
     };
-    let output = std::process::Command::new(exe)
+    let output = stapel_core::child::command(exe)
         .args(args)
         .current_dir(&doc.root)
         .stdin(std::process::Stdio::null())

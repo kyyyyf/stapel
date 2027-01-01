@@ -283,12 +283,12 @@ pub(super) fn run_junit(
     let Some((program, rest)) = words.split_first() else {
         return Err(Fail::refused("pyramid: check.command is empty"));
     };
-    let mut cmd = std::process::Command::new(program);
+    let mut cmd = stapel_core::child::command(program);
     cmd.args(rest)
         .current_dir(top)
         .env("JEST_JUNIT_REPORT_TEST_SUITE_ERRORS", "true");
     if lock.is_some() {
-        cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        crate::cargo::mark_held(&mut cmd);
     }
     let to_stderr = crate::out::stderr_duplicate()
         .map_err(|e| Fail::failed(format!("pyramid: standard error: {e}")))?;
@@ -298,12 +298,10 @@ pub(super) fn run_junit(
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(to_stderr))
         .stderr(std::process::Stdio::from(to_stderr_too));
-    let mut child = {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0)
-            .spawn()
-            .map_err(|e| Fail::refused(format!("pyramid: the command did not start: {e}")))?
-    };
+    stapel_core::child::own_group(&mut cmd);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| Fail::refused(format!("pyramid: the command did not start: {e}")))?;
     let Some(status) = wait_or_kill(&mut child, deadline) else {
         runs.limit = Some("the junit run".to_string());
         return Ok(runs);

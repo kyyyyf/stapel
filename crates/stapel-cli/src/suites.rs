@@ -398,7 +398,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
     // The words for the first Run that had results and a status other than 0.
     let mut odd_status: Option<String> = None;
     for chunk in names.chunks(NAMES_PER_RUN) {
-        let mut cmd = std::process::Command::new(&cargo);
+        let mut cmd = stapel_core::child::command(&cargo);
         cmd.args(["test", "--workspace", "--locked", "--no-fail-fast"])
             .current_dir(&top);
         if let Some(jobs) = check.jobs {
@@ -410,7 +410,7 @@ pub fn run(name: &str) -> Result<(), Fail> {
         }
         cmd.arg("--exact").args(chunk);
         if lock.is_some() {
-            cmd.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+            crate::cargo::mark_held(&mut cmd);
         }
         cmd.stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())

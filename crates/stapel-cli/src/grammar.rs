@@ -4,7 +4,7 @@
 use crate::fail::Fail;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 /// The grammar libraries of the code index.
 #[derive(clap::Args)]
@@ -221,13 +221,13 @@ fn build_one(lib: &Library, grammars: &Path, folder: &Path) -> Result<bool, Fail
     }
 
     let target = dir.join("target");
-    let mut cargo = Command::new("cargo");
+    let mut cargo = stapel_core::child::command("cargo");
     cargo
         .args(["build", "--release", "--locked", "--target-dir"])
         .arg(&target)
         .current_dir(dir);
     if lock.is_some() {
-        cargo.env(crate::cargo::HELD_MARK, std::process::id().to_string());
+        crate::cargo::mark_held(&mut cargo);
     }
     let output = cargo.output();
     drop(lock);

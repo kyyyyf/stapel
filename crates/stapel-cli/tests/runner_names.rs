@@ -71,12 +71,12 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         file: "crates/stapel-cli/src/cargo.rs",
-        text: "Command::new(\"cargo\")",
+        text: "child::command(\"cargo\")",
         reason: "starts the program cargo for `stapel cargo`",
     },
     Allowed {
         file: "crates/stapel-cli/src/grammar.rs",
-        text: "Command::new(\"cargo\")",
+        text: "child::command(\"cargo\")",
         reason: "starts the program cargo to build a grammar",
     },
     Allowed {

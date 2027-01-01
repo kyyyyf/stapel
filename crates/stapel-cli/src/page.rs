@@ -7,7 +7,6 @@ use stapel_core::page::{page_hash, page_text};
 use stapel_core::tickets::resolve;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::Command;
 
 /// True when git ignores `rel` in the repository at `root`.
 fn ignored(root: &Path, rel: &str) -> Result<bool, String> {
@@ -119,16 +118,15 @@ fn wait_window(child: &mut std::process::Child) -> Option<std::process::ExitStat
 /// Starts the editor command `open` (`[editor] open`) with `{path}` replaced by `page`, without a
 /// shell, in a process group of its own, and does not wait for it.
 fn spawn_editor(open: &str, page: &Path) -> std::io::Result<std::process::Child> {
-    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let page = page.to_string_lossy();
     let mut words = open.split_whitespace();
     let program = words.next().unwrap_or_default();
-    Command::new(program)
-        .args(words.map(|w| w.replace("{path}", &page)))
+    let mut cmd = stapel_core::child::command(program);
+    cmd.args(words.map(|w| w.replace("{path}", &page)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
+        .stderr(Stdio::null());
+    stapel_core::child::own_group(&mut cmd);
+    cmd.spawn()
 }
