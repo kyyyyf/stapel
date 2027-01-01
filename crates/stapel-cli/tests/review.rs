@@ -1756,7 +1756,17 @@ fn pack_marks_a_missing_reason() {
 #[test]
 fn risk_tags_as_in_the_contract() {
     use stapel_core::review::frame_tags;
-    let cases: [(&str, &str, Vec<&str>); 4] = [
+    let cases: [(&str, &str, Vec<&str>); 6] = [
+        (
+            "a first Frame with no label and a second one with it",
+            "### Frame\n\nThe problem.\n\n### Frame\n\n**Risk tags:** `data`.\n",
+            vec!["data"],
+        ),
+        (
+            "the label in both Frames",
+            "### Frame\n\n**Risk tags:** `data`.\n\n### Frame\n\n**Risk tags:** `guard`.\n",
+            vec!["data", "guard"],
+        ),
         (
             "a label in a Fence before the real one",
             "### Frame\n\n```\n**Risk tags:** `security`.\n```\n\n**Risk tags:** `data`.\n",
