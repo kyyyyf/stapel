@@ -273,7 +273,7 @@ old test that must change is a sign of a change that the table Changes does not 
 | Brief tables | a bar in backticks and an escaped bar in the last cell; three and four blanks; a table in a Fence before the real one; a separator with blanks in a cell; no separator; a Comment that no line closes before the criteria (refused, exit 1 and the text of today) | `brief::tables_by_the_one_rule` |
 | Brief, Test plan | a run of rows with no separator before the first Table | `brief::first_table_of_the_test_plan` |
 | Brief, places | a Comment with three backticks, and one with a whole places block, before the real block: as `stapel places` | `brief::places_as_stapel_places` |
-| Risk tags | the label in a Fence, in a Comment and below the next Heading | `review::risk_tags_as_in_the_contract` |
+| Risk tags | the label in a Fence, in a Comment and below the next Heading; a second Frame with the label | `review::risk_tags_as_in_the_contract` |
 | Page of a Delta | a removed requirement with `##` and with blanks at the end of its title: the line that the close writes | `spec_delta::page_of_a_removed_title` |
 | Source, other forms | a Fence read by its bytes, a list of prefixes | `source_layout::no_fence_read_by_bytes` |
 | Brief Frame | `# x` in a Fence and in a Comment; a Heading with two blanks; a Frame heading in a Fence before the real one | `brief::frame_by_the_one_rule` |
@@ -496,6 +496,12 @@ Fix steps of code review round 1:
     `GIT_WORK_TREE` is set too, and `git_in` fails on bytes that are no UTF-8.
 16. Refactor: stricter tests, no code of the product (AC-18, AC-22; tests `source_layout::one_place_for_each_rule`, `check_cache::odd_records_for_next_and_close`): in `crates/stapel-cli/tests/source_layout.rs`,
     `crates/stapel-cli/tests/check_cache.rs` and `crates/stapel-cli/tests/review.rs`, with a line `history:`. Bytes that are no UTF-8 reach the record file, an allowed line is named by its whole text, and the comment of the risk tag cases fits them.
+
+Fix steps of code review round 2:
+
+17. The label in a second Frame (AC-7; test `review::risk_tags_as_in_the_contract`; finding X2-2): RED in `crates/stapel-cli/tests/review.rs` adds the case to the test; GREEN in `crates/stapel-core/src/review.rs`: the label is found in each Frame, as the Contract does.
+18. Refactor: tests that do not depend on the shell, no code of the product (AC-12, AC-18; tests `git_calls::calls_match_the_golden`, `source_layout::no_fence_read_by_bytes`): in `crates/stapel-cli/tests/git_calls.rs` and
+    `crates/stapel-cli/tests/source_layout.rs`, with a line `history:`. The test sets `GIT_EDITOR` itself, and the allowed line of the second Source test is named by its whole text.
 
 ## Review
 
