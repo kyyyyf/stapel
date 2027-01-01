@@ -1878,11 +1878,12 @@ fn odd_records_for_next_and_close() {
     for (name, build, line) in &cases {
         let (repo, head) = done();
         let dir = repo.path();
-        write(
-            dir,
-            ".stapel/tickets/ABC-1/runs.jsonl",
-            &String::from_utf8_lossy(&text_of(&build(&head))),
-        );
+        // The bytes go to the file as they are: a byte that is no UTF-8 stays in it.
+        let bytes = text_of(&build(&head));
+        std::fs::write(dir.join(".stapel/tickets/ABC-1/runs.jsonl"), &bytes).unwrap();
+        if name.contains("no UTF-8") {
+            assert!(std::str::from_utf8(&std::fs::read(dir.join(".stapel/tickets/ABC-1/runs.jsonl")).unwrap()).is_err(), "{name}");
+        }
         let (code, out, err) = lines_of(dir, &["next"]);
         let next = out.lines().find(|l| l.starts_with("next: ")).unwrap_or("(no next line)");
         let want_next = match line {

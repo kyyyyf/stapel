@@ -638,8 +638,8 @@ fn one_place_for_each_rule() {
         text: fn(&str, bool) -> bool,
         home: fn(&str) -> bool,
     }
-    /// An allowed line of a rule: its file, a text that the line holds, and the reason. Each entry
-    /// allows one line; an entry that matches no line fails the test.
+    /// An allowed line of a rule: its file, the whole text of the code line (trimmed, a line comment
+    /// left out), and the reason. Each entry allows one line; an entry that matches no line fails the test.
     struct Line {
         rule: usize,
         file: &'static str,
@@ -723,7 +723,7 @@ fn one_place_for_each_rule() {
                     let hit = allowed
                         .iter()
                         .enumerate()
-                        .find(|(i, a)| !used[*i] && a.rule == r && a.file == file && code.contains(a.text));
+                        .find(|(i, a)| !used[*i] && a.rule == r && a.file == file && code.trim() == a.text);
                     match hit {
                         Some((i, _)) => used[i] = true,
                         None => out.push(format!("{file}:{}: {}: {}", n + 1, rule.name, line.trim())),
@@ -816,9 +816,20 @@ fn one_place_for_each_rule() {
     assert_eq!(problems(&file(plain, "let p = check_record::path_in(d);\n"), none).len(), 1);
 
     // An allowed line passes once; a second line of the same file does not; a line that is gone fails.
-    let allowed = [Line { rule: 3, file: plain, text: "starts_with(\"# \")", reason: "a comment of TOML" }];
+    let allowed = [Line { rule: 3, file: plain, text: "if t.starts_with(\"# \") {}", reason: "a comment of TOML" }];
     let line = "if t.starts_with(\"# \") {}\n";
     assert!(problems(&file(plain, line), &allowed).is_empty());
+    // A line is named by its whole text: the same call in another line is no allowed line, and a line
+    // comment or the blanks around the allowed line change nothing.
+    assert!(problems(&file(plain, "    if t.starts_with(\"# \") {} // a comment\n"), &allowed).is_empty());
+    let wider = "if t.starts_with(\"# \") {} else if u {}\n";
+    let found = problems(&file(plain, wider), &allowed);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with(&format!("{plain}:1: {}", RULES[3].name)), "{found:?}");
+    assert!(found[1].contains("is gone"), "{found:?}");
+    let found = problems(&file(plain, &format!("{wider}{line}")), &allowed);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with(&format!("{plain}:1: {}", RULES[3].name)), "{found:?}");
     assert_eq!(problems(&file(plain, &format!("{line}{line}")), &allowed).len(), 1);
     let gone = problems(&file(plain, "let a = 1;\n"), &allowed);
     assert_eq!(gone.len(), 1, "{gone:?}");
@@ -827,18 +838,18 @@ fn one_place_for_each_rule() {
 
     // The source of this repository.
     let lines = [
-        (3, "crates/stapel-cli/src/init.rs", "marker.strip_prefix(\"# stapel: \")", "the mark of a file that `stapel init` wrote"),
-        (3, "crates/stapel-cli/src/init.rs", "starts_with('#')", "a comment of a settings file"),
-        (3, "crates/stapel-cli/src/init.rs", "bare.starts_with(\"# stapel:\")", "the mark of a file that `stapel init` wrote"),
-        (3, "crates/stapel-cli/src/init.rs", "marker?.strip_prefix(\"# stapel: \")", "the mark of a file that `stapel init` wrote"),
-        (3, "crates/stapel-core/src/records.rs", "!t.is_empty() && !t.starts_with('#')", "a comment of TOML"),
-        (3, "crates/stapel-core/src/records.rs", "!t.trim().is_empty() && !t.starts_with('#')", "a comment of TOML"),
-        (3, "crates/stapel-core/src/junit.rs", "strip_prefix(\"#x\")", "a character reference of XML"),
-        (3, "crates/stapel-core/src/junit.rs", "strip_prefix('#')", "a character reference of XML"),
-        (3, "crates/stapel-core/src/review_block.rs", "strip_prefix(\"## Review\\n\")", "the text that the block wrote itself"),
-        (3, "crates/stapel-index/src/lib.rs", "strip_prefix(\"#[\")", "a Rust attribute"),
-        (4, "crates/stapel-core/src/junit.rs", "skip_to(r, \"-->\", \"a comment\")", "a comment of XML"),
-        (7, "crates/stapel-cli/src/check/record.rs", "record.append(&path_in(parts.ticket_dir))", "it appends the record"),
+        (3, "crates/stapel-cli/src/init.rs", "let rest = marker.strip_prefix(\"# stapel: \")?;", "the mark of a file that `stapel init` wrote"),
+        (3, "crates/stapel-cli/src/init.rs", "if !t.is_empty() && !t.starts_with('#') {", "a comment of a settings file"),
+        (3, "crates/stapel-cli/src/init.rs", "if bare.starts_with(\"# stapel:\") {", "the mark of a file that `stapel init` wrote"),
+        (3, "crates/stapel-cli/src/init.rs", "let rest = marker?.strip_prefix(\"# stapel: \")?;", "the mark of a file that `stapel init` wrote"),
+        (3, "crates/stapel-core/src/records.rs", "has_target_key |= !t.is_empty() && !t.starts_with('#');", "a comment of TOML"),
+        (3, "crates/stapel-core/src/records.rs", "let is_key = !t.trim().is_empty() && !t.starts_with('#');", "a comment of TOML"),
+        (3, "crates/stapel-core/src/junit.rs", "let (digits, radix) = if let Some(hex) = body.strip_prefix(\"#x\") {", "a character reference of XML"),
+        (3, "crates/stapel-core/src/junit.rs", "} else if let Some(dec) = body.strip_prefix('#') {", "a character reference of XML"),
+        (3, "crates/stapel-core/src/review_block.rs", ".strip_prefix(\"## Review\\n\")", "the text that the block wrote itself"),
+        (3, "crates/stapel-index/src/lib.rs", "let inner = attribute.trim().strip_prefix(\"#[\")?.strip_suffix(']')?;", "a Rust attribute"),
+        (4, "crates/stapel-core/src/junit.rs", "return skip_to(r, \"-->\", \"a comment\");", "a comment of XML"),
+        (7, "crates/stapel-cli/src/check/record.rs", "if let Err(e) = record.append(&path_in(parts.ticket_dir)) {", "it appends the record"),
     ]
     .map(|(rule, file, text, reason)| Line { rule, file, text, reason });
     let found = problems(&source(&root()), &lines);

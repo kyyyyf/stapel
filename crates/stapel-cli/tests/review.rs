@@ -1704,7 +1704,8 @@ fn criteria_by_the_one_rule() {
         ));
     }
 
-    // The risk tags: a line `#tag` does not end the paragraph; a Heading with blanks before it does.
+    // The risk tags: a line `#tag` does not end the paragraph; a Heading ends it, with or without blanks
+    // before it.
     let full = "Route: full, auto.";
     let reviewers = |frame: &str| {
         reviewer_output(frame, full)
