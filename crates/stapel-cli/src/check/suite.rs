@@ -3,6 +3,7 @@
 
 use super::{Prepared, Runner, cargo_targets, refuse};
 use stapel_core::check_record::CheckRecord;
+use stapel_core::libtest::Reading;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -182,21 +183,20 @@ pub(crate) const MAX_FAILING: usize = 20;
 
 /// The distinct failing names of a cargo run, in output order: `<target> <name>` for each
 /// `test <name> ... FAILED` line of each run, `doc <crate> <name>` for a doc test. Each run is a pair
-/// (standard output, standard error) read on its own: the k-th block of its standard output that starts
-/// with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of its standard error; a
-/// block without such a line gives a bare name.
-pub(crate) fn cargo_failing_names(runs: &[(String, String)]) -> Vec<String> {
+/// (the reading of its standard output, its standard error) made on its own: the k-th block of the
+/// reading that starts with `running <n> tests` belongs to the k-th `Running` or `Doc-tests` line of the
+/// standard error; a block without such a line gives a bare name.
+pub(crate) fn cargo_failing_names(runs: &[(Reading, String)]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for (stdout, stderr) in runs {
-        failing_of_run(stdout, stderr, &mut names);
+    for (reading, stderr) in runs {
+        failing_of_run(reading, stderr, &mut names);
     }
     names
 }
 
-fn failing_of_run(stdout: &str, stderr: &str, names: &mut Vec<String>) {
+fn failing_of_run(reading: &Reading, stderr: &str, names: &mut Vec<String>) {
     let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
-    let reading = reading_of_run(stdout);
     for line in reading.own_lines() {
         if stapel_core::runner::running_count(line).is_some() {
             block = Some(block.map_or(0, |b| b + 1));
@@ -219,21 +219,20 @@ fn failing_of_run(stdout: &str, stderr: &str, names: &mut Vec<String>) {
 /// first, equal ones in output order. A target time is the `finished in <x>s` of the `test result:`
 /// line of a block that ran one or more tests; a block without a target name or with a time that is
 /// not a number is left out.
-pub(crate) fn cargo_slowest(runs: &[(String, String)]) -> Vec<(String, String)> {
+pub(crate) fn cargo_slowest(runs: &[(Reading, String)]) -> Vec<(String, String)> {
     let mut found: Vec<(String, String, f64)> = Vec::new();
-    for (stdout, stderr) in runs {
-        slowest_of_run(stdout, stderr, &mut found);
+    for (reading, stderr) in runs {
+        slowest_of_run(reading, stderr, &mut found);
     }
     found.sort_by(|a, b| b.2.total_cmp(&a.2));
     found.truncate(5);
     found.into_iter().map(|(t, x, _)| (t, x)).collect()
 }
 
-fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f64)>) {
+fn slowest_of_run(reading: &Reading, stderr: &str, found: &mut Vec<(String, String, f64)>) {
     let targets = cargo_targets(stderr);
     let mut block: Option<usize> = None;
     let mut ran = false;
-    let reading = reading_of_run(stdout);
     for line in reading.own_lines() {
         if let Some(n) = stapel_core::runner::running_count(line) {
             block = Some(block.map_or(0, |b| b + 1));
@@ -261,11 +260,13 @@ fn slowest_of_run(stdout: &str, stderr: &str, found: &mut Vec<(String, String, f
     }
 }
 
-/// The reading of the standard output of one cargo run of the suite. Cargo stops at the first failing test
-/// file, so the rule of `read_one_file` is exact; when the last Closing list of that reading names a test
-/// with no Own result line `FAILED`, a failing file was lost (several files failed), and `read` is used.
+/// The reading of the standard output of one cargo run of the suite, made once for each run. Cargo stops
+/// at the first failing test file, so the rule of `read_one_file` holds for most runs, but not for all:
+/// the doc tests of one crate can print two failing outputs for one `Doc-tests` line (cargo 1.100.1), and
+/// a target with `harness = false` prints no line `running`. When the last Closing list of that reading
+/// names a test with no Own result line `FAILED`, a failing output was lost, and `read` is used.
 /// The marks ` - should panic`, ` - compile fail` and ` - compile` of a result line are no part of the name.
-pub(crate) fn reading_of_run(stdout: &str) -> stapel_core::libtest::Reading {
+pub(crate) fn reading_of_run(stdout: &str) -> Reading {
     let one = stapel_core::libtest::read_one_file(stdout);
     let own: Vec<&str> = one.own_lines().collect();
     let Some(last) = own.iter().rposition(|l| *l == "failures:") else {

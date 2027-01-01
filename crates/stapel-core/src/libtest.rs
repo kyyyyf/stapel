@@ -315,8 +315,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Reads a standard output with the failures of one test file at most: a step run, one run of
-/// `stapel pyramid --time`, or one cargo run of the suite of `stapel check`, which has no `--no-fail-fast`.
+/// Reads a standard output that holds the failures of one test file at most: a step run or one run of
+/// `stapel pyramid --time`. A cargo run of the suite of `stapel check` has no `--no-fail-fast`, but its
+/// output is not always of one file: a real run of cargo 1.100.1 printed two failing outputs for one
+/// `Doc-tests` line, and a target with `harness = false` prints no line `running`. The suite therefore
+/// starts with this rule and takes `read` when the reading lost a failing output (`reading_of_run` in
+/// `check/suite.rs`).
 /// The output can hold passing files before the failing one. The rule is that of the old `own_lines`: from
 /// the first heading `---- <name> stdout ----`, also of a name with no line `FAILED`, up to the last line
 /// `failures:` of the output no line is an Own line. The result is one File output with no Messages; its

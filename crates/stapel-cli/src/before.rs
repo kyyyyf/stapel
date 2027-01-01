@@ -1,5 +1,5 @@
 //! The before run of a Refactor ticket (STP-83 AC-13, AC-14): the suite at the Start commit, its
-//! line and the verdict. `check.rs` starts the run; this file holds what is said about it.
+//! line and the verdict. `check/suite.rs` starts the run; this file holds what is said about it.
 
 use stapel_core::build_inputs::Bounds;
 use stapel_core::check_record::BeforeRecord;

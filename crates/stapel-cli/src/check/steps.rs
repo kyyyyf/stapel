@@ -1,6 +1,7 @@
 //! The steps of `stapel check`: the judgment of each step, the cached step, the lines and times of a
 //! step, then the lines of the history commits and of the old tests of a Refactor ticket (STP-86).
 
+use super::record::MAX_STEPS;
 use super::{At, Prepared, Runner, history_lines, refuse, say_step, sha256_hex, short};
 use stapel_core::build_inputs;
 use stapel_core::check_record::{CheckRecord, OldTestsRecord, StepRecord, StepTimes};
@@ -75,7 +76,13 @@ pub(super) fn judge(
         let step_times = times_of(&runner.times.borrow());
         // For a cached step the reason is the id of the record that ran it.
         let from = (outcome == "cached").then(|| reason.clone());
-        // The record keeps the first steps only and cuts their texts (`record.rs`).
+        // The record keeps the first steps only and cuts their texts (`record.rs`), so the key is
+        // computed for a step that it keeps; a later step only counts in `steps_truncated`.
+        let record_key = if steps_json.len() < MAX_STEPS {
+            step_key(&root, a)
+        } else {
+            String::new()
+        };
         let mut step_json = StepRecord::new(
             &a.label,
             (
@@ -85,7 +92,7 @@ pub(super) fn judge(
             &outcome,
             &reason,
             a.tests.len(),
-            &step_key(&root, a),
+            &record_key,
             names_of(&outcome, &reason),
         );
         if let Some(from) = &from {

@@ -310,10 +310,15 @@ impl CheckRun for CargoRun {
                 .output
                 .lines()
                 .any(|l| l.starts_with("error: could not compile"));
-        // The standard output and the standard error of each run, read on its own (STP-85 AC-17).
-        let mut pairs: Vec<(String, String)> = Vec::new();
+        // The reading of the standard output and the standard error of each run, made on its own
+        // (STP-85 AC-17). The output is read once for each run; the counts, the failing names, the
+        // slowest targets and the passing names all take this reading.
+        let mut pairs: Vec<(stapel_core::libtest::Reading, String)> = Vec::new();
+        let keep = |stdout: &str, stderr: &str| {
+            (crate::check::reading_of_run(stdout), stderr.to_string())
+        };
         let run = if build_failed {
-            pairs.push((built.stdout.clone(), built.stderr.clone()));
+            pairs.push(keep(&built.stdout, &built.stderr));
             built
         } else {
             let left = match r.left() {
@@ -344,7 +349,7 @@ impl CheckRun for CargoRun {
                     r.report_limit("suite run", None, &run);
                     return unverified(r.limit_reason());
                 }
-                pairs.push((run.stdout.clone(), run.stderr.clone()));
+                pairs.push(keep(&run.stdout, &run.stderr));
                 all = Some(match all {
                     None => run,
                     Some(mut sum) => {
@@ -367,8 +372,7 @@ impl CheckRun for CargoRun {
         }
         let (mut p, mut f, mut i) = (0u64, 0u64, 0u64);
         // Only the Own lines of each standard output count: no summary in a Message or on the standard error.
-        for (stdout, _) in &pairs {
-            let reading = crate::check::reading_of_run(stdout);
+        for (reading, _) in &pairs {
             for (a, b, c) in reading.own_lines().filter_map(summary_counts) {
                 p = p.saturating_add(a);
                 f = f.saturating_add(b);
@@ -499,10 +503,9 @@ impl CheckRun for CargoRun {
 }
 
 /// The Run name of each passing result of the libtest outputs of the runs `pairs`, each read on its own.
-fn passing_names(pairs: &[(String, String)]) -> Vec<String> {
+fn passing_names(pairs: &[(stapel_core::libtest::Reading, String)]) -> Vec<String> {
     let mut names = Vec::new();
-    for (stdout, _) in pairs {
-        let reading = crate::check::reading_of_run(stdout);
+    for (reading, _) in pairs {
         names.extend(
             reading
                 .own_lines()

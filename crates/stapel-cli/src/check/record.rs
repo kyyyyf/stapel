@@ -11,8 +11,9 @@ use stapel_core::check_record::{
 use stapel_core::time::now_rfc3339;
 use std::path::Path;
 
-/// At most this many steps go into a record, and this many bytes of a label.
-const MAX_STEPS: usize = 200;
+/// At most this many steps go into a record, and this many bytes of a label. The stage of the steps
+/// (`steps.rs`) computes the key of a step only while the record keeps the step.
+pub(super) const MAX_STEPS: usize = 200;
 const MAX_LABEL: usize = 200;
 const MAX_REASON: usize = 1024;
 /// At most this many project commands, guards and history entries are listed.

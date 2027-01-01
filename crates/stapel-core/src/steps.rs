@@ -279,11 +279,6 @@ pub fn parse_changes(raw: &[u8]) -> Result<Vec<Change>, String> {
     Ok(out)
 }
 
-/// The step tests of a RED commit: test functions whose text it adds or changes.
-pub fn step_tests(root: &Path, red: &str) -> Result<Vec<TestId>, String> {
-    crate::runners::cargo::step_tests(root, red)
-}
-
 /// The package name in `crates/<dir>/Cargo.toml` at a commit.
 pub fn package_name(root: &Path, commit: &str, dir: &str) -> Result<String, String> {
     let at = &commit[..commit.len().min(7)];
