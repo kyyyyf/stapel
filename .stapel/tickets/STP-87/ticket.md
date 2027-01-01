@@ -377,20 +377,21 @@ Read in the code at `d050680a`, before STP-86; the counts F-5, F-7 and F-8 were 
 
 **Markdown.** `crates/stapel-core/src/markdown.rs` (new) takes `scan`, `table_cells`, `is_table_line`, `is_table_separator` and `ends_open` from `ticket.rs`, which exports them again. Its core is a
 state `Blocks` with one method that takes the next line and says whether it opens, closes or stands in a Fence or a Comment; `scan` uses it, and so do the readers that need byte offsets
-(`places_block.rs`). `tables` gives the tables of scanned lines: the header, the rows and the line numbers. `open_block` gives the kind and the line of a block that no line closes.
+(`places_block.rs`). `tables` gives the tables of scanned lines: the header, the rows and the line numbers; `is_row` and `row_run_end` serve the readers that go line by line, and `has_heading` the
+readers that ask only for one Heading. `is_open` and `ends_open` say that no line closed a block.
 Each reader still decides which level and which title it wants. `Fence` of `spec_tree.rs`, `heading_level`, the three `is_heading`, both `cells` and the fence switches go away. The merge compares
 the title of a Heading and not the text of the line, so the tree check and the merge take the same lines.
 
-**Git.** `crates/stapel-core/src/git.rs` (new) has a type `Git`: `Git::at(folder)` or `Git::here()`, then `args`, `env`, `without_git_variables`, `quiet` and `input`, then one of `output`, `status`,
-`bytes`, `text`, `succeeds` and `batch`. It gives the raw result or an error with its parts, and the caller writes its own text. `steps::git` and `steps::git_text` keep
+**Git.** `crates/stapel-core/src/git.rs` (new) has a type `Git`: `Git::at(folder)` or `Git::here()`, then `args`, `env`, `without_git_variables` and `quiet`, then one of `output`, `status`
+and `batch`; `command` gives the prepared start to a caller that sets its own streams or waits itself. It gives the raw result or the error of the start, and the caller writes its own text. `steps::git` and `steps::git_text` keep
 their names and use it. No caller gets another argument, stream or variable.
 
-**Child processes.** `crates/stapel-core/src/child.rs` (new) has the one start of a program, which stays in the group of `stapel` unless the caller asks for a group of its own, then `kill_group`, `kill_tree` and one waiting loop with the pause and the way
-to stop as parameters. `Git` uses it. `runner.rs` and `pyramid.rs` keep their functions and call it. The mark of the held cargo lock is set by one function.
+**Child processes.** `crates/stapel-core/src/child.rs` (new) has the one start of a program, which stays in the group of `stapel` unless the caller asks for a group of its own, then `own_group`, `kill_group`, `kill_tree` and one waiting loop `wait_loop` with the pause and the way
+to stop as parameters. `Git` uses it. `runner.rs` and `pyramid.rs` keep their functions and call it. The mark of the held cargo lock on a child is set by `cargo::mark_held`; `check/prepare.rs` still sets it on its own process.
 
 **The rest.** `crates/stapel-core/src/machine_files.rs` (new) has only the list; `guard.rs`, `worktree.rs` and `records.rs` read it, each in its own rule (F-7), and `new.rs` does not change for it. The suite reads each output once and keeps the reading beside the standard error of the run, in place of a copy of
 both streams; the failing names, the slowest targets, the counts and the passing names take the reading. The two comments of `libtest.rs` and of `reading_of_run` say what the two outputs of the doc tests proved.
-The stage of the steps computes a key only for a step that the record keeps. The comments of `before.rs` and `check_run/mod.rs` name the files of the stages, and `Runner::of` says what a `pin` must not set. `grammar_library` of
+The stage of the steps computes a key for the record only for a step that the record keeps; the search for a cached step still computes its key. The comments of `before.rs` and `check_run/mod.rs` name the files of the stages, and `Runner::of` says what a `pin` must not set. `grammar_library` of
 `stapel-testkit` calls `test_binary_path`.
 
 Rejected: a crate for Markdown, because the rule is about 200 lines and no other project needs a part of CommonMark; one error text for git, because the texts are a part of the
