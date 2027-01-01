@@ -2,8 +2,8 @@
 
 ## Description
 
-Source: `docs/PLAN.md`, phase 5, item 5.15d (ledger 2026-12-22, widened on 2026-12-31). It comes after 5.15c (STP-86). Lane C: this spec was
-written while STP-86 waited for its build. The build waits for the close of STP-86, because both change the files of the check, `next.rs` and `lint.rs`.
+Source: `docs/PLAN.md`, phase 5, item 5.15d (ledger 2026-12-22, widened on 2026-12-31 and 2027-01-01). It comes after 5.15c (STP-86). The spec was
+written while STP-86 waited for its build; STP-86 is closed and merged into this branch since 2027-01-01.
 
 ### Frame
 
@@ -518,7 +518,9 @@ Comparison (2027-01-01), the binary of the base of the build against the one of 
 - Not compared: `stapel close`.
 
 Found in the build, older than this ticket and not repaired, because the Contract keeps the calls of git: with `GIT_WORK_TREE` in the environment the calls in the check copy get it too, and `stapel check` gives a false
-`no-red`. The binary of the base does the same. It may also run `git checkout --force` and `git clean -fdx` on the real work tree; that was not tried. It needs a ticket of its own.
+`no-red`. The binary of the base does the same. It may also run `git checkout --force` and `git clean -fdx` on the real work tree; that was not tried. It needs a ticket of its own. Round 2 read the code and says that the real tree can change.
+
+The small cargo and junit repositories of the Proof section: their comparison of `stapel check` waits for the person, because the hook keeps agents from the one and the other needs trust. Rounds 1 to 3 and the merge round are in the table below; the full check ran at level `head` with the suite before and after the ticket.
 
 
 <!-- stapel:review:begin -->
@@ -546,4 +548,39 @@ Check runs:
 
 ## Summary
 
-TODO
+Every command reads headings, fences, comments and tables of a ticket and of the spec tree by one rule, in `crates/stapel-core/src/markdown.rs`. All calls of git go through `git.rs`, all starts of
+other programs through `child.rs`, and the seven machine files stand in one list. The test files share their helpers, and the empty crate `stapel-mcp` is gone. Tests fail when a source file
+goes around one of these places in a form that they know; Design names the forms that they do not see. The thirteen deferred findings of STP-86 are closed.
+
+What changes for a person is in the table Changes. In this repository only the text of criteria with a bar in backticks differs, in the packs for the reviewers of eleven tickets, this one included.
+
+Full check: 2027 tests passed, 0 failed, no lost test; 1995 before the ticket.
+
+For the person to decide, not part of this ticket:
+
+- **A defect from before this ticket that can lose files.** With `GIT_WORK_TREE` in the environment, `stapel check` runs `git checkout --force` and `git clean -fdx` of its copy with that variable. By reading, they then work on the
+  real tree: edits can be lost, and ignored files go away. Seen: a false `no-red`; the loss itself was not tried. It needs a ticket of its own, soon.
+- D1-2 (outside the promise): the Source tests see only some text forms.
+- X2-6 (outside the promise): a lone carriage return gives `stapel places` and the brief two line counts.
+- RM-1: `docs/PLAN.md` names the removed crate `stapel-mcp` in one line; it changes on `main` after the merge.
+
+Deferred, inside the promise, all LOW:
+
+- D1-1, D3-1: a criterion row after a tab, or with two blanks before `AC`, counts for the Contract and the page, not for the brief and the packs. Older than this ticket.
+- X2-3: the Contract ends a part at a places marker in a Fence. Older than this ticket.
+- X3-3: of two labels of the risk tags in one Frame only the first is read. Older than this ticket; the Contract reports the second label.
+- X1-5, X1-7, D2-1, D3-2: missing tests: a git failure after the first call, some call sites of git, the time limit of `stapel suite`, the end of the section Plan in the lint.
+- X3-1, X3-2: `git_calls` fails in a bare test run in a terminal, and with a git that prints translated texts. Under `stapel` it passes.
+- XM-1: `check_record::FILE` is still public, so a new reader could go past the rule on the check record. No code does; the smallest repair is to make it private.
+
+Decisions of the agent: AC-24 speaks of the key for the record only; the crate name leaves two closed tickets (STP-1, STP-39) without the module before the name of the removed test; the run of `git_calls` with
+`GIT_WORK_TREE` leaves out `check`, so that no golden file holds the defect above.
+
+What did not go well:
+
+- The first comparison of `lint` and `page` was made in the worktree, where each call refuses the key. 79 equal refusals were taken for a result until they were read.
+- A Fence reader stayed in `brief.rs` after step 6, although Fact F-1 named it. Round 1 found it.
+- The golden of `git_calls` was made in the shell of an agent and failed in every other one. Round 2 found it, before the full check.
+- Step 15 first changed a golden file, which only a RED may do; its commit was made again.
+- The Plan has 18 steps in place of 12. No round had a HIGH finding; six MEDIUM findings came in rounds 1 and 2.
+
