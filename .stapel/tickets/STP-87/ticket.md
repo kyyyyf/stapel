@@ -9,7 +9,7 @@ written while STP-86 waited for its build. The build waits for the close of STP-
 
 **Problem.** Three rules split a table row, and headings and code fences have several readers, so
 `stapel brief` cuts a cell at a `|` in backticks and `stapel lint` does not, and the check of the spec tree and the merge of a delta can disagree
-on where a requirement ends. 44 starts of git in 26 files each build their own command. 25 test helpers have three or more equal copies.
+on where a requirement ends. 44 starts of git in 26 files build their own command. 25 test helpers have three or more equal copies.
 
 **Plan item:** 5.15d.
 
@@ -28,20 +28,21 @@ no block takes (6.4a); a common rule for list items; test helpers with two copie
    variables, the streams and the error text of today.
 3. One list of the seven machine files of a ticket folder, for the guard, the dirty tree and the import. Each keeps its other files and its rule for upper case.
 4. Shared test helpers. A helper with three or more equal copies in `crates/stapel-cli/tests` stands once in `tests/common`.
-5. Leftovers. The crate `stapel-mcp` and the function `steps::step_tests` are gone; the suite of a check reads each output of cargo once.
-6. A test keeps items 1 to 3 and 5 so: it fails when a source file starts a program, splits a table row or lists the machine files by itself.
+5. Leftovers. The crate `stapel-mcp` and `steps::step_tests` are gone; the suite of a check reads each output of cargo once;
+   the 13 deferred findings of STP-86 are closed.
+6. A test keeps items 1 to 3 and 5 so: it fails when a source file starts a program, splits a table row, lists the machine files or reads the check record by itself.
 
 **Not promised.** Markdown beyond this rule: setext headings, indented code, fences in a quote or a list item, a table with no separator line; other files with `#` or `|`
 (TOML, shell commands); a lone carriage return in the places block.
 
 **Prior art.** STP-73 (the Row rule and `ticket::scan`; its findings XRP-1, XRP-2, CRP-1 to CRP-3, CRN-1, CRN-4, XRN-5 are taken here), STP-71 (XR5-4, XR5-5),
-STP-81 (the settings of git in `git_read.rs`), STP-85 (D4-1, X4-3, X1-5, R4-2), STP-86 (the test on the source, the comparison of two binaries).
+STP-81 (the settings of git in `git_read.rs`), STP-85 (D4-1, X4-3, X1-5, R4-2), STP-86 (the test on the source, the comparison of two binaries; X1-8, X2-2 to X2-6, R1-3, R2-1 to R2-4, R4-1, XM-1).
 
 **Size.** About 900 source lines change, 900 test lines go away, 700 test lines are new; 12 Plan steps, the limit. When a step must be added before
 the code review, step 1 (the helpers) goes into a ticket of its own by a new decision of the person. Route: full, auto (risk tags).
 
 <!-- stapel:places:begin -->
-- places: 49 indexed, 0 unknown, 4 new, 1 not indexed
+- places: 55 indexed, 0 unknown, 4 new, 1 not indexed
 - place: crates/stapel-cli/src/cargo.rs
 - place: crates/stapel-cli/src/check_run/cargo_pyramid.rs
 - place: crates/stapel-cli/src/check_run/cargo.rs
@@ -96,7 +97,13 @@ the code review, step 1 (the helpers) goes into a ticket of its own by a new dec
 - place: crates/stapel-lsp/src/lib.rs
 - place: crates/stapel-mcp/Cargo.toml
 - place: crates/stapel-mcp/src/lib.rs
-- radius: 37 dependent, 1 unit, 20 test, 104 system
+- place: crates/stapel-cli/src/check/suite.rs
+- place: crates/stapel-cli/src/check/steps.rs
+- place: crates/stapel-cli/src/check/record.rs
+- place: crates/stapel-cli/src/before.rs
+- place: crates/stapel-cli/src/check_run/mod.rs
+- place: crates/stapel-testkit/src/lib.rs
+- radius: 49 dependent, 1 unit, 55 test, 71 system
 
 ```
 unit crates/stapel-cli/src/table_props.rs
@@ -108,8 +115,8 @@ system crates/stapel-cli/tests/brief_places.rs
 system crates/stapel-cli/tests/build_permit.rs
 system crates/stapel-cli/tests/cargo_lock.rs
 test crates/stapel-cli/tests/check.rs
-system crates/stapel-cli/tests/check_cache.rs
-system crates/stapel-cli/tests/check_failing.rs
+test crates/stapel-cli/tests/check_cache.rs
+test crates/stapel-cli/tests/check_failing.rs
 system crates/stapel-cli/tests/check_guards.rs
 system crates/stapel-cli/tests/check_history.rs
 system crates/stapel-cli/tests/check_history_reason.rs
@@ -117,9 +124,9 @@ system crates/stapel-cli/tests/check_junit.rs
 system crates/stapel-cli/tests/check_levels.rs
 system crates/stapel-cli/tests/check_node.rs
 system crates/stapel-cli/tests/check_project.rs
-system crates/stapel-cli/tests/check_queue.rs
+test crates/stapel-cli/tests/check_queue.rs
 system crates/stapel-cli/tests/check_spec.rs
-system crates/stapel-cli/tests/check_target_change.rs
+test crates/stapel-cli/tests/check_target_change.rs
 test crates/stapel-cli/tests/check_times.rs
 system crates/stapel-cli/tests/cli.rs
 system crates/stapel-cli/tests/cli_config.rs
@@ -132,15 +139,15 @@ system crates/stapel-cli/tests/closed_pipe.rs
 system crates/stapel-cli/tests/contract.rs
 test crates/stapel-cli/tests/criteria_review.rs
 system crates/stapel-cli/tests/decisions.rs
-system crates/stapel-cli/tests/depends.rs
-system crates/stapel-cli/tests/e2e_cargo.rs
+test crates/stapel-cli/tests/depends.rs
+test crates/stapel-cli/tests/e2e_cargo.rs
 system crates/stapel-cli/tests/export.rs
 system crates/stapel-cli/tests/flow.rs
 system crates/stapel-cli/tests/grammar_build.rs
-system crates/stapel-cli/tests/guard_forms.rs
-system crates/stapel-cli/tests/guard_programs.rs
+test crates/stapel-cli/tests/grammar_library.rs
+test crates/stapel-cli/tests/grammar_load.rs
 ```
-- left out: 122 of 162 lines
+- left out: 136 of 176 lines
 <!-- stapel:places:end -->
 
 ### Decisions
@@ -155,6 +162,9 @@ system crates/stapel-cli/tests/guard_programs.rs
 - 2026-12-31: Decision (agent): each call of git keeps its error text, its streams and its variables. Some calls drop `GIT_DIR` and others do not; one behaviour here would be a change that nobody asked for.
 - 2026-12-31: Assumption (agent): a changed output for a closed ticket is accepted when the table Changes explains it; the comparison before code review lists each one.
 - 2026-12-31: Assumption (agent): a criterion of a step marked `Refactor:` names old tests that guard the behaviour, as STP-83 says.
+- 2027-01-01: Decision (the person): the 13 deferred findings of STP-86 go into this plan item (ledger 2027-01-01).
+- 2027-01-01: Decision (agent): they make no new Plan step: the findings are missing tests, comments, one lookup of the test binary, and git calls for a step that the check record leaves out. The tests go into coverage commits of steps 3, 10 and 11, where the brief has room, the lookup into step 1, the comments and the git calls into step 11, the rule for the check record into step 12.
+- 2027-01-01: Decision (agent): no test counts the git calls for a step after the first 200; the record and the output of such a ticket are guarded by the old test, and the reviewer reads the code.
 
 ## Spec
 
@@ -189,6 +199,11 @@ Terms:
 | AC-17 | WHEN an agent writes one of the seven machine files, or only such a file is changed, THE guard denies the write and the tree is not dirty, as today; the guard also denies a name in upper case, and the dirty tree does not know it. | `hook::machine_files_of_each_reader`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current` |
 | AC-18 | IF a source file breaks a rule of the table Layout THEN a test fails and prints the file, the line and the rule. | `source_layout::one_place_for_each_rule` |
 | AC-19 | WHEN the members of the workspace are listed THE crate `stapel-mcp` is not there. | `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+| AC-21 | WHEN a check has project commands, guards, the pyramid guard and a target point THE lines stand in this order; WHEN it is refused after the check copy was made THE slot, the copy and the lock are freed in this order, as today. | `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order` |
+| AC-22 | WHEN a check record has two neighbour fields of the order of STP-86 THE order holds for each pair, and `stapel next` and `stapel close` refuse the odd records that `stapel status` refuses, as today. | `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close` |
+| AC-23 | WHEN a command or a subcommand gets one argument too many, or a command that refuses by itself gets a wrong key or folder, THE text, the stream and the exit code stay as today. | `cli::wrong_calls_of_every_command` |
+| AC-24 | IF a ticket has more than 200 steps THEN the check computes no key for the steps that the record leaves out; the output and the record stay as today. | `check::record_caps_long_lists` |
+| AC-25 | IF `main.rs` has code beside the dispatch in `fn main`, or a field beside the command in `struct Cli`, THEN a test fails and prints the line. | `source_layout::main_only_dispatches` |
 
 **Changes.** Every change of behaviour of this ticket. What is not here stays byte by byte.
 
@@ -210,6 +225,7 @@ Terms:
 | the merge and the hash of a requirement | as a tree file, but `#` alone and a tab after `#` also make a heading | the Terms |
 | the spec delta | a heading needs the first column; `#` alone is a heading | the Terms; `### Spec delta` with a blank before it is a fault |
 | every reader that uses `ticket::scan` | `#` at the end of a title goes away also with no blank before it | it stays |
+| `stapel check` of a ticket with more than 200 steps | it asks git for the key of each step | only for the first 200; the output and the record are the same |
 
 **Layout.** The Source test gets these rules. It reads the code of a line without its line comment; an allowed line is named with its file, its text and a
 reason, and an allowed line that is gone fails the test, as in STP-86.
@@ -224,10 +240,11 @@ reason, and an allowed line that is gone fails the test, as in STP-86.
 | `"report.md"` or `"merge-request.md"` in a list, that is, on a line that holds only this text and a comma | `crates/stapel-core/src/machine_files.rs` | none |
 | `fn step_tests` | the runner modules | none |
 | `reading_of_run(` | its definition and one call | none |
+| `check_record::path_in(`, and `path_in(` in a file that imports it from `check_record` | `crates/stapel-core/src/check_record.rs` | one line in `crates/stapel-cli/src/check/record.rs` (it appends the record) |
 
 ### Guarantees
 
-- **Promised:** item 1 by AC-1 to AC-11 and AC-20; item 2 by AC-12 to AC-14; item 3 by AC-17; item 4 by AC-16; item 5 by AC-15, AC-18 and AC-19; item 6 by AC-18.
+- **Promised:** item 1 by AC-1 to AC-11 and AC-20; item 2 by AC-12 to AC-14; item 3 by AC-17; item 4 by AC-16; item 5 by AC-15, AC-18, AC-19 and AC-21 to AC-25; item 6 by AC-18.
 - **Not promised:** the Frame's list.
 - **After the merge:** nothing to run in a project. A ticket with a bar in backticks can get another brief; a tree file can get the finding `comment not closed`.
 
@@ -267,15 +284,21 @@ old test that must change is a sign of a change that the table Changes does not 
 | Suite output | two failing files and a nested run in the first Message | `check_failing::lost_file_with_a_nested_run` |
 | Source | this repository; made-up files: each rule broken once, the same text in a line comment (allowed), an allowed line, an allowed line that is gone | `source_layout::one_place_for_each_rule` |
 | Machine files | each of the seven files, and `state.json` in upper case, for the guard, for the dirty tree of a check, for `stapel new` and for the file of an import; `spec-hashes.jsonl`, the ledger and another JSON file under `.stapel/` | `hook::machine_files_of_each_reader` |
+| Order of a check | a project command, a guard, the pyramid guard and a target point in one check; a refusal after the copy was made: the copy is gone before the lock is free | `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order` |
+| Record order | `pyramid` beside `ticket_kind`; `history` beside `end`; `end` beside each `_truncated` field that a closed ticket can have; a refactor record under junit | `refactor_suite::record_order_of_rare_fields` |
+| Odd records | each odd record of the old test, for `stapel next` and `stapel close` | `check_cache::odd_records_for_next_and_close` |
+| Wrong calls | one argument too many for every command and subcommand, the list made from the help; a wrong key, a bare folder and a missing file for `ok`, `page`, `status`, `close` and the subcommands of `tokens` | `cli::wrong_calls_of_every_command` |
+| Cut record | 250 steps, one with a long label | `check::record_caps_long_lists` |
+| `main.rs` | this repository; made-up files: a statement before and after the dispatch, a second field of `Cli`, the same text in a line comment (allowed) | `source_layout::main_only_dispatches` |
 | Workspace | the folder and the member are gone | `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
 
 ### Kinds
 
 | Level | Technique | Tests |
 |---|---|---|
-| system | golden | `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `brief::prints_the_brief`, `check_history::prints_the_full_check_form` |
-| system | example | `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`, `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule`, `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing`, `places::frame_by_the_one_rule`, `places::fenced_markers`, `next::frame_by_the_one_rule`, `contract::indented_rows`, `hook::machine_files_of_each_reader`, `refactor_suite::lost_test`, `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks`, `spec_tree::comment_not_closed`, `spec_delta::delta_placement`, `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`, `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`, `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current`, `refactor::changed_old_test_needs_a_reason`, `precise::indexer_failures` |
-| library-api | example | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`, `spec_delta_read::reads_and_merges`, `source_layout::one_place_for_each_rule`, `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+| system | golden | `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `brief::prints_the_brief`, `check_history::prints_the_full_check_form`, `cli::wrong_calls_of_every_command` |
+| system | example | `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`, `lint::block_lines_name_no_test`, `lint::table_cells_by_one_rule`, `plan_kinds::kinds_by_the_one_rule`, `plan_kinds::kinds_table_missing`, `places::frame_by_the_one_rule`, `places::fenced_markers`, `next::frame_by_the_one_rule`, `contract::indented_rows`, `hook::machine_files_of_each_reader`, `refactor_suite::lost_test`, `spec_tree::lines_by_the_one_rule`, `spec_tree::closing_fence_with_trailing_blanks`, `spec_tree::comment_not_closed`, `spec_delta::delta_placement`, `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`, `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`, `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current`, `refactor::changed_old_test_needs_a_reason`, `precise::indexer_failures`, `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order`, `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close`, `check::record_caps_long_lists` |
+| library-api | example | `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `parse::fence_variants`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`, `spec_delta_read::reads_and_merges`, `source_layout::one_place_for_each_rule`, `source_layout::main_only_dispatches`, `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
 
 ### Inputs
 
@@ -324,13 +347,13 @@ old test that must change is a sign of a change that the table Changes does not 
 (`git_calls::calls_match_the_golden`); a nested process that outlives the limit (`check::time_limit_kills_nested_groups`).
 
 **Author self-check.** Done on 2026-12-31: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the
-Plan; each row of the table Changes was read in the code of `d050680a` (Design, Facts). Again after spec review round 1 (12 findings, all patched).
+Plan; each row of the table Changes was read in the code of `d050680a` (Design, Facts). Again after spec review round 1 (12 findings, all patched), and on 2027-01-01 after the merge of STP-86: the Layout rules were tried on the merged code.
 
 ## Design
 
 ### Facts
 
-Read in the code at `d050680a`, before STP-86:
+Read in the code at `d050680a`, before STP-86; the counts F-5, F-7 and F-8 were taken again after the merge of STP-86 (2027-01-01):
 
 - F-1: the readers of tables are `ticket::table_cells` (the lint, the links), `brief::cells` with its own separator rule, and `plan_kinds::cells`. The readers of headings are
   `ticket::scan`, `spec_delta::heading_level`, `is_heading` of `spec_tree.rs`, and one equal `is_heading` in both `brief.rs` and `places_block.rs`. The readers of fences
@@ -344,7 +367,7 @@ Read in the code at `d050680a`, before STP-86:
 - F-6: two loops wait for a child: `runner.rs` stops the whole tree of processes and looks each 50 ms, `wait_or_kill` of `pyramid.rs` stops only the group and looks each 20 ms.
 - F-7: equal lists of the seven machine files stand in `guard.rs` and `worktree.rs`; `records.rs` reads the second one. Around the list each reader has its own rule: the guard adds `stapel.toml`, the ledger,
   `spec-hashes.jsonl` and `.claude/settings.json` and ignores case; `worktree.rs` adds the ledger and compares exactly; `records.rs` adds the ledger and ignores case; `new.rs` also passes over each JSON file under `.stapel/`. These rules stay.
-- F-8: counted by the text of the function before STP-86, whose `source_layout.rs` adds a fourth copy of `root`; step 1 counts again after the merge: 75 groups of equal helpers, 25 of them with three or more copies (936 lines can go), all in `crates/stapel-cli/tests`. `write` has 44 copies.
+- F-8: counted by the text of the function: 71 groups of equal helpers, 25 of them with three or more copies (934 lines can go), all in `crates/stapel-cli/tests`. `write` has 43 equal copies.
 - F-9: `reading_of_run` reads the output of one cargo run four times: for the failing names, for the slowest targets, for the counts and for the passing names.
 - F-10: the workspace takes its members from `crates/*`, so removing the folder removes the member; `Cargo.lock` and `CLAUDE.md` name the crate too. `docs/PLAN.md` names it as well and changes only on `main`.
 
@@ -365,6 +388,8 @@ to stop as parameters. `Git` uses it. `runner.rs` and `pyramid.rs` keep their fu
 
 **The rest.** `crates/stapel-core/src/machine_files.rs` (new) has only the list; `guard.rs`, `worktree.rs` and `records.rs` read it, each in its own rule (F-7), and `new.rs` does not change for it. The suite reads each output once and keeps the reading beside the standard error of the run, in place of a copy of
 both streams; the failing names, the slowest targets, the counts and the passing names take the reading. The two comments of `libtest.rs` and of `reading_of_run` say what the two outputs of the doc tests proved.
+The stage of the steps computes a key only for a step that the record keeps. The comments of `before.rs` and `check_run/mod.rs` name the files of the stages, and `Runner::of` says what a `pin` must not set. `grammar_library` of
+`stapel-testkit` calls `test_binary_path`.
 
 Rejected: a crate for Markdown, because the rule is about 200 lines and no other project needs a part of CommonMark; one error text for git, because the texts are a part of the
 interface; a test that forbids equal test helpers, because the person chose the test only for the source.
@@ -393,6 +418,11 @@ interface; a test that forbids equal test helpers, because the person chose the 
 | AC-17 | `hook::machine_files_of_each_reader`, `hook::denies_machine_file_writes_even_with_build`, `check::machine_files_keep_a_check_current` |
 | AC-18 | `source_layout::one_place_for_each_rule` |
 | AC-19 | `cli::no_empty_crates`, `cli::workspace_has_seven_members` |
+| AC-21 | `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order` |
+| AC-22 | `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close` |
+| AC-23 | `cli::wrong_calls_of_every_command` |
+| AC-24 | `check::record_caps_long_lists` |
+| AC-25 | `source_layout::main_only_dispatches` |
 
 Before code review the orchestrator compares the binary of the base with the one of the branch, as in STP-85 and STP-86: `stapel lint` and `stapel status` for every ticket of this repository, `stapel brief` for every
 step of every ticket, `stapel check --list` and `--history`, `stapel inbox`, and `stapel check` on a small cargo and a small junit repository. Every difference is listed in the Review with its row of the table Changes; a
@@ -400,13 +430,14 @@ difference with no row is a defect. It reads one output first, so that two equal
 
 ## Plan
 
-Route: full (tags `guard`, `data`, `interface`), auto. The build starts after STP-86 is closed and merged into this branch; then the Facts, the files and the steps are compared with its code.
+Route: full (tags `guard`, `data`, `interface`), auto. STP-86 is closed and merged into this branch; the Facts, the files and the steps fit its code.
 
 1. Refactor: the shared test helpers (AC-16; tests `refactor_suite::lost_test`, `check_cache::a_changed_key_runs_the_step`, `pyramid_guard::when_it_runs`, `check_history::prints_the_full_check_form`):
-   `crates/stapel-cli/tests/common/mod.rs` and the test files of `crates/stapel-cli/tests` with a copy; with a line `history:`; no test function changes.
+   `crates/stapel-cli/tests/common/mod.rs`, the test files of `crates/stapel-cli/tests` with a copy, and the one lookup in `crates/stapel-testkit/src/lib.rs`; with a line `history:`; no test function changes.
 2. The missing guards (AC-12, AC-13, AC-15; tests `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `check_failing::lost_file_with_a_nested_run`): one commit
    `STP-87 step 2 coverage:` in `crates/stapel-cli/tests/git_calls.rs` and `crates/stapel-cli/tests/check_failing.rs`; only new tests and golden files, no code.
-3. Refactor: the module of the Markdown rule (AC-1, AC-6; tests `parse::fence_variants`, `places::fenced_markers`): `crates/stapel-core/src/markdown.rs`, `crates/stapel-core/src/ticket.rs` and
+3. Refactor: the module of the Markdown rule (AC-1, AC-6, AC-22, AC-23; tests `parse::fence_variants`, `places::fenced_markers`, `refactor_suite::record_order_of_rare_fields`, `check_cache::odd_records_for_next_and_close`,
+   `cli::wrong_calls_of_every_command`): first a commit `STP-87 step 3 coverage:` with the last three tests in `crates/stapel-cli/tests/refactor_suite.rs`, `crates/stapel-cli/tests/check_cache.rs` and `crates/stapel-cli/tests/cli.rs`; then `crates/stapel-core/src/markdown.rs`, `crates/stapel-core/src/ticket.rs` and
    `crates/stapel-core/src/lib.rs`; `scan` and the table functions move with no change, and no reader changes yet.
 4. The brief by the one rule (AC-1, AC-2, AC-3; tests `markdown_read::closing_run`, `markdown_read::fences_and_comments`, `brief::tables_by_the_one_rule`, `brief::frame_by_the_one_rule`): RED in
    `crates/stapel-core/tests/markdown_read.rs` and `crates/stapel-cli/tests/brief.rs`; GREEN in `crates/stapel-core/src/markdown.rs` and `crates/stapel-core/src/brief.rs`.
@@ -424,11 +455,14 @@ Route: full (tags `guard`, `data`, `interface`), auto. The build starts after ST
    `crates/stapel-cli/src/depends.rs`, `crates/stapel-cli/src/export.rs`, `crates/stapel-cli/src/tokens.rs`, `crates/stapel-cli/src/cargo.rs`, `crates/stapel-cli/src/index.rs`, `crates/stapel-cli/src/close.rs`,
    `crates/stapel-cli/src/review.rs`, `crates/stapel-cli/src/spec_check.rs`, `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/init.rs`, `crates/stapel-cli/src/precise.rs`, `crates/stapel-cli/src/suites.rs`,
    `crates/stapel-cli/src/upkeep.rs` and `crates/stapel-cli/src/next.rs`.
-10. Refactor: the other child processes (AC-14; tests `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`): `crates/stapel-cli/src/pyramid.rs`,
+10. Refactor: the other child processes (AC-14, AC-25; tests `check::time_limit_kills_nested_groups`, `check_project::time_limit_stops_a_command`, `pyramid_time::time_limit`, `source_layout::main_only_dispatches`): first a commit
+    `STP-87 step 10 coverage:` with the last test in `crates/stapel-cli/tests/source_layout.rs`; then `crates/stapel-cli/src/pyramid.rs`,
     `crates/stapel-cli/src/check_run/cargo_pyramid.rs`, `crates/stapel-cli/src/check_run/junit_pyramid.rs`, `crates/stapel-cli/src/suites.rs`, `crates/stapel-cli/src/cargo.rs`, `crates/stapel-cli/src/grammar.rs`,
     `crates/stapel-cli/src/new.rs`, `crates/stapel-cli/src/page.rs`, `crates/stapel-cli/src/precise.rs`, `crates/stapel-lsp/src/lib.rs` and, with a line `history:`, `crates/stapel-cli/tests/runner_names.rs`.
-11. Refactor: one reading for each run (AC-15; tests `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`): `crates/stapel-cli/src/check/suite.rs` (from STP-86), `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/check_run/cargo.rs`,
-    the comments of `crates/stapel-core/src/libtest.rs`, and `crates/stapel-core/src/steps.rs` without `step_tests`.
+11. Refactor: one reading for each run (AC-15, AC-21, AC-24; tests `check_failing::lost_file_with_a_nested_run`, `check_failing::nested_failures_in_the_suite`, `check::record_caps_long_lists`, and the new
+    `check_guards::order_of_the_last_parts`, `check_queue::late_refusal_frees_in_order`): first a commit
+    `STP-87 step 11 coverage:` with the new tests in `crates/stapel-cli/tests/check_guards.rs` and `crates/stapel-cli/tests/check_queue.rs`; then `crates/stapel-cli/src/check/suite.rs` (from STP-86), `crates/stapel-cli/src/check.rs`, `crates/stapel-cli/src/check_run/cargo.rs`,
+    `crates/stapel-cli/src/check/steps.rs`, `crates/stapel-cli/src/check/record.rs`, the comments of `crates/stapel-core/src/libtest.rs`, `crates/stapel-cli/src/before.rs` and `crates/stapel-cli/src/check_run/mod.rs`, and `crates/stapel-core/src/steps.rs` without `step_tests`.
 12. The source keeps it so (AC-17, AC-18, AC-19; tests `hook::machine_files_of_each_reader`, `source_layout::one_place_for_each_rule`, `cli::no_empty_crates`, `cli::workspace_has_seven_members`): first a commit
     `STP-87 step 12 coverage:` with the test in `crates/stapel-cli/tests/hook.rs`; then RED in `crates/stapel-cli/tests/source_layout.rs` and
     `crates/stapel-cli/tests/cli.rs`; it fails, because the list of the machine files stands twice and the crate is there. GREEN, with a line `history:` for the allowed lines of `runs.jsonl` in `crates/stapel-cli/tests/source_layout.rs`, in `crates/stapel-core/src/machine_files.rs`, `crates/stapel-core/src/lib.rs`,
