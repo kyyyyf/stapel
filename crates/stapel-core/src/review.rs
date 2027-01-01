@@ -1,16 +1,22 @@
 //! The pure parts of `stapel review start` (STP-24): the criteria of a Spec, the patch findings of
 //! round 1 and the text of `pack.md`.
 
-use crate::brief::{cells, row_number};
+use crate::brief::criterion_row;
+use crate::markdown::{scan, table_cells};
 use crate::triage::{state_of, whole_round};
 use serde_json::{Map, Value};
 
-/// The criterion text of every Spec line that starts with `| AC-<n> |`, as `AC-<n>: <text>`.
+/// The criterion text of every Spec line outside a Fence and a Comment that starts with `| AC-<n> |`
+/// after at most three blanks, as `AC-<n>: <text>`; the cells follow the Table rule.
 pub fn criteria(spec: &str) -> Vec<String> {
-    spec.lines()
-        .filter_map(|line| {
-            let n = row_number(line)?;
-            let text = cells(line).get(1).copied().unwrap_or("");
+    scan(spec)
+        .iter()
+        .filter(|s| !s.in_block)
+        .filter_map(|s| {
+            let n = criterion_row(&s.line)?;
+            let text = table_cells(&s.line)
+                .and_then(|cells| cells.get(1).map(|c| c.trim()))
+                .unwrap_or("");
             Some(format!("AC-{n}: {text}"))
         })
         .collect()
@@ -364,12 +370,12 @@ pub fn frame_tags(description: &str) -> Vec<&'static str> {
     };
     let lines = scanned[frame + 1..]
         .iter()
-        .map(|s| s.line.as_str())
-        .skip_while(|l| !l.starts_with(RISK_TAGS_LABEL));
+        .skip_while(|s| !s.line.starts_with(RISK_TAGS_LABEL));
     let mut tags = Vec::new();
     let mut first = true;
-    for line in lines {
-        if !first && (line.trim().is_empty() || line.starts_with('#') || line.starts_with("**")) {
+    for s in lines {
+        let line = s.line.as_str();
+        if !first && (line.trim().is_empty() || s.heading.is_some() || line.starts_with("**")) {
             break;
         }
         first = false;

@@ -27,7 +27,7 @@ pub fn within_three_blanks(line: &str) -> bool {
 }
 
 /// The `n` of a criterion row `| AC-<n> |` after at most three blanks.
-fn criterion_row(line: &str) -> Option<u64> {
+pub fn criterion_row(line: &str) -> Option<u64> {
     if !within_three_blanks(line) {
         return None;
     }
@@ -304,14 +304,6 @@ fn findings_part(item: &str, findings: &str, step: &str) -> Result<String, Strin
         seen.push(id);
     }
     Ok(lines.join("\n"))
-}
-
-/// The cells of a table row, trimmed.
-pub fn cells(line: &str) -> Vec<&str> {
-    let line = line.trim();
-    let line = line.strip_prefix('|').unwrap_or(line);
-    let line = line.strip_suffix('|').unwrap_or(line);
-    line.split('|').map(str::trim).collect()
 }
 
 /// Whether the cell holds a backticked name equal to one of `tests`.

@@ -1,5 +1,7 @@
 //! The tree of capabilities and requirements under `docs/spec` (STP-69).
 
+use crate::markdown::Blocks;
+
 /// How sure a requirement is: no `Mark:` line means verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
@@ -68,45 +70,6 @@ impl Tree {
             .flat_map(|c| c.removed.iter())
             .find(|r| r.id == id)
             .map(|r| r.key.as_str())
-    }
-}
-
-/// The fence state of a tree file: a fence opens with three or more backticks or tildes after at most three
-/// blanks and closes with a line of the same character, at least as long, and nothing else after it.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Fence {
-    open: Option<(char, usize)>,
-}
-
-impl Fence {
-    /// True while a fence is open.
-    pub fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
-
-    /// Feeds the next line; true when the line is a fence line (it opens, closes or stands in a fence
-    /// as a line of another kind).
-    pub fn feed(&mut self, line: &str) -> bool {
-        let indent = line.bytes().take(3).take_while(|b| *b == b' ').count();
-        let marked = &line[indent..];
-        let marker = ['`', '~']
-            .into_iter()
-            .find(|m| marked.starts_with(*m))
-            .map(|m| (m, marked.chars().take_while(|c| *c == m).count()))
-            .filter(|(_, n)| *n >= 3);
-        let Some((m, n)) = marker else {
-            return false;
-        };
-        match self.open {
-            None => self.open = Some((m, n)),
-            Some((open, len))
-                if open == m && n >= len && marked[n..].bytes().all(|b| b == b' ' || b == b'\t') =>
-            {
-                self.open = None;
-            }
-            Some(_) => {}
-        }
-        true
     }
 }
 
@@ -361,39 +324,38 @@ fn read_capability(
         requirements: Vec::new(),
         removed: Vec::new(),
     };
-    let mut fence = Fence::default();
-    let mut fence_line: Option<usize> = None;
+    let mut blocks = Blocks::default();
+    // The line that opens the Fence or the Comment that no line closed yet, and whether it is a Comment.
+    let mut open_block: Option<(usize, bool)> = None;
     let mut in_removed = false;
     let mut out_seen = false;
     let mut removed_seen = false;
     let mut body: Option<Body> = None;
     for (i, line) in lines.iter().enumerate().skip(close + 1) {
         let number = i + 1;
-        let was_open = fence.is_open();
-        if fence.feed(line) {
-            if !was_open && fence.is_open() {
-                fence_line = Some(number);
-            } else if was_open && !fence.is_open() {
-                fence_line = None;
-            }
+        let was_open = blocks.is_open();
+        let scanned = blocks.next(line);
+        if !was_open && blocks.is_open() {
+            open_block = Some((number, scanned.comment));
+        } else if was_open && !blocks.is_open() {
+            open_block = None;
+        }
+        if scanned.in_block {
             continue;
         }
-        if fence.is_open() {
-            continue;
-        }
-        if is_heading(line) {
+        if scanned.heading.is_some() {
             flush_body(path, &mut body, &mut cap, findings);
         } else if let Some(b) = body.as_mut() {
             b.lines.push((number, line));
         }
-        if line.starts_with("# ") {
+        if let Some((1, _)) = scanned.heading {
             if seen_section {
                 findings.push(finding(path, number, "title after a section".to_string()));
             } else if seen_title {
                 findings.push(finding(path, number, "second title".to_string()));
             }
             seen_title = true;
-        } else if let Some(heading) = line.strip_prefix("## ") {
+        } else if let Some((2, heading)) = scanned.heading.as_ref().map(|(n, t)| (*n, t.as_str())) {
             seen_section = true;
             in_removed = heading == "Removed";
             if removed_seen {
@@ -451,8 +413,9 @@ fn read_capability(
         }
     }
     flush_body(path, &mut body, &mut cap, findings);
-    if let Some(open) = fence_line {
-        findings.push(finding(path, open, "fence not closed".to_string()));
+    if let Some((open, comment)) = open_block {
+        let what = if comment { "comment not closed" } else { "fence not closed" };
+        findings.push(finding(path, open, what.to_string()));
     }
     if !seen_title {
         findings.push(finding(path, 1, "no title".to_string()));
@@ -467,12 +430,6 @@ fn read_capability(
 struct Body<'a> {
     index: usize,
     lines: Vec<(usize, &'a str)>,
-}
-
-/// True for an ATX heading line: one to six `#` and a space.
-fn is_heading(line: &str) -> bool {
-    let hashes = line.chars().take_while(|c| *c == '#').count();
-    (1..=6).contains(&hashes) && line[hashes..].starts_with(' ')
 }
 
 /// Checks the text of the open requirement and sets its mark.
