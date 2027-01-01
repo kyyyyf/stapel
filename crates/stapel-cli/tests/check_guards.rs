@@ -1499,6 +1499,136 @@ fn newline_starts_a_command() {
     );
 }
 
+// STP-87 AC-21 (X2-2): in one check the lines of the project command, the guard, the pyramid guard and
+// the target point stand in this order. The target has no decision and the base has none, so the
+// target point prints its line and the check fails; the three other parts pass. The check runs with a
+// `HOME` and a `TMPDIR` of its own, so the test holds in an agent shell and in CI.
+#[test]
+fn order_of_the_last_parts() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = common::git_repo();
+    let dir = repo.path();
+    write(
+        dir,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/tiny\"]\nresolver = \"2\"\n",
+    );
+    write(
+        dir,
+        "crates/tiny/Cargo.toml",
+        "[package]\nname = \"tiny\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    write(dir, "crates/tiny/src/lib.rs", "pub fn one() {}\n");
+    write(
+        dir,
+        "Cargo.lock",
+        "version = 3\n\n[[package]]\nname = \"tiny\"\nversion = \"0.1.0\"\n",
+    );
+    write(dir, ".gitignore", "/target\n");
+    stapel(dir).args(["init", "--prefix", "ABC"]).assert().success();
+    stapel(dir).args(["new", "First"]).assert().success();
+
+    let scratch = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(scratch.path().join("real")).unwrap();
+    let real = common::fake_cargo(&scratch.path().join("real"));
+    let wrapper = scratch.path().join("cargo");
+    std::fs::write(&wrapper, format!("#!/bin/sh\nexec {real} \"$@\"\n")).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let head: String = read(dir, ".stapel/stapel.toml")
+        .lines()
+        .map(|l| {
+            if l.starts_with("timeout_secs = ") {
+                format!(
+                    "timeout_secs = 3600\ncargo = \"{}\"\nproject = ['echo project']\n",
+                    wrapper.display()
+                )
+            } else {
+                format!("{l}\n")
+            }
+        })
+        .collect();
+    let config = |tail: &str| {
+        format!(
+            "{head}\n[guards]\ndir = \"guards\"\n\n[[guards.check]]\nname = \"only\"\ncommand = 'true'\n\n{tail}\n"
+        )
+    };
+    write(dir, ".stapel/stapel.toml", &config(""));
+    write(
+        dir,
+        "guards/pyramid.toml",
+        "[levels]\nunit = 5\ncomponent = 0\nlibrary-api = 0\nsystem = 5\ne2e = 0\n",
+    );
+    commit(dir, "the base");
+    // The ticket was made before its base commit existed: the state names the base now.
+    let base = common::git_in(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let state_path = dir.join(".stapel/tickets/ABC-1/state.json");
+    let mut state = common::state_json(dir, "ABC-1");
+    state["base"] = serde_json::Value::String(base);
+    std::fs::write(&state_path, serde_json::to_string_pretty(&state).unwrap()).unwrap();
+    commit(dir, "ABC-1: the base of the ticket");
+
+    write(
+        dir,
+        "crates/tiny/tests/basic.rs",
+        "// stapel: level=unit\n#[test]\nfn needs_two() {\n    // fake: needs pub fn two\n}\n",
+    );
+    let mut sys = String::new();
+    for i in 0..5 {
+        sys.push_str(&format!(
+            "// stapel: level=system\n#[test]\nfn system_{i}() {{\n    // fake: needs pub fn two\n}}\n"
+        ));
+    }
+    write(dir, "crates/tiny/tests/sys.rs", &sys);
+    commit(dir, "ABC-1 step 1 RED: two is missing");
+    let mut lib = String::from("pub fn one() {}\npub fn two() {}\n");
+    for i in 0..4 {
+        lib.push_str(&format!("#[test]\nfn unit_{i}() {{}}\n"));
+    }
+    write(dir, "crates/tiny/src/lib.rs", &lib);
+    commit(dir, "ABC-1 step 1 GREEN: two");
+    write(dir, ".stapel/stapel.toml", &config("[pyramid.target]\nunit = [50, 100]\n"));
+    commit(dir, "ABC-1: the target");
+
+    let home = scratch.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let tmp = scratch.path().join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let path = stapel_testkit::fake_cargo_path(&scratch.path().join("bin"));
+    stapel(dir)
+        .args(["grammar", "build"])
+        .env("PATH", path)
+        .env("HOME", &home)
+        .env("TMPDIR", &tmp)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .assert()
+        .success();
+
+    let out = stapel(dir)
+        .args(["check", "ABC-1", "--level", "head"])
+        .env("HOME", &home)
+        .env("TMPDIR", &tmp)
+        .env_remove("STAPEL_CARGO_LOCK_HELD")
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let at = |want: &dyn Fn(&str) -> bool| lines.iter().position(|l| want(l)).expect(&text);
+    let project = at(&|l| l == "project: echo project: pass");
+    let guard = at(&|l| l == "guard: only: pass");
+    let pyramid = at(&|l| l == "pyramid: pass");
+    let target = at(&|l| l.starts_with("pyramid target: changed with no decision"));
+    assert!(
+        project < guard && guard < pyramid && pyramid < target,
+        "{text}"
+    );
+}
+
 // STP-46 AC-4: a newline after an unescaped `\` is a continuation and separates nothing.
 #[test]
 fn backslash_newline_continues() {
