@@ -277,7 +277,7 @@ old test that must change is a sign of a change that the table Changes does not 
 | Frame of the other readers | `### Frame` after one blank, with `###` at the end, in a Fence; `#### Frame`; the risk tags of each | `next::frame_by_the_one_rule` |
 | Rows of the Contract | a changed criterion with three and with four blanks before its row: the criteria review and the page | `contract::indented_rows` |
 | Criteria of a pack | a bar in backticks; three and four blanks; a row in a Fence; both packs; risk tags with a line `#tag` | `review::criteria_by_the_one_rule` |
-| Tree | the row "a tree file"; a requirement with only a Comment; a mark in a Comment | `spec_tree::lines_by_the_one_rule` |
+| Tree | the row "a tree file"; a text or a mark only in a Comment | `spec_tree::lines_by_the_one_rule` |
 | Tree, open Comment | in a requirement, after `## Out of scope`, in the last line; a Comment that opens in a Fence (no finding) | `spec_tree::comment_not_closed` |
 | Delta | one blank before `### Spec delta`, before `### Decisions` after the Delta and before `#### ADDED`; `#` alone in a block; a tab after `####` | `spec_delta_read::indented_headings` |
 | Merge | for each line that the old readers judged in two ways: the tree check, `requirement_text`, MODIFIED, REMOVED and ADDED after it | `spec_delta_read::one_end_for_all` |
@@ -448,7 +448,7 @@ Route: full (tags `guard`, `data`, `interface`), auto. STP-86 is closed and merg
    `crates/stapel-cli/tests/plan_kinds.rs`; GREEN in `crates/stapel-cli/src/lint.rs` and `crates/stapel-cli/src/plan_kinds.rs`.
 6. The Frame and the rows by the one rule (AC-6, AC-7, AC-20; tests `places::frame_by_the_one_rule`, `next::frame_by_the_one_rule`, `contract::indented_rows`): RED in `crates/stapel-cli/tests/places.rs`, `crates/stapel-cli/tests/next.rs` and `crates/stapel-cli/tests/contract.rs`; GREEN in
    `crates/stapel-cli/src/places_block.rs`, `crates/stapel-core/src/next.rs`, `crates/stapel-core/src/inbox.rs`, `crates/stapel-core/src/review.rs`, `crates/stapel-core/src/contract.rs` and `crates/stapel-core/src/page.rs`.
-7. The tree, the delta and the packs by the one rule (AC-8 to AC-11, AC-20; tests `review::criteria_by_the_one_rule`, `spec_tree::lines_by_the_one_rule`, `spec_tree::comment_not_closed`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`): RED in
+7. The tree, the delta, the packs (AC-8 to AC-11, AC-20; tests `review::criteria_by_the_one_rule`, `spec_tree::lines_by_the_one_rule`, `spec_tree::comment_not_closed`, `spec_delta_read::indented_headings`, `spec_delta_read::one_end_for_all`): RED in
    `crates/stapel-cli/tests/spec_tree.rs`, `crates/stapel-cli/tests/review.rs` and `crates/stapel-core/tests/spec_delta_read.rs`; GREEN in `crates/stapel-core/src/spec_tree.rs`, `crates/stapel-core/src/spec_delta.rs`, `crates/stapel-core/src/review.rs` and
    `crates/stapel-core/src/brief.rs` (without `cells`).
 8. Refactor: the one start of a program and the wrapper for git in `stapel-core` (AC-12, AC-13, AC-14; tests `git_calls::calls_match_the_golden`, `git_calls::failure_texts`, `check::time_limit_kills_nested_groups`):
