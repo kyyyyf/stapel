@@ -2156,3 +2156,101 @@ fn open_block_hides_its_section() {
         );
     }
 }
+
+/// STP-87 AC-3: the places block of the brief is the one that `stapel places` finds: the first whole
+/// begin and end line outside a Fence and a Comment. A Comment that holds a line of three backticks, and
+/// a Comment that holds a whole block, before the real block change nothing.
+#[test]
+fn places_as_stapel_places() {
+    const BEGIN: &str = "<!-- stapel:places:begin -->";
+    const END: &str = "<!-- stapel:places:end -->";
+
+    /// The brief of step 1 of a ticket whose Frame is `frame` and whose real block names `src/b.rs`.
+    fn text_of(before: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        let description = format!(
+            "### Frame\n\n**Problem.** The thing.\n\n{before}\n\n\
+             {BEGIN}\n- place: src/b.rs\n{END}\n\n**Promise.** One item.\n\n### Decisions\n\nNo."
+        );
+        set_section(dir, "ABC-1", "Description", &description);
+        set_section(dir, "ABC-1", "Plan", "1. One. Names AC-1 and changes `b.rs`.");
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief::places_as_stapel_places` |",
+        );
+        brief(dir, "1")
+    }
+    /// The lines of the part `## <title>` that are not empty.
+    fn part(text: &str, title: &str) -> Option<Vec<String>> {
+        let (_, rest) = text.split_once(&format!("\n## {title}\n"))?;
+        Some(
+            rest.split("\n\n## ")
+                .next()
+                .unwrap()
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
+    let mut failures: Vec<String> = Vec::new();
+    let comments = [
+        ("a Comment with three backticks", "<!--\n```\n-->".to_string()),
+        (
+            "a Comment with a whole block",
+            format!("<!--\n{BEGIN}\n- place: src/x.rs\n{END}\n-->"),
+        ),
+    ];
+    for (name, comment) in comments {
+        let text = text_of(&comment);
+        match part(&text, "Places") {
+            Some(lines) => {
+                if !lines.iter().any(|l| l == "- place: src/b.rs") || lines.iter().any(|l| l.contains("src/x.rs")) {
+                    failures.push(format!("{name}: the Places part is {lines:?}"));
+                }
+            }
+            None => failures.push(format!("{name}: no Places part in:\n{text}")),
+        }
+        // The real block does not stand in the Frame; the Comment stays.
+        let frame = part(&text, "Frame").unwrap_or_default();
+        let mut expected: Vec<String> = vec!["**Problem.** The thing.".to_string()];
+        expected.extend(comment.lines().map(str::to_string));
+        expected.push("**Promise.** One item.".to_string());
+        if frame != expected {
+            failures.push(format!("{name}: the Frame part is {frame:?}, not {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// STP-87 AC-2: the Cases, the Inputs and the External states take the first Table of their range; a run
+/// of rows with no separator before it is no Table.
+#[test]
+fn first_table_of_the_test_plan() {
+    let run = "| Category | Cases | Tests |\n| loose | x | `brief::a` |\n\n";
+    let table = "| Category | Cases | Tests |\n|---|---|---|\n| Real | x | `brief::a` |";
+    let inputs = "| Input | Test |\n|---|---|\n| one | `brief::a` |";
+    let states = "| System | Test |\n|---|---|\n| os | `brief::a` |";
+    let loose = "| Input | Test |\n| loose | `brief::a` |\n\n";
+    let plan = format!(
+        "{run}{table}\n\n### Inputs\n\n{loose}{inputs}\n\n### External states\n\n{loose}{states}"
+    );
+    let text = plan_brief(&plan, "1");
+    let mut failures: Vec<String> = Vec::new();
+    for (title, expected) in [("Cases", table), ("Inputs", inputs), ("External states", states)] {
+        match text.split_once(&format!("\n## {title}\n")) {
+            Some((_, rest)) => {
+                let got = rest.split("\n\n## ").next().unwrap().trim_end_matches('\n');
+                if got != expected {
+                    failures.push(format!("{title}: {got:?}, not {expected:?}"));
+                }
+            }
+            None => failures.push(format!("{title}: no part in:\n{text}")),
+        }
+    }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}

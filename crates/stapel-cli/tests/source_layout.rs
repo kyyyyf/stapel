@@ -849,3 +849,136 @@ fn one_place_for_each_rule() {
         found.join("\n")
     );
 }
+
+// STP-87 AC-18: the row of the table Layout about a Fence read by its bytes and a list of prefixes:
+// `b'~'`, the byte of a backtick, and `"#"` as an item of a list stand only in markdown.rs. The byte
+// forms are the rule; a character such as '`' or '#' that a lexer compares is no byte form, and `"#"` in
+// a comparison is no item of a list. Tried on made-up files first, then on this repository. The failures
+// are collected and asserted once.
+#[test]
+fn no_fence_read_by_bytes() {
+    const HOME: &str = "crates/stapel-core/src/markdown.rs";
+    const RULE: &str = "a Fence is read by its bytes, and a list of prefixes is made, only in markdown.rs";
+    /// An allowed line: its file, a text that the line holds, and the reason. Each entry allows one line;
+    /// an entry that matches no line fails the test.
+    struct Line {
+        file: &'static str,
+        text: &'static str,
+        reason: &'static str,
+    }
+    /// Whether the code holds the byte of a tilde or of a backtick, or `"#"` as an item of a list.
+    fn text(code: &str) -> bool {
+        let byte = ["b'~'", "b'`'"].iter().any(|t| {
+            code.match_indices(t)
+                .any(|(i, _)| !code[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_'))
+        });
+        let item = code.match_indices("\"#\"").any(|(i, _)| {
+            let before = code[..i].trim_end();
+            let after = code[i + 3..].trim_start();
+            (before.ends_with('[') || before.ends_with(','))
+                && (after.starts_with(',') || after.starts_with(']'))
+        });
+        byte || item
+    }
+    fn problems(files: &[(String, String)], allowed: &[Line]) -> Vec<String> {
+        let mut used = vec![false; allowed.len()];
+        let mut out = Vec::new();
+        for (file, body) in files {
+            for (n, line) in body.lines().enumerate() {
+                let code = code_of(line, true);
+                if !text(&code) || file == HOME {
+                    continue;
+                }
+                let hit = allowed
+                    .iter()
+                    .enumerate()
+                    .find(|(i, a)| !used[*i] && a.file == file && code.contains(a.text));
+                match hit {
+                    Some((i, _)) => used[i] = true,
+                    None => out.push(format!("{file}:{}: {RULE}: {}", n + 1, line.trim())),
+                }
+            }
+        }
+        for (i, a) in allowed.iter().enumerate() {
+            if !used[i] {
+                out.push(format!("{}: the allowed line `{}` ({}) is gone", a.file, a.text, a.reason));
+            }
+        }
+        out
+    }
+
+    let file = |name: &str, body: &str| vec![(name.to_string(), body.to_string())];
+    let none: &[Line] = &[];
+    let plain = "crates/x/src/a.rs";
+    let mut failures: Vec<String> = Vec::new();
+
+    // Each form broken once; the same text in a line comment breaks nothing; the home may hold it.
+    for body in [
+        "if ch == b'~' {}",
+        "if ch == b'`' || x {}",
+        "let k = bytes.iter().take_while(|b| **b == b'`').count();",
+        "let p = [\"- \", \"* \", \"|\", \"#\"];",
+        "let p = [\"#\", \"- \"];",
+    ] {
+        let found = problems(&file(plain, &format!("{body}\n")), none);
+        if found.len() != 1 || !found[0].starts_with(&format!("{plain}:1: {RULE}")) {
+            failures.push(format!("{body}: {found:?}"));
+        }
+        let comment = format!("// {body}\n/// {body}\nlet a = 1; // {body}\n");
+        let found = problems(&file(plain, &comment), none);
+        if !found.is_empty() {
+            failures.push(format!("in a comment {body}: {found:?}"));
+        }
+        let found = problems(&file(HOME, &format!("{body}\n")), none);
+        if !found.is_empty() {
+            failures.push(format!("in the home {body}: {found:?}"));
+        }
+    }
+    // Text that is no form of the rule: characters that a lexer compares, a comparison with `"#"`.
+    for body in [
+        "if c == '`' {}",
+        "if c == '~' {}",
+        "if c == '#' {}",
+        "let b = b'a';",
+        "if w[0] == \"#\" && w[1] == \"[\" {}",
+        "let a = \"#\";",
+        "let a = [\"#x\", \"y\"];",
+        "let a = [\"a#\"];",
+    ] {
+        let found = problems(&file(plain, &format!("{body}\n")), none);
+        if !found.is_empty() {
+            failures.push(format!("no form {body}: {found:?}"));
+        }
+    }
+    // An allowed line passes once; a second line of the same file does not; a line that is gone fails.
+    let allowed = [Line { file: plain, text: "[\"- \", \"#\"]", reason: "the list of the round id" }];
+    let line = "if [\"- \", \"#\"].iter().any(|p| s.starts_with(p)) {}\n";
+    let found = problems(&file(plain, line), &allowed);
+    if !found.is_empty() {
+        failures.push(format!("the allowed line: {found:?}"));
+    }
+    let found = problems(&file(plain, &format!("{line}{line}")), &allowed);
+    if found.len() != 1 {
+        failures.push(format!("a second line: {found:?}"));
+    }
+    let found = problems(&file(plain, "let a = 1;\n"), &allowed);
+    if found.len() != 1 || !found[0].contains("is gone") || !found[0].starts_with(plain) {
+        failures.push(format!("a line that is gone: {found:?}"));
+    }
+    let found = problems(&file("crates/x/src/b.rs", line), &allowed);
+    if found.len() != 2 {
+        failures.push(format!("a line of another file: {found:?}"));
+    }
+
+    // The source of this repository.
+    let lines = [Line {
+        file: "crates/stapel-core/src/contract.rs",
+        text: "[\"- \", \"* \", \"|\", \"#\"].iter()",
+        reason: "the list that cuts the rest of the Spec for the round id",
+    }];
+    let found = problems(&source(&root()), &lines);
+    if !found.is_empty() {
+        failures.push(format!("{} lines break the rule:\n{}", found.len(), found.join("\n")));
+    }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
+}
