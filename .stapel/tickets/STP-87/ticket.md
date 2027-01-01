@@ -488,6 +488,7 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 8 | 4 | 0 | patch 12 |
+| criteria-review | c-e3900e3640b6 | external | 0 | 2 | 3 | 0 | open 5 |
 
 Check runs: none
 <!-- stapel:review:end -->
