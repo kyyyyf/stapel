@@ -520,6 +520,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 8 | 4 | 0 | patch 12 |
 | code-review | 1 | drift, external, reviewer | 0 | 5 | 9 | 0 | defer 4, patch 10 |
+| criteria-review | c-1f86d8995418 | external | 0 | 0 | 2 | 0 | no-change 2 |
 | criteria-review | c-49e1f378ae36 | external | 0 | 0 | 2 | 0 | patch 2 |
 | criteria-review | c-e3900e3640b6 | external | 0 | 2 | 3 | 0 | no-change 2, patch 3 |
 
