@@ -220,7 +220,7 @@ because the other commands would change without a need; a refusal, because a hoo
 | AC-9 | `check_git_variables::refused_in_pre_commit` |
 | AC-10 | `check_git_variables::git_folder_and_ticket_stay` |
 
-Before the close the person runs the script of the trial again with the new binary; each case must give `pass` and no change.
+The person ran the script of the trial again with the new binary on 2027-01-01: each case gave `pass` and no change.
 
 ## Plan
 
@@ -263,9 +263,26 @@ Findings:
 | dependency | STP-88:fae4c2da:7e443f88 | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-89:7061b6f1:7e443f88 | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| head | pass | 6858eb6 | 2027-01-01T19:33:06Z | pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
 
-TODO
+`stapel check` removes `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` from its environment before its first git call, so it works only on the repository of its folder and in its own copy. The other commands did not change.
+
+What changes for a person: a check with these variables set, also from a `post-commit` or `pre-push` hook, no longer detaches `HEAD`, deletes ignored files or gives a false `no-red`. A repository that git finds only through `GIT_DIR` is refused.
+
+Full check: 2036 tests passed, 0 failed; 2027 before the ticket. The trial of F-1 was run again by the person on 2027-01-01 with the new binary: each of the seven cases gives `pass` and no change.
+
+Deferred, inside the promise, all LOW, all about tests; the program is not touched by them:
+
+- X1-4, R1-1: the shared helpers in `crates/stapel-cli/tests/common/mod.rs` pass the `GIT_` variables of the test process on to the git calls of a fixture. The tests started from a git hook can then work on the repository of the person. Older than this ticket, and true for the whole suite.
+- X2-1, R2-1, X2-2, X2-3, D2-1, R2-2: one repair of `crates/stapel-cli/tests/check_git_variables.rs`: the loose refs in the case of AC-7, the git folder of the other repository in the case of AC-3, a `pre-commit` case that differs only in the index, and the comment at the top.
+
+Decisions of the agent: the variables are dropped with no message; `stapel new` stays out, because the trial showed no damage; the other variables of git stay as they are.
+
+What did not go well: the builder was not told to use the case-sensitive `TMPDIR`, so two old test files failed for it with no cause in the ticket; the criteria were corrected before the two records of their review were imported, so these stand only in the Review text.
