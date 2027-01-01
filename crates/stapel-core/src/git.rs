@@ -10,6 +10,21 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 /// The variables that point git at another repository, folder of files or index.
 const GIT_VARIABLES: [&str; 3] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 
+/// The variables that name the repository: the three of `GIT_VARIABLES` and the common git folder.
+const REPOSITORY_VARIABLES: [&str; 4] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"];
+
+/// Removes `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` from the environment of the
+/// process, so that every later git call works on the repository of its folder (STP-90).
+///
+/// # Safety
+/// The caller must have no other thread that reads or writes the environment.
+pub unsafe fn drop_repository_variables() {
+    for name in REPOSITORY_VARIABLES {
+        // SAFETY: the caller has one thread, as the contract of this function says.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
 /// A call of git that is not started yet.
 #[derive(Debug, Clone, Default)]
 pub struct Git {

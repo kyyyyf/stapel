@@ -1,0 +1,6 @@
+{"v":1,"id":"d-13a7408c60d2","at":"2027-01-01T18:15:51Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:fdab7f16f63f1472dc748990f7b2520522f59dfde64668e39b5945ca56b251d3","via":"grant"}
+{"v":1,"id":"d-f5852737ad0c","at":"2027-01-01T18:15:51Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:f930842921b0c5ac74a3425688d195741123ea69a5a5783061ee702e76c01bac","via":"grant"}
+{"v":1,"id":"d-c0d4844171f1","at":"2027-01-01T18:15:51Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:64ccf11c7344870cb4185be74c945d936383cecafb113771147ee01c5ceea0ac","via":"grant"}
+{"v":1,"id":"d-98467d343935","at":"2027-01-01T18:15:51Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:319fdb8f12d87c940c30334b4a5fa3f742c4b775e0725d1265f0408aeb6072f8","via":"grant"}
+{"v":1,"id":"d-4703c8e56c48","at":"2027-01-01T18:15:51Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:09d515f2b4c8ddece214bf922fdc975a42016581d23defe3aff38b1f8facafc2","via":"grant"}
+{"v":1,"id":"d-1365e07d2033","at":"2027-01-01T19:33:34Z","by":"kyyyyf","action":"close","reason":"stapel check drops the four Repository variables before its first git call; the full check passes with 2036 tests, two review rounds left only LOW findings, and the person's trial shows no change in any case","via":"agent"}

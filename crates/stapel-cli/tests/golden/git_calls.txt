@@ -2,7 +2,9 @@ Each command runs with `GIT_DIR` and `GIT_INDEX_FILE` not set, then set. A call 
 arguments; `| cwd` is a folder other than the top of the repository, `| own` a call outside the process
 group of `stapel`, `| env` the `GIT_` variables other than the usual three (`-NAME`: one of them is
 missing). In a run with the variables set, a call that has the arguments of the call of the same place
-above and both variables is only counted; every other call is written with its place.
+above and both variables is only counted; every other call is written with its place. `check` and
+`check --list` run with `GIT_WORK_TREE` and `GIT_COMMON_DIR` too; there a call that is equal to the call of
+the same place above and has none of the four variables is only counted.
 === init | not set | exit 0 | 2 calls ===
 git rev-parse --show-toplevel
 git rev-parse --git-path hooks/pre-push
@@ -191,8 +193,7 @@ git rev-parse --verify -q <sha>^1
 git rev-parse --verify -q <sha>^1
 git diff --raw -M -z <sha> <sha>
 git show <sha>:crates/tiny/tests/basic.rs
-=== check --list | set | exit 0 | 11 calls, 10 like the calls above ===
-#1 git symbolic-ref -q --short HEAD
+=== check --list | set | exit 0 | 11 calls, 11 with none of the variables ===
 === check | not set | exit 0 | 106 calls ===
 git symbolic-ref -q --short HEAD
 git rev-parse --verify HEAD
@@ -300,8 +301,7 @@ git show <sha>:.stapel/stapel.toml
 git show <sha>:.stapel/stapel.toml
 git rev-parse --verify HEAD
 git worktree remove --force <tmp>/stapel-check-<run>
-=== check | set | exit 0 | 106 calls, 105 like the calls above ===
-#1 git symbolic-ref -q --short HEAD
+=== check | set | exit 0 | 106 calls, 106 with none of the variables ===
 === suite | not set | exit 0 | 5 calls ===
 git rev-parse --show-toplevel
 git ls-files -z --cached --others --exclude-standard
