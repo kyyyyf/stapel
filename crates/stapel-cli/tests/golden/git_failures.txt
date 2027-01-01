@@ -1,0 +1,296 @@
+=== init | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: could not run git: No such file or directory (os error 2)
+=== init | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: not a git repository: run stapel init inside a repository
+=== init | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: not a git repository: run stapel init inside a repository
+=== new | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: git: No such file or directory (os error 2)
+=== new | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: git rev-parse --verify HEAD: fatal: the spy fails one
+second line of the spy
+=== new | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== ok | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: could not run git: No such file or directory (os error 2)
+=== ok | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: git config user.name is not set; set it to the name confirmations are recorded under
+=== ok | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== status | git is missing | exit 0 ===
+--- stdout
+ticket: ABC-1 — First
+state: open
+waiting for: description (owner: product)
+check: none
+build: not allowed
+--- stderr
+=== status | git exits 128 with two lines | exit 0 ===
+--- stdout
+ticket: ABC-1 — First
+state: open
+waiting for: description (owner: product)
+check: none
+build: not allowed
+--- stderr
+=== status | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== next | git is missing | exit 0 ===
+--- stdout
+ticket: ABC-1 — First
+next: spec-review — .stapel/tickets/ABC-1/ticket.md
+--- stderr
+=== next | git exits 128 with two lines | exit 0 ===
+--- stdout
+ticket: ABC-1 — First
+next: spec-review — .stapel/tickets/ABC-1/ticket.md
+--- stderr
+=== next | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== brief | git is missing | exit 0 ===
+--- stdout
+# Brief: ABC-1 step 1
+ticket: .stapel/tickets/ABC-1/ticket.md
+base: <sha>
+tests: basic::needs_two
+
+## Frame
+**Problem.** The thing.
+
+**Risk tags:** none
+
+**Non-goals.** Nothing.
+
+**Promise.**
+
+1. One item.
+
+**Not promised.** Nothing.
+
+## Step
+1. One. Names AC-1 and changes `crates/tiny/src/lib.rs`.
+
+## Criteria
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | Two exists. | `basic::needs_two` |
+--- stderr
+=== brief | git exits 128 with two lines | exit 0 ===
+--- stdout
+# Brief: ABC-1 step 1
+ticket: .stapel/tickets/ABC-1/ticket.md
+base: <sha>
+tests: basic::needs_two
+
+## Frame
+**Problem.** The thing.
+
+**Risk tags:** none
+
+**Non-goals.** Nothing.
+
+**Promise.**
+
+1. One item.
+
+**Not promised.** Nothing.
+
+## Step
+1. One. Names AC-1 and changes `crates/tiny/src/lib.rs`.
+
+## Criteria
+| № | Criterion | Test |
+|---|---|---|
+| AC-1 | Two exists. | `basic::needs_two` |
+--- stderr
+=== brief | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== places | git is missing | exit 0 ===
+--- stdout
+places: 1 places written to .stapel/tickets/ABC-1/ticket.md
+--- stderr
+stapel: places: radius unknown: git did not start: No such file or directory (os error 2)
+=== places | git exits 128 with two lines | exit 0 ===
+--- stdout
+places: 1 places written to .stapel/tickets/ABC-1/ticket.md
+--- stderr
+stapel: places: radius unknown: git ls-files failed
+=== places | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== lint | git is missing | exit 2 ===
+--- stdout
+--- stderr
+stapel: git: No such file or directory (os error 2)
+=== lint | git exits 128 with two lines | exit 2 ===
+--- stdout
+--- stderr
+stapel: git rev-parse --verify HEAD: fatal: the spy fails one
+second line of the spy
+=== lint | the folder is outside a repository | exit 2 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== depends | git is missing | exit 2 ===
+--- stdout
+--- stderr
+stapel: ABC-2 has no earlier parallel ticket
+=== depends | git exits 128 with two lines | exit 2 ===
+--- stdout
+--- stderr
+stapel: ABC-2 has no earlier parallel ticket
+=== depends | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== review start | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: git: No such file or directory (os error 2)
+=== review start | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: git --no-optional-locks status --porcelain=v1 -z --untracked-files=all: fatal: the spy fails one
+second line of the spy
+=== review start | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== export | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: git: No such file or directory (os error 2)
+=== export | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: git rev-parse: fatal: the spy fails one
+second line of the spy
+=== export | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: git rev-parse: fatal: not a git repository (or any of the parent directories): .git
+=== check --list | git is missing | exit 2 ===
+--- stdout
+--- stderr
+stapel: git: No such file or directory (os error 2)
+=== check --list | git exits 128 with two lines | exit 2 ===
+--- stdout
+--- stderr
+stapel: git rev-parse --verify HEAD: fatal: the spy fails one
+second line of the spy
+=== check --list | the folder is outside a repository | exit 2 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== check | git is missing | exit 2 ===
+--- stdout
+--- stderr
+stapel: git: No such file or directory (os error 2)
+=== check | git exits 128 with two lines | exit 2 ===
+--- stdout
+--- stderr
+stapel: git rev-parse --verify HEAD: fatal: the spy fails one
+second line of the spy
+=== check | the folder is outside a repository | exit 2 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== suite | git is missing | exit 2 ===
+--- stdout
+--- stderr
+stapel: suite: git did not start: No such file or directory (os error 2)
+=== suite | git exits 128 with two lines | exit 2 ===
+--- stdout
+--- stderr
+stapel: suite: not a git working tree
+=== suite | the folder is outside a repository | exit 2 ===
+--- stdout
+--- stderr
+stapel: suite: not a git working tree
+=== pyramid | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: git did not start: No such file or directory (os error 2)
+=== pyramid | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: not a git working tree
+=== pyramid | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: not a git working tree
+=== q symbol | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: git did not start: No such file or directory (os error 2)
+=== q symbol | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: not a git working tree
+=== q symbol | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: not a git working tree
+=== inbox | git is missing | exit 0 ===
+--- stdout
+inbox: nothing waits
+--- stderr
+=== inbox | git exits 128 with two lines | exit 0 ===
+--- stdout
+inbox: nothing waits
+--- stderr
+=== inbox | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== page | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: could not run git: No such file or directory (os error 2)
+=== page | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+fatal: the spy fails one
+second line of the spy
+stapel: git could not tell whether the page is ignored
+=== page | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first
+=== close | git is missing | exit 1 ===
+--- stdout
+--- stderr
+stapel: could not run git: No such file or directory (os error 2)
+=== close | git exits 128 with two lines | exit 1 ===
+--- stdout
+--- stderr
+stapel: git config user.name is not set; set it to the name confirmations are recorded under
+=== close | the folder is outside a repository | exit 1 ===
+--- stdout
+--- stderr
+stapel: no .stapel/stapel.toml here or above; run stapel init in the repository first

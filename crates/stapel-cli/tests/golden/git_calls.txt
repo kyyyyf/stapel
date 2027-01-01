@@ -1,0 +1,363 @@
+Each command runs with `GIT_DIR` and `GIT_INDEX_FILE` not set, then set. A call is written as its
+arguments; `| cwd` is a folder other than the top of the repository, `| own` a call outside the process
+group of `stapel`, `| env` the `GIT_` variables other than the usual three (`-NAME`: one of them is
+missing). In a run with the variables set, a call that has the arguments of the call of the same place
+above and both variables is only counted; every other call is written with its place.
+=== init | not set | exit 0 | 2 calls ===
+git rev-parse --show-toplevel
+git rev-parse --git-path hooks/pre-push
+=== init | set | exit 0 | 2 calls, 2 like the calls above ===
+=== new | not set | exit 0 | 11 calls ===
+git rev-parse --verify -q HEAD
+git symbolic-ref --short -q HEAD
+git status --porcelain -z -uall
+git worktree list --porcelain
+git rev-parse --path-format=absolute --git-common-dir
+git worktree list --porcelain
+git for-each-ref '--format=%(refname)' refs/heads refs/remotes
+git ls-tree -d --name-only refs/heads/master:.stapel/tickets
+git ls-tree -d --name-only refs/heads/onto:.stapel/tickets
+git worktree add -q -b ABC-2 <repo>/.claude/worktrees/ABC-2 HEAD
+git rev-parse --short HEAD
+=== new | set | exit 0 | 11 calls, 6 like the calls above ===
+#4 git worktree list --porcelain
+#6 git worktree list --porcelain
+#7 git for-each-ref '--format=%(refname)' refs/heads refs/remotes
+#8 git ls-tree -d --name-only refs/heads/master:.stapel/tickets
+#9 git ls-tree -d --name-only refs/heads/onto:.stapel/tickets
+=== ok | not set | exit 0 | 3 calls ===
+git symbolic-ref -q --short HEAD
+git config user.name
+git symbolic-ref -q --short HEAD
+=== ok | set | exit 0 | 3 calls, 1 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+#3 git symbolic-ref -q --short HEAD
+=== status | not set | exit 0 | 3 calls ===
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+=== status | set | exit 0 | 3 calls, 0 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+#2 git symbolic-ref -q --short HEAD
+#3 git symbolic-ref -q --short HEAD
+=== next | not set | exit 0 | 8 calls ===
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+=== next | set | exit 0 | 8 calls, 0 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+#2 git symbolic-ref -q --short HEAD
+#3 git symbolic-ref -q --short HEAD
+#4 git symbolic-ref -q --short HEAD
+#5 git symbolic-ref -q --short HEAD
+#6 git symbolic-ref -q --short HEAD
+#7 git symbolic-ref -q --short HEAD
+#8 git symbolic-ref -q --short HEAD
+=== brief | not set | exit 0 | 1 calls ===
+git symbolic-ref -q --short HEAD
+=== brief | set | exit 0 | 1 calls, 0 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+=== places | not set | exit 0 | 3 calls ===
+git symbolic-ref -q --short HEAD
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-common-dir
+=== places | set | exit 0 | 3 calls, 2 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+=== lint | not set | exit 0 | 21 calls ===
+git symbolic-ref -q --short HEAD
+git rev-parse --verify HEAD
+git rev-parse --is-shallow-repository
+git rev-parse --verify -q '<sha>^{commit}'
+git rev-list --first-parent <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git log -z --first-parent --reverse --format=%H%x00%s%x00%B <sha>..<sha>
+git ls-tree -r -z --name-only <sha>
+git rev-parse --verify -q <sha>^1
+git rev-parse --verify -q <sha>^1
+git diff --raw -M -z <sha> <sha>
+git show <sha>:crates/tiny/tests/basic.rs
+git show <sha>:crates/tiny/tests/basic.rs
+git diff --name-status -z --no-renames <sha>..<sha>
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-common-dir
+git ls-files -z --cached --others --exclude-standard -- docs/spec
+git show <sha>:.stapel/stapel.toml
+git ls-tree -r -z <sha> -- docs/spec
+git cat-file blob <sha>
+git cat-file blob <sha>
+=== lint | set | exit 0 | 21 calls, 20 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+=== depends | not set | exit 0 | 19 calls ===
+git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-2
+git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-2
+git worktree list --porcelain | cwd <repo>/.claude/worktrees/ABC-2
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+git show refs/heads/master:.stapel/tickets/ABC-1/state.json | cwd <repo>/.claude/worktrees/ABC-2
+git worktree list --porcelain | cwd <repo>/.claude/worktrees/ABC-2
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+git show refs/heads/master:.stapel/tickets/ABC-1/state.json | cwd <repo>/.claude/worktrees/ABC-2
+git cat-file --batch | cwd <repo>/.claude/worktrees/ABC-1
+git cat-file --batch | cwd <repo>/.claude/worktrees/ABC-2
+git -c core.quotepath=false diff --no-color --no-ext-diff --no-textconv --find-renames --src-prefix=a/ --dst-prefix=b/ refs/heads/master...refs/heads/ABC-1 | cwd <repo>/.claude/worktrees/ABC-2
+git cat-file --batch | cwd <repo>/.claude/worktrees/ABC-1
+git cat-file --batch | cwd <repo>/.claude/worktrees/ABC-2
+=== depends | set | exit 0 | 19 calls, 4 like the calls above ===
+#1 git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-2
+#2 git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-2
+#3 git worktree list --porcelain | cwd <repo>/.claude/worktrees/ABC-2
+#4 git symbolic-ref -q --short HEAD
+#5 git symbolic-ref -q --short HEAD
+#6 git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+#7 git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+#8 git show refs/heads/master:.stapel/tickets/ABC-1/state.json | cwd <repo>/.claude/worktrees/ABC-2
+#9 git worktree list --porcelain | cwd <repo>/.claude/worktrees/ABC-2
+#10 git symbolic-ref -q --short HEAD
+#11 git symbolic-ref -q --short HEAD
+#12 git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+#13 git symbolic-ref -q --short HEAD | cwd <repo>/.claude/worktrees/ABC-1
+#14 git show refs/heads/master:.stapel/tickets/ABC-1/state.json | cwd <repo>/.claude/worktrees/ABC-2
+#17 git -c core.quotepath=false diff --no-color --no-ext-diff --no-textconv --find-renames --src-prefix=a/ --dst-prefix=b/ refs/heads/master...refs/heads/ABC-1 | cwd <repo>/.claude/worktrees/ABC-2
+=== review start | not set | exit 0 | 12 calls ===
+git --no-optional-locks status --porcelain=v1 -z --untracked-files=all
+git rev-parse --verify HEAD
+git rev-parse --verify -q '<sha>^{commit}'
+git rev-list --first-parent <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git -c core.autocrlf=false read-tree HEAD | env GIT_INDEX_FILE=<repo>/.stapel/scratch/review/ABC-1-r1/index
+git -c core.autocrlf=false checkout-index -a --prefix <repo>/.stapel/scratch/review/ABC-1-r1/tree/ | env GIT_INDEX_FILE=<repo>/.stapel/scratch/review/ABC-1-r1/index
+git -c core.quotepath=false diff --no-color --no-ext-diff --no-textconv --find-renames --src-prefix=a/ --dst-prefix=b/ <sha>..<sha>
+git -c core.quotepath=false diff --no-color --no-ext-diff --no-textconv --find-renames --src-prefix=a/ --dst-prefix=b/ --stat=120 --stat-graph-width=20 <sha>..<sha>
+git diff --name-status -z --no-renames <sha>..<sha>
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-common-dir
+=== review start | set | exit 0 | 12 calls, 12 like the calls above ===
+=== export | not set | exit 0 | 35 calls ===
+git rev-parse --show-toplevel
+git check-ref-format --branch ABC-1
+git rev-parse --verify --end-of-options refs/heads/ABC-1
+git show refs/heads/ABC-1:.stapel/tickets/ABC-1/state.json
+git rev-parse --verify --end-of-options 'onto^{commit}'
+git rev-parse --symbolic-full-name --end-of-options onto
+git rev-parse --verify --end-of-options refs/heads/ABC-1
+git ls-tree <sha> -- .stapel
+git merge-base <sha> refs/heads/ABC-1
+git worktree list --porcelain
+git rev-list --topo-order --reverse --parents <sha>..refs/heads/ABC-1
+git ls-tree -r -z <sha> -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json .claude/agents
+git read-tree <sha> | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git rm --cached -r -f -q --ignore-unmatch -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json ':(glob).claude/agents/stapel-*.md' | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git write-tree | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git read-tree <sha> | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git rm --cached -r -f -q --ignore-unmatch -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json ':(glob).claude/agents/stapel-*.md' | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git write-tree | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git cat-file commit <sha>
+git hash-object -t commit -w --literally --stdin
+git read-tree <sha> | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git rm --cached -r -f -q --ignore-unmatch -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json ':(glob).claude/agents/stapel-*.md' | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git write-tree | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git read-tree <sha> | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git rm --cached -r -f -q --ignore-unmatch -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json ':(glob).claude/agents/stapel-*.md' | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git write-tree | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git cat-file commit <sha>
+git hash-object -t commit -w --literally --stdin
+git read-tree <sha> | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git rm --cached -r -f -q --ignore-unmatch -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json ':(glob).claude/agents/stapel-*.md' | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git write-tree | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git read-tree <sha> | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git rm --cached -r -f -q --ignore-unmatch -- .stapel .claude/skills/stapel .claude/skills/stapel-elaborate .claude/settings.json ':(glob).claude/agents/stapel-*.md' | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git write-tree | env GIT_INDEX_FILE=<tmp>/stapel-export-<run>/index
+git update-ref -m 'stapel export' refs/heads/export/ABC-1 <sha>
+=== export | set | exit 0 | 35 calls, 35 like the calls above ===
+=== check --list | not set | exit 0 | 11 calls ===
+git symbolic-ref -q --short HEAD
+git rev-parse --verify HEAD
+git rev-parse --is-shallow-repository
+git rev-parse --verify -q '<sha>^{commit}'
+git rev-list --first-parent <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git log -z --first-parent --reverse --format=%H%x00%s%x00%B <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git rev-parse --verify -q <sha>^1
+git diff --raw -M -z <sha> <sha>
+git show <sha>:crates/tiny/tests/basic.rs
+=== check --list | set | exit 0 | 11 calls, 10 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+=== check | not set | exit 0 | 106 calls ===
+git symbolic-ref -q --short HEAD
+git rev-parse --verify HEAD
+git rev-parse --is-shallow-repository
+git rev-parse --verify -q '<sha>^{commit}'
+git rev-list --first-parent <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git log -z --first-parent --reverse --format=%H%x00%s%x00%B <sha>..<sha>
+git show <sha>:.stapel/stapel.toml
+git ls-tree -r -z <sha> -- docs/spec
+git cat-file blob <sha>
+git cat-file blob <sha>
+git show <sha>:.stapel/stapel.toml
+git ls-tree -r -z <sha> -- docs/spec
+git cat-file blob <sha>
+git cat-file blob <sha>
+git --no-optional-locks status --porcelain=v1 -z --untracked-files=all
+git rev-parse --git-common-dir
+git rev-list --first-parent --reverse <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git rev-parse --verify -q <sha>^1
+git diff --raw -M -z <sha> <sha>
+git show <sha>:crates/tiny/tests/basic.rs
+git rev-parse --verify -q <sha>^1
+git rev-parse --verify -q <sha>^1
+git diff --raw -M -z <sha> <sha>
+git ls-tree -r -z --name-only <sha>
+git show <sha>:Cargo.toml
+git show <sha>:crates/tiny/Cargo.toml
+git ls-tree -r -z --name-only <sha>
+git show <sha>:Cargo.toml
+git show <sha>:crates/tiny/Cargo.toml
+git ls-tree -r -z <sha>
+git cat-file blob <sha>
+git cat-file blob <sha>
+git ls-tree -r -z <sha>
+git ls-tree -r -z <sha>
+git cat-file blob <sha>
+git ls-tree -r -z <sha>
+git show <sha>:crates/tiny/tests/basic.rs
+git ls-tree -r -z --name-only <sha> -- ':(literal)crates/tiny/tests/'
+git show <sha>:crates/tiny/tests/basic.rs
+git log -z --first-parent --reverse --format=%H%x00%B <sha>..<sha> -- ':(literal)crates/tiny/tests/basic.rs'
+git log -z --first-parent --reverse --format=%H%x00%s <sha>..<sha>
+git rev-parse --verify -q <sha>^1
+git rev-parse --verify -q <sha>^1
+git diff --raw -M -z <sha> <sha>
+git ls-tree -r -z --name-only <sha>
+git show <sha>:Cargo.toml
+git show <sha>:crates/tiny/Cargo.toml
+git ls-tree -r -z --name-only <sha>
+git show <sha>:Cargo.toml
+git show <sha>:crates/tiny/Cargo.toml
+git rev-parse --verify -q <sha>^1
+git rev-parse --verify -q <sha>^1
+git diff --raw -M -z <sha> <sha>
+git show <sha>:crates/tiny/tests/basic.rs
+git rev-parse --verify -q <sha>^1
+git ls-tree -r -z <sha>
+git cat-file blob <sha>
+git cat-file blob <sha>
+git ls-tree -r -z <sha>
+git cat-file blob <sha>
+git ls-tree -r -z <sha>
+git ls-tree -r -z <sha>
+git rev-parse --verify -q <sha>^1
+git diff-tree -r -z -M --raw --no-commit-id <sha> <sha>
+git log -1 --format=%B <sha>
+git ls-tree -r -z <sha>
+git show <sha>:Cargo.toml
+git show <sha>:crates/tiny/Cargo.toml
+git ls-tree -r -z <sha>
+git rev-parse --verify -q <sha>^1
+git diff-tree -r -z -M --raw --no-commit-id <sha> <sha>
+git log -1 --format=%B <sha>
+git ls-tree -r -z <sha>
+git ls-tree -r -z <sha>
+git worktree remove --force <repo>/.git/stapel/check-worktree
+git worktree add -q --force --detach <tmp>/stapel-check-<run> <sha>
+git worktree remove --force <repo>/.git/stapel/check-worktree
+git show <sha>:Cargo.lock
+git checkout -q --detach --force <sha> | cwd <tmp>/stapel-check-<run>
+git clean -q -fdx | cwd <tmp>/stapel-check-<run>
+git show <sha>:crates/tiny/Cargo.toml
+git checkout -q --detach --force <sha> | cwd <tmp>/stapel-check-<run>
+git clean -q -fdx | cwd <tmp>/stapel-check-<run>
+git show <sha>:crates/tiny/Cargo.toml
+git show <sha>:crates/tiny/tests/basic.rs
+git checkout -q --detach --force <sha> | cwd <tmp>/stapel-check-<run>
+git clean -q -fdx | cwd <tmp>/stapel-check-<run>
+git show <sha>:crates/tiny/Cargo.toml
+git log -z --first-parent --reverse --format=%H%x00%s <sha>..<sha>
+git log -1 --format=%B <sha>
+git log -1 --format=%B <sha>
+git log -1 --format=%B <sha>
+git checkout -q --detach --force <sha> | cwd <tmp>/stapel-check-<run>
+git clean -q -fdx | cwd <tmp>/stapel-check-<run>
+git ls-files -z --cached --others --exclude-standard | cwd <tmp>/stapel-check-<run>
+git rev-parse --git-common-dir
+git ls-files -z --cached --others --exclude-standard | cwd <tmp>/stapel-check-<run>
+git rev-parse --git-dir
+git checkout -q --detach --force <sha> | cwd <tmp>/stapel-check-<run>
+git clean -q -fdx | cwd <tmp>/stapel-check-<run>
+git show <sha>:.stapel/stapel.toml
+git show <sha>:.stapel/stapel.toml
+git rev-parse --verify HEAD
+git worktree remove --force <tmp>/stapel-check-<run>
+=== check | set | exit 0 | 106 calls, 105 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+=== suite | not set | exit 0 | 5 calls ===
+git rev-parse --show-toplevel
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-common-dir
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-dir
+=== suite | set | exit 0 | 5 calls, 5 like the calls above ===
+=== pyramid | not set | exit 0 | 4 calls ===
+git rev-parse --show-toplevel
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-common-dir
+git ls-files -z --cached --others --exclude-standard
+=== pyramid | set | exit 0 | 4 calls, 4 like the calls above ===
+=== q symbol | not set | exit 0 | 3 calls ===
+git rev-parse --show-toplevel
+git ls-files -z --cached --others --exclude-standard
+git rev-parse --git-common-dir
+=== q symbol | set | exit 0 | 3 calls, 3 like the calls above ===
+=== inbox | not set | exit 0 | 2 calls ===
+git worktree list --porcelain
+git symbolic-ref -q --short HEAD
+=== inbox | set | exit 0 | 2 calls, 0 like the calls above ===
+#1 git worktree list --porcelain
+#2 git symbolic-ref -q --short HEAD
+=== page | not set | exit 0 | 8 calls ===
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git check-ignore -q --no-index -- .stapel/tickets/ABC-1/page.md
+=== page | set | exit 0 | 8 calls, 1 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+#2 git symbolic-ref -q --short HEAD
+#3 git symbolic-ref -q --short HEAD
+#4 git symbolic-ref -q --short HEAD
+#5 git symbolic-ref -q --short HEAD
+#6 git symbolic-ref -q --short HEAD
+#7 git symbolic-ref -q --short HEAD
+=== close | not set | exit 0 | 12 calls ===
+git symbolic-ref -q --short HEAD
+git config user.name
+git symbolic-ref -q --short HEAD
+git symbolic-ref -q --short HEAD
+git cat-file -e '<sha>^{commit}'
+git merge-base --is-ancestor <sha> HEAD
+git diff --name-only --no-renames -z <sha>
+git show <sha>:.stapel/tickets/ABC-1/ticket.md
+git --no-optional-locks status --porcelain=v1 -z --untracked-files=all
+git show HEAD:.stapel/tickets/ABC-1/ticket.md
+git symbolic-ref -q --short HEAD
+git add --intent-to-add -- .stapel/tickets/ABC-1/report.md
+=== close | set | exit 0 | 12 calls, 8 like the calls above ===
+#1 git symbolic-ref -q --short HEAD
+#3 git symbolic-ref -q --short HEAD
+#4 git symbolic-ref -q --short HEAD
+#11 git symbolic-ref -q --short HEAD

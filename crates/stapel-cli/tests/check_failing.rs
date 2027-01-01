@@ -816,6 +816,81 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; 
     assert_eq!(targets, ["two", "one"], "{record}");
 }
 
+// STP-87 AC-15: two failing files in one cargo run of the suite (a run of the suite has no `--no-fail-fast`, but
+// a canned output can hold both, and the last Closing list then names a test whose result line the first
+// reading did skip: a failing file was lost). The first Message of the first file holds a nested run with its
+// own failing name, its list and its summary. The lines `failing:` and `slowest:`, the counts and the record
+// come from the Own lines only, and the output is read to the same result each time.
+#[test]
+fn lost_file_with_a_nested_run() {
+    let repo = repo_with_a_step();
+    let dir = repo.path();
+    let scripts = tempfile::tempdir().unwrap();
+    let cargo = canned_cargo(scripts.path());
+    configure(dir, &cargo);
+    let output = "\
+     Running tests/one.rs (target/debug/deps/one-0123abcd)
+
+running 3 tests
+test a ... FAILED
+test fine ... ok
+test other ... ok
+
+failures:
+
+---- a stdout ----
+running 1 test
+test inner ... FAILED
+
+failures:
+
+---- inner stdout ----
+nested boom
+
+failures:
+    inner
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.00s
+
+
+failures:
+    a
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+     Running tests/two.rs (target/debug/deps/two-0123abcd)
+
+running 2 tests
+test b ... FAILED
+test ok2 ... ignored
+
+failures:
+
+---- b stdout ----
+boom
+
+
+failures:
+    b
+
+test result: FAILED. 0 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.00s
+";
+    let (lines, record) = check_with(dir, scripts.path(), output, 101);
+    assert_eq!(after_suite(&lines), Some("failing: one a, two b"), "{lines:?}");
+    let slowest = lines.iter().find(|l| l.starts_with("slowest: "));
+    assert_eq!(slowest.map(String::as_str), Some("slowest: two 2.00 s, one 1.00 s"), "{lines:?}");
+    assert_eq!(record["suite"]["outcome"], "fail", "{record}");
+    assert_eq!(record["suite"]["failing"], serde_json::json!(["one a", "two b"]), "{record}");
+    assert_eq!(record["suite"]["passed"], 2, "{record}");
+    assert_eq!(record["suite"]["failed"], 2, "{record}");
+    assert_eq!(record["suite"]["ignored"], 1, "{record}");
+    let targets: Vec<&str> = record["slowest"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|o| o["target"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(targets, ["two", "one"], "{record}");
+}
+
 // STP-85 AC-18, X3-1: the real output of cargo 1.100.1 for a unit test file and two outputs of the doc tests
 // of one crate, both failing (`--no-fail-fast` is not needed for doc tests). The standard error names two
 // targets for three File outputs. The counts and the failing tests are those of all three outputs.
