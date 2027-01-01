@@ -9,7 +9,7 @@ written while STP-86 waited for its build. The build waits for the close of STP-
 
 **Problem.** Three rules split a table row, and headings and code fences have several readers, so
 `stapel brief` cuts a cell at a `|` in backticks and `stapel lint` does not, and the check of the spec tree and the merge of a delta can disagree
-on where a requirement ends. 44 starts of git in 26 files build their own command. 25 test helpers have three or more equal copies.
+on where a requirement ends. 44 starts of git in 26 files build their own command. 25 test helpers have three or more copies.
 
 **Plan item:** 5.15d.
 
