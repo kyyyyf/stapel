@@ -63,5 +63,11 @@
       "text": "Route: full (tag `data`), auto.\n\n1. The check drops the Repository variables (AC-1 to AC-8; tests `check_git_variables::same_result`, `check_git_variables::nothing_moves`, `check_git_variables::another_repository`,\n   `check_git_variables::empty_or_missing`, `check_git_variables::list_and_history`, `check_git_variables::from_a_git_hook`, `check_git_variables::only_through_git_dir`, `git_calls::calls_match_the_golden`): RED in\n   `crates/stapel-cli/tests/check_git_variables.rs` (new), `crates/stapel-cli/tests/git_calls.rs` and `crates/stapel-cli/tests/golden/git_calls.txt`;\n   GREEN in `crates/stapel-core/src/git.rs` and `crates/stapel-cli/src/check.rs`.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2027-01-01T19:33:34Z",
+    "reason": "stapel check drops the four Repository variables before its first git call; the full check passes with 2036 tests, two review rounds left only LOW findings, and the person's trial shows no change in any case",
+    "via": "agent"
+  }
 }
