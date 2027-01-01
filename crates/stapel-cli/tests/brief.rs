@@ -1959,3 +1959,172 @@ fn refactor_step() {
     let plain = brief(dir, "1");
     assert!(!plain.contains("kind:"), "{plain}");
 }
+
+/// STP-87 AC-2: the rows, the cells and the end of a table of the Spec and the Test plan follow the
+/// Terms of the one Markdown rule.
+#[test]
+fn tables_by_the_one_rule() {
+    const HEAD: &str = "| № | Criterion | Test |\n|---|---|---|\n";
+
+    /// The Spec and the Test plan of a fresh ticket whose step 1 names AC-1; the output of the brief.
+    fn run(spec: &str, test_plan: Option<&str>) -> std::process::Output {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Plan", "1. One. AC-1.");
+        set_section(dir, "ABC-1", "Spec", spec);
+        if let Some(body) = test_plan {
+            set_test_plan(dir, body);
+        }
+        stapel(dir)
+            .args(["brief", "ABC-1", "1"])
+            .assert()
+            .get_output()
+            .clone()
+    }
+    fn stdout(out: &std::process::Output) -> String {
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8(out.stdout.clone()).unwrap()
+    }
+    /// The part of the brief under `## <title>`.
+    fn part(text: &str, title: &str) -> String {
+        let (_, rest) = text
+            .split_once(&format!("\n## {title}\n"))
+            .unwrap_or_else(|| panic!("no {title} in {text}"));
+        rest.split("\n\n## ")
+            .next()
+            .unwrap()
+            .trim_end_matches('\n')
+            .to_string()
+    }
+
+    // A bar in backticks splits no cell: the last cell holds both names.
+    let row = "| AC-1 | One. | `brief::a|b`, `brief::c` |";
+    let text = stdout(&run(&format!("{HEAD}{row}"), None));
+    assert!(text.contains("\ntests: brief::a|b, brief::c\n"), "{text}");
+    // An escaped bar splits no cell either.
+    let row = "| AC-1 | One. | `brief::a` \\| `brief::d` |";
+    let text = stdout(&run(&format!("{HEAD}{row}"), None));
+    assert!(text.contains("\ntests: brief::a, brief::d\n"), "{text}");
+
+    // Three blanks before a row: a row; four: text, and the criterion is not there.
+    let three = "   | № | Criterion | Test |\n   |---|---|---|\n   | AC-1 | One. | `brief::a` |";
+    let text = stdout(&run(three, None));
+    assert_eq!(part(&text, "Criteria"), three);
+    let four = "    | № | Criterion | Test |\n    |---|---|---|\n    | AC-1 | One. | `brief::a` |";
+    let out = run(four, None);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "stapel: step 1 names AC-1, which the Spec does not have\n"
+    );
+
+    // A table in a Fence before the real one is no table.
+    let spec = format!(
+        "```\n{HEAD}| AC-1 | Fenced. | `brief::x` |\n```\n\n{HEAD}| AC-1 | Real. | `brief::a` |"
+    );
+    let text = stdout(&run(&spec, None));
+    assert!(text.contains("Real."), "{text}");
+    assert!(!text.contains("Fenced."), "{text}");
+    assert!(text.contains("\ntests: brief::a\n"), "{text}");
+
+    // A separator with a blank inside a cell is no separator: the row stands alone.
+    let spec = "| № | Criterion | Test |\n|---|- -|---|\n| AC-1 | One. | `brief::a` |";
+    let text = stdout(&run(spec, None));
+    assert_eq!(part(&text, "Criteria"), "| AC-1 | One. | `brief::a` |");
+    // No separator: the same.
+    let spec = "| № | Criterion | Test |\n| AC-1 | One. | `brief::a` |";
+    let text = stdout(&run(spec, None));
+    assert_eq!(part(&text, "Criteria"), "| AC-1 | One. | `brief::a` |");
+
+    // A Comment that no line closes in the Spec hides the criteria and the Plan after it.
+    let spec = format!("<!-- never closed\n\n{HEAD}| AC-1 | One. | `brief::a` |");
+    let out = run(&spec, None);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(String::from_utf8(out.stdout.clone()).unwrap(), "");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "stapel: the Plan of ABC-1 has no step 1\n"
+    );
+
+    // The terms end at the first row that is no Block line: a row in a Fence does not end them.
+    let spec = format!(
+        "Terms:\n\n- **Widget**: a part.\n```\n| x |\n```\n- **Gear**: a wheel.\n\n\
+         {HEAD}| AC-1 | A widget and a gear. | `brief::a` |"
+    );
+    let text = stdout(&run(&spec, None));
+    assert!(text.contains("- **Gear**: a wheel."), "{text}");
+
+    // The cases table: a table in a Fence before it, and `#tag`, which is no Heading.
+    let table = "| Category | Cases | Tests |\n|---|---|---|\n| Real | x | `brief::a` |";
+    let spec = format!("{HEAD}| AC-1 | One. | `brief::a` |");
+    let plan = format!(
+        "```\n| Category | Cases | Tests |\n|---|---|---|\n| Fenced | x | `brief::a` |\n```\n\n{table}"
+    );
+    let text = stdout(&run(&spec, Some(&plan)));
+    assert_eq!(part(&text, "Cases"), table);
+    let plan = format!("#tag\n\n{table}");
+    let text = stdout(&run(&spec, Some(&plan)));
+    assert_eq!(part(&text, "Cases"), table);
+    // A Comment in the Test plan hides its heading and its table.
+    let plan = format!("<!--\n### Inputs\n-->\n\n{table}");
+    let text = stdout(&run(&spec, Some(&plan)));
+    assert_eq!(part(&text, "Cases"), table);
+
+    // The last cell of a row of the Inputs table, with an escaped bar and a bar in backticks.
+    let plan = format!(
+        "{table}\n\n### Inputs\n\n| Input | Test |\n|---|---|\n\
+         | one | `brief::a` \\| `brief::zz` |\n| two | `brief::zz` |"
+    );
+    let text = stdout(&run(&spec, Some(&plan)));
+    assert_eq!(
+        part(&text, "Inputs"),
+        "| Input | Test |\n|---|---|\n| one | `brief::a` \\| `brief::zz` |"
+    );
+}
+
+/// STP-87 AC-3: the Frame starts and ends at a Heading; a `#` line in a Fence or a Comment does not.
+#[test]
+fn frame_by_the_one_rule() {
+    /// The Frame part of the brief of a ticket whose Description is `description`.
+    fn frame(description: &str) -> String {
+        let repo = repo_with_ticket();
+        let dir = repo.path();
+        set_section(dir, "ABC-1", "Plan", "1. One. AC-1.");
+        set_section(
+            dir,
+            "ABC-1",
+            "Spec",
+            "| № | Criterion | Test |\n|---|---|---|\n| AC-1 | One. | `brief::a` |",
+        );
+        set_section(dir, "ABC-1", "Description", description);
+        let text = brief(dir, "1");
+        let (_, rest) = text.split_once("\n## Frame\n").expect(&text);
+        rest.split("\n\n## ").next().unwrap().to_string()
+    }
+
+    // A `#` line in a Fence and in a Comment ends nothing.
+    let inner = "**Problem.** The thing.\n\n```\n# x\n```\n\n<!--\n# y\n-->\n\n**Promise.** Last.";
+    assert_eq!(frame(&format!("### Frame\n\n{inner}\n\n### Decisions\n\nNo.")), inner);
+
+    // A Heading with two blanks ends it.
+    assert_eq!(
+        frame("### Frame\n\n**Problem.** The thing.\n\n  ## Next\n\nNot here."),
+        "**Problem.** The thing."
+    );
+    // `#tag` is no Heading.
+    assert_eq!(
+        frame("### Frame\n\n**Problem.** The thing.\n\n#tag\n\n**Promise.** Last."),
+        "**Problem.** The thing.\n\n#tag\n\n**Promise.** Last."
+    );
+
+    // A Frame heading in a Fence before the real one starts nothing.
+    assert_eq!(
+        frame("```\n### Frame\n**Problem.** Fenced.\n```\n\n### Frame\n\n**Problem.** Real.\n\n### Decisions\n\nNo."),
+        "**Problem.** Real."
+    );
+    // A Frame heading in a Comment, and a title with a closing run.
+    assert_eq!(
+        frame("<!--\n### Frame\n-->\n\n### Frame ###\n\n**Problem.** Real."),
+        "**Problem.** Real."
+    );
+}
