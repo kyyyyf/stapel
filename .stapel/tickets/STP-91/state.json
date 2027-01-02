@@ -63,5 +63,11 @@
       "text": "Route: full, auto.\n\n1. The Start-up drop (AC-1, AC-2; tests `test_git_variables::no_variable_arrives`, `test_git_variables::helpers_stay_in_their_folder`): RED adds `crates/stapel-cli/tests/test_git_variables.rs`, the macro in\n   `crates/stapel-testkit/src/lib.rs` with a function `drop_git_variables` that does nothing yet, its line in `crates/stapel-cli/tests/common/mod.rs`, `crates/stapel-cli/tests/cli.rs`, `crates/stapel-cli/tests/grammar_library.rs`,\n   `crates/stapel-core/tests/git_read.rs`, `crates/stapel-core/tests/red_fails_closed.rs` and `crates/stapel-core/tests/spec_delta_read.rs`, and the dev-dependency in `crates/stapel-core/Cargo.toml` with `Cargo.lock`;\n   GREEN changes only `crates/stapel-testkit/src/lib.rs`: the function removes the variables.\n2. Tests only (AC-3 to AC-7; tests `test_git_variables::every_file_has_the_drop`, `check_git_variables::staged_only_in_pre_commit`, `check_git_variables::only_through_git_dir`, `check_git_variables::another_repository`,\n   `check_git_variables::empty_or_missing`, `check_git_variables::refused_in_pre_commit`): one commit `step 2 coverage:` with a line `history:`, in `crates/stapel-cli/tests/check_git_variables.rs` and, only the one new function with its helpers inside it, in\n   `crates/stapel-cli/tests/test_git_variables.rs`.",
       "via": "grant"
     }
-  ]
+  ],
+  "closed": {
+    "by": "kyyyyf",
+    "at": "2027-01-02T16:19:32Z",
+    "reason": "Every test program of the workspace drops the GIT_ variables when it starts, a scan keeps new test files protected, and the full check passes with 2041 tests",
+    "via": "agent"
+  }
 }
