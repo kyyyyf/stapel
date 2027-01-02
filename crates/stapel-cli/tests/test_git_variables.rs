@@ -1,5 +1,7 @@
 //! STP-91 AC-1 and AC-2: the tests of this workspace start their programs without the `GIT_` variables
-//! of the shell or the hook that started the tests.
+//! of the shell or the hook that started the tests (`no_variable_arrives`, `helpers_stay_in_their_folder`).
+//! AC-3: every Starting test file has a Drop line (`every_file_has_the_drop`). AC-8: every `common`
+//! module has the Drop line with the macro (`common_modules_have_the_drop`).
 //!
 //! A test starts its own test program again (`--exact`, its own name) with the variables
 //! set and with the marker `STAPEL_TEST_PROBE`, whose value is a file. The second process sees the marker,
@@ -193,17 +195,44 @@ fn helpers_stay_in_their_folder() {
 fn every_file_has_the_drop() {
     /// Whether the text of a file starts programs (a Starting test file).
     fn starts_programs(text: &str) -> bool {
-        ["process::Command", "assert_cmd", "cargo_bin", "git::"]
+        ["Command", "assert_cmd", "cargo_bin", "git::"]
             .iter()
             .any(|needle| text.contains(needle))
     }
-    /// Whether the text has a Drop line: one of the two exact lines, with no attribute on the line before.
+    /// Whether the text has a Drop line, judged on the tokens of `helper_text`: the item `mod common;` or
+    /// the macro item, with nothing, `;`, `}` or an inner attribute right before it.
     fn has_drop_line(text: &str) -> bool {
-        let lines: Vec<&str> = text.lines().collect();
-        lines.iter().enumerate().any(|(i, line)| {
-            let exact = *line == "mod common;" || *line == "stapel_testkit::drop_git_variables!();";
-            let attribute = i > 0 && lines[i - 1].trim_start().starts_with("#[");
-            exact && !attribute
+        let joined = stapel_core::rust_tests::helper_text(text);
+        let v: Vec<&str> = joined.split(' ').collect();
+        let items: [&[&str]; 2] = [
+            &["mod", "common", ";"],
+            &["stapel_testkit", ":", ":", "drop_git_variables", "!", "(", ")", ";"],
+        ];
+        (0..v.len()).any(|i| {
+            if !items.iter().any(|item| v[i..].starts_with(item)) {
+                return false;
+            }
+            match i.checked_sub(1).map(|p| v[p]) {
+                None | Some(";") | Some("}") => true,
+                Some("]") => {
+                    // Walk back to the `[` that opens this attribute; it is inner when `# !` stands before.
+                    let mut depth = 0;
+                    let mut k = i - 1;
+                    loop {
+                        match v[k] {
+                            "]" => depth += 1,
+                            "[" => depth -= 1,
+                            _ => {}
+                        }
+                        if depth == 0 || k == 0 {
+                            break;
+                        }
+                        k -= 1;
+                    }
+                    k >= 2 && v[k - 1] == "!" && v[k - 2] == "#"
+                }
+                _ => false,
+            }
         })
     }
     /// The verdict on one text: `None` when it is fine, else the reason.
@@ -215,7 +244,35 @@ fn every_file_has_the_drop() {
         }
     }
     // The samples: (name, text, whether the verdict is a failure).
-    let samples: [(&str, &str, bool); 9] = [
+    let samples: [(&str, &str, bool); 17] = [
+        (
+            "line comment between",
+            "use std::process::Command;\n#[cfg(any())]\n// note\nmod common;\n",
+            true,
+        ),
+        (
+            "cfg over several lines",
+            "use std::process::Command;\n#[cfg(any(\n    unix,\n    windows\n))]\nmod common;\n",
+            true,
+        ),
+        ("in a block comment", "use std::process::Command;\n/* mod common; */\n", true),
+        ("in a string", "use std::process::Command;\nconst S: &str = \"mod common;\";\n", true),
+        ("first in a block", "use std::process::Command;\nfn f() { mod common; }\n", true),
+        (
+            "after an inner attribute",
+            "use std::process::Command;\n#![allow(dead_code)]\nmod common;\n",
+            false,
+        ),
+        (
+            "grouped import",
+            "use std::process::{Command, Stdio};\nfn f() {}\n",
+            true,
+        ),
+        (
+            "first item",
+            "mod common;\nuse std::process::Command;\n",
+            false,
+        ),
         ("module line", "use std::process::Command;\nmod common;\nfn f() {}\n", false),
         (
             "macro line",
@@ -269,5 +326,48 @@ fn every_file_has_the_drop() {
         }
     }
     assert!(seen > 50, "the scan found only {seen} test files");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+// AC-8: every `common` module has the Drop line with the macro; `mod common;` is not enough there.
+#[test]
+fn common_modules_have_the_drop() {
+    /// Whether the code of the module, as `helper_text` gives it, holds the macro item with nothing, `;`
+    /// or `}` right before it.
+    fn has_macro_line(text: &str) -> bool {
+        let joined = stapel_core::rust_tests::helper_text(text);
+        let v: Vec<&str> = joined.split(' ').collect();
+        let item = ["stapel_testkit", ":", ":", "drop_git_variables", "!", "(", ")", ";"];
+        (0..v.len()).any(|i| {
+            v[i..].starts_with(&item)
+                && matches!(i.checked_sub(1).map(|p| v[p]), None | Some(";") | Some("}"))
+        })
+    }
+    let samples: [(&str, &str, bool); 3] = [
+        ("macro line", "use std::path::Path;\nstapel_testkit::drop_git_variables!();\n", true),
+        ("no line", "use std::path::Path;\nfn f() {}\n", false),
+        ("only mod common", "use std::path::Path;\nmod common;\n", false),
+    ];
+    for (name, text, has) in samples {
+        assert_eq!(has_macro_line(text), has, "sample {name:?}: {text:?}");
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let mut seen = 0;
+    let mut problems: Vec<String> = Vec::new();
+    for krate in std::fs::read_dir(&crates).unwrap() {
+        let tests = krate.unwrap().path().join("tests");
+        for module in [tests.join("common").join("mod.rs"), tests.join("common.rs")] {
+            if !module.is_file() {
+                continue;
+            }
+            seen += 1;
+            let text = std::fs::read_to_string(&module).unwrap();
+            if !has_macro_line(&text) {
+                let shown = module.strip_prefix(&crates).unwrap().display();
+                problems.push(format!("{shown}: no Drop line with the macro"));
+            }
+        }
+    }
+    assert!(seen >= 1, "the scan found no common module");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
