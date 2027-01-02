@@ -1103,6 +1103,10 @@ documents, not the orchestrator).
   by one rule, the seven machine files stand in one list, the test files share their helpers, and the empty crate `stapel-mcp` is gone. The old and
   the new binary gave equal output on 79 tickets, but for the criteria with a bar in backticks in the packs of `stapel depends`, and on a small cargo
   and a small junit repository. The build took 18 steps in place of 12; three rounds of code review and the merge round had six MEDIUM and no HIGH.
+- 5.15e the check with `GIT_WORK_TREE` (STP-90): `stapel check` drops `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` before its first
+  git call, so it works only on the repository of its folder and can run from a git hook. A trial on small repositories showed the damage before: `GIT_DIR`
+  left a detached `HEAD` with a passing check, `GIT_WORK_TREE` deleted ignored files and gave a false `no-red`. The same trial after the change shows none.
+  The build took 2 steps in place of 1; two rounds of code review had one MEDIUM, a missing test, and no HIGH.
 - Outside the plan, two red tests of CI (STP-84): the reader of the pyramid note accepts brackets, and the guard test leaves
   `/dev/fd` on macOS and on Linux.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and
