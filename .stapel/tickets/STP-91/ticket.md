@@ -222,8 +222,8 @@ Route: full, auto.
 2. Tests only (AC-3 to AC-7; tests `test_git_variables::every_file_has_the_drop`, `check_git_variables::staged_only_in_pre_commit`, `check_git_variables::only_through_git_dir`, `check_git_variables::another_repository`,
    `check_git_variables::empty_or_missing`, `check_git_variables::refused_in_pre_commit`): one commit `step 2 coverage:` with a line `history:`, in `crates/stapel-cli/tests/check_git_variables.rs` and, only the one new function with its helpers inside it, in
    `crates/stapel-cli/tests/test_git_variables.rs`.
-3. Tests only, after code review round 1 (R1-1 to R1-4; AC-3, AC-8; tests `test_git_variables::common_modules_have_the_drop`, `test_git_variables::every_file_has_the_drop`): one commit `step 3 coverage:` with a line `history:`, in
-   `crates/stapel-cli/tests/test_git_variables.rs`: the wider scan with its samples, the new test with its helpers inside it, and the comment at the top.
+3. Tests only (R1-1 to R1-4; AC-3, AC-8; tests `test_git_variables::common_modules_have_the_drop`, `test_git_variables::every_file_has_the_drop`): one commit `step 3 coverage:` with a line `history:`, in
+   `crates/stapel-cli/tests/test_git_variables.rs`, with the comment at its top.
 
 ## Review
 
