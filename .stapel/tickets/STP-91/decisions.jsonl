@@ -1,0 +1,6 @@
+{"v":1,"id":"d-0215a0d5e903","at":"2027-01-02T13:03:16Z","by":"kyyyyf","action":"ok","section":"description","hash":"sha256:cdc5305d4767bdd7190a780e57ad60f74b5d093094de2c97454d0ef81c9b11c1","via":"grant"}
+{"v":1,"id":"d-80f47845d5c0","at":"2027-01-02T13:03:16Z","by":"kyyyyf","action":"ok","section":"spec","hash":"sha256:60c29edcd154785857ab9d9f4d97c2415bb78ffe1f6f6c892f164c89af1084ad","via":"grant"}
+{"v":1,"id":"d-1e11e8ad196b","at":"2027-01-02T13:03:16Z","by":"kyyyyf","action":"ok","section":"design","hash":"sha256:d259b552506358443d08b0848a945ac33b2ccb6e111cc886c962dd209fccd020","via":"grant"}
+{"v":1,"id":"d-1b43320dee9a","at":"2027-01-02T13:03:16Z","by":"kyyyyf","action":"ok","section":"proof","hash":"sha256:4e459f1b832ba2386e5d8840b2757d98635b5e09f2f1a71895687d804c58f438","via":"grant"}
+{"v":1,"id":"d-7464519a724f","at":"2027-01-02T13:03:16Z","by":"kyyyyf","action":"ok","section":"plan","hash":"sha256:ffb4350c30f0ec4b9499ff1b6af44a17a5d8a82843bfa1ef88406b22c4bf9d8d","via":"grant"}
+{"v":1,"id":"d-0a9c740cd239","at":"2027-01-02T16:19:32Z","by":"kyyyyf","action":"close","reason":"Every test program of the workspace drops the GIT_ variables when it starts, a scan keeps new test files protected, and the full check passes with 2041 tests","via":"agent"}

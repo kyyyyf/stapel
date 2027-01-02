@@ -1,6 +1,14 @@
-//! STP-90 AC-1 to AC-8: `stapel check` works on the repository of its folder whatever `GIT_DIR`,
+//! STP-90 AC-1 to AC-10: `stapel check` works on the repository of its folder whatever `GIT_DIR`,
 //! `GIT_WORK_TREE`, `GIT_INDEX_FILE` and `GIT_COMMON_DIR` say, and changes nothing of the repository
-//! or of the one that a variable names.
+//! or of the one that a variable names. AC-1 is `same_result`, AC-2 `nothing_moves`, AC-3
+//! `another_repository`, AC-4 `list_and_history`, AC-5 `from_a_git_hook`, AC-6 the calls of git (the
+//! golden test `git_calls`), AC-7 `only_through_git_dir`, AC-8 `empty_or_missing`, AC-9
+//! `refused_in_pre_commit` and AC-10 `git_folder_and_ticket_stay`.
+//!
+//! STP-91 stands here too: AC-4 (every file of the git folder in `only_through_git_dir`), AC-5 (every file
+//! of the git folder of the other repository in `another_repository`), AC-6 (`staged_only_in_pre_commit`)
+//! and AC-7 (the own index of the repository in `refused_in_pre_commit`). The `GIT_` variables of the shell
+//! that runs the tests are dropped when the test program starts (`common` holds the macro).
 //!
 //! Each test makes its own repositories in temporary folders, with the fake cargo of `common`, and sets the
 //! variables only on the process it starts. Each test that expects a passing check first asserts that the
@@ -8,21 +16,46 @@
 
 mod common;
 
-use common::{commit, git_config, git_in, read, set_section, write};
+use common::{commit, git_config, git_in, read, set_section, stapel, write};
 use std::path::{Path, PathBuf};
 
 const VARIABLES: [&str; 4] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"];
 
-/// `common::stapel` with the `GIT_` variables of the shell that runs the test taken away; the two that
-/// `common::stapel` sets stay.
-fn stapel(dir: &Path) -> assert_cmd::Command {
-    let mut cmd = common::stapel(dir);
-    for (key, _) in std::env::vars() {
-        if key.starts_with("GIT_") && key != "GIT_CEILING_DIRECTORIES" && key != "GIT_CONFIG_GLOBAL" {
-            cmd.env_remove(key);
+/// Every file under the git folder `dir` with its bytes, sorted by path. It runs no git command, so that
+/// only the program under test can change what it reads.
+fn git_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().display().to_string();
+                out.push((rel, std::fs::read(&path).unwrap_or_default()));
+            }
         }
     }
-    cmd
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// Fails with the names of the files of two `git_files` snapshots that differ.
+#[track_caller]
+fn assert_same_files(before: &[(String, Vec<u8>)], after: &[(String, Vec<u8>)], context: &str) {
+    let mut diff = String::new();
+    for (name, bytes) in before {
+        match after.iter().find(|(n, _)| n == name) {
+            None => diff.push_str(&format!("gone: {name}\n")),
+            Some((_, now)) if now != bytes => diff.push_str(&format!("changed: {name}\n")),
+            _ => {}
+        }
+    }
+    for (name, _) in after.iter().filter(|(n, _)| !before.iter().any(|(b, _)| b == n)) {
+        diff.push_str(&format!("new: {name}\n"));
+    }
+    assert!(diff.is_empty(), "{context}: the git folder changed:\n{diff}");
 }
 
 /// A repository with ticket ABC-1 (one passing step, a fake cargo), all committed, an ignored file
@@ -341,8 +374,14 @@ fn another_repository() {
         let other_top = other.path().canonicalize().unwrap();
         let before = (state(&f.top), state(&other_top));
         let vars = variables_of(&other_top, &names);
+        // The files of the git folder are read after the last git command of the test before the check and
+        // before the first one after it, so that only the check can change them.
+        let git_dir = other_top.join(".git");
+        let files_before = git_files(&git_dir);
         let done = check(&f.top, &[], &vars);
+        let files_after = git_files(&git_dir);
         assert_eq!(done.results(), base.results(), "variables {names:?}: {}{}", done.stdout, done.stderr);
+        assert_same_files(&files_before, &files_after, &format!("variables {names:?}"));
         assert_state(&before, &(state(&f.top), state(&other_top)), &format!("variables {names:?}"));
     }
 }
@@ -359,11 +398,11 @@ fn empty_or_missing() {
             let f = fixture(false);
             let missing = f.top.parent().unwrap().join(format!("missing-{name}"));
             let value = if empty { String::new() } else { missing.display().to_string() };
-            let before = state(&f.top);
+            let before = (state(&f.top), state(&f.main));
             let done = check(&f.top, &[], &[(name.to_string(), value.clone())]);
             assert_eq!(done.results(), base.results(), "{name}={value:?}: {}{}", done.stdout, done.stderr);
             assert!(!missing.exists(), "{name}={value:?} created {}", missing.display());
-            assert_state(&(before, state(&f.main)), &(state(&f.top), state(&f.main)), &format!("{name}={value:?}"));
+            assert_state(&before, &(state(&f.top), state(&f.main)), &format!("{name}={value:?}"));
         }
     }
 }
@@ -405,9 +444,11 @@ fn hook_script(out: &Path) -> String {
          }}\n\
          env | grep '^GIT_' | sort > '{out}/vars'\n\
          state > '{out}/before' 2>&1\n\
+         (unset GIT_INDEX_FILE; git ls-files --stage) > '{out}/own_before' 2>&1\n\
          '{stapel}' check ABC-1 --level head > '{out}/stdout' 2> '{out}/stderr'\n\
          echo $? > '{out}/code'\n\
          state > '{out}/after' 2>&1\n\
+         (unset GIT_INDEX_FILE; git ls-files --stage) > '{out}/own_after' 2>&1\n\
          exit 0\n"
     )
 }
@@ -499,10 +540,8 @@ fn only_through_git_dir() {
     let gitdir = apart.path().join("gitdir");
     std::fs::rename(f.main.join(".git"), &gitdir).unwrap();
     let files = files_of(&f.main);
-    let head_of = || std::fs::read_to_string(gitdir.join("HEAD")).unwrap();
-    let head = head_of();
-    let refs = std::fs::read_to_string(gitdir.join("packed-refs")).unwrap_or_default();
-    let index = std::fs::read(gitdir.join("index")).unwrap();
+    let git_before = git_files(&gitdir);
+    assert!(git_before.iter().any(|(n, _)| n == "index"), "the fixture has no index file");
     let mut cmd = stapel(&f.main);
     cmd.args(["check", "ABC-1"])
         .env("GIT_DIR", &gitdir)
@@ -512,9 +551,7 @@ fn only_through_git_dir() {
     assert_eq!(out.status.code(), Some(2), "{text}");
     assert!(text.contains("not a git repository"), "{text}");
     assert_eq!(files, files_of(&f.main));
-    assert_eq!(head, head_of());
-    assert_eq!(refs, std::fs::read_to_string(gitdir.join("packed-refs")).unwrap_or_default());
-    assert_eq!(index, std::fs::read(gitdir.join("index")).unwrap());
+    assert_same_files(&git_before, &git_files(&gitdir), "only through GIT_DIR");
 }
 
 // AC-9: a `pre-commit` hook of a real `git commit` that starts `stapel check` gets a refusal (exit 2,
@@ -539,6 +576,33 @@ fn refused_in_pre_commit() {
         let vars = read_out("vars");
         assert!(vars.lines().any(|l| l.starts_with("GIT_INDEX_FILE=")), "{context}: no GIT_INDEX_FILE in\n{vars}");
         assert_eq!(read_out("before"), read_out("after"), "{context}");
+        // The index of the repository itself, read without the temporary index of the hook.
+        assert!(read_out("own_before").contains("crates/tiny/src/lib.rs"), "{context}: {}", read_out("own_before"));
+        assert_eq!(read_out("own_before"), read_out("own_after"), "{context}: the own index changed");
+    }
+}
+
+// STP-91 AC-6: a `pre-commit` hook of a `git commit` with a change only in the index (the file in the work
+// tree equals `HEAD`) gets a refusal (exit 2, `uncommitted changes`), and the State stays.
+#[test]
+fn staged_only_in_pre_commit() {
+    for linked in PLACES {
+        let f = fixture(linked);
+        let lib = "crates/tiny/src/lib.rs";
+        let head_text = read(&f.top, lib);
+        write(&f.top, lib, "pub fn one() {}\npub fn two() {}\npub fn three() {}\n");
+        git_in(&f.top, &["add", lib]);
+        write(&f.top, lib, &head_text);
+        assert_eq!(git_in(&f.top, &["diff", "HEAD", "--name-only"]), "", "linked {linked}: the work tree must equal HEAD");
+        assert_eq!(read(&f.top, lib), head_text, "linked {linked}: the work tree must equal HEAD");
+        assert_eq!(git_in(&f.top, &["diff", "--cached", "--name-only"]).trim(), lib);
+        let out = run_hook(&f, "pre-commit", &["commit", "-q", "-m", "a staged change"]);
+        let read_out = |file: &str| std::fs::read_to_string(out.path().join(file)).unwrap_or_default();
+        let context = format!("linked {linked}");
+        assert_eq!(read_out("code").trim(), "2", "{context}: {}{}", read_out("stdout"), read_out("stderr"));
+        assert!(read_out("stderr").contains("uncommitted changes"), "{context}: {}", read_out("stderr"));
+        assert_eq!(read_out("before"), read_out("after"), "{context}");
+        assert_eq!(read_out("own_before"), read_out("own_after"), "{context}: the own index changed");
     }
 }
 

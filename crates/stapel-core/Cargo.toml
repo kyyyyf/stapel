@@ -16,3 +16,4 @@ getrandom = "0.2"
 [dev-dependencies]
 proptest = "1"
 tempfile = "3"
+stapel-testkit = { path = "../stapel-testkit" }
