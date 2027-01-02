@@ -232,6 +232,8 @@ Findings:
 | Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 3 | 6 | 0 | defer 1, patch 8 |
+| dependency | STP-88:fae4c2da:3a4f4c7a | depends | 0 | 0 | 1 | 0 | open 1 |
+| dependency | STP-89:7061b6f1:3a4f4c7a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
 Check runs: none
 <!-- stapel:review:end -->
