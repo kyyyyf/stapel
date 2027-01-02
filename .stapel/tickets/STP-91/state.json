@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "key": "STP-91",
+  "title": "Tests that cannot touch the real repository",
+  "base": "8f7f380dc9bebe84ee72296a1c1b6b25fec13d12",
+  "base_branch": "main",
+  "confirmations": []
+}
