@@ -240,6 +240,7 @@ Findings:
 | spec-review | 1 | external | 0 | 3 | 6 | 0 | defer 1, patch 8 |
 | code-review | 1 | reviewer | 1 | 1 | 4 | 0 | no-change 2, patch 4 |
 | criteria-review | c-3d7b14182bfe | external | 1 | 0 | 3 | 0 | patch 4 |
+| criteria-review | c-74a6eb95da17 | external | 0 | 0 | 1 | 0 | no-change 1 |
 | dependency | STP-88:fae4c2da:3a4f4c7a | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-89:7061b6f1:3a4f4c7a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
