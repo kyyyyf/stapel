@@ -91,7 +91,7 @@ Each item is one ticket of at most 12 Plan steps, taken in a new session in this
 stapel is for Rust and TypeScript repositories and probably Python ones, so the languages come before the
 comfort of this repository, and the first tree comes before the tools that read it:
 
-1. 5.15f, tests that cannot touch the real repository, the last part of 5.15; 5.4, the dialog for a new dependency; 5.9, any Rust project;
+1. 5.4, the dialog for a new dependency; 5.9, any Rust project;
    5.14, the ready binaries; 5.10, TypeScript to the end.
 2. 6.4a, no lost line of the spec delta; 6.2, the first tree; 6.2a, the scenario of work with it in an editor; 6.8, the kind `bug`.
 3. 5.11, the rest of the comparison on a foreign repository.
@@ -212,12 +212,9 @@ that Zed, VS Code and every editor that speaks the protocol get the same.
   Proved on a machine or container with no cargo on PATH: install, `init`, `index` and `check` on a TypeScript
   project here, and on the Python project in 5.12. The person publishes the release.
 - 5.15 the refactoring before the languages (ledger 2026-12-22; taken after 5.8, before 5.4 and 5.9), behaviour unchanged except the one Markdown rule of 5.15d:
-  - 5.15f tests that cannot touch the real repository (ledger 2027-01-02; the next ticket, before 5.4 and 5.9a): the shared helpers of the tests pass the `GIT_`
-    variables of the test process on to git, so tests started from a git hook can work on the repository of the person. The helpers drop them, and a test
-    shows it. The deferred LOW findings of STP-90 in `check_git_variables.rs` are closed with it. No code of the program changes.
-
   5.15a, the kind `refactor`, 5.15b, the interface of a runner, 5.15c, the check by its stages, 5.15d, one reader of Markdown and one wrapper for
-  git, and 5.15e, the check with `GIT_WORK_TREE`, are closed (STP-83, STP-85, STP-86, STP-87, STP-90).
+  git, 5.15e, the check with `GIT_WORK_TREE`, and 5.15f, tests that cannot touch the real repository, are closed (STP-83, STP-85, STP-86, STP-87,
+  STP-90, STP-91). So all of 5.15 is closed.
 
 Before the first run of stapel on a foreign repository of 5.9 to 5.12 its own tests run on this machine; when
 they fail here, the reserve is taken. Such runs wait while a ticket builds (16 GB of memory).

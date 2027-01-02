@@ -1107,6 +1107,10 @@ documents, not the orchestrator).
   git call, so it works only on the repository of its folder and can run from a git hook. A trial on small repositories showed the damage before: `GIT_DIR`
   left a detached `HEAD` with a passing check, `GIT_WORK_TREE` deleted ignored files and gave a false `no-red`. The same trial after the change shows none.
   The build took 2 steps in place of 1; two rounds of code review had one MEDIUM, a missing test, and no HIGH.
+- 5.15f tests that cannot touch the real repository (STP-91): each test program of the workspace drops every `GIT_` variable when it starts, so git, `stapel`
+  and the scripts of a test never get those of a git hook. A scan names a new test file that starts a program without this. The deferred findings of STP-90
+  are closed. No code of the program changed. The build took 3 steps in place of 2; two rounds of code review had one HIGH and one MEDIUM, both about the
+  scan. Linux is shown only by the CI run after the merge.
 - Outside the plan, two red tests of CI (STP-84): the reader of the pyramid note accepts brackets, and the guard test leaves
   `/dev/fd` on macOS and on Linux.
 - 5.8 the security review (STP-80), for a careless agent and a hostile foreign repository: comments, heredoc bodies and
