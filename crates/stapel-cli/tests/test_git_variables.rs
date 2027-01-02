@@ -187,3 +187,87 @@ fn helpers_stay_in_their_folder() {
             .collect::<Vec<_>>()
     );
 }
+
+// AC-3: a Starting test file has a Drop line, and no folder `crates/*/tests/*/` holds a `main.rs`.
+#[test]
+fn every_file_has_the_drop() {
+    /// Whether the text of a file starts programs (a Starting test file).
+    fn starts_programs(text: &str) -> bool {
+        ["process::Command", "assert_cmd", "cargo_bin", "git::"]
+            .iter()
+            .any(|needle| text.contains(needle))
+    }
+    /// Whether the text has a Drop line: one of the two exact lines, with no attribute on the line before.
+    fn has_drop_line(text: &str) -> bool {
+        let lines: Vec<&str> = text.lines().collect();
+        lines.iter().enumerate().any(|(i, line)| {
+            let exact = *line == "mod common;" || *line == "stapel_testkit::drop_git_variables!();";
+            let attribute = i > 0 && lines[i - 1].trim_start().starts_with("#[");
+            exact && !attribute
+        })
+    }
+    /// The verdict on one text: `None` when it is fine, else the reason.
+    fn verdict(text: &str) -> Option<&'static str> {
+        if starts_programs(text) && !has_drop_line(text) {
+            Some("starts programs and has no Drop line")
+        } else {
+            None
+        }
+    }
+    // The samples: (name, text, whether the verdict is a failure).
+    let samples: [(&str, &str, bool); 9] = [
+        ("module line", "use std::process::Command;\nmod common;\nfn f() {}\n", false),
+        (
+            "macro line",
+            "use std::process::Command;\nstapel_testkit::drop_git_variables!();\n",
+            false,
+        ),
+        ("neither", "use std::process::Command;\nfn f() {}\n", true),
+        ("no program", "fn f() {}\n", false),
+        ("in a comment", "use std::process::Command;\n// mod common;\n", true),
+        ("in a doc comment", "use std::process::Command;\n//! mod common;\n", true),
+        (
+            "under cfg",
+            "use std::process::Command;\n#[cfg(any())]\nmod common;\n",
+            true,
+        ),
+        ("renamed import", "use std::process::Command as C;\nfn f() {}\n", true),
+        ("git helper", "fn f() { git::init(); }\n", true),
+    ];
+    for (name, text, fails) in samples {
+        assert_eq!(verdict(text).is_some(), fails, "sample {name:?}: {text:?}");
+    }
+    /// Whether a folder of `tests` holds a test program of its own.
+    fn has_own_program(dir: &Path) -> bool {
+        dir.join("main.rs").exists()
+    }
+    let sample_dir = tempfile::tempdir().unwrap();
+    assert!(!has_own_program(sample_dir.path()), "sample: an empty folder");
+    std::fs::write(sample_dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+    assert!(has_own_program(sample_dir.path()), "sample: a folder with a main.rs");
+    // The real files.
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let mut seen = 0;
+    let mut problems: Vec<String> = Vec::new();
+    for krate in std::fs::read_dir(&crates).unwrap() {
+        let tests = krate.unwrap().path().join("tests");
+        let Ok(entries) = std::fs::read_dir(&tests) else { continue };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            let shown = path.strip_prefix(&crates).unwrap().display().to_string();
+            if path.is_dir() {
+                if has_own_program(&path) {
+                    problems.push(format!("{shown}/main.rs: a test program of its own"));
+                }
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                seen += 1;
+                let text = std::fs::read_to_string(&path).unwrap();
+                if let Some(reason) = verdict(&text) {
+                    problems.push(format!("{shown}: {reason}"));
+                }
+            }
+        }
+    }
+    assert!(seen > 50, "the scan found only {seen} test files");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
