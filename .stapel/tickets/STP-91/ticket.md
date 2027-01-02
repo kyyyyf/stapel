@@ -235,7 +235,11 @@ Findings:
 | dependency | STP-88:fae4c2da:3a4f4c7a | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-89:7061b6f1:3a4f4c7a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
-Check runs: none
+Check runs:
+
+| Level | Result | Commit | At | Steps |
+|---|---|---|---|---|
+| steps | pass | a4c0f07 | 2027-01-02T14:06:16Z | pass 1 |
 <!-- stapel:review:end -->
 
 ## Summary
