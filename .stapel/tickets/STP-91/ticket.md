@@ -207,7 +207,6 @@ Rejected: a helper `git()` in place of each direct call, because scripts, hooks 
 | AC-5 | `check_git_variables::another_repository` |
 | AC-6 | `check_git_variables::staged_only_in_pre_commit` |
 | AC-7 | `check_git_variables::refused_in_pre_commit` |
-| no criterion, the repair of X2-2, part d | `check_git_variables::empty_or_missing` |
 
 ## Plan
 
