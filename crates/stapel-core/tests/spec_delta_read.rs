@@ -8,6 +8,8 @@ use stapel_core::spec_delta::{
 };
 use stapel_core::spec_tree;
 
+stapel_testkit::drop_git_variables!();
+
 const DIR: &str = "docs/spec";
 
 fn file(path: &str, text: &str) -> (String, Vec<u8>) {

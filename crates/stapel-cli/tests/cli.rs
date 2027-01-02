@@ -3,6 +3,8 @@
 use assert_cmd::Command;
 use std::path::Path;
 
+stapel_testkit::drop_git_variables!();
+
 // STP-44 adds the grammar wrapper crate.
 // STP-77 adds the crate for tests.
 // STP-87 removes the crate `stapel-mcp`.

@@ -4,6 +4,8 @@ use assert_cmd::Command;
 use std::path::Path;
 use tempfile::TempDir;
 
+stapel_testkit::drop_git_variables!();
+
 /// The `stapel.toml` text `config` with its `[process]` table replaced: a table that is there (with the
 /// comment lines in it) is removed, then `dialogs` is appended as a new `[process]` table; `None` leaves
 /// no `[process]` table at all, which means the level `all`.

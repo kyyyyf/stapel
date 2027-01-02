@@ -792,6 +792,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "similar",
+ "stapel-testkit",
  "tempfile",
  "toml",
  "unicode-normalization",

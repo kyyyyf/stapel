@@ -3,6 +3,8 @@
 use stapel_core::git_read::{touching, GitRead};
 use std::path::Path;
 
+stapel_testkit::drop_git_variables!();
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .args(args)

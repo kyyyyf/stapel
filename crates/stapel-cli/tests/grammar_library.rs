@@ -4,6 +4,8 @@ use stapel_testkit::library_for;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+stapel_testkit::drop_git_variables!();
+
 const RUST: &str = "stapel-grammar-rust";
 const TS: &str = "stapel-grammar-typescript";
 

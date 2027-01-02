@@ -161,3 +161,46 @@ pub fn read_note(note: &str) -> Result<(i64, Vec<Range>), String> {
     }
     Ok((tolerance, ranges))
 }
+
+/// Removes every variable of the process whose name starts with `GIT_` (STP-91). The names are taken
+/// first and compared as bytes, so that a value that is not UTF-8 does not matter.
+///
+/// # Safety
+/// The process has one thread: call it only from the start-up of the process.
+pub unsafe fn drop_git_variables() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let names: Vec<std::ffi::OsString> = std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| name.as_bytes().starts_with(b"GIT_"))
+        .collect();
+    for name in names {
+        // SAFETY: the caller promises that the process has one thread.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
+/// Places a start-up function in the test crate that calls `drop_git_variables` before `main` (STP-91).
+/// The macro stands in the crate of the test, so the linker keeps the function.
+#[macro_export]
+macro_rules! drop_git_variables {
+    () => {
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        compile_error!("drop_git_variables! works on macOS and Linux only");
+
+        const _: () = {
+            extern "C" fn start() {
+                // SAFETY: at the start of the process there is one thread.
+                unsafe { $crate::drop_git_variables() }
+            }
+
+            #[used]
+            #[cfg_attr(
+                target_os = "macos",
+                unsafe(link_section = "__DATA,__mod_init_func")
+            )]
+            #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
+            static START: extern "C" fn() = start;
+        };
+    };
+}
