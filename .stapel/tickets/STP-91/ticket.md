@@ -98,6 +98,7 @@ test crates/stapel-cli/tests/grammar_library.rs
 - 2027-01-02: Decision (agent): the drop stands in the test program and not in each helper, which the text of item 5.15f names. So it also protects the direct calls of git and the files without the shared helpers. The purpose of the item is the same; the `stapel ok` of this Contract confirms it.
 - 2027-01-02: Decision (person): the two local commits of step 1 are replaced by a new pair. The first RED held the test kit too, and the check refuses a RED that changes code; the Plan of step 1 says it right now.
 - 2027-01-02: Decision (agent): after code review round 1 the scan looks for the word `Command` in any form, and a new test reads each module `common` (AC-8). Both stay inside item 3 of the promise.
+- 2027-01-02: Decision (person): the scan reads a file with the lexer of `stapel-core` and not line by line (CR1 of the criteria review).
 
 ## Spec
 
@@ -106,7 +107,7 @@ Terms:
 - **Hook variables**: every environment variable whose name starts with `GIT_` and that the test process has when it starts.
 - **Start-up drop**: the removal of the Hook variables from the test process before its first test runs.
 - **Starting test file**: a file `crates/*/tests/*.rs` whose text holds `Command`, `assert_cmd`, `cargo_bin` or `git::`.
-- **Drop line**: a line that is exactly `mod common;` (the module holds the macro) or exactly `stapel_testkit::drop_git_variables!();`, where the last line before it that is neither empty nor a `//` comment ends with `;` or `}`, or there is none. So an attribute such as `#[cfg(...)]` above it does not pass. A line inside a block comment does not count: the last `/*` before it has its `*/` before it too.
+- **Drop line**: the item `mod common;` or the item `stapel_testkit::drop_git_variables!();` in the code of a file as `helper_text` of `crates/stapel-core/src/rust_tests.rs` gives it: without comments and without test functions. Right before the item stands nothing, a `;`, a `}` or an inner attribute `#![...]`. So an item under `#[...]` or as the first one in a block does not count.
 
 | № | Criterion | Test |
 |---|---|---|
@@ -117,7 +118,7 @@ Terms:
 | AC-5 | WHEN a Repository variable of STP-90 names another repository THE `stapel check` leaves every file of the git folder of that repository as it was. | `check_git_variables::another_repository` |
 | AC-6 | IF a `pre-commit` hook starts `stapel check` while a change is only in the index and the file in the work tree equals `HEAD` THEN the check exits 2 and its message holds `uncommitted changes`. | `check_git_variables::staged_only_in_pre_commit` |
 | AC-7 | WHEN a `pre-commit` hook of `git commit -a` starts `stapel check` THE entries of the index of the repository stay as they were, not only those of the temporary index of the hook. | `check_git_variables::refused_in_pre_commit` |
-| AC-8 | IF a file `crates/*/tests/common/mod.rs` has no Drop line with the macro THEN a test fails and names the file. | `test_git_variables::common_modules_have_the_drop` |
+| AC-8 | IF a module `common` (`crates/*/tests/common/mod.rs` or `crates/*/tests/common.rs`) has no Drop line with the macro THEN a test fails and names the file. | `test_git_variables::common_modules_have_the_drop` |
 
 ### Guarantees
 
@@ -143,7 +144,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 |---|---|---|
 | Environment | the four variables that name a repository; `GIT_AUTHOR_NAME`, `GIT_CONFIG_COUNT`; an empty value; a value that is not UTF-8; `PATH` and a variable `GITX_A` stay; a `GIT_` variable that the test sets on a program arrives | `test_git_variables::no_variable_arrives` |
 | Another repository | all four variables name it; each shared helper | `test_git_variables::helpers_stay_in_their_folder` |
-| Scan | real files; samples: each form of the Drop line; neither; no program; the line in a comment; the line under `#[cfg(any())]`; `#[cfg(any())]` with a comment line between; an attribute over several lines; the line in a block comment; `use std::process::Command as C;` and `use std::process::{Command, Stdio};` with no Drop line; a `main.rs` in a folder | `test_git_variables::every_file_has_the_drop` |
+| Scan | real files; samples: each form of the Drop line; neither; no program; the line in a comment; the line under `#[cfg(any())]`; `#[cfg(any())]` with a comment line between; an attribute over several lines; the line in a block comment and in a string; `#![allow(dead_code)]` before the line, which passes; the line as the first one in a block; `use std::process::Command as C;` and `use std::process::{Command, Stdio};` with no Drop line; a `main.rs` in a folder | `test_git_variables::every_file_has_the_drop` |
 | Modules | each real `common` module; samples: the line of the macro, no line, only `mod common;` | `test_git_variables::common_modules_have_the_drop` |
 | Git folder apart | every file of it | `check_git_variables::only_through_git_dir` |
 | Foreign git folder | every file of it; each variable alone and all four | `check_git_variables::another_repository` |
@@ -238,6 +239,7 @@ Findings:
 |---|---|---|---|---|---|---|---|
 | spec-review | 1 | external | 0 | 3 | 6 | 0 | defer 1, patch 8 |
 | code-review | 1 | reviewer | 1 | 1 | 4 | 0 | no-change 2, patch 4 |
+| criteria-review | c-3d7b14182bfe | external | 1 | 0 | 3 | 0 | patch 4 |
 | dependency | STP-88:fae4c2da:3a4f4c7a | depends | 0 | 0 | 1 | 0 | open 1 |
 | dependency | STP-89:7061b6f1:3a4f4c7a | depends | 0 | 1 | 0 | 0 | no-change 1 |
 
