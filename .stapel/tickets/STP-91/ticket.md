@@ -96,6 +96,7 @@ test crates/stapel-cli/tests/grammar_library.rs
 - 2027-01-02: Assumption (agent): the start-up function works on Linux in the same way through `.init_array`; the CI run on `ubuntu-latest` after the merge shows it, because the tests of AC-1 and AC-2 run there.
 - 2027-01-02: Decision (agent): `stapel-core` gets `stapel-testkit` as a dev-dependency, because three of its test files start git.
 - 2027-01-02: Decision (agent): the drop stands in the test program and not in each helper, which the text of item 5.15f names. So it also protects the direct calls of git and the files without the shared helpers. The purpose of the item is the same; the `stapel ok` of this Contract confirms it.
+- 2027-01-02: Decision (person): the two local commits of step 1 are replaced by a new pair. The first RED held the test kit too, and the check refuses a RED that changes code; the Plan of step 1 says it right now.
 
 ## Spec
 
@@ -125,7 +126,7 @@ Terms:
 
 ## Test plan
 
-New file `crates/stapel-cli/tests/test_git_variables.rs`. A test of AC-1 or AC-2 starts its own test program again (`current_exe`, `--exact` with its own name) with the variables set and with one marker variable
+New file `crates/stapel-cli/tests/test_git_variables.rs`. A test of AC-1 or AC-2 starts its own test program again (its path comes from `stapel_testkit::test_binary_path`, `--exact` with its own name) with the variables set and with one marker variable
 `STAPEL_TEST_PROBE`; the second process sees the marker and does the work of the probe, and the first one judges. All repositories are temporary, so a failing test touches nothing real.
 The cases of `test_git_variables::helpers_stay_in_their_folder` are the helpers `git_repo`, `git_config`, `git_in`, `git_identity`, `commit`, `commit_in`, `commit_dated` and `stapel`.
 `test_git_variables::every_file_has_the_drop` scans the real files and a small table of sample texts, good and bad.
@@ -212,10 +213,9 @@ Rejected: a helper `git()` in place of each direct call, because scripts, hooks 
 
 Route: full, auto.
 
-1. The Start-up drop (AC-1, AC-2; tests `test_git_variables::no_variable_arrives`, `test_git_variables::helpers_stay_in_their_folder`): RED adds `crates/stapel-cli/tests/test_git_variables.rs`, the macro in
-   `crates/stapel-testkit/src/lib.rs` with a function `drop_git_variables` that does nothing yet, its line in `crates/stapel-cli/tests/common/mod.rs`, `crates/stapel-cli/tests/cli.rs`, `crates/stapel-cli/tests/grammar_library.rs`,
-   `crates/stapel-core/tests/git_read.rs`, `crates/stapel-core/tests/red_fails_closed.rs` and `crates/stapel-core/tests/spec_delta_read.rs`, and the dev-dependency in `crates/stapel-core/Cargo.toml` with `Cargo.lock`;
-   GREEN changes only `crates/stapel-testkit/src/lib.rs`: the function removes the variables.
+1. The Start-up drop (AC-1, AC-2; tests `test_git_variables::no_variable_arrives`, `test_git_variables::helpers_stay_in_their_folder`): RED adds only `crates/stapel-cli/tests/test_git_variables.rs`; GREEN adds the
+   function and the macro in `crates/stapel-testkit/src/lib.rs`, the line of the macro in `crates/stapel-cli/tests/common/mod.rs`, `crates/stapel-cli/tests/cli.rs`, `crates/stapel-cli/tests/grammar_library.rs`,
+   `crates/stapel-core/tests/git_read.rs`, `crates/stapel-core/tests/red_fails_closed.rs` and `crates/stapel-core/tests/spec_delta_read.rs`, and the dev-dependency in `crates/stapel-core/Cargo.toml` with `Cargo.lock`.
 2. Tests only (AC-3 to AC-7; tests `test_git_variables::every_file_has_the_drop`, `check_git_variables::staged_only_in_pre_commit`, `check_git_variables::only_through_git_dir`, `check_git_variables::another_repository`,
    `check_git_variables::empty_or_missing`, `check_git_variables::refused_in_pre_commit`): one commit `step 2 coverage:` with a line `history:`, in `crates/stapel-cli/tests/check_git_variables.rs` and, only the one new function with its helpers inside it, in
    `crates/stapel-cli/tests/test_git_variables.rs`.
