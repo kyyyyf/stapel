@@ -22,7 +22,8 @@ of a linked worktree, `GIT_DIR` names the repository of the person: the `git ini
 3. A new test file that starts a program without this protection fails a test.
 4. The deferred findings of STP-90 about `crates/stapel-cli/tests/check_git_variables.rs` are closed: X1-4, R1-1, X2-1, R2-1, X2-2, X2-3, D2-1, R2-2.
 
-**Not promised.** Unit tests inside `crates/*/src`: none starts a program today. What cargo itself does before a test starts. Other systems than macOS and Linux. Other variables, such as `HOME`.
+**Not promised.** A program that a test file starts only through a helper of another crate: the scan of item 3 reads the text of the file. Linux before the CI run after the merge: there is no Linux on this machine.
+The local helper of `crates/stapel-cli/tests/git_calls.rs`, which drops the same variables again: it stays. Unit tests inside `crates/*/src`: none starts a program today. What cargo itself does before a test starts. Other systems than macOS and Linux. Other variables, such as `HOME`.
 
 **Prior art.** STP-90 (the check drops four variables of its own process; the helper `stapel` of its test file drops them for one program only).
 
@@ -94,6 +95,7 @@ test crates/stapel-cli/tests/grammar_library.rs
 - 2027-01-02: Decision (agent): no new external package. The drop is a start-up function of the object file, about 15 lines; a trial on macOS worked with and without optimization (Design, F-3).
 - 2027-01-02: Assumption (agent): the start-up function works on Linux in the same way through `.init_array`; the CI run on `ubuntu-latest` after the merge shows it, because the tests of AC-1 and AC-2 run there.
 - 2027-01-02: Decision (agent): `stapel-core` gets `stapel-testkit` as a dev-dependency, because three of its test files start git.
+- 2027-01-02: Decision (agent): the drop stands in the test program and not in each helper, which the text of item 5.15f names. So it also protects the direct calls of git and the files without the shared helpers. The purpose of the item is the same; the `stapel ok` of this Contract confirms it.
 
 ## Spec
 
@@ -101,22 +103,23 @@ Terms:
 
 - **Hook variables**: every environment variable whose name starts with `GIT_` and that the test process has when it starts.
 - **Start-up drop**: the removal of the Hook variables from the test process before its first test runs.
-- **Starting test file**: a file `crates/*/tests/*.rs` whose text holds `Command::new(`, `cargo_bin(` or `git::`.
+- **Starting test file**: a file `crates/*/tests/*.rs` whose text holds `process::Command`, `assert_cmd`, `cargo_bin` or `git::`.
+- **Drop line**: a line that is exactly `mod common;` (the module holds the macro) or exactly `stapel_testkit::drop_git_variables!();`, with no attribute such as `#[cfg(...)]` on the line before it.
 
 | № | Criterion | Test |
 |---|---|---|
-| AC-1 | WHEN a test process starts with Hook variables THE programs that its tests start get none of them, and get the other variables as they were. | `test_git_variables::no_variable_arrives` |
+| AC-1 | WHEN a test process starts with Hook variables THE programs that its tests start get none of them; the other variables, and a `GIT_` variable that the test sets on the program, arrive. | `test_git_variables::no_variable_arrives` |
 | AC-2 | WHEN Hook variables name another repository THE shared helpers of `crates/stapel-cli/tests/common/mod.rs` that start git or `stapel` work on the repository of their folder, and every file of the other repository, its git folder included, stays as it was. | `test_git_variables::helpers_stay_in_their_folder` |
-| AC-3 | IF a Starting test file has neither the module `common` nor the line of the Start-up drop THEN a test fails and names the file. | `test_git_variables::every_file_has_the_drop` |
+| AC-3 | IF a Starting test file has no Drop line, or a folder `crates/*/tests/*/` holds a test program of its own (`main.rs`), THEN a test fails and names the file. | `test_git_variables::every_file_has_the_drop` |
 | AC-4 | IF git finds the repository only through `GIT_DIR` THEN the refused `stapel check` leaves every file of that git folder as it was. | `check_git_variables::only_through_git_dir` |
-| AC-5 | WHEN a Repository variable of STP-90 names another repository THE `stapel check` leaves the branches, the settings and the list of worktrees in the git folder of that repository as they were. | `check_git_variables::another_repository` |
+| AC-5 | WHEN a Repository variable of STP-90 names another repository THE `stapel check` leaves every file of the git folder of that repository as it was. | `check_git_variables::another_repository` |
 | AC-6 | IF a `pre-commit` hook starts `stapel check` while a change is only in the index and the file in the work tree equals `HEAD` THEN the check exits 2 and its message holds `uncommitted changes`. | `check_git_variables::staged_only_in_pre_commit` |
 | AC-7 | WHEN a `pre-commit` hook of `git commit -a` starts `stapel check` THE entries of the index of the repository stay as they were, not only those of the temporary index of the hook. | `check_git_variables::refused_in_pre_commit` |
 
 ### Guarantees
 
 - **Promised:** item 1 by AC-1; item 2 by AC-2; item 3 by AC-3; item 4 by AC-1 and AC-2 (X1-4, R1-1), AC-4 (X2-1, R2-1), AC-5 (X2-2, its part b), AC-6 (R2-2), AC-7 (D2-1), and by two repairs with no
-  criterion: `check_git_variables::empty_or_missing` takes the State of the main checkout before the check (X2-2, its part d), and the comment at the top of the file names all criteria of STP-90 (X2-3).
+  criterion: `check_git_variables::empty_or_missing` takes the State of the main checkout before the check (X2-2, its part d), and the comment at the top of the file names all criteria of STP-90 (X2-3, seen by review only).
 - **Not promised:** the Frame's list.
 - **After the merge:** the CI run on Linux shows AC-1 and AC-2 there.
 
@@ -126,6 +129,8 @@ New file `crates/stapel-cli/tests/test_git_variables.rs`. A test of AC-1 or AC-2
 `STAPEL_TEST_PROBE`; the second process sees the marker and does the work of the probe, and the first one judges. All repositories are temporary, so a failing test touches nothing real.
 The cases of `test_git_variables::helpers_stay_in_their_folder` are the helpers `git_repo`, `git_config`, `git_in`, `git_identity`, `commit`, `commit_in`, `commit_dated` and `stapel`.
 `test_git_variables::every_file_has_the_drop` scans the real files and a small table of sample texts, good and bad.
+The program does not change, so the tests of step 2 pass when they are written. The builder shows that each one can fail with a short change that is taken back (a file written into the git folder, a Drop line taken out) and reports it.
+A stricter test that fails on the unchanged program is a defect of `stapel`: the builder stops, and it becomes a finding for a ticket of its own.
 Changed old tests, all in `crates/stapel-cli/tests/check_git_variables.rs`: `check_git_variables::only_through_git_dir`, `check_git_variables::another_repository`, `check_git_variables::empty_or_missing`, `check_git_variables::refused_in_pre_commit`. They become
 stricter, and the local helper `stapel` of that file goes away, since the Start-up drop does its work.
 Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targets `test_git_variables`, `check_git_variables`, `git_calls`, `cli`, `grammar_library`, `hooks_install`, `init_local`, `source_layout`, `runner_names` of `stapel-cli`, and
@@ -135,9 +140,10 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 |---|---|---|
 | Environment | the four variables that name a repository; `GIT_AUTHOR_NAME`, `GIT_CONFIG_COUNT`; an empty value; a value that is not UTF-8; `PATH` and a variable `GITX_A` stay; a `GIT_` variable that the test sets on a program arrives | `test_git_variables::no_variable_arrives` |
 | Another repository | all four variables name it; each shared helper | `test_git_variables::helpers_stay_in_their_folder` |
-| Scan | real files; samples: `common`, the line of the drop, neither, no program | `test_git_variables::every_file_has_the_drop` |
+| Scan | real files; samples: each form of the Drop line; neither; no program; the line in a comment; the line under `#[cfg(any())]`; `use std::process::Command as C;` with no Drop line; a `main.rs` in a folder | `test_git_variables::every_file_has_the_drop` |
 | Git folder apart | every file of it | `check_git_variables::only_through_git_dir` |
-| Foreign git folder | `refs/`, `packed-refs`, `HEAD`, `config`, `worktrees/`; each variable alone and all four | `check_git_variables::another_repository` |
+| Foreign git folder | every file of it; each variable alone and all four | `check_git_variables::another_repository` |
+| Main checkout first | the State of the main checkout is taken before the check; each variable empty and with a missing path | `check_git_variables::empty_or_missing` |
 | Only staged | main checkout; linked worktree | `check_git_variables::staged_only_in_pre_commit` |
 | Two indexes | `git commit -a` in the main checkout and in a linked worktree | `check_git_variables::refused_in_pre_commit` |
 
@@ -167,7 +173,7 @@ Light tests through `stapel cargo` with `-j 4` and `--test-threads=4`: the targe
 **Review Focus:** the start-up function left out by the linker (`test_git_variables::no_variable_arrives`); a test program without the module `common` (`test_git_variables::every_file_has_the_drop`);
 a helper that gets the variables back (`test_git_variables::helpers_stay_in_their_folder`); a test that needs a variable it sets itself (`test_git_variables::no_variable_arrives`).
 
-**Author self-check.** Done on 2027-01-02: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the Plan; the Facts come from the code at `8f7f380d` and from the trial.
+**Author self-check.** Done on 2027-01-02: each promise item maps to criteria in Guarantees, each criterion to a test in the Test plan, the Proof and the Plan; the Facts come from the code at `8f7f380d` and from the trial. Again after spec review round 1 (9 findings).
 
 ## Design
 
@@ -200,6 +206,7 @@ Rejected: a helper `git()` in place of each direct call, because scripts, hooks 
 | AC-5 | `check_git_variables::another_repository` |
 | AC-6 | `check_git_variables::staged_only_in_pre_commit` |
 | AC-7 | `check_git_variables::refused_in_pre_commit` |
+| no criterion, the repair of X2-2, part d | `check_git_variables::empty_or_missing` |
 
 ## Plan
 
@@ -216,6 +223,18 @@ Route: full, auto.
 ## Review
 
 TODO
+
+<!-- stapel:review:begin -->
+Generated by stapel; edits between the markers are overwritten.
+
+Findings:
+
+| Stage | Round | Roles | HIGH | MEDIUM | LOW | False | Fates |
+|---|---|---|---|---|---|---|---|
+| spec-review | 1 | external | 0 | 3 | 6 | 0 | defer 1, patch 8 |
+
+Check runs: none
+<!-- stapel:review:end -->
 
 ## Summary
 
